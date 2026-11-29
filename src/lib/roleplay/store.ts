@@ -241,6 +241,7 @@ export async function savePersonaCard(
 export interface RoleplaySession {
   history: StreamMessage[];
   snapshot: ChatSnapshot;
+  facetStateKey?: string;
   /** 绑定块在 history 里的位置，刷新绑定时按它定位。null = 没有绑定块。 */
   boundBlock: StreamMessage | null;
   /**
@@ -262,6 +263,7 @@ interface SerializedSession {
   boundBlock: number;
   /** 记忆块的下标。加法字段：旧文件读成 undefined，按「没有」处理，恢复时补块。 */
   memoryBlock?: number;
+  facetStateKey?: string;
 }
 
 /**
@@ -280,6 +282,7 @@ export async function saveSession(
     chat: serializeChatSession({ ...session.snapshot, turns: [], history: session.history }),
     boundBlock: session.boundBlock ? session.history.indexOf(session.boundBlock) : -1,
     memoryBlock: session.memoryBlock ? session.history.indexOf(session.memoryBlock) : -1,
+    facetStateKey: session.facetStateKey,
   };
   await makeDir(agentDir(projectPath, agentId));
   await writeFile(sessionPath(projectPath, agentId), JSON.stringify(data));
@@ -305,6 +308,7 @@ export async function loadSession(
       snapshot,
       boundBlock: at(raw.boundBlock),
       memoryBlock: at(raw.memoryBlock),
+      ...(typeof raw.facetStateKey === "string" ? { facetStateKey: raw.facetStateKey } : {}),
     };
   } catch (e) {
     console.warn(`[roleplay] session unreadable for ${agentId}, will reseed:`, e);

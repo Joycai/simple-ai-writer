@@ -53,6 +53,8 @@ export interface RoleplaySessionMeta extends ChatSessionMeta {
   boundBlock: StreamMessage | null;
   /** `[2]` 的对象身份，刷新记忆时定位它。 */
   memoryBlock: StreamMessage | null;
+  /** Which grouped facets were kept out of the historical retrieval blocks. */
+  facetStateKey?: string;
 }
 
 export function createRoleplayMeta(): RoleplaySessionMeta {
@@ -121,6 +123,7 @@ function piece(
 export async function buildBoundContent(
   loreIndex: LoreIndex,
   boundPaths: string[],
+  skipFacets?: ReadonlySet<string>,
 ): Promise<BoundContent> {
   const byDir = indexByDir(loreIndex);
   const parts: string[] = [];
@@ -132,6 +135,7 @@ export async function buildBoundContent(
   let used = 0;
 
   for (const raw of boundPaths) {
+    if (skipFacets?.has(raw)) continue;
     const [pin] = parsePins([raw]);
     const entity = byDir.get(pin.dirPath);
     if (!entity) { stalePaths.push(raw); continue; }
@@ -508,6 +512,7 @@ export async function seedRoleplayHistory(opts: {
    * 由检索送第二份，见 {@link recordInlinedRefs}。
    */
   refDirs?: readonly string[];
+  managedFacetKeys?: ReadonlySet<string>;
   loreBudgetChars: number;
   /** 这个 agent 已经记下的东西；只有 `open` 的会进上下文。 */
   memory: readonly MemoryRecord[];
@@ -519,7 +524,7 @@ export async function seedRoleplayHistory(opts: {
   /** `summary.md` 里存着的滚动摘要，回放时一并接回来。 */
   priorSummary?: string;
 }): Promise<SeedResult> {
-  const bound = await buildBoundContent(opts.loreIndex, opts.agent.boundPaths);
+  const bound = await buildBoundContent(opts.loreIndex, opts.agent.boundPaths, opts.managedFacetKeys);
   const system: StreamMessage = {
     role: "system",
     content: buildSystemPrompt({
@@ -575,6 +580,7 @@ export async function seedRoleplayHistory(opts: {
     {
       coreDone,
       excludeFacets: injectedFacetsFor(meta, opts.loreIndex),
+      skipFacets: opts.managedFacetKeys,
       scope: opts.loreScope ?? null,
     },
   );
@@ -738,8 +744,9 @@ export async function refreshBoundBlock(
   loreIndex: LoreIndex,
   agent: RoleplayAgent,
   meta: RoleplaySessionMeta,
+  managedFacetKeys?: ReadonlySet<string>,
 ): Promise<BoundContent> {
-  const bound = await buildBoundContent(loreIndex, agent.boundPaths);
+  const bound = await buildBoundContent(loreIndex, agent.boundPaths, managedFacetKeys);
   if (meta.boundBlock) {
     meta.boundBlock.content = boundBlockContent(bound.text);
     // 先忘掉这块上一版带来的账目：作者刚取消勾选的那一段既不在新块里了，也不该

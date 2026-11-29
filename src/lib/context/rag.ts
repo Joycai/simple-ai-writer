@@ -602,6 +602,7 @@ export async function assembleTurnInjection(opts: {
   coreDone?: ReadonlySet<string>;
   /** `dirPath#facetFile` keys already in context. See `selectLore`. */
   excludeFacets?: ReadonlySet<string>;
+  skipFacets?: ReadonlySet<string>;
   /** 取材范围，见 `TaskExtras.loreScope`。 */
   scope?: LoreScope;
   loreBudgetChars?: number;
@@ -635,6 +636,7 @@ export async function assembleTurnInjection(opts: {
       excludeDirs: opts.excludeDirs,
       coreDone: opts.coreDone,
       excludeFacets: opts.excludeFacets,
+      skipFacets: opts.skipFacets,
       scope: opts.scope ?? null,
       semantic: opts.semantic,
     },
