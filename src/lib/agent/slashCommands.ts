@@ -8,6 +8,7 @@ export const isSettingsRequest = (text: string): boolean => {
   const parsed = parseSlash(text);
   return parsed?.command === "settings" && !!parsed.request;
 };
+export const isWorkspaceInitRequest = (text: string): boolean => parseSlash(text)?.command === "init";
 
 /** Replace only the command token; preserve the author’s request verbatim. */
 export function insertSlashCommand(draft: string, command: string): string {

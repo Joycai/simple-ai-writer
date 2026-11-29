@@ -24,13 +24,15 @@ import { chatAutoApproveKey } from "../../lib/agent/autoApprove";
 import { createPlanGate } from "../../lib/agent/plan";
 import { createTaskWorkspace, existingWorkspace, listTaskNotes, loadTaskDoc, markTaskPaused, recordSourceRef, type TaskWorkspaceHandle } from "../../lib/agent/taskWorkspace";
 import { chatAgentPreset, ORCHESTRATOR_PRESET } from "../../lib/agent/packs";
+import { isWorkspaceInitRequest } from "../../lib/agent/slashCommands";
+import { isWorkspaceInstructionsWrite, workspaceInitDirective, WORKSPACE_INIT_PRESET } from "../../lib/agent/workspaceInit";
 import { routeTools } from "../../lib/agent/routing";
 import { resolveSubAgentConn } from "../../lib/agent/subagentModel";
 import { newChatStateMemory } from "../../lib/agent/stateFlag";
 import { repairToolCallPairing, runAgent } from "../../lib/agent/runtime";
 import { elideExpiredTurnImages } from "../../lib/agent/imageLease";
 import { measureCharsPerToken, RECENT_WINDOW_MIN_CHARS } from "../../lib/context/budget";
-import { messageCeilingFor } from "../../lib/agent/toolCost";
+import { messageCeilingFor, messageCeilingForTools } from "../../lib/agent/toolCost";
 import { workflowBriefingSection } from "../../lib/workflow";
 import { docxBriefingSection } from "../../lib/docx/briefing";
 import { currentFormats } from "../docFormatStore";
@@ -45,6 +47,8 @@ import {
   assembleContext, assembleTurnInjection, bundleToChatMessages, profileSystemPrompt,
 } from "../../lib/context/rag";
 import { currentTimeLine } from "../../lib/context/clock";
+import { loadWorkspaceInstructions } from "../../lib/context/workspaceInstructions";
+import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { docModel, promptParams } from "../../lib/profile/active";
 import type { StreamMessage } from "../../lib/ai/types";
 import { fileExists, readFile } from "../../lib/fs/fileio";
@@ -240,6 +244,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   } = job;
   const { useAppStore } = await import("../appStore");
   const activeFilePath = focus.filePath;
+  const workspaceInit = isWorkspaceInitRequest(message);
 
   /**
    * 查询扩展的一次调用，接在 `effectiveSubs` 上——所以「本次对话关掉它」这个
@@ -275,9 +280,11 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   // the cache prefix of every later send, and a clock in it would invalidate
   // the whole conversation on each turn — see lib/context/clock.
   const stamped = withDirective(composed, currentTimeLine());
-  const wireContent = get().chats[key]?.planMode
-    ? withDirective(stamped, i18n.t("ai.instructions.planMode"))
-    : stamped;
+  const wireContent = workspaceInit
+    ? withDirective(stamped, workspaceInitDirective(projectPath))
+    : get().chats[key]?.planMode
+      ? withDirective(stamped, i18n.t("ai.instructions.planMode"))
+      : stamped;
 
   // ── Is this turn about the document the author has open? ──
   // The chat used to answer "always" and seed its tail window into every
@@ -375,6 +382,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
 
   try {
     const apiKey = (await loadApiKey(provider.id)) ?? "";
+    const workspaceInstructions = await loadWorkspaceInstructions(projectPath);
 
     // ── History: seed on first turn, append afterwards ──
     const {
@@ -397,20 +405,16 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     const chatPreset = chatAgentPreset();
     const mcpSettings = opts?.mcpSettings === true;
     const contextWindow = plannedLimits({ model, provider }).contextSize;
-    const messageCeiling = messageCeilingFor(
-      contextWindow,
-      contextUtilization,
-      chatPreset,
-      effectiveSubs,
-      useAiStore.getState().models,
-      // The handoff schema rides on every round of a writer run — the whole
-      // point of this module is that a ceiling must not assume a schema the
-      // request carries. See lib/agent/toolCost. `packs` for the same
-      // reason: with the dev flag on, run_pack is resident on every round.
-      // providers: whether the search subagent is live depends on what its
-      // model's platform sends (serverToolsSent) — the turn asks the same.
-      { handoff: true, packs: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
-    );
+    const messageCeiling = workspaceInit
+      ? messageCeilingForTools(
+          contextWindow, contextUtilization, WORKSPACE_INIT_PRESET.tools, WORKSPACE_INIT_PRESET.residentGroups,
+        )
+      : messageCeilingFor(
+          contextWindow, contextUtilization, chatPreset, effectiveSubs, useAiStore.getState().models,
+          // Include the handoff, pack and MCP schemas this turn may carry.
+          { handoff: true, packs: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
+        );
+    const historyCeiling = Math.max(1, messageCeiling - estimateTextTokens(workspaceInstructions));
     let history = get().chats[key]?.history ?? null;
     if (!history) {
       // The agent briefing belongs in the SYSTEM layer, not in the first user
@@ -443,7 +447,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // 只有首轮走这里；后续轮在 assembleTurnInjection 那侧（见下）。
       // 没绑模型 / 超时 / 出错都退回未扩展的行为，绝不让一次取材优化变成一次
       // 失败的对话。见 docs/feature/lore/lore-retrieval-plan.md §5.3
-      const seedTerms = await expandForRetrieval(matchText, controller.signal);
+      const seedTerms = workspaceInit ? [] : await expandForRetrieval(matchText, controller.signal);
       const seedMatch = seedTerms.length
         ? `${matchText}\n${seedTerms.join(" ")}`
         : matchText;
@@ -467,11 +471,11 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           // target for a conversation anyway.
           extraMatchText: seedMatch,
           loreScope: useLoreStore.getState().scope,
-          semantic,
+          semantic: workspaceInit ? undefined : semantic,
         },
         null,
         memory,
-        loreBudgetTokens * charsPerToken,
+        workspaceInit ? 0 : loreBudgetTokens * charsPerToken,
         MEMORY_BUDGET_CHARS,
       );
       // Three messages, not two: the seeded context and the question are
@@ -571,7 +575,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         const updated = await updateSkillState({
           history,
           meta,
-          ceilingTokens: messageCeiling,
+          ceilingTokens: historyCeiling,
           update: (input) =>
             requestStateUpdate(
               connOptions({ provider, model, apiKey }),
@@ -591,10 +595,10 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         const compacted = await compactChatHistory({
           history,
           meta,
-          ceilingTokens: messageCeiling,
+          ceilingTokens: historyCeiling,
           triggerTokens: compactTriggerFor({
             contextSize: contextWindow,
-            messageCeiling,
+            messageCeiling: historyCeiling,
             triggerTokens: compactTriggerTokens,
             triggerRatio: compactTriggerRatio,
           }).tokens,
@@ -626,7 +630,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // the document ("把这一段…") sends the window, however many turns ago
       // the file was opened — this is where the deferred body lands when the
       // seed described the file instead of injecting it.
-      if (meta) {
+      if (meta && !workspaceInit) {
         const docSwitched = !!activeFilePath && !isSamePath(activeFilePath, meta.lastDocPath);
         const needsBody = wantsDocBody && !!activeFilePath
           && !isSamePath(activeFilePath, meta.bodyDocPath);
@@ -714,23 +718,21 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       bumpContext();
     }
 
-    const tw = taskWorkspace();
+    const tw = workspaceInit ? undefined : taskWorkspace();
     // The chat assistant is the one surface that hands its ending to the
     // writer today (docs/feature/agent/writer-subagent-plan.md). Opting in
     // here rather than on the preset is what keeps AiPanel's Agent mode —
     // which runs the very same preset object — out of it.
-    const routed = routeTools(
-      chatPreset, effectiveSubs, tw, useAiStore.getState().models,
-      // askAuthor: the question card renders in the approvals area below.
-      // packs: chat is the surface that threads the approval channels and
-      // selfConn through ToolContext — see run_pack's guards (agent/packs).
-      // commands: same area renders the command card (lib/cli).
-      // providers: the search model's wire decides whether it can read pages.
-      { handoff: true, askAuthor: true, packs: true, commands: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
-    );
+    const routed = workspaceInit
+      ? { ...WORKSPACE_INIT_PRESET, visionDelegate: false, searchReadsPages: false }
+      : routeTools(
+          chatPreset, effectiveSubs, tw, useAiStore.getState().models,
+          // Chat renders question, command and pack approval cards.
+          { handoff: true, askAuthor: true, packs: true, commands: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
+        );
     const effectivePreset = {
-      ...chatPreset,
-      scratchpad: mcpSettings ? "off" as const : chatPreset.scratchpad,
+      ...(workspaceInit ? WORKSPACE_INIT_PRESET : chatPreset),
+      scratchpad: workspaceInit || mcpSettings ? "off" as const : chatPreset.scratchpad,
       tools: routed.tools,
       serverTools: routed.serverTools,
       finishPolicy: routed.finishPolicy,
@@ -765,6 +767,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       inputCeilingTokens: messageCeiling,
       preset: effectivePreset,
       messages: history,
+      workspaceInstructions,
       writerSystem,
       toolContext: {
         projectPath,
@@ -772,7 +775,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         // onLoreChanged below *awaits* its rescan. runAgent clones this for
         // the run, so the tools' in-place patches never reach store state.
         loreIndex: useLoreStore.getState().index,
-        loreScope: useLoreStore.getState().scope,
+        loreScope: workspaceInit ? undefined : useLoreStore.getState().scope,
         organize: loreOrganizer(),
         multimodal: canSeeImages(model),
         appState: toolAppState,
@@ -796,8 +799,11 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
             m.useMemoryStore.getState().loadForActiveFile(),
           );
         },
-        requestApproval: (p, onApplyProgress) =>
-          get().requestApproval(p, controller, {
+        requestApproval: (p, onApplyProgress) => {
+          if (workspaceInit && !isWorkspaceInstructionsWrite(projectPath, p)) {
+            return Promise.resolve({ approved: false, reason: "/init can only create or edit the root AGENTS.md." });
+          }
+          return get().requestApproval(p, controller, {
             projectPath,
             turnId: assistantTurnId,
             signal: controller.signal,
@@ -805,11 +811,12 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
             // Not the controller: 本次对话都批准 has to outlive the turn it
             // was pressed in, which is the whole point of the button. Per
             // conversation, so two open ones cannot cover each other.
-            autoApproveKey: chatAutoApproveKey(key),
+            autoApproveKey: workspaceInit ? undefined : chatAutoApproveKey(key),
             // The card renders in THIS conversation's tab and no other —
             // lib/agent/approvalRouting, and the plan's §4.4.
             surface: chatSurface(key),
-          }),
+          });
+        },
         requestPlanApproval: (p) =>
           get().requestPlanApproval(p, controller, chatAutoApproveKey(key), chatSurface(key)),
         askAuthor: (q) => get().requestQuestion(q, controller, chatSurface(key)),
@@ -837,12 +844,12 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         get().requestTruncationDecision(recoveries, controller, chatSurface(key)),
       onRoundLimit: (roundsUsed) =>
         get().requestRoundExtension(
-          roundsUsed, chatPreset.maxRounds, controller,
+          roundsUsed, effectivePreset.maxRounds, controller,
           // Evaluated here, at the cap — not at run start. A workspace the
           // model created three rounds ago counts; pausing with nothing on
           // disk would throw the turn away, since pause keeps only what was
           // written down.
-          !!tw.taskId,
+          !!tw?.taskId,
           chatSurface(key),
         ),
       // Every runtime event marks a point where the history just grew (a

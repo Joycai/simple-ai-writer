@@ -77,6 +77,7 @@ const REQUIRED = [
  */
 const EXEMPT = [
   "src/lib/context/rag.ts", // bundleToMessages: the prompt it receives is already stamped by the caller
+  "src/lib/context/workspaceInstructions.ts", // wire projection only; each surface owns its clock
   "src/lib/agent/run.ts", // runtime seam — takes the caller's system prompt verbatim
   "src/lib/agent/structured.ts", // one-shot JSON extraction; nothing to date
   "src/lib/agent/compactRun.ts", // summarizer — condenses text, must not invent "today"

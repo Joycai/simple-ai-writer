@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandRequest, insertSlashCommand, isSettingsRequest, mcpCommand, mcpTarget, parseSlash } from "../slashCommands";
+import { commandRequest, insertSlashCommand, isSettingsRequest, isWorkspaceInitRequest, mcpCommand, mcpTarget, parseSlash } from "../slashCommands";
 
 describe("chat slash commands", () => {
   it("only recognizes commands at the start and preserves multiline requests", () => {
@@ -11,6 +11,13 @@ describe("chat slash commands", () => {
     expect(isSettingsRequest("/settings 列出 MCP 服务")).toBe(true);
     for (const text of ["/settings", "/settings/path list", "解释 /settings 命令", "列出 MCP 服务"]) {
       expect(isSettingsRequest(text)).toBe(false);
+    }
+  });
+  it("opts in to workspace initialization only for the explicit command", () => {
+    expect(isWorkspaceInitRequest("/init")).toBe(true);
+    expect(isWorkspaceInitRequest("/init Keep the project vocabulary")).toBe(true);
+    for (const text of ["init", "/init/file.md", "/initialize", "What does /init do?"]) {
+      expect(isWorkspaceInitRequest(text)).toBe(false);
     }
   });
   it("round trips server and tool names without namespace collisions", () => {

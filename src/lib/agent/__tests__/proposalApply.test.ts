@@ -112,6 +112,29 @@ describe("applyProposal — manuscript writes", () => {
     expect(disk.get(CLOSED)).toBe("new");
   });
 
+  it("refuses to rewrite workspace rules that changed while approval was pending", async () => {
+    const path = "/p/AGENTS.md";
+    const { deps } = makeDeps();
+    disk.set(path, "new author edits");
+    const proposal = { kind: "rewrite", path, original: "old rules", content: "proposed rules" };
+    await expect(apply(proposal, deps)).rejects.toThrow("AGENTS.md changed");
+    expect(disk.get(path)).toBe("new author edits");
+
+    await apply({ ...proposal, original: "new author edits" }, deps);
+    expect(disk.get(path)).toBe("proposed rules");
+  });
+
+  it("serializes concurrent workspace rewrites before checking the original text", async () => {
+    const path = "/p/AGENTS.md";
+    const { deps } = makeDeps();
+    disk.set(path, "old rules");
+    const first = { kind: "rewrite", path, original: "old rules", content: "first approved rewrite" };
+    const second = { ...first, content: "second approved rewrite" };
+    const writes = await Promise.allSettled([apply(first, deps), apply(second, deps)]);
+    expect(writes.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+    expect(disk.get(path)).toBe(first.content);
+  });
+
   it("append adds after whatever the file holds now", async () => {
     const { deps, buffer } = makeDeps();
     buffer.content = "一\n";

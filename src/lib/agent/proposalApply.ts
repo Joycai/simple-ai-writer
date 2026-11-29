@@ -18,6 +18,7 @@
 import i18n from "../../i18n";
 import { terminalAvailable } from "../distribution";
 import { backupFile } from "./backup";
+import { isWorkspaceInstructionsWrite } from "./workspaceInit";
 import { applyFindReplace, applyInsertions } from "./editApply";
 import type { ToolProgress } from "./events";
 import type { TurnExport } from "./chatSession";
@@ -27,6 +28,7 @@ import type {
 import type { AiSettingsSnapshot } from "./subagentModel";
 import { formatLintFindings } from "../pptx/lint";
 import { parentDir } from "../context/outline";
+import { isWorkspaceInstructionsPath } from "../context/workspaceInstructions";
 import { readFile, writeFile } from "../fs/fileio";
 import { isSamePath } from "../paths";
 import type { LoreEntityAddress, LoreIndex } from "../lore";
@@ -113,6 +115,10 @@ async function applyEdit(proposal: EditProposal, deps: ProposalApplyDeps): Promi
 async function applyRewrite(proposal: RewriteProposal, deps: ProposalApplyDeps): Promise<string | null> {
   const projectPath = deps.projectPath();
   const activeFilePath = deps.activeFilePath();
+  if (projectPath && isWorkspaceInstructionsPath(projectPath, proposal.path)) {
+    const current = isSamePath(activeFilePath, proposal.path) ? deps.editor().content : await readFile(proposal.path);
+    if (current !== proposal.original) throw new Error("AGENTS.md changed after the proposal. Read it again before rewriting it.");
+  }
   const backupPath = projectPath ? await backupFile(projectPath, proposal.path) : null;
 
   if (isSamePath(activeFilePath, proposal.path)) {
@@ -204,11 +210,34 @@ interface ApplyOutcome {
   exportSummary?: TurnExport;
 }
 
+// Two chats can approve proposals for the same workspace file at once.
+let workspaceWriteChain = Promise.resolve();
+
 /**
  * Carry out what an approved proposal asked for. Throwing here is how a failure
  * reaches the model as a rejection — never swallow one and report success.
  */
 export async function applyProposal(
+  proposal: Proposal,
+  deps: ProposalApplyDeps,
+  signal?: AbortSignal,
+  onProgress?: (p: ToolProgress) => void,
+): Promise<ApplyOutcome> {
+  const projectPath = deps.projectPath();
+  if (!projectPath || !isWorkspaceInstructionsWrite(projectPath, proposal)) {
+    return applyApprovedProposal(proposal, deps, signal, onProgress);
+  }
+
+  const write = workspaceWriteChain.then(() => {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (!isSamePath(projectPath, deps.projectPath())) throw new Error("The workspace changed before applying AGENTS.md.");
+    return applyApprovedProposal(proposal, deps, signal, onProgress);
+  });
+  workspaceWriteChain = write.then(() => {}, () => {});
+  return write;
+}
+
+async function applyApprovedProposal(
   proposal: Proposal,
   deps: ProposalApplyDeps,
   signal?: AbortSignal,

@@ -14,6 +14,7 @@ import { docModel, findTask, promptParams } from "../lib/profile/active";
 import { taskLabel } from "../lib/profile";
 import { notify } from "../lib/notify";
 import { AGENT_ASSIST_PRESET, presetForTools, toolBriefingFor } from "../lib/agent/presets";
+import { loadWorkspaceInstructions, withWorkspaceInstructions } from "../lib/context/workspaceInstructions";
 import { runAgent } from "../lib/agent/runtime";
 import {
   ASSUMED_INPUT_CEILING_TOKENS, fixedContextChars, measureCharsPerToken, planContextBudget,
@@ -306,6 +307,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       ? { selection, range: selectionRange ? { ...selectionRange } : null }
       : null;
     if (!focus.settled) { set({ error: i18n.t("ai.errors.focusNotReady") }); return; }
+    const workspaceInstructions = await loadWorkspaceInstructions(projectPath);
 
     // Story memory for the focused document (前情提要 layer). Read from disk so
     // manual edits to the memory file are picked up; null when none exists.
@@ -446,7 +448,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       loreBudgetTokens,
       toolSchemaTokens,
       fixedChars: fixedContextChars({
-        systemPromptChars: systemPrompt.length,
+        systemPromptChars: withWorkspaceInstructions(systemPrompt, workspaceInstructions).length,
         taskInstructionChars: instruction.length,
         // Continue never sends the selection as its own 【选中内容】 block (see
         // assembleContext's append mode) — it is an anchor, and its characters
@@ -678,6 +680,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           inputCeilingTokens: plan.messageCeilingTokens || ASSUMED_INPUT_CEILING_TOKENS,
           // Non-null on this branch — isAgentic is exactly `preset !== null`.
           preset: effectivePreset,
+          workspaceInstructions,
           messages: agentMessages,
           toolContext: {
             projectPath,
@@ -822,7 +825,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       } else {
         // ── Simple streaming: polish / rewrite / summary / custom / Gemini ─
         const bundle = await assembleContext(
-          systemPrompt,
+          withWorkspaceInstructions(systemPrompt, workspaceInstructions),
           loreIndex,
           documentText,
           selection,

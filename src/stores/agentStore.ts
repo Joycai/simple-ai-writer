@@ -79,6 +79,7 @@ import { appendAgentEventTo } from "../lib/agent/events";
 import { undoWrites } from "../lib/agent/undo";
 import { turnWrites } from "../lib/agent/planLedger";
 import { COMMAND_GRANT_MAX, ILLUSTRATE_GRANT_MAX, grants, grantsAppend, grantsCommand, grantsIllustrate, grantsMcp, isAutoApprovable, isChatAutoApproveKey } from "../lib/agent/autoApprove";
+import { isWorkspaceInitRequest } from "../lib/agent/slashCommands";
 import type { PlanDecision } from "../lib/agent/plan";
 import { markTaskAborted, markTaskPaused, markTaskResumed } from "../lib/agent/taskWorkspace";
 import { chatAgentPreset } from "../lib/agent/packs";
@@ -801,6 +802,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // Consume the failure synchronously so repeated clicks cannot queue retries.
     // Keep history and completed tool results; rewinding could repeat writes.
     patchChat(set, k, { error: null });
+    const turns = get().chats[k]?.turns ?? [];
+    const lastRequest = turns.slice().reverse().find((turn) => turn.role === "user")?.text;
+    if (lastRequest && isWorkspaceInitRequest(lastRequest)) {
+      await get().sendChatTo(k, lastRequest);
+      return;
+    }
     await get().sendChatTo(k, i18n.t("ai.chat.retryInstruction"), undefined, [], {
       displayText: i18n.t("ai.chat.retryTurn"),
     });

@@ -45,4 +45,15 @@ describe("retry failed chat", () => {
     await useAgentStore.getState().retryChat("failed");
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("retries /init as a scoped command with the original author guidance", async () => {
+    const { chat, send } = seed();
+    const text = "/init keep the existing style rules";
+    useAgentStore.setState({ chats: { failed: {
+      ...chat,
+      turns: [{ id: "u1", role: "user", text, at: 0, log: [] }, ...chat.turns],
+    } } });
+    await useAgentStore.getState().retryChat("failed");
+    expect(send).toHaveBeenCalledExactlyOnceWith("failed", text);
+  });
 });

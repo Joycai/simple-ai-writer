@@ -10,6 +10,7 @@ import { connOptions, resolveConn } from "../lib/ai/conn";
 import { createStreamThrottle } from "../lib/agent/streamThrottle";
 import { loadApiKey } from "../lib/keyStore";
 import { profileSystemPrompt } from "../lib/context/rag";
+import { loadWorkspaceInstructions, withWorkspaceInstructions } from "../lib/context/workspaceInstructions";
 import { withCurrentTime } from "../lib/context/clock";
 import { useAiStore } from "./aiStore";
 
@@ -146,6 +147,8 @@ export const useOutputRecoveryStore = create<RecoveryState>((set, get) => ({
     };
     try {
       const apiKey = await loadApiKey(provider.id) ?? "";
+      const instructions = await loadWorkspaceInstructions(project);
+      const systemPrompt = withCurrentTime(withWorkspaceInstructions(profileSystemPrompt(), instructions));
       const sections = row.sections;
       do {
         if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -155,7 +158,7 @@ export const useOutputRecoveryStore = create<RecoveryState>((set, get) => ({
           ? `Write only section ${index + 1}: ${sections[index]}. Follow this complete outline:\n${sections.join("\n")}\nContinue any unfinished text of this section. Do not start the next section.`
           : "Continue the interrupted prose exactly where it stops. Do not repeat or rewrite existing text. Complete the original writing request.";
         const messages: StreamMessage[] = [
-          { role: "system", content: withCurrentTime(profileSystemPrompt()) },
+          { role: "system", content: systemPrompt },
           { role: "user", content: `Original request and reference context:\n${row.request}\n\nSaved text (preserve it):\n${row.text}\n\n${instruction}\nThis request generates prose only. No tools are available; do not claim to execute actions.` },
         ];
         row = { ...row, status: "streaming" };

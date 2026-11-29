@@ -8,7 +8,7 @@ import { IS_TAURI } from "../../lib/platform";
 import { ModalShell } from "../common/ModalShell";
 import styles from "./SlashCommands.module.css";
 
-export function useSlashCommands(scope: string, draft: string, setDraft: (text: string) => void, imageAvailable: boolean) {
+export function useSlashCommands(scope: string, draft: string, setDraft: (text: string) => void, imageAvailable: boolean, initAvailable = false) {
   const { t } = useTranslation();
   const listId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -64,6 +64,7 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
   }, [enabled, open, browser, serverSignature, settingsSelected]);
   const entries = [
     { command: "help", description: t("slash.help"), unavailable: false },
+    { command: "init", description: t(initAvailable ? "slash.init" : "slash.initUnavailable"), unavailable: !initAvailable },
     { command: "mcp", description: t("slash.mcp"), unavailable: false },
     { command: "settings", description: t(IS_TAURI ? "slash.manageSettings" : "mcp.desktopOnly"), unavailable: !IS_TAURI },
     { command: "imageGen", description: t(imageAvailable ? "slash.image" : "slash.imageUnavailable"), unavailable: !imageAvailable },
@@ -117,6 +118,11 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
     if (!p) return draft;
     if (p.command === "help" || p.command === "mcp") { browse(p.command); return null; }
     if (!p.command) { setDismissed(null); return null; }
+    if (p.command === "init") {
+      if (initAvailable) return draft;
+      setError(true);
+      return null;
+    }
     if (p.command === "settings") {
       if (IS_TAURI && p.request) return draft;
       setError(true);
@@ -166,7 +172,7 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
         {content}
       </div>
     </ModalShell>}
-    {error && <p className={styles.error} role="alert">{t("slash.invalid")}</p>}
+    {error && <p className={styles.error} role="alert">{t(parsed?.command === "init" ? "slash.initUnavailable" : "slash.invalid")}</p>}
   </>;
   const inputProps = { role: "combobox" as const, "aria-autocomplete": "list" as const, "aria-expanded": open, "aria-controls": open ? listId : undefined, "aria-activedescendant": open && matches.length ? `${listId}-${index}` : undefined };
   return { panel, keyDown, prepare, inputProps };
