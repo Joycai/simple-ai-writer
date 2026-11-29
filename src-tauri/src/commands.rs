@@ -285,6 +285,18 @@ pub async fn fs_read_head(
 const WORKSPACE_INSTRUCTIONS: &str = "AGENTS.md";
 const WORKSPACE_INSTRUCTIONS_LIMIT: u64 = 32 * 1024;
 
+// Match the app's POSIX path identity even on a case-insensitive volume.
+#[cfg(not(windows))]
+fn require_exact_workspace_instructions_name(path: &Path) -> Result<(), String> {
+    let root = path.parent().ok_or("Missing workspace directory")?;
+    for entry in fs::read_dir(root).map_err(|e| e.to_string())? {
+        if entry.map_err(|e| e.to_string())?.file_name() == WORKSPACE_INSTRUCTIONS {
+            return Ok(());
+        }
+    }
+    Err("The workspace rules file must be named AGENTS.md exactly.".into())
+}
+
 /// Open only the project rule file itself, including on Windows junctions/reparse points.
 fn open_workspace_instructions(path: &Path) -> Result<Option<fs::File>, String> {
     let metadata = match fs::symlink_metadata(path) {
@@ -292,6 +304,8 @@ fn open_workspace_instructions(path: &Path) -> Result<Option<fs::File>, String> 
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err.to_string()),
     };
+    #[cfg(not(windows))]
+    require_exact_workspace_instructions_name(path)?;
     if !metadata.is_file() {
         return Err("AGENTS.md must be a regular file in the project root.".into());
     }
@@ -863,6 +877,19 @@ mod tests {
                 .content,
             text
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn workspace_instructions_require_exact_posix_spelling_even_on_case_insensitive_volumes() {
+        let root = tempfile::tempdir().unwrap();
+        let lower = root.path().join("agents.md");
+        let exact = root.path().join(WORKSPACE_INSTRUCTIONS);
+        std::fs::write(&lower, "rules").unwrap();
+        assert!(super::require_exact_workspace_instructions_name(&exact).is_err());
+        std::fs::remove_file(&lower).unwrap();
+        std::fs::write(&exact, "rules").unwrap();
+        assert!(super::require_exact_workspace_instructions_name(&exact).is_ok());
     }
 
     #[cfg(unix)]
