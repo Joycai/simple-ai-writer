@@ -29,8 +29,9 @@ import {
 import type { StreamMessage } from "../ai/types";
 import { toPosixPath } from "../paths";
 import {
-  isValidAgentId, NO_PERSONA, type AuthorPersona, type RoleplayAgent,
+  isValidAgentId, NO_PERSONA, type AuthorPersona, type FacetStateChange, type RoleplayAgent,
 } from "./model";
+import { renderTranscript } from "./transcript";
 
 function roleplayDir(projectPath: string): string {
   return `${projectPath}/.ai-writer/roleplay`;
@@ -390,7 +391,11 @@ export async function peekNextArchiveNo(projectPath: string, agentId: string): P
  * @returns 这一场被存成了第几号，没有任何东西可封存时返回 null。
  */
 export async function archiveSession(
-  projectPath: string, agentId: string, opts: { clearMemory: boolean; discard?: boolean },
+  projectPath: string, agentId: string, opts: {
+    clearMemory: boolean;
+    discard?: boolean;
+    initialFacetStates?: readonly FacetStateChange[];
+  },
 ): Promise<number | null> {
   const transcript = transcriptPath(projectPath, agentId);
   const hasTranscript = await fileExists(transcript);
@@ -406,12 +411,36 @@ export async function archiveSession(
   const no = String(await nextArchiveNo(dir)).padStart(2, "0");
   await makeDir(dir);
 
-  const suffix = opts.discard ? ".discarded" : "";
-  if (hasTranscript) await renamePath(transcript, `${dir}/transcript-${no}${suffix}.md`);
   const summary = summaryPath(projectPath, agentId);
-  if (await fileExists(summary)) await renamePath(summary, `${dir}/summary-${no}.md`);
-  if (hasMemory) await renamePath(memory, `${dir}/memory-${no}.md`);
-  await dropIfPresent(sessionPath(projectPath, agentId));
+  const suffix = opts.discard ? ".discarded" : "";
+  const moves: [string, string][] = [];
+  if (await fileExists(summary)) moves.push([summary, `${dir}/summary-${no}.md`]);
+  if (hasMemory) moves.push([memory, `${dir}/memory-${no}.md`]);
+  if (hasTranscript) moves.push([transcript, `${dir}/transcript-${no}${suffix}.md`]);
+
+  const next = hasTranscript && !opts.discard && opts.initialFacetStates?.length
+    ? `${dir}/.next-transcript-${no}.md` : null;
+  const moved: [string, string][] = [];
+  try {
+    if (next) await writeFile(next, renderTranscript(agentId, [], opts.initialFacetStates));
+    const cache = sessionPath(projectPath, agentId);
+    if (await fileExists(cache)) await removeFile(cache);
+    // Commit the new transcript after all of the previous scene's files moved.
+    for (const move of moves) {
+      await renamePath(...move);
+      moved.push(move);
+    }
+    if (next) await renamePath(next, transcript);
+  } catch (error) {
+    for (const [source, destination] of moved.reverse()) {
+      await renamePath(destination, source).catch((rollbackError: unknown) =>
+        console.warn("[roleplay] archive rollback failed", rollbackError));
+    }
+    throw error;
+  } finally {
+    if (next) await dropIfPresent(next);
+  }
+
   return Number(no);
 }
 

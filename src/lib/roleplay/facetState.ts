@@ -41,6 +41,7 @@ export function facetStateKey(config: FacetGroups): string | null {
 
 export function restoreFacetStates(
   agent: RoleplayAgent, config: FacetGroups, turns: readonly SceneTurn[],
+  initialFacetStates: readonly FacetStateChange[] = [],
 ): Map<string, FacetStateChange> {
   const states = new Map<string, FacetStateChange>();
   const entity = config.entity?.dirPath;
@@ -49,16 +50,17 @@ export function restoreFacetStates(
     const bound = members.filter((facet) => agent.boundPaths.includes(facetKey(entity, facet.file)));
     if (bound.length === 1) states.set(group, { entity, group, current: bound[0].file, target: null });
   }
+  const apply = (row: FacetStateChange) => {
+    const members = config.groups.get(row.group);
+    if (row.entity !== entity || !members) return;
+    const valid = (file: string | null) => members.some((facet) => facet.file === file) ? file : null;
+    const current = valid(row.current);
+    const target = valid(row.target);
+    states.set(row.group, { entity, group: row.group, current, target });
+  };
+  initialFacetStates.forEach(apply);
   for (const turn of turns) {
-    if (turn.speaker !== "agent") continue;
-    for (const row of turn.facetStates ?? []) {
-      const members = config.groups.get(row.group);
-      if (row.entity !== entity || !members) continue;
-      const valid = (file: string | null) => members.some((facet) => facet.file === file) ? file : null;
-      const current = valid(row.current);
-      const target = valid(row.target);
-      states.set(row.group, { entity, group: row.group, current, target: target === current ? null : target });
-    }
+    if (turn.speaker === "agent") turn.facetStates?.forEach(apply);
   }
   return states;
 }
@@ -135,6 +137,7 @@ export async function beginFacetStateTurn(opts: {
   agent: RoleplayAgent;
   config: FacetGroups;
   turns: readonly SceneTurn[];
+  initialFacetStates?: readonly FacetStateChange[];
   history: StreamMessage[];
   question: StreamMessage | undefined;
   budget: number;
@@ -143,7 +146,7 @@ export async function beginFacetStateTurn(opts: {
 }) {
   const { agent, config, turns, history, question, budget, matchText, signal } = opts;
   if (!config.groups.size) return null;
-  const states = restoreFacetStates(agent, config, turns);
+  const states = restoreFacetStates(agent, config, turns, opts.initialFacetStates);
   const changes = new Map<string, FacetStateChange>();
   const message: StreamMessage = { role: "user", content: await renderFacetStates(config, states, budget, matchText) };
   const beforeRun = history.length;

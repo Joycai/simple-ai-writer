@@ -89,6 +89,21 @@ describe("roleplay facet state", () => {
     expect(restoreFacetStates(agent, config, rewound).get("outfit")).toEqual(before);
   });
 
+  it("restores both inherited positions when rewinding the first turn of a continued scene", () => {
+    const inherited = change("armor.md", "casual.md");
+    const continued = parseTranscript(renderTranscript("hero", [
+      turn(1), turn(2, change("casual.md", null)),
+    ], [inherited]));
+    expect(restoreFacetStates(agent, config, continued.turns, continued.initialFacetStates).get("outfit"))
+      .toEqual(change("casual.md", null));
+    const rewound = parseTranscript(renderTranscript(
+      "hero", truncateTurns(continued.turns, 1), continued.initialFacetStates,
+    ));
+    expect(rewound.turns).toEqual([]);
+    expect(restoreFacetStates(agent, config, rewound.turns, rewound.initialFacetStates).get("outfit"))
+      .toEqual(inherited);
+  });
+
   it("rejects unknown groups, other groups' facets and duplicate positions", () => {
     expect(parseFacetStateUpdate(config, { group: "outfit", current: "wolf.md", target: "" })).toBeNull();
     expect(parseFacetStateUpdate(config, { group: "outfit", current: "armor.md", target: "armor.md" })).toBeNull();

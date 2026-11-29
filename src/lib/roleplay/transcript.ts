@@ -31,9 +31,12 @@ const AUTHOR_TOKEN = "我";
 
 const HEADING_RE = /^##\s*\[(\d+)\]\s*(.+?)\s*$/;
 const FACET_STATES_RE = / <!-- roleplay-facets=(\S+) -->$/;
+const INITIAL_FACETS_RE = /^<!-- roleplay-transcript v1 agent=\S+ initial-facets=(\S+) -->/;
 
-function transcriptHeader(agentId: string): string {
-  return `<!-- roleplay-transcript v1 agent=${agentId} -->\n`;
+function transcriptHeader(agentId: string, initialFacetStates?: readonly FacetStateChange[]): string {
+  const facets = initialFacetStates?.length
+    ? ` initial-facets=${encodeURIComponent(JSON.stringify(initialFacetStates))}` : "";
+  return `<!-- roleplay-transcript v1 agent=${agentId}${facets} -->\n`;
 }
 
 function pad(n: number): string {
@@ -88,6 +91,7 @@ function parseFacetStates(encoded: string | undefined): FacetStateChange[] {
 
 export interface ParsedTranscript {
   turns: SceneTurn[];
+  initialFacetStates?: FacetStateChange[];
   /**
    * 轮号缺失或重复，已按出现顺序重排。调用方（scene 工具）要把这件事如实
    * 告诉模型——它可能正拿着一个旧轮号来引用。
@@ -102,6 +106,8 @@ export interface ParsedTranscript {
  * 「这个 agent 没说过话」并渲染空态，而文件里明明有字。
  */
 export function parseTranscript(md: string): ParsedTranscript {
+  const initialFacetStates = parseFacetStates(md.match(INITIAL_FACETS_RE)?.[1]);
+  const initial = initialFacetStates.length ? { initialFacetStates } : {};
   const body = md.replace(/^<!--[^>]*-->\s*/, "");
   const lines = body.split(/\r?\n/);
 
@@ -153,14 +159,15 @@ export function parseTranscript(md: string): ParsedTranscript {
 
   if (!sawHeading) {
     const text = body.trim();
-    if (!text) return { turns: [], renumbered: false };
+    if (!text) return { turns: [], renumbered: false, ...initial };
     return {
       turns: [{ index: 1, speaker: "agent", speakerName: "", at: 0, text }],
       renumbered: true,
+      ...initial,
     };
   }
 
-  return { turns, renumbered };
+  return { turns, renumbered, ...initial };
 }
 
 /** 读一份 transcript；文件不在就是「还没说过话」，不是错误。 */
@@ -191,8 +198,10 @@ export async function appendTurn(path: string, agentId: string, turn: SceneTurn)
 }
 
 /** 一份 transcript 的完整正文：文件头 + 每一轮。 */
-export function renderTranscript(agentId: string, turns: readonly SceneTurn[]): string {
-  return transcriptHeader(agentId) + turns.map((turn) => renderTranscriptTurn(turn, true)).join("");
+export function renderTranscript(
+  agentId: string, turns: readonly SceneTurn[], initialFacetStates?: readonly FacetStateChange[],
+): string {
+  return transcriptHeader(agentId, initialFacetStates) + turns.map((turn) => renderTranscriptTurn(turn, true)).join("");
 }
 
 /**
