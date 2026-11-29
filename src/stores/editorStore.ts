@@ -71,6 +71,7 @@ interface EditorState {
 
   loadFile: (path: string) => Promise<void>;
   setContent: (content: string) => void;
+  adoptSavedContent: (path: string, expected: string, content: string) => void;
   saveNow: () => Promise<void>;
   setViewMode: (mode: ViewMode) => void;
   setCanSplit: (canSplit: boolean) => void;
@@ -190,6 +191,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       : null;
 
     set({ content, headings, isDirty: true, saveTimer: timer });
+  },
+
+  adoptSavedContent: (path, expected, content) => {
+    const current = get();
+    if (!isSamePath(current.filePath, path) || current.isDirty || current.content !== expected) return;
+    set({ content, headings: extractHeadings(content), wordCount: countWords(content), charCount: content.length });
   },
 
   saveNow: async () => {

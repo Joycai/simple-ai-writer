@@ -560,6 +560,7 @@ export function AgentChat() {
     routePlannedTools(chatAgentPreset(), effectiveSubs, models, {
       handoff: true, packs: true, mcp: true, providers,
     }).tools.includes("generate_image"),
+    IS_TAURI && !!projectPath,
   );
   const handleSend = () => {
     const text = slash.prepare();

@@ -14,9 +14,10 @@ import { docModel, findTask, promptParams } from "../lib/profile/active";
 import { taskLabel } from "../lib/profile";
 import { notify } from "../lib/notify";
 import { AGENT_ASSIST_PRESET, presetForTools, toolBriefingFor } from "../lib/agent/presets";
+import { loadWorkspaceInstructions, withWorkspaceInstructions, workspaceInstructionsForBudget } from "../lib/context/workspaceInstructions";
 import { runAgent } from "../lib/agent/runtime";
 import {
-  ASSUMED_INPUT_CEILING_TOKENS, fixedContextChars, measureCharsPerToken, planContextBudget,
+  ASSUMED_INPUT_CEILING_TOKENS, effectiveInputCeiling, fixedContextChars, measureCharsPerToken, planContextBudget,
   reflowMemoryBudget, type ContextAllocation,
 } from "../lib/context/budget";
 import { BOOK_PREV_TAIL_CHARS, buildBookContext } from "../lib/context/bookContext";
@@ -437,6 +438,8 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // that assumed a different ceiling than the wire sent is how a "context
     // budget" stops describing what actually happened.
     const limits = plannedLimits({ model, provider });
+    const messageBudget = Math.max(1, effectiveInputCeiling(limits.contextSize, contextUtilization, toolSchemaTokens) - toolSchemaTokens);
+    const workspaceInstructions = workspaceInstructionsForBudget(await loadWorkspaceInstructions(projectPath), messageBudget);
     const retrievalPrefs = semanticPrefs(projectPath);
     const retrievalLimit = documentFile ? documentWindowLimit(retrievalPrefs) : undefined;
     const plan = planContextBudget({
@@ -446,7 +449,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       loreBudgetTokens,
       toolSchemaTokens,
       fixedChars: fixedContextChars({
-        systemPromptChars: systemPrompt.length,
+        systemPromptChars: withWorkspaceInstructions(systemPrompt, workspaceInstructions).length,
         taskInstructionChars: instruction.length,
         // Continue never sends the selection as its own 【选中内容】 block (see
         // assembleContext's append mode) — it is an anchor, and its characters
@@ -678,6 +681,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           inputCeilingTokens: plan.messageCeilingTokens || ASSUMED_INPUT_CEILING_TOKENS,
           // Non-null on this branch — isAgentic is exactly `preset !== null`.
           preset: effectivePreset,
+          workspaceInstructions,
           messages: agentMessages,
           toolContext: {
             projectPath,
@@ -822,7 +826,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       } else {
         // ── Simple streaming: polish / rewrite / summary / custom / Gemini ─
         const bundle = await assembleContext(
-          systemPrompt,
+          withWorkspaceInstructions(systemPrompt, workspaceInstructions),
           loreIndex,
           documentText,
           selection,

@@ -24,6 +24,12 @@ async function backupDest(projectPath: string, absPath: string): Promise<string>
   return `${backupDir}/agent-${Date.now()}-${rel.replace(/\//g, "-")}`;
 }
 
+export async function backupText(projectPath: string, absPath: string, text: string): Promise<string> {
+  const dest = await backupDest(projectPath, absPath);
+  await writeFile(dest, text);
+  return dest;
+}
+
 /**
  * Snapshot `absPath` before an agent write, handing back both the backup's path
  * and the text that went into it. Null when the source doesn't exist yet
@@ -42,8 +48,7 @@ export async function snapshotFile(
 ): Promise<{ path: string; text: string } | null> {
   if (!(await fileExists(absPath))) return null;
   const text = await readFile(absPath);
-  const dest = await backupDest(projectPath, absPath);
-  await writeFile(dest, text);
+  const dest = await backupText(projectPath, absPath, text);
   return { path: dest, text };
 }
 

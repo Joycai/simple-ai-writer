@@ -79,6 +79,8 @@ import { appendAgentEventTo } from "../lib/agent/events";
 import { undoWrites } from "../lib/agent/undo";
 import { turnWrites } from "../lib/agent/planLedger";
 import { COMMAND_GRANT_MAX, ILLUSTRATE_GRANT_MAX, grants, grantsAppend, grantsCommand, grantsIllustrate, grantsMcp, isAutoApprovable, isChatAutoApproveKey } from "../lib/agent/autoApprove";
+import { isWorkspaceInitRequest } from "../lib/agent/slashCommands";
+import { isWorkspaceInstructionsWrite } from "../lib/agent/workspaceInit";
 import type { PlanDecision } from "../lib/agent/plan";
 import { markTaskAborted, markTaskPaused, markTaskResumed } from "../lib/agent/taskWorkspace";
 import { chatAgentPreset } from "../lib/agent/packs";
@@ -155,6 +157,9 @@ async function settleApproval(
 ): Promise<void> {
   try {
     const deps = await proposalApplyDeps();
+    if (item.projectPath && isWorkspaceInstructionsWrite(item.projectPath, item.proposal) && !isSamePath(item.projectPath, deps.projectPath())) {
+      throw new Error("The workspace changed before applying AGENTS.md.");
+    }
     if (authorization) deps.checkCommandAuthorization = () => {
       if (!authorization.check(deps.projectPath())) throw new CodeDevelopmentRevokedError();
     };
@@ -801,6 +806,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // Consume the failure synchronously so repeated clicks cannot queue retries.
     // Keep history and completed tool results; rewinding could repeat writes.
     patchChat(set, k, { error: null });
+    const turns = get().chats[k]?.turns ?? [];
+    const lastRequest = turns.slice().reverse().find((turn) => turn.role === "user")?.text;
+    if (lastRequest && isWorkspaceInitRequest(lastRequest)) {
+      await get().sendChatTo(k, lastRequest);
+      return;
+    }
     await get().sendChatTo(k, i18n.t("ai.chat.retryInstruction"), undefined, [], {
       displayText: i18n.t("ai.chat.retryTurn"),
     });

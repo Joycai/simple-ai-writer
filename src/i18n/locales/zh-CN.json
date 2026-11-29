@@ -5383,6 +5383,8 @@
     "grok": "Grok Imagine 2.0"
   },
   "slash": {
+    "init": "新建或更新工作区的 AGENTS.md",
+    "initUnavailable": "在桌面应用中打开项目后可使用 /init",
     "manageSettings": "维护 MCP 服务配置",
     "title": "快捷命令",
     "help": "浏览快捷命令",

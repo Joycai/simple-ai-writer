@@ -18,7 +18,7 @@
 
 ## 文件用途
 
-- rust-notices.json：26 个直接 crate 的归档 checksum、许可原文及 vendor HTTP 证据；由 appstore-rust-notices.mjs 离线复核。
+- rust-notices.json：直接 crate 的归档 checksum、许可原文及来源；由 appstore-rust-notices.mjs 离线复核。
 - tauri-js-notices.json：六个 JS 插件的锁定上游原文与包文件指纹。
 - pdfjs-resource-notices.json、katex-font-notices.json：组件内部声明来源与资源绑定。
 - resource-inventory.json：PDF.js / KaTeX 资源哈希，供维护检查，不随离线声明进入应用。
@@ -31,6 +31,8 @@
 应用侧只生成 src/assets/legal/third-party-notices.json：包名、版本、许可、来源以及许可/版权文本。完整 README、PATCH、归档清单、资源哈希和上游差异证据留在此目录。许可头中的实际版权与许可文字仍保留，不能将它们当作普通审计说明删掉。
 
 ## 本次确认与剩余事项
+
+2.0.32 将 `tempfile` 转为运行时依赖，用于原子提交项目规则文件。已核对 `Cargo.lock` 锁定的 3.27.0 归档 checksum，并从归档保留 MIT 和 Apache-2.0 原文。应用声明选择 MIT，直接 Rust 条目现为 27 项。
 
 13 个此前缺失的直接 Rust 依赖已取得归档内完整原文：calamine、chardetng、encoding_rs、gethostname、keyring-core、libc、quick-xml、rust_xlsxwriter、serde、serde_json、sha2、sqlx、zip。encoding_rs 额外保留 LICENSE-WHATWG，标记 MIT AND BSD-3-Clause；gethostname 保持 Apache-2.0。serde / serde_json 的归档 LICENSE-MIT 自身没有版权主体行，保留上游全文，不补写猜测版权主体。
 

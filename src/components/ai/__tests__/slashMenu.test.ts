@@ -27,11 +27,11 @@ describe("slash command menu", () => {
 });
 
 /** Capture the hook's event boundary without installing a browser-only DOM shim. */
-function composer(draft: string) {
+function composer(draft: string, initAvailable = false) {
   let result!: ReturnType<typeof useSlashCommands>;
   const setDraft = vi.fn();
   function Harness() {
-    result = useSlashCommands("chat", draft, setDraft, true);
+    result = useSlashCommands("chat", draft, setDraft, true, initAvailable);
     return result.panel;
   }
   renderToStaticMarkup(createElement(Harness));
@@ -40,6 +40,14 @@ function composer(draft: string) {
 }
 
 describe("slash composer interactions", () => {
+  it("sends /init with or without guidance when a project is open", () => {
+    for (const draft of ["/init", "/init keep the existing style guidance"]) {
+      const { result, key } = composer(draft, true);
+      expect(result.keyDown(key("Enter") as never, false)).toBe(false);
+      expect(result.prepare()).toBe(draft);
+    }
+    expect(composer("/init").result.prepare()).toBeNull();
+  });
   it.each(["/imageGen"])("lets a complete command reach submission: %s", draft => {
     const { result, setDraft, key } = composer(draft);
     const event = key("Enter");

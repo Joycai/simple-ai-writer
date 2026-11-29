@@ -21,6 +21,7 @@ import { LORE_SPLIT_PRESET } from "../agent/presets";
 import { runAgent } from "../agent/runtime";
 import { createSplitSink, type SplitSink } from "../agent/splitTools";
 import { pickConnOptions, type ConnOptions } from "../ai/conn";
+import { loadWorkspaceInstructions } from "../context/workspaceInstructions";
 import type { StreamMessage } from "../ai/types";
 import { categoryFacetSlots } from "../profile/active";
 import type { CategoryId, FacetMeta } from "./model";
@@ -67,6 +68,7 @@ function toDraft(f: SplitSink["facets"][number], category: CategoryId): SplitFac
 }
 
 export async function splitLore(opts: ConnOptions & {
+  projectPath?: string;
   entityName: string;
   /**
    * The entity's category — what its facet slots are resolved from. Optional so
@@ -151,7 +153,9 @@ export async function splitLore(opts: ConnOptions & {
   ];
 
   let fullText = "";
+  const workspaceInstructions = await loadWorkspaceInstructions(opts.projectPath ?? "");
   const run = () => runAgent({
+    workspaceInstructions,
     ...pickConnOptions(opts),
     preset: LORE_SPLIT_PRESET,
     messages: history,

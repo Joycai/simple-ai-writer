@@ -17,7 +17,8 @@
 
 import i18n from "../../i18n";
 import { terminalAvailable } from "../distribution";
-import { backupFile } from "./backup";
+import { backupFile, backupText } from "./backup";
+import { isWorkspaceInstructionsWrite } from "./workspaceInit";
 import { applyFindReplace, applyInsertions } from "./editApply";
 import type { ToolProgress } from "./events";
 import type { TurnExport } from "./chatSession";
@@ -27,6 +28,7 @@ import type {
 import type { AiSettingsSnapshot } from "./subagentModel";
 import { formatLintFindings } from "../pptx/lint";
 import { parentDir } from "../context/outline";
+import { readWorkspaceInstructionsFile, writeWorkspaceInstructionsFile } from "../context/workspaceInstructions";
 import { readFile, writeFile } from "../fs/fileio";
 import { isSamePath } from "../paths";
 import type { LoreEntityAddress, LoreIndex } from "../lore";
@@ -39,7 +41,7 @@ export interface ProposalApplyDeps {
   /** The file the author has open (projectStore.activeFilePath). */
   activeFilePath: () => string | null;
   /** The open editor's buffer — writes to the open file go through it. */
-  editor: () => { content: string; setContent: (content: string) => void; saveNow: () => Promise<void> };
+  editor: () => { content: string; isDirty?: boolean; setContent: (content: string) => void; saveNow: () => Promise<void>; adoptSavedContent?: (path: string, expected: string, content: string) => void };
   /** projectStore's entry operations (they keep the open document pointed at a moved file). */
   entries: () => {
     createEntry: (parentDir: string, name: string, type: "file" | "folder", content?: string) => Promise<string>;
@@ -204,11 +206,64 @@ interface ApplyOutcome {
   exportSummary?: TurnExport;
 }
 
+// Two chats can approve proposals for the same workspace file at once.
+let workspaceWriteChain = Promise.resolve();
+
+async function applyWorkspaceInstructions(
+  proposal: EditProposal | RewriteProposal | Extract<Proposal, { kind: "create" }>,
+  projectPath: string,
+  deps: ProposalApplyDeps,
+  signal?: AbortSignal,
+): Promise<ApplyOutcome> {
+  const checkRun = () => {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (!isSamePath(projectPath, deps.projectPath())) throw new Error("The workspace changed before applying AGENTS.md.");
+  };
+  checkRun();
+  if (proposal.kind === "create") {
+    await writeWorkspaceInstructionsFile(projectPath, null, proposal.content);
+    await deps.refreshFileTree();
+    return { report: null };
+  }
+
+  const original = (await readWorkspaceInstructionsFile(projectPath, true))?.content;
+  if (original === undefined || (proposal.kind === "rewrite" && original !== proposal.original)) {
+    throw new Error("AGENTS.md changed after the proposal. Read it again before updating it.");
+  }
+  const content = proposal.kind === "rewrite" ? proposal.content
+    : applyFindReplace(original, proposal.find, proposal.replace, proposal.occurrences, proposal.target);
+  const report = await backupText(projectPath, proposal.path, original);
+  checkRun();
+  if (isSamePath(deps.activeFilePath(), proposal.path)) {
+    const editor = deps.editor();
+    if (editor.isDirty || editor.content !== original) throw new Error("AGENTS.md changed in the editor. Save or reload it before applying this change.");
+  }
+  await writeWorkspaceInstructionsFile(projectPath, original, content);
+  deps.editor().adoptSavedContent?.(proposal.path, original, content);
+  return { report };
+}
+
 /**
  * Carry out what an approved proposal asked for. Throwing here is how a failure
  * reaches the model as a rejection — never swallow one and report success.
  */
 export async function applyProposal(
+  proposal: Proposal,
+  deps: ProposalApplyDeps,
+  signal?: AbortSignal,
+  onProgress?: (p: ToolProgress) => void,
+): Promise<ApplyOutcome> {
+  const projectPath = deps.projectPath();
+  if (!projectPath || !isWorkspaceInstructionsWrite(projectPath, proposal)) {
+    return applyApprovedProposal(proposal, deps, signal, onProgress);
+  }
+
+  const write = workspaceWriteChain.then(() => applyWorkspaceInstructions(proposal, projectPath, deps, signal));
+  workspaceWriteChain = write.then(() => {}, () => {});
+  return write;
+}
+
+async function applyApprovedProposal(
   proposal: Proposal,
   deps: ProposalApplyDeps,
   signal?: AbortSignal,

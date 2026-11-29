@@ -5392,6 +5392,8 @@
     "grok": "Grok Imagine 2.0"
   },
   "slash": {
+    "init": "Create or update this workspace’s AGENTS.md",
+    "initUnavailable": "Open a project in the desktop app to use /init",
     "manageSettings": "Maintain MCP server settings",
     "title": "Commands",
     "help": "Browse commands",

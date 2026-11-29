@@ -89,6 +89,42 @@ beforeEach(() => {
 const last = (snapshots: string[]) => snapshots[snapshots.length - 1];
 
 describe("runAgent", () => {
+  it("keeps workspace instructions on every tool round without storing them in history", async () => {
+    queueRound([
+      { toolCalls: [{ index: 0, id: "c1", name: "list_lore_entities", arguments: "{}" }] },
+      { done: true, inputTokens: 10, outputTokens: 5 },
+    ]);
+    queueRound([{ text: "Done" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
+    const opts = makeOptions({ workspaceInstructions: "Use British spelling." });
+    const system = opts.messages[0];
+    await runAgent(opts);
+
+    expect(sent).toHaveLength(2);
+    for (const messages of sent) {
+      expect(messages[0]).toEqual({ role: "system", content: "sys\n\nUse British spelling." });
+    }
+    expect(opts.messages[0]).toBe(system);
+    expect(system.content).toBe("sys");
+
+    opts.messages.push({ role: "user", content: "Next turn" });
+    queueRound([{ text: "Done" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
+    await runAgent({ ...opts, workspaceInstructions: "Use Canadian spelling." });
+    expect(sent[2][0].content).toBe("sys\n\nUse Canadian spelling.");
+  });
+
+  it("replaces an incompatible briefing on the wire without changing the next turn's system", async () => {
+    const opts = makeOptions({ workspaceInstructions: "Workspace rules." });
+    queueRound([{ text: "Done" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
+    await runAgent({ ...opts, systemPromptOverride: "Initialize the workspace." });
+    expect(sent[0][0].content).toBe("Initialize the workspace.\n\nWorkspace rules.");
+    expect(opts.messages[0].content).toBe("sys");
+
+    opts.messages.push({ role: "user", content: "Next request" });
+    queueRound([{ text: "Done" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
+    await runAgent(opts);
+    expect(sent[1][0].content).toBe("sys\n\nWorkspace rules.");
+  });
+
   it("finishes on a text-only round and reports usage", async () => {
     queueRound([{ text: "hello " }, { text: "world" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
     const opts = makeOptions();
