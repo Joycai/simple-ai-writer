@@ -80,6 +80,7 @@ import { undoWrites } from "../lib/agent/undo";
 import { turnWrites } from "../lib/agent/planLedger";
 import { COMMAND_GRANT_MAX, ILLUSTRATE_GRANT_MAX, grants, grantsAppend, grantsCommand, grantsIllustrate, grantsMcp, isAutoApprovable, isChatAutoApproveKey } from "../lib/agent/autoApprove";
 import { isWorkspaceInitRequest } from "../lib/agent/slashCommands";
+import { isWorkspaceInstructionsWrite } from "../lib/agent/workspaceInit";
 import type { PlanDecision } from "../lib/agent/plan";
 import { markTaskAborted, markTaskPaused, markTaskResumed } from "../lib/agent/taskWorkspace";
 import { chatAgentPreset } from "../lib/agent/packs";
@@ -156,6 +157,9 @@ async function settleApproval(
 ): Promise<void> {
   try {
     const deps = await proposalApplyDeps();
+    if (item.projectPath && isWorkspaceInstructionsWrite(item.projectPath, item.proposal) && !isSamePath(item.projectPath, deps.projectPath())) {
+      throw new Error("The workspace changed before applying AGENTS.md.");
+    }
     if (authorization) deps.checkCommandAuthorization = () => {
       if (!authorization.check(deps.projectPath())) throw new CodeDevelopmentRevokedError();
     };

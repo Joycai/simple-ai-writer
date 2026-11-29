@@ -13,7 +13,7 @@
  */
 
 import { distributionAllows } from "../distribution";
-import { includeWorkspaceInstructions, loadWorkspaceInstructions } from "../context/workspaceInstructions";
+import { includeWorkspaceInstructions, loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../context/workspaceInstructions";
 import i18n from "../../i18n";
 import { streamCompletion } from "../ai";
 import { pickConnOptions, type ConnOptions } from "../ai/conn";
@@ -480,8 +480,9 @@ export function trimHistory(
   ceilingTokens?: number,
   project: (history: readonly StreamMessage[]) => StreamMessage[] = (h) => [...h],
   workspaceInstructions = "",
+  systemPromptOverride?: string,
 ): number {
-  const measure = (h: StreamMessage[]) => estimateMessagesTokens(includeWorkspaceInstructions(project(h), workspaceInstructions));
+  const measure = (h: StreamMessage[]) => estimateMessagesTokens(includeWorkspaceInstructions(project(h), workspaceInstructions, systemPromptOverride));
   // Images first, and unconditionally. The token estimate charges a flat rate
   // per picture (see ai/tokenEstimate) because that is what a provider bills —
   // but the *payload* is base64, megabytes of it, and a chat history persists
@@ -650,6 +651,8 @@ export interface AgentRuntimeOptions extends ConnOptions {
   messages: StreamMessage[];
   /** An already-loaded snapshot, when the caller also plans its context budget. */
   workspaceInstructions?: string;
+  /** A turn-specific system prompt that does not replace the saved conversation briefing. */
+  systemPromptOverride?: string;
   toolContext: ToolContext;
 
   // ── Control & reporting ────────────────────────────────────────────────────
@@ -754,10 +757,12 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
   // model refuses as its note, each clip at this model's fps. The run's model
   // is fixed, so the projection is too; weighing the raw history would count a
   // clip at the fps it was attached with (docs/feature/video-input.md §4).
-  const workspaceInstructions = opts.workspaceInstructions ?? await loadWorkspaceInstructions(opts.toolContext.projectPath);
+  const rules = opts.workspaceInstructions ?? await loadWorkspaceInstructions(opts.toolContext.projectPath);
   if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
   const project = mediaProjection(opts);
-  const measure = (h: StreamMessage[]) => estimateMessagesTokens(includeWorkspaceInstructions(project(h), workspaceInstructions));
+  const { systemPromptOverride } = opts;
+  const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling ?? opts.contextSize);
+  const measure = (h: StreamMessage[]) => estimateMessagesTokens(includeWorkspaceInstructions(project(h), workspaceInstructions, systemPromptOverride));
 
   // The run's own lore snapshot. The write tools patch it and resync it in
   // place (see writeTools.syncLore) — but the object callers hand in is the
@@ -1132,7 +1137,7 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
       }
     }
 
-    const dropped = trimHistory(history, messageCeiling, project, workspaceInstructions);
+    const dropped = trimHistory(history, messageCeiling, project, workspaceInstructions, systemPromptOverride);
     if (dropped > 0) {
       opts.onEvent({ kind: "context-trimmed", count: dropped, at: Date.now() });
       // Re-arms the checkpoint notice, but only past CHECKPOINT_MIN_GAP_ROUNDS.
@@ -1191,7 +1196,7 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
         accounting: opts.accounting,
         ...pickConnOptions(opts),
         ...(thinkingFallback?.off ? { reasoningEffort: "off" as const } : {}),
-        messages: includeWorkspaceInstructions(history, workspaceInstructions),
+        messages: includeWorkspaceInstructions(history, workspaceInstructions, systemPromptOverride),
         structured: opts.structured,
         tools: forceHandoff
           ? [handoffToolDefinition()]

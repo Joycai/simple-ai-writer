@@ -14,10 +14,10 @@ import { docModel, findTask, promptParams } from "../lib/profile/active";
 import { taskLabel } from "../lib/profile";
 import { notify } from "../lib/notify";
 import { AGENT_ASSIST_PRESET, presetForTools, toolBriefingFor } from "../lib/agent/presets";
-import { loadWorkspaceInstructions, withWorkspaceInstructions } from "../lib/context/workspaceInstructions";
+import { loadWorkspaceInstructions, withWorkspaceInstructions, workspaceInstructionsForBudget } from "../lib/context/workspaceInstructions";
 import { runAgent } from "../lib/agent/runtime";
 import {
-  ASSUMED_INPUT_CEILING_TOKENS, fixedContextChars, measureCharsPerToken, planContextBudget,
+  ASSUMED_INPUT_CEILING_TOKENS, effectiveInputCeiling, fixedContextChars, measureCharsPerToken, planContextBudget,
   reflowMemoryBudget, type ContextAllocation,
 } from "../lib/context/budget";
 import { BOOK_PREV_TAIL_CHARS, buildBookContext } from "../lib/context/bookContext";
@@ -307,7 +307,6 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       ? { selection, range: selectionRange ? { ...selectionRange } : null }
       : null;
     if (!focus.settled) { set({ error: i18n.t("ai.errors.focusNotReady") }); return; }
-    const workspaceInstructions = await loadWorkspaceInstructions(projectPath);
 
     // Story memory for the focused document (前情提要 layer). Read from disk so
     // manual edits to the memory file are picked up; null when none exists.
@@ -439,6 +438,8 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // that assumed a different ceiling than the wire sent is how a "context
     // budget" stops describing what actually happened.
     const limits = plannedLimits({ model, provider });
+    const messageBudget = Math.max(1, effectiveInputCeiling(limits.contextSize, contextUtilization, toolSchemaTokens) - toolSchemaTokens);
+    const workspaceInstructions = workspaceInstructionsForBudget(await loadWorkspaceInstructions(projectPath), messageBudget);
     const retrievalPrefs = semanticPrefs(projectPath);
     const retrievalLimit = documentFile ? documentWindowLimit(retrievalPrefs) : undefined;
     const plan = planContextBudget({

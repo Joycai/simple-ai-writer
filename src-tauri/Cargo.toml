@@ -96,6 +96,8 @@ base64 = "0.23"
 # transitively anyway.
 encoding_rs = "0.8"
 chardetng = "1"
+# Publish workspace instruction changes atomically from a file in the same folder.
+tempfile = "3"
 
 # instance.rs asks the OS whether a workspace lock's holder PID is still alive
 # (the advisory multi-open guard). std has no process-liveness call; both
@@ -134,9 +136,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "objc2-app-kit"] }
 
 [dev-dependencies]
-# Scratch entry directories for the `lorehash.rs` tests — the hash is defined by
-# what is on disk, so the tests have to put things there.
-tempfile = "3"
 # `tauri::test::mock_app`, so scope.rs can assert what `tauri-plugin-fs`'s own
 # glob scope actually allows — the leading-dot rule there is invisible in our
 # code and cost a release to find (see docs/feature/image-generation-plan.md §8).

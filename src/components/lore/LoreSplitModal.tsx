@@ -167,6 +167,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
       );
 
       const result: SplitResult = await splitLore({
+        projectPath: projectPath ?? undefined,
         entityName: entity.name,
         // Resolves the category's facet slots into a checklist for the prompt and
         // into `split_facet`'s validation (lib/lore/slots).

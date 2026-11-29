@@ -146,6 +146,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
         .map((a) => ({ name: a.file.name, content: a.content }));
 
       const result = await generateLore({
+        projectPath: projectPath ?? undefined,
         description,
         images: supportsImages
           ? attached.filter((a): a is AttachedImage => a.kind === "image").map((a) => ({ dataUrl: a.dataUrl }))

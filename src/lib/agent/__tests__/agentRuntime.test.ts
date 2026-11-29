@@ -112,6 +112,19 @@ describe("runAgent", () => {
     expect(sent[2][0].content).toBe("sys\n\nUse Canadian spelling.");
   });
 
+  it("replaces an incompatible briefing on the wire without changing the next turn's system", async () => {
+    const opts = makeOptions({ workspaceInstructions: "Workspace rules." });
+    queueRound([{ text: "Done" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
+    await runAgent({ ...opts, systemPromptOverride: "Initialize the workspace." });
+    expect(sent[0][0].content).toBe("Initialize the workspace.\n\nWorkspace rules.");
+    expect(opts.messages[0].content).toBe("sys");
+
+    opts.messages.push({ role: "user", content: "Next request" });
+    queueRound([{ text: "Done" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
+    await runAgent(opts);
+    expect(sent[1][0].content).toBe("sys\n\nWorkspace rules.");
+  });
+
   it("finishes on a text-only round and reports usage", async () => {
     queueRound([{ text: "hello " }, { text: "world" }, { done: true, inputTokens: 10, outputTokens: 5 }]);
     const opts = makeOptions();

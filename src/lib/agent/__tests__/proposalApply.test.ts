@@ -10,6 +10,12 @@ const channel = vi.hoisted(() => ({ terminal: true }));
 vi.mock("../../distribution", () => ({ terminalAvailable: () => channel.terminal, distributionAllows: () => true }));
 
 const disk = new Map<string, string>();
+const workspaceIo = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), backup: vi.fn() }));
+vi.mock("../../context/workspaceInstructions", async (load) => ({
+  ...await load<typeof import("../../context/workspaceInstructions")>(),
+  readWorkspaceInstructionsFile: workspaceIo.read,
+  writeWorkspaceInstructionsFile: workspaceIo.write,
+}));
 vi.mock("../../fs/fileio", () => ({
   readFile: vi.fn(async (p: string) => {
     if (!disk.has(p)) throw new Error(`ENOENT ${p}`);
@@ -17,7 +23,10 @@ vi.mock("../../fs/fileio", () => ({
   }),
   writeFile: vi.fn(async (p: string, c: string) => void disk.set(p, c)),
 }));
-vi.mock("../backup", () => ({ backupFile: vi.fn(async (_root: string, p: string) => `/p/.ai-writer/backups/${p.split("/").pop()}`) }));
+vi.mock("../backup", () => ({
+  backupFile: vi.fn(async (_root: string, p: string) => `/p/.ai-writer/backups/${p.split("/").pop()}`),
+  backupText: workspaceIo.backup,
+}));
 
 const materializeConversion = vi.fn(async () => "/p/doc.md");
 vi.mock("../../import/materialize", () => ({ materializeConversion: (...a: unknown[]) => materializeConversion(...(a as [])) }));
@@ -59,7 +68,7 @@ const OPEN = "/p/ch1.md";
 const CLOSED = "/p/ch2.md";
 
 function makeDeps(open: string | null = OPEN) {
-  const buffer = { content: "", setContent: vi.fn(), saveNow: vi.fn(async () => {}) };
+  const buffer = { content: "", isDirty: false, setContent: vi.fn(), saveNow: vi.fn(async () => {}), adoptSavedContent: vi.fn() };
   buffer.setContent.mockImplementation((c: string) => { buffer.content = c; });
   const entries = {
     createEntry: vi.fn(async () => "/p/new.md"),
@@ -85,6 +94,16 @@ const apply = (p: object, deps: ProposalApplyDeps) => applyProposal(p as Proposa
 beforeEach(() => {
   disk.clear();
   vi.clearAllMocks();
+  workspaceIo.read.mockReset().mockImplementation(async (project: string) => {
+    const content = disk.get(`${project}/AGENTS.md`);
+    return content === undefined ? null : { content, truncated: false };
+  });
+  workspaceIo.write.mockReset().mockImplementation(async (project: string, expected: string | null, content: string) => {
+    const path = `${project}/AGENTS.md`;
+    if ((disk.get(path) ?? null) !== expected) throw new Error("AGENTS.md changed");
+    disk.set(path, content);
+  });
+  workspaceIo.backup.mockReset().mockResolvedValue("/p/.ai-writer/backups/AGENTS.md");
 });
 
 describe("applyProposal — manuscript writes", () => {
@@ -133,6 +152,28 @@ describe("applyProposal — manuscript writes", () => {
     const writes = await Promise.allSettled([apply(first, deps), apply(second, deps)]);
     expect(writes.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
     expect(disk.get(path)).toBe(first.content);
+  });
+
+  it("checks the editor again after backup and never reports a failed write as saved", async () => {
+    const path = "/p/AGENTS.md";
+    const { deps, buffer } = makeDeps(path);
+    buffer.content = "old rules";
+    disk.set(path, buffer.content);
+    const proposal = { kind: "rewrite", path, original: buffer.content, content: "new rules" };
+    workspaceIo.backup.mockImplementationOnce(async () => {
+      buffer.content = "changed while backing up";
+      buffer.isDirty = true;
+      return "/backup";
+    });
+    await expect(apply(proposal, deps)).rejects.toThrow("changed in the editor");
+    expect(workspaceIo.write).not.toHaveBeenCalled();
+
+    buffer.content = proposal.original;
+    buffer.isDirty = false;
+    workspaceIo.write.mockRejectedValueOnce(new Error("disk write failed"));
+    await expect(apply(proposal, deps)).rejects.toThrow("disk write failed");
+    expect(buffer.adoptSavedContent).not.toHaveBeenCalled();
+    expect(disk.get(path)).toBe(proposal.original);
   });
 
   it("append adds after whatever the file holds now", async () => {

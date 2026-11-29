@@ -14,6 +14,7 @@ import { runAgent } from "../agent/runtime";
 import { stripMentions } from "../agent/mentionText";
 import type { JsonSchemaSource } from "../ai/jsonMode";
 import { pickConnOptions, type ConnOptions } from "../ai/conn";
+import { loadWorkspaceInstructions } from "../context/workspaceInstructions";
 import { imagePart } from "../ai/imagePart";
 import type { ContentPart } from "../ai/types";
 import { fallbackCategoryId, isKnownCategory, loreCategoryIds } from "../profile/active";
@@ -55,6 +56,7 @@ export function loreEntitySchema(categoryIds: string[]): JsonSchemaSource {
 }
 
 export async function generateLore(opts: ConnOptions & {
+  projectPath?: string;
   description: string;
   images: { dataUrl: string }[];
   textAttachments?: { name: string; content: string }[];
@@ -128,6 +130,7 @@ export async function generateLore(opts: ConnOptions & {
   // remembered (`streamCompletion`, the learned store).
   let fullText = "";
   await runAgent({
+    workspaceInstructions: await loadWorkspaceInstructions(opts.projectPath ?? ""),
     ...pickConnOptions(opts),
     structured: { schema: loreEntitySchema(categoryIds) },
     preset: LORE_GENERATE_PRESET,

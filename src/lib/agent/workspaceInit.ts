@@ -23,7 +23,7 @@ export function workspaceInitDirective(projectPath: string): string {
   ].join("\n");
 }
 
-export function isWorkspaceInstructionsWrite(projectPath: string, proposal: Proposal): boolean {
+export function isWorkspaceInstructionsWrite(projectPath: string, proposal: Proposal): proposal is Extract<Proposal, { kind: "edit" | "rewrite" | "create" }> {
   return (proposal.kind === "edit" || proposal.kind === "rewrite" || (proposal.kind === "create" && !proposal.isDir))
     && isWorkspaceInstructionsPath(projectPath, proposal.path);
 }

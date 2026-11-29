@@ -47,7 +47,7 @@ import {
   assembleContext, assembleTurnInjection, bundleToChatMessages, profileSystemPrompt,
 } from "../../lib/context/rag";
 import { currentTimeLine } from "../../lib/context/clock";
-import { loadWorkspaceInstructions } from "../../lib/context/workspaceInstructions";
+import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../../lib/context/workspaceInstructions";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { docModel, promptParams } from "../../lib/profile/active";
 import type { StreamMessage } from "../../lib/ai/types";
@@ -280,11 +280,9 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   // the cache prefix of every later send, and a clock in it would invalidate
   // the whole conversation on each turn — see lib/context/clock.
   const stamped = withDirective(composed, currentTimeLine());
-  const wireContent = workspaceInit
-    ? withDirective(stamped, workspaceInitDirective(projectPath))
-    : get().chats[key]?.planMode
-      ? withDirective(stamped, i18n.t("ai.instructions.planMode"))
-      : stamped;
+  const wireContent = !workspaceInit && get().chats[key]?.planMode
+    ? withDirective(stamped, i18n.t("ai.instructions.planMode"))
+    : stamped;
 
   // ── Is this turn about the document the author has open? ──
   // The chat used to answer "always" and seed its tail window into every
@@ -382,7 +380,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
 
   try {
     const apiKey = (await loadApiKey(provider.id)) ?? "";
-    const workspaceInstructions = await loadWorkspaceInstructions(projectPath);
+    const rules = await loadWorkspaceInstructions(projectPath, workspaceInit);
 
     // ── History: seed on first turn, append afterwards ──
     const {
@@ -414,6 +412,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           // Include the handoff, pack and MCP schemas this turn may carry.
           { handoff: true, packs: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
         );
+    const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling);
     const historyCeiling = Math.max(1, messageCeiling - estimateTextTokens(workspaceInstructions));
     let history = get().chats[key]?.history ?? null;
     if (!history) {
@@ -768,6 +767,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       preset: effectivePreset,
       messages: history,
       workspaceInstructions,
+      systemPromptOverride: workspaceInit ? workspaceInitDirective(projectPath) : undefined,
       writerSystem,
       toolContext: {
         projectPath,
