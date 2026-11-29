@@ -409,6 +409,24 @@ describe("libraryVolumes", () => {
     expect(libraryVolumes(groupVolumes(t, PROJ), null)).toEqual([]);
   });
 
+  it("treats the root rules file as a resource even when the entire root belongs to the library", () => {
+    const nested: FileNode = {
+      name: "drafts", path: `${PROJ}/drafts`, is_dir: true,
+      children: [{ name: "AGENTS.md", path: `${PROJ}/drafts/AGENTS.md`, is_dir: false }],
+    };
+    const spine: BookSpine = {
+      version: 1,
+      order: { "": ["AGENTS.md", "story.md"] },
+      members: { folders: ["", "drafts"], docs: [], exclude: [] },
+    };
+    const rootFiles = ["AGENTS.md", "story.md"].map((name) => ({ name, path: `${PROJ}/${name}`, is_dir: false }));
+    const volumes = libraryVolumes(groupVolumes([...rootFiles, nested], PROJ), spine);
+    expect(volumes[0].chapters.map((chapter) => chapter.name)).toEqual(["story.md"]);
+    expect(volumes[0].resources.map((resource) => resource.name)).toEqual(["AGENTS.md"]);
+    expect(findChapterContext(volumes, "AGENTS.md")).toBeNull();
+    expect(volumes[1].chapters.map((chapter) => chapter.relPath)).toEqual(["drafts/AGENTS.md"]);
+  });
+
   it("filters to members, then applies the order", () => {
     const spine: BookSpine = {
       version: 1,

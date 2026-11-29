@@ -22,6 +22,8 @@ describe("workspace initialization", () => {
     expect(allowed({ ...create, path: "D:/Other/AGENTS.md" })).toBe(false);
     expect(allowed({ ...create, path: "D:/Writing/notes.md" })).toBe(false);
     expect(allowed({ ...create, kind: "rewrite", original: "old rules" })).toBe(true);
+    expect(allowed({ ...create, path: "d:/writing/agents.md", kind: "rewrite", original: "old rules" })).toBe(true);
+    expect(isWorkspaceInstructionsWrite("/writing", { ...create, path: "/writing/agents.md" })).toBe(false);
     expect(allowed({ id: "delete", kind: "delete", path: create.path, chars: 20 })).toBe(false);
   });
 });

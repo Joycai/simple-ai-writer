@@ -1,7 +1,7 @@
 import type { StreamMessage } from "../ai/types";
 import { estimateTextTokens } from "../ai/tokenEstimate";
 import { invoke } from "@tauri-apps/api/core";
-import { baseName, isSamePath, joinPath } from "../paths";
+import { isSamePath, joinPath } from "../paths";
 import { IS_TAURI } from "../platform";
 
 export const WORKSPACE_INSTRUCTIONS_FILE = "AGENTS.md";
@@ -15,8 +15,7 @@ export function writeWorkspaceInstructionsFile(projectRoot: string, expected: st
 }
 
 export function isWorkspaceInstructionsPath(projectPath: string, path: string): boolean {
-  return !!projectPath && baseName(path) === WORKSPACE_INSTRUCTIONS_FILE
-    && isSamePath(path, joinPath(projectPath, WORKSPACE_INSTRUCTIONS_FILE));
+  return !!projectPath && isSamePath(path, joinPath(projectPath, WORKSPACE_INSTRUCTIONS_FILE));
 }
 
 /** Snapshot the project's portable instructions at the start of a run. */

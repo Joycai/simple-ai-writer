@@ -24,6 +24,7 @@ import { readFile, writeFile, makeDir, fileExists } from "../fs/fileio";
 import { isFolderNoteFile } from "../fs/folderNote";
 import { ASSETS_DIR } from "../image/assets";
 import { projectRelativePath } from "./memory";
+import { isWorkspaceInstructionsPath } from "./workspaceInstructions";
 import {
   addDoc, applyMembers, emptyMembers, inferLegacyMembers, isDocMember, parseMembers, parentRel,
   type LibraryMembers,
@@ -151,11 +152,12 @@ export function naturalCompare(a: string, b: string): number {
 export function groupVolumes(fileTree: FileNode[], projectPath: string): Volume[] {
   const rel = (p: string) => projectRelativePath(projectPath, p) ?? toPosixPath(p);
   const toChapter = (c: FileNode): Chapter => ({ name: c.name, path: c.path, relPath: rel(c.path) });
+  const isManuscript = (file: FileNode) => isChapterFile(file.name) && !isWorkspaceInstructionsPath(projectPath, file.path);
   const chaptersOf = (nodes: FileNode[]): Chapter[] =>
-    nodes.filter((c) => !c.is_dir && isChapterFile(c.name)).map(toChapter);
+    nodes.filter((c) => !c.is_dir && isManuscript(c)).map(toChapter);
   const resourcesOf = (nodes: FileNode[]): ResourceFile[] =>
     nodes
-      .filter((c) => !c.is_dir && !isChapterFile(c.name))
+      .filter((c) => !c.is_dir && !isManuscript(c))
       .map((c): ResourceFile => ({ name: c.name, path: c.path, relPath: rel(c.path) }))
       .sort((a, b) => naturalCompare(a.name, b.name));
 
