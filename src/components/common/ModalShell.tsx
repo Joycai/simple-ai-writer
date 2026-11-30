@@ -56,6 +56,10 @@ interface ModalShellProps {
   closeOnBackdrop?: boolean;
   /** Close on the Escape key (also gated by `isDirty`). Default true. */
   closeOnEscape?: boolean;
+  /** Handle Escape after the shell's IME and modal-stack checks. */
+  onEscape?: () => void;
+  /** Label a self-contained dialog and keep focus within the overlay. */
+  focusScopeLabel?: string;
   /**
    * Receives the shell's animated close. `useModalClose` only resolves in
    * components rendered *inside* the shell; the component that renders
@@ -74,6 +78,8 @@ export function ModalShell({
   confirmMessage,
   closeOnBackdrop = true,
   closeOnEscape = true,
+  onEscape,
+  focusScopeLabel,
   closeRef,
 }: ModalShellProps) {
   const { t } = useTranslation();
@@ -91,6 +97,7 @@ export function ModalShell({
   // modals can tell who is on top (see modalStack). Every instance registers —
   // even a non-Escape-closable one still blocks Escape from the modal beneath.
   const idRef = useRef<object>({});
+  const overlayRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const id = idRef.current;
     modalStack.push(id);
@@ -100,8 +107,44 @@ export function ModalShell({
     };
   }, []);
 
+  const scopeFocus = focusScopeLabel !== undefined;
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    if (!scopeFocus || !overlay) return;
+    const previous = document.activeElement;
+    const topmost = () => modalStack[modalStack.length - 1] === idRef.current;
+    const focusStops = () => [...overlay.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex='0']",
+    )].filter(element => element.tabIndex >= 0 && element.getClientRects().length);
+    const focusFirst = () => (focusStops()[0] ?? overlay).focus();
+    focusFirst();
+    const onFocus = (event: FocusEvent) => {
+      if (topmost() && event.target instanceof Node && !overlay.contains(event.target)) focusFirst();
+    };
+    const onTab = (event: KeyboardEvent) => {
+      if (!topmost() || event.key !== "Tab" || event.defaultPrevented) return;
+      const stops = focusStops();
+      const current = document.activeElement;
+      const first = stops[0] ?? overlay;
+      const last = stops[stops.length - 1] ?? overlay;
+      if (!overlay.contains(current) || current === overlay || current === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    window.addEventListener("focusin", onFocus);
+    window.addEventListener("keydown", onTab);
+    return () => {
+      window.removeEventListener("focusin", onFocus);
+      window.removeEventListener("keydown", onTab);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, [scopeFocus]);
+
   // Read the latest props inside stable event handlers without re-subscribing.
   const requestCloseRef = useRef<() => void>(() => {});
+  const escapeRef = useRef(onEscape);
+  escapeRef.current = onEscape;
   requestCloseRef.current = () => {
     if (isDirty) {
       const msg = confirmMessage ?? t("common.unsavedConfirm", {
@@ -153,7 +196,7 @@ export function ModalShell({
       if (imeOwnsKey(e, composition.current, performance.now())) return;
       // Only the topmost modal reacts, so a nested modal doesn't also close its parent.
       if (modalStack[modalStack.length - 1] !== idRef.current) return;
-      requestCloseRef.current();
+      (escapeRef.current ?? requestCloseRef.current)();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -164,7 +207,12 @@ export function ModalShell({
   // it) intact, and the recovery card's only action is this modal's `onClose`.
   return createPortal(
     <div
+      ref={overlayRef}
       className={`${overlayClassName} ${closing ? "modal-closing" : ""}`}
+      role={scopeFocus ? "dialog" : undefined}
+      aria-modal={scopeFocus ? true : undefined}
+      aria-label={focusScopeLabel}
+      tabIndex={scopeFocus ? -1 : undefined}
       onMouseDown={onMouseDown}
       onMouseUp={onMouseUp}
     >

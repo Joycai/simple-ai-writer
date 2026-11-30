@@ -7,7 +7,7 @@ import { fileExists, makeDir, readDir, readFile, renamePath, writeBinaryFile, wr
 import { parseFrontmatter } from "../fs/markdown";
 import { facetIdentity, loadStateGroups, publishFacet, migrateGroupHeader, STATE_GROUPS_FILE, type LegacyGroupMember } from "./stateGroups";
 import { collectCiteTargets } from "./citations";
-import { parseImagesMd } from "./gallery";
+import { AVATAR_EXTS, parseImagesMd } from "./gallery";
 import { loreCategories } from "../profile/active";
 import { addCollection, normalizeCollections, removeCollection, renameCollection, sameCollection } from "./collections";
 import {
@@ -184,7 +184,7 @@ export async function scanEntity(
   }
 
   let avatarPath: string | null = null;
-  for (const ext of ["png", "jpg", "jpeg", "webp"]) {
+  for (const ext of AVATAR_EXTS) {
     const found = spelled(`avatar.${ext}`);
     if (found) {
       avatarPath = `${dirPath}/${found}`;

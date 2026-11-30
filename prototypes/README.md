@@ -21,6 +21,13 @@ all edits. No network requests, disk caches or real credentials are used.
 JSON import supports preview and adding uniquely named services; conflict-update
 selection is deferred to the next prototype iteration.
 
+## Entry avatar generation
+
+Open `/#lore-avatar` or `/lore-avatar.html`. The demo starts with a sample
+batch. Use `/lore-avatar.html?state=empty` for a new draft or
+`/lore-avatar.html?state=error` for a one-shot simulated failure. Closing the
+dialog retains its in-memory draft and any pending batch until confirmation.
+
 ## Initial review surfaces
 
 - `/#overview`: the library index and the visual principles.

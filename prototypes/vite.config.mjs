@@ -13,6 +13,14 @@ export default defineConfig({
     fs: { allow: [fileURLToPath(new URL("..", import.meta.url))] },
   },
   preview: { host: "127.0.0.1", port: 1430, strictPort: true },
+  build: {
+    rollupOptions: {
+      input: {
+        studio: fileURLToPath(new URL("./index.html", import.meta.url)),
+        loreAvatar: fileURLToPath(new URL("./lore-avatar.html", import.meta.url)),
+      },
+    },
+  },
   css: {
     transformer: "lightningcss",
     lightningcss: { cssModules: { animation: false } },

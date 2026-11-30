@@ -95,8 +95,8 @@ export function downscaleNote(d: Downscaled): string {
  * Read an image file for a model, downscaling it first when it exceeds the
  * author's long-edge ceiling or the app's byte cap.
  */
-export async function imageForModel(path: string): Promise<ModelImage> {
-  const { bytes, ext } = await readImageBytes(path);
+export async function imageForModel(path: string, localRoot?: string): Promise<ModelImage> {
+  const { bytes, ext } = await readImageBytes(path, localRoot);
   const asIs = (): ModelImage => ({
     dataUrl: `data:${imageMimeFor(ext)};base64,${bytesToBase64(bytes)}`,
     ext,

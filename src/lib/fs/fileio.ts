@@ -8,8 +8,8 @@ import { toPosixPath } from "../paths";
  * that arrives here is always UTF-8, so a later {@link writeFile} of edited
  * content converts the file to UTF-8 on disk.
  */
-export async function readFile(path: string): Promise<string> {
-  return invoke("fs_read_text_file", { path });
+export async function readFile(path: string, localRoot?: string): Promise<string> {
+  return invoke("fs_read_text_file", { path, ...(localRoot === undefined ? {} : { localRoot }) });
 }
 
 export async function writeFile(path: string, content: string): Promise<void> {
@@ -20,6 +20,14 @@ export async function appendFile(path: string, content: string): Promise<void> {
   return invoke("fs_append_text_file", { path, content });
 }
 
+type ProjectFileLock = { action: "probe" }
+  | { action: "acquire"; token: string; wait: boolean }
+  | { action: "release"; token: string };
+
+export function projectFileLock(path: string, localRoot: string, operation: ProjectFileLock): Promise<boolean> {
+  return invoke("fs_project_file_lock", { path, localRoot, operation });
+}
+
 /**
  * Read raw bytes — for pictures the app copies rather than reads as text.
  *
@@ -27,7 +35,10 @@ export async function appendFile(path: string, content: string): Promise<void> {
  * returns a `Uint8Array` directly, where our IPC would have to base64 the
  * bytes through JSON the way `writeBinaryFile` does on the way out.
  */
-export async function readBinaryFile(path: string): Promise<Uint8Array> {
+export async function readBinaryFile(path: string, localRoot?: string): Promise<Uint8Array<ArrayBuffer>> {
+  if (localRoot !== undefined) {
+    return new Uint8Array(await invoke<ArrayBuffer>("fs_read_local_binary_file", { path, localRoot }));
+  }
   const { readFile: pluginReadFile } = await import("@tauri-apps/plugin-fs");
   return pluginReadFile(path);
 }
@@ -124,8 +135,8 @@ interface FileStat {
 }
 
 /** `null` when nothing is at `path`. */
-export async function statPath(path: string): Promise<FileStat | null> {
-  return invoke("fs_stat", { path });
+export async function statPath(path: string, localRoot?: string): Promise<FileStat | null> {
+  return invoke("fs_stat", { path, ...(localRoot === undefined ? {} : { localRoot }) });
 }
 
 export async function removeDir(path: string): Promise<void> {

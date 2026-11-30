@@ -216,18 +216,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 4px;
   background: var(--color-bg-overlay);
   color: #fff;
   opacity: 0;
   transition: opacity var(--transition-fast);
 }
-.avatarWrap:hover .avatarOverlay { opacity: 1; }
-/* 覆盖层上的两个动作（换 / 摘）。摘只在真有头像时渲染——见 LoreDetail。 */
+.avatarWrap:hover .avatarOverlay,
+.avatarWrap:focus-within .avatarOverlay { opacity: 1; }
 .avatarAction {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 26px;
+  height: 30px;
   padding: 0;
   border: none;
   background: none;
