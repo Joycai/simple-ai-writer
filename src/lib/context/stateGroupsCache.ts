@@ -17,9 +17,10 @@ async function database(project: string) {
 }
 
 /** Discover previously active groups even when this turn names only "she".
- * Return IDs alone: restoreState verifies the current roster before loading values. */
-export async function knownStateGroups(project: string, timeline: string, accepted: string): Promise<Set<string>> {
+ * Witnesses can outlive roster growth; the caller checks each against the new roster. */
+export async function knownStateGroups(project: string, timeline: string, accepted: string) {
   const keys = new Set<string>();
+  const witnesses: { value: unknown; end: number }[] = [];
   try {
     const db = await database(project);
     const rows = await db.select<(Row & { payload: string })[]>(
@@ -31,13 +32,17 @@ export async function knownStateGroups(project: string, timeline: string, accept
       hashes.set(row.position, hash);
       if (hash === row.version) {
         try {
-          const states = JSON.parse(row.payload)?.value?.states;
+          const value = JSON.parse(row.payload)?.value;
+          const states = value?.states;
+          if (Array.isArray(value?.witnessed)) {
+            for (const item of value.witnessed) witnesses.push({ value: item, end: row.position });
+          }
           if (states && typeof states === "object") for (const key of Object.keys(states)) keys.add(key);
         } catch { /* Ignore damaged rows when discovering candidates. */ }
       }
     }
   } catch { /* Discovery still works by names, explicit references and member keywords. */ }
-  return keys;
+  return { keys, witnesses };
 }
 
 export async function restoreState(project: string, timeline: string, roster: string, accepted: string,

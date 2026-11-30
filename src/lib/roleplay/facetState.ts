@@ -1,4 +1,4 @@
-import { hashText } from "../context/memory";
+import { digest } from "../context/embeddingCache";
 import { facetKey, parsePins } from "../context/loreSelect";
 import { prepareStateGroups, type StateGroupRequest } from "../context/stateGroups";
 import { readFile } from "../fs/fileio";
@@ -44,32 +44,33 @@ function narrative(turns: readonly SceneTurn[], initial: readonly FacetStateChan
 /** An outsider's form mentioned in the visible scene may be a guess. Give
  * the reader its matching name, reserving unseen synonyms, summaries and the
  * actual body until a grounded before/now value confirms the observation. */
-export function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, mentioned: string) {
+export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, mentioned: string) {
   const visible: LoreIndex = {};
   const hidden = new Set<string>();
   const realKeys = new Map<string, string>();
   const lower = mentioned.toLowerCase();
   for (const [category, entries] of Object.entries(index)) {
-    visible[category] = entries.map((entry) => {
+    visible[category] = await Promise.all(entries.map(async (entry) => {
       if (entry.dirPath === agent.primaryDirPath || !entry.stateGroups?.length) return entry;
-      const facets = entry.facets.flatMap((facet, position) => {
-        if (!facet.group) return [facet];
+      const projected = await Promise.all(entry.facets.map(async (facet) => {
+        if (!facet.group) return facet;
         const key = facetKey(entry.dirPath, facet.file);
-        if (agent.boundPaths.includes(key)) return [facet];
+        if (agent.boundPaths.includes(key)) return facet;
         hidden.add(key);
         const mentionedNames = [...new Set([facet.title, ...facet.keys])]
           .filter((word) => word.trim() && lower.includes(word.toLowerCase()));
         const [title, ...keys] = mentionedNames;
-        if (!title) return [];
-        // Authors often put the full, unrevealed title in the filename too.
-        // The slash cannot collide with a real facet basename. The hash keeps
-        // a reordered/replaced member from inheriting its predecessor's state.
-        const file = `candidate/${position}-${hashText(facet.file)}`;
+        if (!title) return null;
+        // The filename itself can be a spoiler. Its entry-scoped SHA-256
+        // identity survives insertions and reordering; no roster offset or
+        // other member's metadata participates in the digest.
+        const id = await digest(JSON.stringify([entry.category, entry.id, facet.file]));
+        const file = `candidate/${id}`;
         realKeys.set(facetKey(entry.dirPath, file), key);
-        return [{ ...facet, file, title, keys, summary: undefined }];
-      });
-      return { ...entry, facets };
-    });
+        return { ...facet, file, title, keys, summary: undefined };
+      }));
+      return { ...entry, facets: projected.filter((facet) => facet !== null) };
+    }));
   }
   return { visible, hidden, realKeys };
 }
@@ -99,7 +100,7 @@ export async function roleplayStateContext(opts: {
     }
   }
   const acceptedText = scenes.reverse().filter(Boolean).join("\n\n");
-  const { visible, hidden, realKeys } = visibleStateIndex(agent, loreIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
+  const { visible, hidden, realKeys } = await visibleStateIndex(agent, loreIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
   const state = await prepareStateGroups({
     projectPath, timeline: `roleplay:${agent.id}:${sceneNo}`, acceptedText, turnText: opts.turnText,
     // Quoted/referenced material can select details but cannot enact a change.

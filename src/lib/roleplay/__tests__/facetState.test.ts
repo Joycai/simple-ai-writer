@@ -36,8 +36,8 @@ it("includes retained earlier replies and keeps later queued questions out of th
   expect(roleplayTurnWindow(turns, 2)).toEqual({ prior: [turns[0], turns[3]], question: turns[1] });
 });
 
-it("filters other people's unseen forms from the reader and from automatic facet retrieval", () => {
-  const { visible, hidden } = visibleStateIndex(character, index, "guest looks like a girl");
+it("filters other people's unseen forms from the reader and from automatic facet retrieval", async () => {
+  const { visible, hidden } = await visibleStateIndex(character, index, "guest looks like a girl");
   expect(visible.people![0].facets).toHaveLength(2);
   expect(visible.people![1].facets.map((f) => f.title)).toEqual(["girl"]);
   expect(visible.people![1].facets[0]).toMatchObject({ summary: undefined, keys: [] });

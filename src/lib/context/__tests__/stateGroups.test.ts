@@ -290,3 +290,75 @@ it("remembers an outsider's witnessed outfits after history folding and reload, 
   const rewound = await read("校服？", []);
   expect(rewound.hiddenFacets?.has("/p/aya#校服.md")).toBe(true);
 });
+
+it("revalidates individual witnesses when a new member grows the roster beyond the readable source window", async () => {
+  const small = { model: { id: "small", contextSize: 2048 }, provider: { id: "p" } } as AiConn;
+  const first = "Aya wore the uniform.";
+  const subset = { ...entity, facets: [entity.facets[2]] };
+  reply(event("current", "校服", "accepted", "wore the uniform"));
+  await run(first, { conn: small, loreIndex: { characters: [subset] } });
+
+  const tail = "She put on a coat. Earlier she wore a uniform.";
+  const after = (prefix: string) => prefix + "Walking and talking. ".repeat(3000) + tail;
+  const continueAfter = async (prefix: string, entry = entity) => {
+    reply(event("current", "风衣", "accepted", "put on a coat"),
+      event("reference", "校服", "accepted", "Earlier she wore a uniform", "recall"));
+    const r = await run(after(prefix), { conn: small, loreIndex: { characters: [entry] } });
+    const input = JSON.parse(String(probe.mock.lastCall![0].userContent));
+    expect(input.sources.accepted).not.toContain(first);
+    expect(r.degraded).toBe(true); // The old uniform event had to come from verified storage.
+    expect(r.facetKeys.has("/p/aya#校服.md")).toBe(true);
+    return r.enactedFacetKeys.has("/p/aya#校服.md");
+  };
+  expect(await continueAfter(first)).toBe(true);
+  expect(await continueAfter("Aya asked about a uniform.")).toBe(false);
+  // The old quote still occurs later, but its original prefix no longer does.
+  expect(await continueAfter("Earlier: " + first)).toBe(false);
+  const changed = { ...entity, stateGroups: [{ ...entity.stateGroups![0], description: "Imagined disguise" }] };
+  expect(await continueAfter(first, changed)).toBe(false);
+  const renamed = { ...entity, facets: entity.facets.map((f) => f.file === "校服.md"
+    ? { ...f, title: "replacement", keys: [] } : f) };
+  expect(await continueAfter(first, renamed)).toBe(false);
+});
+
+it("replays a role's verified early sighting after prepending a facet and reordering its roster outside the window", async () => {
+  const { roleplayStateContext } = await import("../../roleplay/facetState");
+  type Opts = Parameters<typeof roleplayStateContext>[0];
+  const uniform = entity.facets[2];
+  const dress = entity.facets[0];
+  const coat = entity.facets[3];
+  const opts: Opts = {
+    projectPath: "/p", sceneNo: 1,
+    agent: { id: "rp-abc-0009", kind: "character", primaryDirPath: null, boundPaths: [] } as unknown as Opts["agent"],
+    prior: [], turnText: "", matchText: "", refDirs: [], loreIndex: {}, scope: null,
+    conn: { model: { id: "small", contextSize: 2048 }, provider: { id: "p" } } as AiConn,
+    signal: new AbortController().signal, isCurrent: () => true, maxChars: 1500,
+  };
+  const first = "我看到小绫身穿校服。她还提到洋装。";
+  let originalId = "";
+  const reader = vi.mocked((await import("../../agent/structured")).runStructuredTask);
+  reader.mockImplementation(async ({ userContent }) => {
+    const { groups, sources } = JSON.parse(String(userContent));
+    const members = groups[0].members as { name: string; member: string }[];
+    const id = members.find((m) => m.name === "校服")!.member;
+    expect(id).toMatch(/^candidate\/[0-9a-f]{64}$/);
+    expect(userContent).not.toContain(uniform.file);
+    const sighting = sources.accepted.includes(first);
+    if (sighting) originalId = id;
+    else expect(id).toBe(originalId);
+    return JSON.stringify({ events: [{ group, action: sighting ? "current" : "reference", member: id,
+      from: "", source: sighting ? "accepted" : "turn", quote: sighting ? first : "想起校服", purpose: sighting ? "continuity" : "recall" }] });
+  });
+  const read = (facets: typeof entity.facets, accepted: string, turnText: string) => roleplayStateContext({ ...opts,
+    loreIndex: { characters: [{ ...entity, facets }] }, prior: [{ index: 1, speaker: "author", speakerName: "我", at: 0, text: accepted }],
+    turnText, matchText: turnText,
+  });
+  const prior = await read([uniform, dress], first, "");
+  expect(prior.hiddenFacets?.has("/p/aya#校服.md")).toBe(false);
+  const long = first + "过了一阵。".repeat(6000) + "小绫问有没有风衣。";
+  const after = await read([coat, dress, uniform], long, "我想起校服。");
+  expect(after.stateGroups?.degraded).toBe(true);
+  expect(JSON.parse(String(reader.mock.lastCall![0].userContent)).sources.accepted).not.toContain(first);
+  expect(after.stateGroups?.facetKeys.has("/p/aya#校服.md")).toBe(true);
+  expect(after.hiddenFacets?.has("/p/aya#风衣.md")).toBe(true);
+});

@@ -10,7 +10,7 @@ import { digest } from "./embeddingCache";
 import { facetKey } from "./loreSelect";
 import { knownStateGroups, restoreState, saveState } from "./stateGroupsCache";
 import {
-  applyJudgement, emptyJudgement, stateOutput, stateSystem,
+  applyJudgement, emptyJudgement, stateOutput, stateSystem, validWitness,
   type Judgement, type Sources, type StateCandidate,
 } from "./stateGroupsModel";
 
@@ -131,7 +131,7 @@ export async function prepareStateGroups(args: StateGroupRequest): Promise<State
   }
   const known = await knownStateGroups(args.projectPath, args.timeline, texts.accepted);
   checkActive(args);
-  const groups = candidates(args, texts, known);
+  const groups = candidates(args, texts, known.keys);
   if (!groups.length) return render(groups, baseline, maxChars, false);
   try {
     const conn = connOptions(args.conn);
@@ -169,7 +169,7 @@ export async function prepareStateGroups(args: StateGroupRequest): Promise<State
     relevant.sort((a, b) => a.key.localeCompare(b.key));
     const pruned = relevant.length !== groups.length;
     const roster = relevant.map(describe);
-    const [rosterHash, version] = await Promise.all([digest(JSON.stringify([2, roster])), digest(texts.accepted)]);
+    const [rosterHash, version] = await Promise.all([digest(JSON.stringify([3, roster])), digest(texts.accepted)]);
     const requestKey = await digest(JSON.stringify([args.projectPath, args.timeline, rosterHash, version,
       texts.turn, texts.instruction, texts.rewrite, texts.following, args.conn.provider.id, args.conn.model.id, available, pruned]));
     const recent = recentRequests.get(requestKey);
@@ -181,6 +181,15 @@ export async function prepareStateGroups(args: StateGroupRequest): Promise<State
       prior = { length: 0, readFrom: 0, value: emptyJudgement() };
     }
     baseline = prior.value;
+    const witnessed = new Set(baseline.witnessed.map((item) => JSON.stringify([item.group, item.member])));
+    for (const { value: item, end } of known.witnesses) {
+      if (!validWitness(item, relevant, texts.accepted, end)) continue;
+      const key = JSON.stringify([item.group, item.member]);
+      if (!witnessed.has(key)) {
+        baseline.witnessed.push(item);
+        witnessed.add(key);
+      }
+    }
     checkActive(args);
     const delta = { ...texts, accepted: texts.accepted.slice(prior.length) };
     if (!Object.values(delta).some((text) => text.trim())) return render(relevant, baseline, maxChars, pruned || prior.readFrom > 0);

@@ -33,6 +33,11 @@ interface Slots {
   now?: SlotValue;
   will?: SlotValue;
 }
+interface Witness extends SlotValue {
+  group: string;
+  meaning: string;
+  observedName: string;
+}
 interface Reference extends SlotValue {
   group: string;
   purpose: typeof purposes[number];
@@ -42,10 +47,10 @@ export interface Judgement {
   references: Reference[];
   /** One grounded encounter per group member. A scene can recall it long
    * after the value has left before/now. These are permissions, not hits. */
-  witnessed: (SlotValue & { group: string })[];
+  witnessed: Witness[];
 }
 interface Event {
-  group: string;
+  group: StateCandidate;
   action: Action;
   member: string;
   from: string;
@@ -129,25 +134,26 @@ function parseEvent(raw: unknown, groups: StateCandidate[], texts: Sources, offs
   const purpose = purposes.find((item) => item === raw.purpose);
   if (action === "reference" && !purpose) throw new Error("Unknown reference purpose");
   return {
-    group: group.key, action, member: String(member), from: String(from), purpose: purpose ?? "continuity",
+    group, action, member: String(member), from: String(from), purpose: purpose ?? "continuity",
     evidence: { source, quote, at: position + offsets[source] },
   };
 }
 
 function applyEvent(result: Judgement, event: Event): void {
-  const { action, member, evidence } = event;
+  const { action, member, evidence, group } = event;
   const value: SlotValue = { member, evidence };
   if (action === "reference") {
-    result.references.push({ ...value, group: event.group, purpose: event.purpose });
+    result.references.push({ ...value, group: group.key, purpose: event.purpose });
     return;
   }
-  const slots = result.states[event.group] ??= {};
+  const slots = result.states[group.key] ??= {};
   if (action === "plan") slots.will = value;
   if (action === "cancel" && (!member || member === slots.will?.member)) delete slots.will;
   if (action === "current" || action === "fulfill" || action === "end") {
     for (const file of [event.from, action === "end" ? "" : member]) {
-      if (!file || result.witnessed.some((w) => w.group === event.group && w.member === file)) continue;
-      result.witnessed.push({ group: event.group, member: file, evidence });
+      if (!file || result.witnessed.some((w) => w.group === group.key && w.member === file)) continue;
+      const observed = group.members.find((candidate) => candidate.file === file)!;
+      result.witnessed.push({ group: group.key, meaning: group.description, member: file, observedName: observed.title, evidence });
     }
     if (action === "fulfill" && slots.will?.member === member) delete slots.will;
     if (action !== "end" && slots.now?.member === member) {
@@ -182,13 +188,27 @@ export function applyJudgement(raw: unknown, groups: StateCandidate[], prior: Ju
   return { accepted, current };
 }
 
+/** Unlike a current position, a witnessed fact remains usable if this turn
+ * adds another possible member to the roster. Validate the individual group
+ * meaning, membership and exact location before carrying that fact forward. */
+export function validWitness(value: unknown, groups: StateCandidate[], accepted: string, end = accepted.length): value is Witness {
+  if (!record(value) || !record(value.evidence)) return false;
+  const group = groups.find((candidate) => candidate.key === value.group);
+  if (!group || value.meaning !== group.description) return false;
+  const member = group.members.find((candidate) => candidate.file === value.member);
+  if (!member || typeof value.observedName !== "string" || ![member.title, ...member.keys].includes(value.observedName)) return false;
+  const { source, at, quote } = value.evidence;
+  return source === "accepted" && typeof at === "number" && Number.isInteger(at) && at >= 0 &&
+    typeof quote === "string" && quote.length > 0 && quote.length <= 512 && at + quote.length <= end && accepted.startsWith(quote, at);
+}
+
 /** Revalidate even locally stored derived data before using it in a new request. */
 export function validSnapshot(raw: unknown, groups: StateCandidate[], accepted: string, readFrom = 0): raw is Judgement {
   if (!record(raw) || !record(raw.states) || !Array.isArray(raw.references) || !Array.isArray(raw.witnessed)) return false;
-  const validValue = (group: StateCandidate, value: unknown, earliest = readFrom) => {
+  const validValue = (group: StateCandidate, value: unknown) => {
     if (!record(value) || !memberExists(group, value.member) || !record(value.evidence)) return false;
     const { at, quote, source } = value.evidence;
-    return source === "accepted" && typeof at === "number" && Number.isInteger(at) && at >= earliest &&
+    return source === "accepted" && typeof at === "number" && Number.isInteger(at) && at >= readFrom &&
       typeof quote === "string" && quote.length > 0 && quote.length <= 512 && accepted.startsWith(quote, at);
   };
   for (const [key, slots] of Object.entries(raw.states)) {
@@ -196,11 +216,7 @@ export function validSnapshot(raw: unknown, groups: StateCandidate[], accepted: 
     if (!group || !record(slots)) return false;
     if (!Object.entries(slots).every(([slot, value]) => ["before", "now", "will"].includes(slot) && validValue(group, value))) return false;
   }
-  if (!raw.witnessed.every((value: unknown) => {
-    if (!record(value)) return false;
-    const group = groups.find((candidate) => candidate.key === value.group);
-    return !!group && validValue(group, value, 0);
-  })) return false;
+  if (!raw.witnessed.every((value) => validWitness(value, groups, accepted))) return false;
   return raw.references.every((ref: unknown) => {
     if (!record(ref)) return false;
     const group = groups.find((candidate) => candidate.key === ref.group);
