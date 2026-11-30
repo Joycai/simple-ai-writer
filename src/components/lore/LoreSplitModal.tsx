@@ -36,6 +36,7 @@ interface Props {
 }
 
 interface EditableDraft {
+  sourceFile?: string;
   include: boolean;
   meta: FacetMeta;
   content: string;
@@ -169,7 +170,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
       // Empty core would wipe the entry on Apply — fall back to the original.
       setCoreMissing(!result.core.trim() && result.facets.length > 0);
       setCore(result.core.trim() ? result.core : snapshot.body);
-      setDrafts(splitDraftsForReview(snapshot, result.facets).map((f) => ({ include: true, meta: f.meta, content: f.content })));
+      setDrafts(splitDraftsForReview(snapshot, result.facets).map((f) => ({ ...f, include: true })));
       reviewedSource.current = snapshot;
       setNotes(result.notes);
       setPhase("review");

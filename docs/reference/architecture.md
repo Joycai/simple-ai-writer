@@ -504,7 +504,7 @@ The controlled experiment was already in the app: asked to do the same split, th
 So `splitLore` runs a tool loop over `split_core` + `split_facet` (`lib/agent/splitTools.ts`) — the only tools in the registry that write nothing anywhere. They append to a `SplitSink` handed in on `ToolContext`; the modal renders the sink as its review list and the author's Apply is still the only thing that reaches disk. Consequences worth keeping straight:
 
 - **Escaping stops being the model's job.** Same mechanism `update_lore_file` has always had.
-- **The output cap can only cut one facet short.** The runtime drops a truncated call and tells the model so (`argumentsUsable`); resending the facet under the same title *replaces* it, so the retry can't duplicate.
+- **The output cap can only cut one facet short.** The runtime drops a truncated call and tells the model so (`argumentsUsable`). Resubmitting the same title and exact source filename replaces the draft. Separate source files may contribute identically titled facets, and drafts without a source filename still use the title for retries.
 - **A run that ends early still delivers.** `force-text` withholds tools on the last round, so whatever was submitted arrives at the review list. When the core card is among the missing pieces the modal fills in the original body and says so — otherwise Apply would leave the facet text in two places.
 - **No JSON mode.** `response_format` conflicts with tool calling on several providers; the schema is the enforcement now.
 - `parseSplitResponse` survives as the fallback for a model that ignores the tools and prints the old object anyway.

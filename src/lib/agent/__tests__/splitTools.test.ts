@@ -4,7 +4,7 @@
  * These exist to move the split off "one hand-written JSON object in the reply
  * text" and onto tool arguments the endpoint decodes — so the properties worth
  * pinning are the ones that make *piecewise* submission safe: a resend under
- * the same title must replace rather than duplicate (that is the whole recovery
+ * the same source and title must replace rather than duplicate (that is the whole recovery
  * path when the output cap cuts a call in half), and a call that would erase
  * the entry must come back as a readable error instead of an empty core.
  */
@@ -82,6 +82,23 @@ describe("split_facet", () => {
     expect((await splitFacetTool("f1", { title: "x" }, ctxWith(sink))).content).toMatch(/^Error:/);
     expect((await splitFacetTool("f2", { content: "y" }, ctxWith(sink))).content).toMatch(/^Error:/);
     expect(sink.facets).toHaveLength(0);
+  });
+
+  it("updates only the matching draft when source filenames or titles differ", async () => {
+    const sink = createSplitSink();
+    const ctx = ctxWith(sink);
+    await splitFacetTool("1", { ...FACET, sourceFile: "Red.md", content: "scarlet" }, ctx);
+    await splitFacetTool("2", { ...FACET, sourceFile: "red.md", content: "crimson" }, ctx);
+    await splitFacetTool("3", { ...FACET, sourceFile: "Red.md", title: "丝带", content: "ribbon" }, ctx);
+    await splitFacetTool("4", FACET, ctx);
+    const retry = await splitFacetTool("5", { ...FACET, sourceFile: "Red.md", content: "scarlet, revised" }, ctx);
+    expect(retry.content).toContain("replaced");
+    expect(sink.facets.map(({ sourceFile, title, content }) => [sourceFile, title, content])).toEqual([
+      ["Red.md", FACET.title, "scarlet, revised"],
+      ["red.md", FACET.title, "crimson"],
+      ["Red.md", "丝带", "ribbon"],
+      [undefined, FACET.title, FACET.content],
+    ]);
   });
 
   it("tells the model when a facet has no trigger keys", async () => {

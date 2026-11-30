@@ -1189,13 +1189,13 @@ exports[`tool definitions on the wire > every definition, widest catalogue 1`] =
   "type": "function",
   "function": {
    "name": "split_facet",
-   "description": "Submit ONE facet of the entry being split — one outfit, one backstory arc, one set of relationships, one ability. Call it once per facet, never batching several into one call: each call is size-capped on its own, so a long facet can only ever cut short itself, and you can resend just that one. Re-sending a title already submitted REPLACES it, which is how you retry a call that came back truncated.",
+   "description": "Submit one facet per call. To retry a truncated submission, resend its title and exact sourceFile, keeping sourceFile omitted if originally omitted. This replaces that draft. Different sources may use the same title.",
    "parameters": {
     "type": "object",
     "properties": {
      "title": {
       "type": "string",
-      "description": "Facet name, e.g. \\"Battle armor\\". Also its identity when resending."
+      "description": "Facet name, e.g. \\"Battle armor\\". Use distinct titles for multiple drafts from the same source."
      },
      "slot": {
       "type": "string",
@@ -3835,13 +3835,13 @@ exports[`tool definitions on the wire > every definition, with page-reading sear
   "type": "function",
   "function": {
    "name": "split_facet",
-   "description": "Submit ONE facet of the entry being split — one outfit, one backstory arc, one set of relationships, one ability. Call it once per facet, never batching several into one call: each call is size-capped on its own, so a long facet can only ever cut short itself, and you can resend just that one. Re-sending a title already submitted REPLACES it, which is how you retry a call that came back truncated.",
+   "description": "Submit one facet per call. To retry a truncated submission, resend its title and exact sourceFile, keeping sourceFile omitted if originally omitted. This replaces that draft. Different sources may use the same title.",
    "parameters": {
     "type": "object",
     "properties": {
      "title": {
       "type": "string",
-      "description": "Facet name, e.g. \\"Battle armor\\". Also its identity when resending."
+      "description": "Facet name, e.g. \\"Battle armor\\". Use distinct titles for multiple drafts from the same source."
      },
      "slot": {
       "type": "string",

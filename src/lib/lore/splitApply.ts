@@ -36,34 +36,38 @@ function resolveSplitGroup(group: string | null, definitions: readonly LoreState
   return matches[0]?.id ?? group;
 }
 
-function originalGroup(source: SplitSource, draft: SplitResult["facets"][number]) {
-  const existing = source.existingFacets;
+function sourceCandidates(source: SplitSource, draft: SplitResult["facets"][number], unclaimed: SplitSource["existingFacets"]) {
   if (draft.sourceFile !== undefined) {
-    const member = existing.find((facet) => facet.file === draft.sourceFile);
+    const member = source.existingFacets.find((facet) => facet.file === draft.sourceFile);
     if (!member) throw new Error(i18n.t("lore.split.unclearSource", { title: draft.meta.title }));
-    return member.group;
+    return [member];
   }
   // Older model responses omit sourceFile. A title or the original verbatim
   // paragraphs can identify a member; never guess among different groups.
-  const named = existing.filter((facet) => facet.title === draft.meta.title);
-  const byBody = existing.filter((facet) => facet.body.trim() === draft.content.trim());
+  const named = unclaimed.filter((facet) => facet.title === draft.meta.title);
+  const byBody = unclaimed.filter((facet) => facet.body.trim() === draft.content.trim());
   const both = named.filter((facet) => byBody.includes(facet));
-  const matches = both.length ? both : [...named, ...byBody];
-  const groups = new Set(matches.map((facet) => facet.group));
-  if (groups.size > 1) throw new Error(i18n.t("lore.split.unclearSource", { title: draft.meta.title }));
-  return matches[0]?.group;
+  return both.length ? both : [...named, ...byBody];
 }
 
 export function splitDraftsForReview(source: SplitSource, drafts: SplitResult["facets"]) {
   const { groups, deleted } = source.definition.manifest;
+  // An omitted source can only be inferred from members still unclaimed by
+  // explicit drafts. Proposing a new same-title facet is valid in either order.
+  const claimed = new Set(drafts.map((draft) => draft.sourceFile));
+  const unclaimed = source.existingFacets.filter((facet) => !claimed.has(facet.file));
   return drafts.map((draft) => {
+    const candidates = sourceCandidates(source, draft, unclaimed);
     let group = draft.meta.group;
-    if (draft.inheritGroup) {
-      const inherited = originalGroup(source, draft);
-      if (inherited !== undefined) group = inherited;
+    if (draft.inheritGroup && candidates.length) {
+      if (candidates.some((facet) => facet.group !== candidates[0].group)) {
+        throw new Error(i18n.t("lore.split.unclearSource", { title: draft.meta.title }));
+      }
+      group = candidates[0].group;
     }
     group = group && deleted?.includes(group) ? null : resolveSplitGroup(group, groups);
-    return { meta: { ...draft.meta, group }, content: draft.content };
+    const sourceFile = candidates.length === 1 ? candidates[0].file : undefined;
+    return { sourceFile, meta: { ...draft.meta, group }, content: draft.content };
   });
 }
 
@@ -75,7 +79,27 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
   const oldFacets = members.filter((member) => member.facet);
   const originals = new Set(oldFacets.map((facet) => facet.name));
   const occupied = new Set(source.names.filter((name) => !originals.has(name)).map(nameKey));
-  const reuse = new Map([...originals].map((name) => [nameKey(name), name]));
+  // Reserve unchanged source filenames before allocating new slugs. This also
+  // protects their pins when a new draft precedes them in the reviewed list.
+  const sourceTitles = new Map(source.existingFacets.map((facet) => [facet.file, facet.title]));
+  const retained = new Map<string, SplitResult["facets"][number]>();
+  for (const draft of drafts) {
+    const file = draft.sourceFile;
+    if (!file) continue;
+    if (!sourceTitles.has(file)) throw new Error(i18n.t("lore.split.unclearSource", { title: draft.meta.title }));
+    if (sourceTitles.get(file) === draft.meta.title.trim() && !retained.has(file)) {
+      retained.set(file, draft);
+      occupied.add(nameKey(file));
+    }
+  }
+  // A generated slug can reuse an old spelling only if it has one possible
+  // owner. Case/Unicode-equivalent siblings are distinct on some volumes.
+  const reuse = new Map<string, string>();
+  for (const name of originals) {
+    const key = nameKey(name);
+    if (reuse.has(key)) occupied.add(key);
+    else reuse.set(key, name);
+  }
   const changes = new Map<string, LoreFileChange>(members.map(({ name, raw, facet }) => [
     name, { file: name, expected: raw, content: null, remove: !!facet },
   ]));
@@ -95,10 +119,12 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
       manifest.groups.push(definition);
       groupIds.add(meta.group);
     }
-    const slug = await facetFileName(dir, meta.title, (name) => occupied.has(nameKey(name)));
-    const key = nameKey(slug);
-    const file = reuse.get(key) ?? slug;
-    occupied.add(key);
+    let file = draft.sourceFile;
+    if (!file || retained.get(file) !== draft) {
+      const slug = await facetFileName(dir, meta.title, (name) => occupied.has(nameKey(name)));
+      file = reuse.get(nameKey(slug)) ?? slug;
+      occupied.add(nameKey(file));
+    }
     changes.set(file, {
       file,
       expected: changes.get(file)?.expected ?? null,

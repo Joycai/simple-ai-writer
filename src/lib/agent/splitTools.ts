@@ -106,10 +106,9 @@ export async function splitCoreTool(
 /**
  * split_facet — append one facet to the plan.
  *
- * Re-submitting a title that is already in the plan **replaces** it rather than
- * duplicating. That is the recovery path: when the output cap cuts a call in
- * half the runtime drops it and tells the model, and the natural next move —
- * send that facet again, shorter — has to be safe.
+ * A retry retains the draft's title and exact source filename. Two files can
+ * contribute identically titled drafts, and one file can produce several
+ * titles. Drafts without a source file still use their title for retries.
  */
 export async function splitFacetTool(
   toolCallId: string,
@@ -171,7 +170,7 @@ export async function splitFacetTool(
 
   const facet: SplitDraftFacet = { title, slot, keys, group, priority, content };
   if (typeof args.sourceFile === "string") facet.sourceFile = args.sourceFile;
-  const existing = sink.facets.findIndex((f) => f.title === title);
+  const existing = sink.facets.findIndex((f) => f.title === title && f.sourceFile === facet.sourceFile);
   if (existing >= 0) sink.facets[existing] = facet;
   else sink.facets.push(facet);
 
