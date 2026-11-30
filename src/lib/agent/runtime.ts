@@ -12,6 +12,7 @@
  * message to the same history and call runAgent again.
  */
 
+import { withAiActivity } from "../aiActivity";
 import { distributionAllows } from "../distribution";
 import { includeWorkspaceInstructions, loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../context/workspaceInstructions";
 import { projectTurnContextParts } from "../context/turnContextParts";
@@ -720,7 +721,11 @@ export interface AgentRuntimeOptions extends ConnOptions {
   writerSystem?: string;
 }
 
-export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResult> {
+export function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResult> {
+  return withAiActivity(opts.signal, () => runAgentInner(opts), { pausesForApproval: true });
+}
+
+async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult> {
   const { preset } = opts;
   if (!distributionAllows("roleplay") && ["roleplay-character", "roleplay-narrator"].includes(preset.id)) {
     throw new Error(i18n.t("distribution.featureUnavailable"));

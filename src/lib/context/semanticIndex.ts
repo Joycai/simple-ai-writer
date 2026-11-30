@@ -4,6 +4,7 @@ import type { Model, Provider } from "../ai/configDb";
 import { providerFor } from "../ai/routes";
 import { embed, embeddingLimits, retrievalUrl, RetrievalError, type RetrievalConnection, type RetrievalUsageListener } from "../ai/retrieval";
 import { recordUsage } from "../ai/usageRow";
+import { withAiActivity } from "../aiActivity";
 import { loadApiKey } from "../keyStore";
 import { inScope, type LoreEntity, type LoreIndex, type LoreScope } from "../lore";
 import { digest, readEmbeddings, writeEmbeddings, pruneEmbeddings, invalidateEmbeddings, removeEmbeddings } from "./embeddingCache";
@@ -96,16 +97,20 @@ export async function indexedVectors(
     let ready = rows.length - missing.length;
     onProgress?.({ ready, total: rows.length });
     const { batchSize } = embeddingLimits(conn);
-    for (let start = 0; start < missing.length; start += batchSize) {
-      signal.throwIfAborted();
-      const batch = missing.slice(start, start + batchSize);
-      const output = await embedBatch(conn, batch.map((r) => r.text), signal, usage);
-      signal.throwIfAborted();
-      const saved = batch.map((r, i) => ({ entry: r.entry, hash: r.hash, vector: output[i] }));
-      await writeEmbeddings(args.projectPath, namespace, saved);
-      saved.forEach((r) => cache.set(r.entry, r));
-      ready += saved.length;
-      onProgress?.({ ready, total: rows.length });
+    if (missing.length) {
+      await withAiActivity(signal, async () => {
+        for (let start = 0; start < missing.length; start += batchSize) {
+          signal.throwIfAborted();
+          const batch = missing.slice(start, start + batchSize);
+          const output = await embedBatch(conn, batch.map((r) => r.text), signal, usage);
+          signal.throwIfAborted();
+          const saved = batch.map((r, i) => ({ entry: r.entry, hash: r.hash, vector: output[i] }));
+          await writeEmbeddings(args.projectPath, namespace, saved);
+          saved.forEach((r) => cache.set(r.entry, r));
+          ready += saved.length;
+          onProgress?.({ ready, total: rows.length });
+        }
+      });
     }
     signal.throwIfAborted();
     const result = rows.map((r) => cache.get(r.entry)!.vector);

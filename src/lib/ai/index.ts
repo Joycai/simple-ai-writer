@@ -5,6 +5,7 @@
  * in ./openai, ./responses, ./gemini, ./anthropic and ./dashscope. Shared protocol types live in ./types.
  */
 
+import { withAiActivity } from "../aiActivity";
 import { carryScope, projectCarry } from "./carryScope";
 import { createStreamUsage } from "./streamUsage";
 import i18n from "../../i18n";
@@ -139,7 +140,11 @@ interface StreamResult {
  * is capped by it — so every retry sends strictly less, and with forcing on two
  * levels and JSON on three the loop ends within three retries.
  */
-export async function streamCompletion(opts: StreamOptions): Promise<StreamResult> {
+export function streamCompletion(opts: StreamOptions): Promise<StreamResult> {
+  return withAiActivity(opts.signal, () => streamCompletionInner(opts));
+}
+
+async function streamCompletionInner(opts: StreamOptions): Promise<StreamResult> {
   if (opts.retrieval) throw new Error(i18n.t("semantic.notConversational"));
   const scope = await carryScope(opts);
   const merged: StreamOptions = {

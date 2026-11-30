@@ -1,4 +1,5 @@
 import { distributionAllows } from "../distribution";
+import { withAiActivity } from "../aiActivity";
 import i18n from "../../i18n";
 import { costReportHeaders, costReportingPlatform } from "./reportedCost";
 import { imageEvents } from "./imageEvents";
@@ -330,7 +331,11 @@ async function readImageJson(res: Response, label: string, conn: ImageConn, req:
   return raw;
 }
 
-export async function generateImage(conn: ImageConn, req: ImageRequest): Promise<ImageResult> {
+export function generateImage(conn: ImageConn, req: ImageRequest): Promise<ImageResult> {
+  return withAiActivity(req.signal, () => generateImageInner(conn, req));
+}
+
+async function generateImageInner(conn: ImageConn, req: ImageRequest): Promise<ImageResult> {
   if (!distributionAllows("comfyui") && effectiveImageRoute(conn.standard, conn) === "comfyui") {
     throw new Error(i18n.t("distribution.featureUnavailable"));
   }
