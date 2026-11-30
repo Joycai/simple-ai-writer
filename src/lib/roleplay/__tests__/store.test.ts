@@ -70,7 +70,7 @@ describe("saveSession / loadSession", () => {
     files.clear();
     const { session } = fixture();
     await saveSession("/p", AGENT_ID, session);
-    const loaded = await loadSession("/p", AGENT_ID);
+    const loaded = (await loadSession("/p", AGENT_ID))?.session;
     expect(loaded).not.toBeNull();
     // 身份指回**恢复出的** history 里的对象，不是原对象——重启后原对象已不存在。
     expect(loaded!.boundBlock).toBe(loaded!.history[1]);
@@ -86,7 +86,7 @@ describe("saveSession / loadSession", () => {
     delete raw.memoryBlock;
     files.set(sessionPath("/p", AGENT_ID), JSON.stringify(raw));
 
-    const loaded = await loadSession("/p", AGENT_ID);
+    const loaded = (await loadSession("/p", AGENT_ID))?.session;
     expect(loaded).not.toBeNull();
     expect(loaded!.boundBlock).toBe(loaded!.history[1]);
     // null 而不是 undefined / 越界对象——调用方（select）据此走 ensureBlocks 补块。
@@ -102,7 +102,7 @@ describe("saveSession / loadSession", () => {
     raw.boundBlock = -1;
     files.set(sessionPath("/p", AGENT_ID), JSON.stringify(raw));
 
-    const loaded = await loadSession("/p", AGENT_ID);
+    const loaded = (await loadSession("/p", AGENT_ID))?.session;
     expect(loaded).not.toBeNull();
     expect(loaded!.boundBlock).toBeNull();
     expect(loaded!.memoryBlock).toBeNull();

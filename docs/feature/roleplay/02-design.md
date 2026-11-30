@@ -721,6 +721,7 @@ interface LiveSession {
 - **`session.json` 复用 `serializeChatSession` / `deserializeChatSession`**（`lib/agent/chatSession.ts`）—— 它已经解决了最难的部分（meta 按对象身份引用消息，序列化转下标、反序列化重新链接）。roleplay 需要在外层包 `{ v: 1, agentId, chat: <那个 blob>, boundBlock: <idx>, memoryBlock: <idx> }`，两个新下标按同样的方式转换与重链接。
 - **反序列化失败 = 从 transcript + memory.md 重建。** 这是不变量一和四的兑现：`session.json` 读不出来，就用 transcript 的最近 N 轮重新播种，记忆块从 `memory.md` 原样重建。作者损失的只是「模型脑子里的细节」，**不损失一个字的对话，也不损失一条约定**。对话助手做不到这一点（它没有 transcript，也没有记忆），这是这个功能比它更稳的地方。
 - **恢复时刷新记忆块**（§5.5 的第三个时刻）。
+- **恢复重试**：最后一条作者消息是否有回复以 `transcript.md` 为准。并发排队时，角色回复的 `reply-to` 可以指向较早的消息。失败或停止时，`session.json` 保存该请求的组装文本、引用、附件图片路径、自动命中的特征配图标识及组装状态。有缓存时复用已组装的上下文，图片在重试时重新读取。旧会话或缓存缺失时，用作者原文重建上下文，以免把同一句话送给模型两次。重试沿用原轮号，作者主动点击后才发起请求。
 - **写入时机**：每轮跑完写一次 `session.json`（全量重写）、追加 `transcript.md`；`memory.md` 在工具调用的当下就写。三者都是 best-effort：失败只记 `console.warn` 并在 UI 上提示，绝不打断对话。
 - **无条数上限。** 不实现任何自动清理。删除是作者的显式动作。
 

@@ -43,6 +43,7 @@ import { toolAppState } from "./toolAppState";
 import { useAppStore } from "./appStore";
 import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
 import { canSeeImages, costFor } from "../lib/ai/configDb";
+import { imagePart, imagesWithinBudget } from "../lib/ai/imagePart";
 import { recordRunOutcome } from "../lib/ai/modelHealth";
 import type { MessageContent, StreamMessage } from "../lib/ai/types";
 import { measureCharsPerToken } from "../lib/context/budget";
@@ -52,6 +53,7 @@ import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../li
 import { messageCeilingFor } from "../lib/agent/toolCost";
 import { hashText } from "../lib/context/memory";
 import { loadApiKey } from "../lib/keyStore";
+import { imageForModel } from "../lib/image/normalize";
 import { notify } from "../lib/notify";
 import {
   boundFacetImages, buildBoundContent, buildSystemPrompt, contextSignature, ensureBlocks,
@@ -101,11 +103,13 @@ import {
   appendTurn, loadTranscript, renderTranscript, truncateTurns, type ParsedTranscript,
 } from "../lib/roleplay/transcript";
 import { fileExists, readFile, removeFile, writeFile } from "../lib/fs/fileio";
+import { MAX_IMAGE_BYTES } from "../lib/fs/images";
 import { parseFrontmatter } from "../lib/fs/markdown";
 import { contributingEntities } from "../lib/context/loreSelect";
 import { readEntityFile } from "../lib/lore/entity";
 import type { AttachedItem } from "../lib/lore/aiTask";
 import type { LoreEntity, LoreIndex } from "../lib/lore/model";
+import { baseName } from "../lib/paths";
 import { useLoreStore } from "./loreStore";
 import { useAgentStore } from "./agentStore";
 import { useAiStore } from "./aiStore";
@@ -115,6 +119,11 @@ interface Job {
   agentId: string;
   /** 上线的内容：作者原文 + `@` 引用内联进来的材料。 */
   wire: MessageContent;
+  wireText: string;
+  imagePaths: string[];
+  /** 旧缓存没有记录这一问是否已组装，重试时从对话记录重建。 */
+  reseed?: boolean;
+  restored?: boolean;
   /** 检索用的纯文本（图片没有词可匹配）。 */
   match: string;
   /**
@@ -398,6 +407,17 @@ function indexByDir(loreIndex: LoreIndex): Map<string, LoreEntity> {
   return byDir;
 }
 
+function latestUnansweredTurn(turns: readonly SceneTurn[]): SceneTurn | undefined {
+  let end = turns.length;
+  while (end > 0 && turns[end - 1].speaker === "agent") end--;
+  const author = turns[end - 1];
+  if (!author || !author.text.trim()) return undefined;
+  // Queued questions can reach disk before the previous reply. Legacy
+  // replies without a parent use their position in the transcript.
+  return turns.slice(end).some((turn) => turn.replyTo === undefined || turn.replyTo === author.index)
+    ? undefined : author;
+}
+
 export const useRoleplayStore = create<RoleplayState>((set, get) => {
   /** 局部更新一个会话，缺席时先建一个空的。 */
   const patchSession = (id: string, patch: (s: LiveSession) => LiveSession) =>
@@ -454,6 +474,29 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     } catch (e) {
       console.warn("[roleplay] roster save failed:", e);
     }
+  };
+
+  const persistSession = async (projectPath: string, agentId: string) => {
+    const s = get().sessions[agentId];
+    if (!s) return;
+    const job = s.error || s.stopped ? s.lastJob : null;
+    const author = job ? latestUnansweredTurn(s.turns) : undefined;
+    const retry = job && author?.index === job.authorIndex ? {
+      authorIndex: job.authorIndex, authorText: author.text,
+      wireText: job.wireText, match: job.match, refDirs: job.refDirs, imagePaths: job.imagePaths,
+      facetImages: job.facetImages?.map(({ entityDir, entityLabel, facetFile, facetTitle, imageId }) => ({
+        entityDir, entityLabel, facetFile, facetTitle, imageId,
+      })),
+      committed: !!job.committed, error: s.error,
+    } : undefined;
+    if (!retry && (!s.history || !s.meta)) return;
+    await saveSession(projectPath, agentId, !(retry && job?.reseed) && s.history && s.meta ? {
+      history: s.history,
+      snapshot: { turns: [], history: s.history, meta: s.meta, usage: null, taskId: s.taskId },
+      boundBlock: s.meta.boundBlock,
+      memoryBlock: s.meta.memoryBlock,
+      facetStateKey: s.meta.facetStateKey,
+    } : null, retry);
   };
 
   /**
@@ -514,10 +557,15 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     const agent = get().agents[job.agentId];
     if (!projectPath || !agent) return;
 
+    const persistRun = () => persistSession(projectPath, job.agentId)
+      .catch((error: unknown) => console.warn("[roleplay] session cache write failed", error));
     const { models, providers, activeModelId, subAgents } = useAiStore.getState();
     const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId);
     if (!resolved.ok) {
-      patchSession(job.agentId, (s) => ({ ...s, error: resolved.error, lastJob: job }));
+      const lifetime = pendingSends;
+      patchSession(job.agentId, (s) => ({ ...s, error: resolved.error, stopped: false, lastJob: job }));
+      await persistRun();
+      if (lifetime !== pendingSends) return;
       set((st) => ({ running: st.running.filter((x) => x !== job.agentId) }));
       void pump();
       return;
@@ -526,6 +574,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     const controller = new AbortController();
     set((st) => ({ aborts: { ...st.aborts, [job.agentId]: controller } }));
+    const isCurrentRun = () => get().aborts[job.agentId] === controller;
     // 先按「还没组装」记下来：万一是压缩或检索这一步炸了，重试要整套重来。
     patchSession(job.agentId, (s) => ({
       ...s, streaming: "", liveLog: [], error: null, stopped: false, lastJob: job,
@@ -564,7 +613,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const reasoning = pendingReasoning;
       pendingText = null;
       pendingReasoning = null;
-      if (text === null && reasoning === null) return;
+      if (!isCurrentRun() || (text === null && reasoning === null)) return;
       patchSession(job.agentId, (s) => ({
         ...s,
         ...(reasoning ? { liveLog: appendAgentEventTo(s.liveLog, reasoning) } : {}),
@@ -574,10 +623,25 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
+      controller.signal.throwIfAborted();
       const conn = connOptions({ provider, model, apiKey });
       const session = get().sessions[job.agentId] ?? emptySession();
-      let history = session.history;
-      let meta = session.meta;
+      let history = job.reseed ? null : session.history;
+      let meta = job.reseed ? null : session.meta;
+      let wire = job.wire;
+      if (job.restored && job.imagePaths.length) {
+        if (!canSeeImages(model)) throw new Error(i18n.t("roleplay.retryImagesUnsupported"));
+        const images = await Promise.all(job.imagePaths.map((path) => imageForModel(path, projectPath)
+          .catch(() => { throw new Error(i18n.t("roleplay.composer.refUnreadable", { name: baseName(path) })); })));
+        controller.signal.throwIfAborted();
+        // The saved text numbers these images in order. Send the complete list
+        // so a missing payload can never shift the meaning of the image numbers.
+        if (images.some((image) => image.bytes.length > MAX_IMAGE_BYTES)
+            || imagesWithinBudget(images.map((image) => image.dataUrl.length)) !== images.length) {
+          throw new Error(i18n.t("roleplay.retryImagesTooLarge"));
+        }
+        wire = [{ type: "text", text: job.wireText }, ...images.map((image) => imagePart(image.dataUrl))];
+      }
       let facetImages: readonly FacetImageCandidate[] | undefined;
       let contextTrace: TurnContextTrace | undefined;
       // Historical retrieval blocks are plain text. Re-seed from the transcript
@@ -603,6 +667,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         // 重试：这一问、这一轮的注入、这一次的压缩都已经在 history 里了。
         // 再走一遍下面任何一支都会把它们叠第二份。
         repairToolCallPairing(history);
+        const questionMessage = meta.turnStarts[meta.turnStarts.length - 1];
+        if (job.restored && Array.isArray(wire) && questionMessage?.role === "user") {
+          questionMessage.content = wire;
+        }
         facetImages = job.facetImages?.length ? refreshRoleplayFacetImages(job.facetImages, loreIndex) : undefined;
         contextTrace = job.contextTrace;
       } else if (!history || !meta) {
@@ -611,7 +679,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const seeded = await prepareSeededHistory({
           projectPath, agent, persona, loreIndex,
           loreScope: useLoreStore.getState().scope,
-          wire: job.wire,
+          wire,
           matchText: job.match,
           refDirs: job.refDirs,
           ...stateContext,
@@ -667,7 +735,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           projectPath, agent, loreIndex,
           loreScope: useLoreStore.getState().scope,
           history, meta,
-          wire: job.wire,
+          wire,
           matchText: job.match,
           refDirs: job.refDirs,
           ...stateContext,
@@ -738,7 +806,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }
       // 到这里这一问已经在 history 里了。往后任何一步失败，重试都必须走上面
       // 那条「拿现有历史开跑」的分支。
-      const committed: Job = { ...job, committed: true, facetImages, contextTrace };
+      const committed: Job = { ...job, wire, committed: true, reseed: false, restored: false, facetImages, contextTrace };
       patchSession(job.agentId, (s) => ({ ...s, lastJob: committed }));
 
       const workspaceInstructions = imageCandidates.length
@@ -883,6 +951,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         },
       });
       // 下一行就要读 streaming 收全文——缓冲里最后一截必须先落下去。
+      controller.signal.throwIfAborted();
       stream.flush();
 
       const reply = get().sessions[job.agentId]?.streaming.trim() ?? "";
@@ -901,6 +970,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           ...(contextTrace ? { contextTrace: { ...s.contextTrace, [turn.index]: contextTrace } } : {}),
           streaming: "",
           liveLog: [],
+          lastJob: null,
         }));
         set((st) => ({
           agents: {
@@ -930,6 +1000,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     } catch (e) {
       // 失败前已经流出来的内容仍然是作者该看到的。
       stream.flush();
+      if (!isCurrentRun()) return;
       if ((e as Error).name === "AbortError") {
         // 按停之后这一问仍然孤零零地留在 transcript 里。给它一个重试的落点，
         // 否则作者只能把那句话再打一遍。
@@ -951,24 +1022,18 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     } finally {
       useAgentStore.getState().rejectAll("roleplay run ended", controller);
 
-      patchSession(job.agentId, (x) => ({ ...x, contextVersion: x.contextVersion + 1 }));
-
-      const s = get().sessions[job.agentId];
-      if (s?.history && s.meta) {
-        await saveSession(projectPath, job.agentId, {
-          history: s.history,
-          snapshot: { turns: [], history: s.history, meta: s.meta, usage: null, taskId: s.workspace?.taskId ?? null },
-          boundBlock: s.meta.boundBlock,
-          memoryBlock: s.meta.memoryBlock,
-          facetStateKey: s.meta.facetStateKey,
-        }).catch((error: unknown) => console.warn("[roleplay] session cache write failed", error));
+      if (isCurrentRun()) {
+        patchSession(job.agentId, (x) => ({ ...x, contextVersion: x.contextVersion + 1 }));
+        await persistRun();
+        if (isCurrentRun()) {
+          set((st) => {
+            const aborts = { ...st.aborts };
+            delete aborts[job.agentId];
+            return { running: st.running.filter((x) => x !== job.agentId), aborts };
+          });
+          void pump();
+        }
       }
-      set((st) => {
-        const aborts = { ...st.aborts };
-        delete aborts[job.agentId];
-        return { running: st.running.filter((x) => x !== job.agentId), aborts };
-      });
-      void pump();
     }
   };
 
@@ -1407,11 +1472,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       // from its committed bytes before assigning the next transcript index.
       if (appendChains[path]) await appendChains[path];
       const { turns, initialFacetStates } = await loadTranscript(path);
-      const stored = await loadSession(projectPath, id);
+      const saved = await loadSession(projectPath, id);
+      const stored = saved?.session;
       const doc = await loadMemoryDoc(memoryPath(projectPath, id));
       // 和写记忆时取的是同一个函数，所以「这条是不是本场记的」这个比较两边同口径。
       const sceneNo = await peekNextArchiveNo(projectPath, id);
-      if (lifetime !== pendingSends || !get().agents[id]) return;
+      if (lifetime !== pendingSends || !get().agents[id] || get().sessions[id]) return;
       // meta 从 blob 反序列化回来只有 ChatSessionMeta 的字段；两个块的对象身份
       // 由 SerializedSession 单独存下标、在这里重连。**两个都要重连**——漏掉
       // memoryBlock 曾经让四个刷新时刻在重启后全部静默失效（恢复正是其中之一）。
@@ -1429,6 +1495,23 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         // 恢复是四个刷新时刻之一：应用关着的时候作者可能手改过 memory.md。
         refreshMemoryBlock(meta, doc.records);
       }
+      const author = latestUnansweredTurn(turns);
+      const candidate = saved?.retry;
+      const retry = author && candidate?.authorIndex === author.index && candidate.authorText === author.text
+        ? candidate : null;
+      const lastJob: Job | null = author ? {
+        agentId: id,
+        authorIndex: author.index,
+        wire: retry?.wireText ?? author.text,
+        wireText: retry?.wireText ?? author.text,
+        match: retry?.match ?? author.text,
+        refDirs: retry?.refDirs ?? [],
+        imagePaths: retry?.imagePaths ?? [],
+        facetImages: retry?.facetImages,
+        committed: !!retry?.committed && !!meta?.turnStarts.length,
+        reseed: !retry || (!!retry.committed && !meta?.turnStarts.length),
+        restored: true,
+      } : null;
       patchSession(id, (s) => ({
         ...s,
         turns,
@@ -1441,6 +1524,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         taskId: stored?.snapshot.taskId ?? null,
         memory: doc.records,
         memoryStale: false,
+        lastJob,
+        stopped: !!retry && retry.error === null,
+        error: retry ? retry.error : author ? i18n.t("roleplay.unanswered") : null,
       }));
       void get().checkBindings();
     },
@@ -1523,6 +1609,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             agentId,
             authorIndex: authorTurn.index,
             wire: composed.content,
+            wireText: composed.text,
+            imagePaths: composed.imagePaths,
             match: composed.matchText,
             // 只记**真的内联了**的那些：常驻的早已在账本里，重复记一笔只会把
             // carrier 换成这条问句，等它折叠掉，绑定块里还在的正文就被当成没了。
@@ -1606,16 +1694,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         });
         if (out.summaryToSave) await saveSummary(projectPath, agentId, out.summaryToSave);
         // 历史刚换了形状——丢会话的那种崩溃从不提前打招呼（同 runJob 的 finally）。
-        const s = get().sessions[agentId];
-        if (s?.history && s.meta) {
-          await saveSession(projectPath, agentId, {
-            history: s.history,
-            snapshot: { turns: [], history: s.history, meta: s.meta, usage: null, taskId: s.workspace?.taskId ?? null },
-            boundBlock: s.meta.boundBlock,
-            memoryBlock: s.meta.memoryBlock,
-            facetStateKey: s.meta.facetStateKey,
-          });
-        }
+        if (get().aborts[agentId] === controller) await persistSession(projectPath, agentId);
       } catch (e) {
         if ((e as Error).name !== "AbortError") {
           patchSession(agentId, (s) => ({ ...s, error: String(e) }));
@@ -1655,13 +1734,14 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
      */
     retry: (agentId) => {
       if (!distributionAllows("roleplay")) return;
-      const job = get().sessions[agentId]?.lastJob;
+      const session = get().sessions[agentId];
+      const job = session?.error || session?.stopped ? session.lastJob : null;
       if (!job) return;
       const { running, compacting, queue } = get();
       if (
         running.includes(agentId) ||
         compacting.includes(agentId) ||
-        hasQueuedJob(queue, agentId)
+        hasQueuedJob(queue, agentId) || pendingSends.has(agentId)
       ) return;
       patchSession(agentId, (s) => ({ ...s, error: null, stopped: false }));
       set((st) => ({ queue: [...st.queue, job] }));

@@ -4911,6 +4911,9 @@
     "newAgent": "New agent",
     "editAgent": "Edit",
     "stopped": "Stopped — this line has no reply yet",
+    "unanswered": "Your last message has no reply yet.",
+    "retryImagesUnsupported": "Choose a model that supports images to retry this message.",
+    "retryImagesTooLarge": "The attached images are too large to retry this message. Reduce their size and try again.",
     "retry": "Retry",
     "rewind": {
       "here": "Rewind to here",
