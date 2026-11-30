@@ -9,12 +9,11 @@
  *                one shows; never the pictures themselves (see galleryNotice)
  *   L1 core    — index.md body, paragraph-boundary truncated to fit
  *   L2 facets  — sibling md files with `facet` frontmatter, activated by
- *                secondary keys (AND with the entity match), deduplicated
- *                through per-entity mutual-exclusion groups, then budget-
+ *                secondary keys, explicit pins or a narrative state reading, then budget-
  *                filled whole — a facet never gets truncated, it either
  *                fits entirely or is dropped with a reported reason.
  *
- * Every decision (matched keys, group winners, drops) is captured in a
+ * Every decision (matched keys, selected members, drops) is captured in a
  * LoreActivationReport so the UI can show *why* something was or wasn't
  * injected — the author's main feedback loop for tuning facet keys.
  *
@@ -155,20 +154,13 @@ interface LoreLayerReport {
  * beside the real drops because the author's question is the same one — "why is
  * this not in there?" — and "it already is" has to be an answer the UI can give.
  */
-type FacetDropReason = "no-key" | "group-lost" | "budget" | "manual-only" | "resident";
+type FacetDropReason = "no-key" | "budget" | "manual-only" | "resident";
 
 /** One facet that did not make it in, and the detail that makes the reason usable. */
 interface FacetDrop {
   file: string;
   title: string;
   reason: FacetDropReason;
-  /**
-   * `group-lost` only: the facet that took the slot.
-   *
-   * "被同组挤掉" without naming the winner is not an explanation — the author
-   * cannot tell whether the right one won.
-   */
-  winner?: string;
   /**
    * `budget` only: how many chars this facet needed (block + header).
    *
@@ -183,8 +175,6 @@ interface FacetDrop {
    * these words — listing them turns the reason into the edit (设计稿 04c 屏 2f).
    */
   keys?: string[];
-  /** `group-lost` only: the mutual-exclusion group the winner took. */
-  group?: string;
 }
 
 export interface LoreEntityReport {
@@ -208,7 +198,7 @@ export interface LoreEntityReport {
   /**
    * `ref` only: the entry whose prose cited this one.
    *
-   * Same rule as a `group-lost` drop naming its winner — "被引用带入" without
+   * "被引用带入" without
    * saying by whom is not something the author can act on.
    */
   refFrom?: string;
@@ -234,6 +224,7 @@ export interface LoreEntityReport {
 }
 
 export interface LoreActivationReport {
+  stateGroups?: { text: string; degraded: boolean; omitted: boolean };
   semantic?: SemanticReport;
   documentRetrieval?: DocumentRetrievalReport;
   entities: LoreEntityReport[];
@@ -432,8 +423,7 @@ interface Selected {
  *                     entity", which `excludeDirs` cannot tell apart.
  * @param opts.excludeFacets  `dirPath#facetFile` keys ({@link facetKey}) whose
  *                     text is already in the conversation. Such a facet is
- *                     treated as **activated and holding its mutual-exclusion
- *                     group** — it just contributes no text. A pinned facet is
+ *                     reported as resident and contributes no duplicate text. A pinned facet is
  *                     exempt, same rule as `excludeDirs`.
  * @param opts.scope   The author's 取材范围 — a collection name, or null for
  *                     the whole knowledge base (lib/lore/collections). Like
@@ -454,6 +444,7 @@ export async function selectLore(
     excludeFacets?: ReadonlySet<string>;
     /** Managed by the caller as live state, including explicit pins. */
     skipFacets?: ReadonlySet<string>;
+    stateFacets?: ReadonlySet<string>;
     scope?: LoreScope;
     semantic?: SemanticRequest;
   },
@@ -514,7 +505,9 @@ export async function selectLore(
       if (!inScope(entity, opts?.scope ?? null)) continue;  // outside 取材范围
       const terms = [entity.name, ...(entity.aliases ?? [])];
       const hit = terms.filter((t) => t && lower.includes(t.toLowerCase()));
-      if (hit.length > 0) allMatches.push({ dirPath: entity.dirPath, terms: hit });
+      const stateHit = opts?.stateFacets && entity.facets?.some((f) =>
+        f.group && f.mode !== "manual" && opts.stateFacets!.has(facetKey(entity.dirPath, f.file)));
+      if (hit.length > 0 || stateHit) allMatches.push({ dirPath: entity.dirPath, terms: hit });
     }
   }
   const ranked = rankAutoMatches(allMatches);
@@ -697,106 +690,37 @@ export async function selectLore(
     });
   }
 
-  // ── L2: facets. Per entity: activate → resolve groups → collect candidates;
-  // then fill the remaining budget globally (pinned first, then priority).
+  // State-group members may describe different narrative times in the same turn.
+  // The historical ledger only deduplicates the body of the exact same member.
   interface Candidate {
     sel: Selected;
     facet: LoreFacet;
     matchedKeys: string[];
     pinned: boolean;
-    /** Already in the conversation: holds its group, contributes no text. */
-    resident: boolean;
     entityIdx: number;
+    stateSelected: boolean;
   }
   const candidates: Candidate[] = [];
-
   selected.forEach((s, entityIdx) => {
-    // Same rule as the core above, and it matters more here: a citation is a
-    // pointer to an entry, never an activation of its interior. Letting an
-    // `always` facet ride in on a citation would put a character's voice
-    // sample into a scene that merely mentions the weapon they carry.
     if (s.refOnly) return;
-    const active: Candidate[] = [];
     for (const facet of s.entity.facets ?? []) {
-      if (opts?.skipFacets?.has(facetKey(s.entity.dirPath, facet.file))) continue;
+      const key = facetKey(s.entity.dirPath, facet.file);
+      if (opts?.skipFacets?.has(key)) continue;
       const pinned = s.pinnedFacets.has(facet.file);
-      if (pinned) {
-        active.push({ sel: s, facet, matchedKeys: [], pinned: true, resident: false, entityIdx });
+      if (!pinned && residentFacets?.has(key)) {
+        s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "resident" });
         continue;
       }
-      // Resident is checked before mode and keys, deliberately. The facet IS in
-      // the conversation, so its group slot is taken whether or not this turn's
-      // words would have activated it — test the keys first and on a turn the
-      // resident facet doesn't match, the group's runner-up walks in and the
-      // model reads two outfits for one character.
-      if (residentFacets?.has(facetKey(s.entity.dirPath, facet.file))) {
-        active.push({ sel: s, facet, matchedKeys: [], pinned: false, resident: true, entityIdx });
-        continue;
-      }
-      if (facet.mode === "manual") {
+      if (!pinned && facet.mode === "manual") {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "manual-only" });
         continue;
       }
-      if (facet.mode === "always") {
-        active.push({ sel: s, facet, matchedKeys: [], pinned: false, resident: false, entityIdx });
-        continue;
-      }
+      const stateSelected = !!facet.group && !!opts?.stateFacets?.has(key);
       const matchedKeys = facet.keys.filter((k) => k && lower.includes(k.toLowerCase()));
-      if (matchedKeys.length > 0) {
-        active.push({ sel: s, facet, matchedKeys, pinned: false, resident: false, entityIdx });
+      if (pinned || stateSelected || facet.mode === "always" || matchedKeys.length > 0) {
+        candidates.push({ sel: s, facet, matchedKeys, pinned, stateSelected, entityIdx });
       } else {
-        s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "no-key", keys: [...facet.keys] });
-      }
-    }
-
-    // A winner either goes to the budget fill or, if it is already in the
-    // conversation, is reported and contributes nothing. Both count as "this
-    // group is served" — which is the whole point of letting a resident facet
-    // compete at all.
-    const take = (c: Candidate) => {
-      if (c.resident) {
-        c.sel.report.droppedFacets.push({ file: c.facet.file, title: c.facet.title, reason: "resident" });
-      } else {
-        candidates.push(c);
-      }
-    };
-
-    // Mutual exclusion within each named group: pinned facets always survive
-    // (pinning two same-group facets injects both — deliberate override for
-    // e.g. mid-scene outfit changes); then a resident member, which occupies
-    // the slot it already fills; otherwise the highest priority wins, ties
-    // broken by filename for determinism.
-    const byGroup = new Map<string, Candidate[]>();
-    for (const c of active) {
-      if (!c.facet.group) {
-        take(c);
-        continue;
-      }
-      if (!byGroup.has(c.facet.group)) byGroup.set(c.facet.group, []);
-      byGroup.get(c.facet.group)!.push(c);
-    }
-    for (const members of byGroup.values()) {
-      const pinnedMembers = members.filter((m) => m.pinned);
-      const residentMembers = members.filter((m) => m.resident);
-      const winners = pinnedMembers.length > 0
-        ? pinnedMembers
-        : residentMembers.length > 0
-          ? residentMembers
-          : [members.slice().sort((a, b) =>
-              b.facet.priority - a.facet.priority || a.facet.file.localeCompare(b.facet.file))[0]];
-      // Name the winner on every loser: "被同组挤掉" without it is not an
-      // explanation — the author cannot tell whether the right one won. Several
-      // pinned members can win at once; the first is the one to point at.
-      const winnerTitle = winners[0]?.facet.title;
-      for (const m of members) {
-        if (winners.includes(m)) {
-          take(m);
-        } else {
-          m.sel.report.droppedFacets.push({
-            file: m.facet.file, title: m.facet.title, reason: "group-lost", winner: winnerTitle,
-            group: m.facet.group ?? undefined,
-          });
-        }
+        s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "no-key", keys: facet.keys });
       }
     }
   });
@@ -804,6 +728,7 @@ export async function selectLore(
   // Budget fill: pinned before auto, then entity order, then priority.
   candidates.sort((a, b) =>
     Number(b.pinned) - Number(a.pinned) ||
+    Number(b.stateSelected) - Number(a.stateSelected) ||
     a.entityIdx - b.entityIdx ||
     b.facet.priority - a.facet.priority ||
     a.facet.file.localeCompare(b.facet.file));

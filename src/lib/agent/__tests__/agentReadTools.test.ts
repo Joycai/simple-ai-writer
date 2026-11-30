@@ -1515,12 +1515,7 @@ describe("search_text — 进度", () => {
   });
 });
 
-describe("read_lore_entity — 互斥组标注", () => {
-  /**
-   * 注入路径一组只挑一条（lib/context/loreSelect 的 group 互斥）；这条路径做不到，
-   * 因为「读一条条目」就是读它的全部。少了这句话，模型拿到一个角色的两套服装、
-   * 地位相同，然后写出一场混搭——看起来像模型的毛病，其实是少了一句提示。
-   */
+describe("read_lore_entity — 状态组标注", () => {
   const KAEL = "/proj/.ai-writer/lore/characters/kael";
   const index = {
     characters: [{
@@ -1528,6 +1523,7 @@ describe("read_lore_entity — 互斥组标注", () => {
       dirPath: KAEL,
       mdFiles: ["index.md", "outfit-armor.md", "outfit-casual.md", "backstory.md"],
       images: [],
+      stateGroups: [{ id: "outfit", name: "装扮", description: "以实际穿着为准。" }],
       facets: [
         { file: "outfit-armor.md", title: "战甲", group: "outfit" },
         { file: "outfit-casual.md", title: "便装", group: "outfit" },
@@ -1543,12 +1539,12 @@ describe("read_lore_entity — 互斥组标注", () => {
     fs.set(KAEL + "/backstory.md", "Orphaned young.");
   });
 
-  it("给同组的特征标出互斥，不给无组的加噪声", async () => {
+  it("随组内成员返回组名与判断条件", async () => {
     const { content } = await readLoreEntity("c1", "Kael", index, "none");
-    expect(content).toContain("=== outfit-armor.md === [group: outfit —");
-    expect(content).toContain("=== outfit-casual.md === [group: outfit —");
+    expect(content).toContain("=== outfit-armor.md === [state group: outfit · 装扮 · 以实际穿着为准。]");
+    expect(content).toContain("=== outfit-casual.md === [state group: outfit · 装扮 · 以实际穿着为准。]");
     expect(content).toContain("=== backstory.md ===\n     1\tOrphaned young.");
-    expect(content).not.toContain("=== index.md === [group");
+    expect(content).not.toContain("=== index.md === [state group");
   });
 
   it("两套服装照旧都读得到——标注是提示，不是过滤", async () => {

@@ -20,7 +20,7 @@ import { repairToolCallPairing } from "../agent/runtime";
 import type { MessageContent, StreamMessage } from "../ai/types";
 import { hashText } from "../context/memory";
 import { selectLore, type LoreActivationReport } from "../context/loreSelect";
-import { assembleTurnInjection } from "../context/rag";
+import { assembleTurnInjection, type TaskExtras } from "../context/rag";
 import { readEntityFile } from "../lore/entity";
 import type { LoreIndex } from "../lore/model";
 import type { LoreScope } from "../lore/collections";
@@ -84,11 +84,10 @@ export async function inspectAgent(opts: {
   agent: RoleplayAgent;
   persona: AuthorPersona;
   loreIndex: LoreIndex;
-  managedFacetKeys?: ReadonlySet<string>;
 }): Promise<{ signature: string; preflight: PreflightEstimate }> {
   const { projectPath, agent, persona, loreIndex } = opts;
   const [bound, statics, memoryDoc] = await Promise.all([
-    buildBoundContent(loreIndex, agent.boundPaths, opts.managedFacetKeys),
+    buildBoundContent(loreIndex, agent.boundPaths),
     loadStaticContext(projectPath, agent),
     loadMemoryDoc(memoryPath(projectPath, agent.id)),
   ]);
@@ -279,7 +278,8 @@ export async function prepareSeededHistory(opts: {
   matchText: string;
   /** `@` 引用已经把正文内联进 `wire` 的条目（dirPath），不再由检索送第二份。 */
   refDirs?: readonly string[];
-  managedFacetKeys?: ReadonlySet<string>;
+  stateGroups?: TaskExtras["stateGroups"];
+  hiddenFacets?: ReadonlySet<string>;
   loreBudgetChars: number;
   areaBudgetChars: number;
   /** 显示层的当前对话（store 传入），用来算回放轮。 */
@@ -295,7 +295,9 @@ export async function prepareSeededHistory(opts: {
     firstMessage: opts.wire,
     matchText: opts.matchText,
     refDirs: opts.refDirs,
-    managedFacetKeys: opts.managedFacetKeys,
+    stateGroups: opts.stateGroups,
+    hiddenFacets: opts.hiddenFacets,
+    loreScope: opts.loreScope,
     loreBudgetChars: opts.loreBudgetChars,
     memory: memoryDoc.records,
     priorTurns,
@@ -444,7 +446,8 @@ export async function prepareContinuedHistory(opts: {
   matchText: string;
   /** `@` 引用已经把正文内联进 `wire` 的条目（dirPath），不再由检索送第二份。 */
   refDirs?: readonly string[];
-  managedFacetKeys?: ReadonlySet<string>;
+  stateGroups?: TaskExtras["stateGroups"];
+  hiddenFacets?: ReadonlySet<string>;
   loreBudgetChars: number;
   areaBudgetChars: number;
   ceilingTokens: number;
@@ -493,7 +496,8 @@ export async function prepareContinuedHistory(opts: {
     pinPaths: agent.primaryDirPath ? [agent.primaryDirPath] : [],
     coreDone,
     excludeFacets: injectedFacetsFor(meta, loreIndex),
-    skipFacets: opts.managedFacetKeys,
+    skipFacets: opts.hiddenFacets,
+    stateGroups: opts.stateGroups,
     scope: opts.loreScope,
     loreBudgetChars: opts.loreBudgetChars,
     doc: null,

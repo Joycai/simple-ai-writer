@@ -41,8 +41,6 @@ import {
 import { plannedToolTokens } from "../../lib/agent/toolCost";
 import { effectiveInputCeiling, inputCeilingFor } from "../../lib/context/budget";
 import { presetFor, subAgentsFor } from "../../lib/roleplay/presets";
-import { facetGroups, supportsFacetState } from "../../lib/roleplay/facetState";
-import { resolveConn } from "../../lib/ai/conn";
 import { residentCoreDirs } from "../../lib/roleplay/context";
 import { recalledNames, type TurnContextTrace } from "../../lib/roleplay/trace";
 import { TraceBody, TraceToggle } from "./TurnTrace";
@@ -496,12 +494,8 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
    * 没有 handoff 那一项），明天就未必。`toolCost` 的注释写着「一个函数，一个定义」。
    */
   const toolTokens = useMemo(
-    () => {
-      const conn = resolveConn(models, providers, agent.modelId ?? activeModelId);
-      const groups = facetGroups(agent, loreIndex, conn.ok && supportsFacetState(conn));
-      return plannedToolTokens(presetFor(agent.kind, groups.keys.size > 0), effectiveSubs, models, { providers });
-    },
-    [agent, activeModelId, effectiveSubs, loreIndex, models, providers],
+    () => plannedToolTokens(presetFor(agent.kind), effectiveSubs, models, { providers }),
+    [agent.kind, effectiveSubs, models, providers],
   );
   const terms = useTerms();
   const contextVersion = session?.contextVersion ?? 0;

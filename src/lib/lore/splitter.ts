@@ -123,7 +123,7 @@ export async function splitLore(opts: ConnOptions & {
         ...slots.map((s) => {
           const labels = s.labelZh === s.labelEn ? s.labelZh : `${s.labelZh} / ${s.labelEn}`;
           const hint = s.hintZh || s.hintEn ? ` — ${[s.hintZh, s.hintEn].filter(Boolean).join(" / ")}` : "";
-          const group = s.defaults?.group ? ` — mutually exclusive: share group "${s.defaults.group}"` : "";
+          const group = s.defaults?.group ? ` — state group "${s.defaults.group}"` : "";
           return `- ${s.id} (${labels})${s.expected ? " [expected]" : ""}${hint}${group}`;
         }),
       ].join("\n")

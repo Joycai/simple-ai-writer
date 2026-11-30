@@ -1,20 +1,5 @@
-/**
- * Facet rows for one list: a plain facet stays a row, facets sharing a
- * mutual-exclusion group collapse into one dashed box in first-seen order,
- * highest priority first inside it.
- *
- * Lives in lib rather than in LoreDetail because **every** presentation of a
- * facet list runs the same grouping: the manage view's flat list, each of its
- * slot sections (屏 19), and the read mode's full-body sections
- * (docs/feature/lore/lore-browse-mode-ui-brief.md §3c) — "同组只注入一条" has
- * to be drawn as one enclosure everywhere, or the rule stops being readable.
- *
- * A group whose facets carry different slots lands in the section of the first
- * one seen — mutually exclusive facets are one 面 by definition, and splitting
- * the box across sections would make the "only one of these is injected" rule
- * unreadable.
- */
-
+/** Shared grouping for the management and reading views. State groups follow
+ * first appearance; their members are ordered by retrieval priority. */
 import type { LoreFacet } from "./model";
 
 export type FacetBlock =

@@ -66,11 +66,13 @@ export interface LoreFacet {
   slot: string | null;
   /** Secondary activation keywords. Empty + mode "auto" ⇒ never auto-fires. */
   keys: string[];
-  /** Mutual-exclusion group (scoped to the entity); null = ungrouped. */
+  /** Stable state-group id scoped to this entry; null = ungrouped. */
   group: string | null;
-  /** Higher wins within a group and fills budget earlier. Default 0. */
+  /** Higher fills the context budget earlier. Default 0. */
   priority: number;
   mode: "auto" | "always" | "manual";
+  /** First paragraph excerpt used to identify a state member during context preparation. */
+  summary?: string;
   /** Body length in chars (frontmatter excluded), for UI token estimates. */
   charCount: number;
 }
@@ -95,7 +97,16 @@ export interface FacetMeta {
   mode: "auto" | "always" | "manual";
 }
 
+export interface LoreStateGroup {
+  id: string;
+  name: string;
+  description: string;
+}
+
 export interface LoreEntity {
+  stateGroups?: LoreStateGroup[];
+  /** A read-only or interrupted migration is retried on the next scan. */
+  stateGroupMigrationPending?: boolean;
   id: string;          // dir name, e.g. "elden"
   category: CategoryId;
   dirPath: string;     // absolute path to entity folder

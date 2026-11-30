@@ -78,7 +78,7 @@ import {
   indexCategories,
   loadPinnedLore,
   savePinnedLore,
-  type LoreFacet,
+  type LoreEntity,
 } from "../../lib/lore";
 import {
   MEMORY_MIN_DOC_CHARS,
@@ -421,7 +421,7 @@ function ExtraSection({
 function LoreSection({
   entities, search, setSearch, selectedPaths, toggle, charsPerToken,
 }: {
-  entities: { dirPath: string; name: string; aliases: string[]; categoryLabel: string; facets: LoreFacet[] }[];
+  entities: (Pick<LoreEntity, "dirPath" | "name" | "aliases" | "facets" | "stateGroups"> & { categoryLabel: string })[];
   search: string;
   setSearch: (v: string) => void;
   selectedPaths: string[];
@@ -621,7 +621,7 @@ function LoreSection({
                         onChange={() => toggle(pinPath)}
                       />
                       <span className={styles.loreName}>{f.title}</span>
-                      {f.group && <span className={styles.loreGroup}>{f.group}</span>}
+                      {f.group && <span className={styles.loreGroup}>{entity.stateGroups?.find((g) => g.id === f.group)?.name ?? f.group}</span>}
                       <span className={styles.loreTk}>~{estTk(f.charCount)} tk</span>
                     </label>
                   );
@@ -657,7 +657,6 @@ function LoreReportSection({
 
   const dropReason = (reason: string) =>
     reason === "no-key" ? t("ai.panel.loreDropNoKey")
-    : reason === "group-lost" ? t("ai.panel.loreDropGroupLost")
     : reason === "budget" ? t("ai.panel.loreDropBudget")
     : reason === "resident" ? t("ai.panel.loreDropResident")
     : t("ai.panel.loreDropManual");
@@ -672,6 +671,11 @@ function LoreReportSection({
         meta={`${estTk(report.usedChars)} / ${estTk(report.budgetChars)} tk`}
       />
       <div className={styles.hintLine}><SemanticReport report={report} /></div>
+      {report.stateGroups && <div className={styles.hintLine} role="status">
+        {report.stateGroups.text.split("\n").filter(Boolean).map((line, i) => <div key={i}>{line}</div>)}
+        {report.stateGroups.degraded && <div>{t("ai.panel.stateGroupsDegraded")}</div>}
+        {report.stateGroups.omitted && <div>{t("ai.panel.stateGroupsOmitted")}</div>}
+      </div>}
       {report.documentRetrieval && <div className={styles.hintLine} role="status">
         {t(`semantic.documentStatus.${report.documentRetrieval.status}`, {
           n: report.documentRetrieval.matches.length, total: report.documentRetrieval.considered,
@@ -720,7 +724,7 @@ function LoreReportSection({
                 </span>
               ))}
             </div>
-            {(["no-key", "manual-only", "group-lost", "resident", "budget"] as const).map((reason) => {
+            {(["no-key", "manual-only", "resident", "budget"] as const).map((reason) => {
               const facets = e.droppedFacets.filter((d) => d.reason === reason);
               const images = reason === "budget" ? e.droppedImages : 0;
               if (facets.length === 0 && !images) return null;
@@ -1236,6 +1240,9 @@ export function AiPanel() {
   const handleRun = () => {
     clearOutput();
     let extras = generateTaskExtras(runTaskDef, selectedLorePaths, requirement, contextChars);
+    if (isContinue || runTaskDef.target === "replace") {
+      extras = { ...extras, stateBridgeChapter: openingMode === "standalone" ? null : savedBridgePath ?? undefined };
+    }
     if (isContinue) {
       extras = {
         ...extras,

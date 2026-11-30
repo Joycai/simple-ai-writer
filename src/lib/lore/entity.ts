@@ -5,6 +5,7 @@
 
 import { fileExists, makeDir, readDir, readFile, renamePath, writeBinaryFile, writeFile } from "../fs/fileio";
 import { parseFrontmatter } from "../fs/markdown";
+import { facetIdentity, loadStateGroups, publishFacet, migrateGroupHeader, STATE_GROUPS_FILE, type LegacyGroupMember } from "./stateGroups";
 import { collectCiteTargets } from "./citations";
 import { parseImagesMd } from "./gallery";
 import { loreCategories } from "../profile/active";
@@ -213,12 +214,20 @@ export async function scanEntity(
   // Content is NOT kept in memory — the injection engine re-reads facet files
   // at assembly time so hand edits are never served stale (see loreSelect.ts).
   const facets: LoreFacet[] = [];
+  const groupIds = new Set<string>();
+  const legacyGroups: LegacyGroupMember[] = [];
   for (const file of mdFiles) {
     if (RESERVED_ENTITY_FILES.includes(file)) continue;
     try {
       const raw = await readFile(`${dirPath}/${file}`);
       const facet = parseFacetMeta(raw, file);
-      if (facet) facets.push(facet);
+      if (facet) {
+        facets.push(facet);
+        if (facet.group) {
+          groupIds.add(facet.group);
+          if (migrateGroupHeader(raw) !== raw) legacyGroups.push({ file, raw });
+        }
+      }
       // Facet prose cites too — an outfit naming the weapon it is worn with is
       // the same declaration as one in index.md, and the expansion is
       // entity-level either way.
@@ -238,7 +247,12 @@ export async function scanEntity(
     return true;
   });
 
-  return { id, category, dirPath, name, aliases, summary, dict, collections, cover, avatarPath, mdFiles, images, facets, refs };
+  const groups = await loadStateGroups(dirPath, !!spelled(STATE_GROUPS_FILE), groupIds, legacyGroups);
+  const defined = new Set(groups.stateGroups.map((g) => g.id));
+  for (const facet of facets) {
+    if (facet.group && !defined.has(facet.group)) facet.group = null;
+  }
+  return { id, category, dirPath, name, aliases, summary, dict, collections, cover, avatarPath, mdFiles, images, facets, refs, ...groups };
 }
 
 /**
@@ -249,26 +263,26 @@ export async function scanEntity(
  */
 export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
   const { data, content } = parseFrontmatter(raw);
-  if (typeof data.facet !== "string" || !data.facet.trim()) return null;
+  const { title, group } = facetIdentity(raw);
+  if (!title) return null;
 
   const keys = coerceStringList(data.keys);
   // Kept verbatim, never validated against the active schema: a slot whose pack
   // is disabled must still be there when the pack comes back (see LoreFacet.slot).
   const slot = typeof data.slot === "string" && data.slot.trim() ? data.slot.trim() : null;
-  const group =
-    typeof data.group === "string" && data.group.trim() ? data.group.trim() : null;
   const priority = Number(data.priority);
   const mode =
     data.mode === "always" || data.mode === "manual" ? data.mode : "auto";
 
   return {
     file,
-    title: data.facet.trim(),
+    title,
     slot,
     keys,
     group,
     priority: Number.isFinite(priority) ? priority : 0,
     mode,
+    ...(group && mode !== "manual" ? { summary: content.split(/\r?\n\s*\r?\n/, 1)[0].replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
     charCount: content.length,
   };
 }
@@ -287,7 +301,7 @@ export function serializeFacetFrontmatter(meta: FacetMeta): string {
   // an empty value — the absence is the state.
   if (meta.slot) lines.push(`slot: ${JSON.stringify(meta.slot)}`);
   lines.push(`keys: [${meta.keys.map((k) => JSON.stringify(k)).join(", ")}]`);
-  if (meta.group) lines.push(`group: ${JSON.stringify(meta.group)}`);
+  if (meta.group) lines.push(`stateGroup: ${JSON.stringify(meta.group)}`);
   if (meta.priority !== 0) lines.push(`priority: ${meta.priority}`);
   if (meta.mode !== "auto") lines.push(`mode: ${meta.mode}`);
   lines.push("---", "");
@@ -304,8 +318,9 @@ export async function saveFacetFile(
   file: string,
   meta: FacetMeta,
   body: string,
+  expected?: string | null,
 ): Promise<void> {
-  await writeFile(`${dirPath}/${file}`, serializeFacetFrontmatter(meta) + "\n" + body.trimStart());
+  await publishFacet(dirPath, file, meta.group, serializeFacetFrontmatter(meta) + "\n" + body.trimStart(), expected);
 }
 
 /**
@@ -335,7 +350,7 @@ export async function createFacetFile(
   body: string,
 ): Promise<string> {
   const file = await facetFileName(dirPath, meta.title);
-  await saveFacetFile(dirPath, file, meta, body);
+  await saveFacetFile(dirPath, file, meta, body, null);
   return file;
 }
 

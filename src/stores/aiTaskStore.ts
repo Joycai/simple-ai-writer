@@ -6,7 +6,7 @@ import { create } from "zustand";
 import i18n from "../i18n";
 import { streamCompletion } from "../lib/ai";
 import {
-  assembleContext, bundleToMessages, profileSystemPrompt, resolveAppendAnchor,
+  assembleContext, bundleToMessages, profileSystemPrompt, resolveAppendAnchor, resolveEditRange,
   type TaskExtras,
 } from "../lib/context/rag";
 import { withCurrentTime } from "../lib/context/clock";
@@ -27,7 +27,10 @@ import { docxBriefingSection } from "../lib/docx/briefing";
 import { currentFormats } from "./docFormatStore";
 import { toolAppState } from "./toolAppState";
 import { useMemoryStore } from "./memoryStore";
-import type { LoreActivationReport } from "../lib/context/loreSelect";
+import { prepareStateGroups } from "../lib/context/stateGroups";
+import { acceptedWritingPrefix } from "../lib/context/writingStateSource";
+import { panelDocumentOf, useComposerStore } from "./composerStore";
+import { parsePins, type LoreActivationReport } from "../lib/context/loreSelect";
 import type { StreamMessage } from "../lib/ai/types";
 import { useAgentStore } from "./agentStore";
 import { useAiStore } from "./aiStore";
@@ -620,7 +623,36 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
 
     try {
       const apiKey = await loadApiKey(provider.id) ?? "";
-      const conn = connOptions({ provider, model, apiKey });
+      const aiConn = { provider, model, apiKey };
+      const conn = connOptions(aiConn);
+
+      if (activeFilePath && documentFile && (isContinue || outputEditTarget) && loreBudgetChars > 0
+        && Object.values(loreIndex).some((entries) => entries?.some((e) => e.stateGroups?.length))) {
+        const range = outputEditTarget && resolveEditRange(documentText, selection, selectionRange, "commit");
+        // A preview selection can have no reliable source position. Never use
+        // the document ending as the rewrite's scene state in that case.
+        if (isContinue || range) {
+          const at = isContinue ? anchorOffset : range!.from;
+          const bridge = extras && "stateBridgeChapter" in extras ? extras.stateBridgeChapter : extras?.bridgeChapter;
+          const accepted = await acceptedWritingPrefix(projectPath, useProjectStore.getState().fileTree,
+            activeFilePath, documentText.slice(0, at), docs.priorContext ? bridge : null,
+            (path) => panelDocumentOf(useComposerStore.getState(), path), controller.signal);
+          const state = await prepareStateGroups({
+            projectPath, timeline: `document:${documentFile}`, acceptedText: accepted.text,
+            instruction: authorIntent, rewriteText: range ? selection : undefined,
+            followingText: range ? documentText.slice(range.to, range.to + plan.recentWindowChars) : undefined,
+            loreIndex, scope: loreScope, explicitDirs: parsePins(extras?.manualLorePaths ?? []).map((pin) => pin.dirPath),
+            conn: aiConn, signal: controller.signal, maxChars: loreBudgetChars,
+            isCurrent: () => {
+              const current = getWritingFocus();
+              return current.settled && current.filePath === activeFilePath && current.text === documentText
+                && useProjectStore.getState().projectPath === projectPath && get().abortController === controller;
+            },
+          });
+          extras = { ...extras, stateGroups: { ...state, degraded: state.degraded || accepted.incomplete } };
+        }
+      }
+      controller.signal.throwIfAborted();
 
       if (isAgentic) {
         // ── Agentic mode: AI reads (and, in agent mode, writes) via tools ──
@@ -831,7 +863,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           documentText,
           selection,
           instruction,
-          { ...extras, contextChars: plan.recentWindowChars, packId: task.packId },
+          { ...extras, ...bookExtras, appendMode: isContinue, contextChars: plan.recentWindowChars, packId: task.packId },
           selectionRange,
           memory,
           loreBudgetChars,

@@ -131,7 +131,7 @@ export const LORE_TOOLS = {
       function: {
         name: "create_lore_facet",
         description:
-          "Add a NEW facet to an existing entity — one aspect of it (an outfit, a form, a stretch of backstory, one set of relationships) kept in its own file so it is injected only when the manuscript is actually about that aspect. THE tool for 'split this entry into facets' and for filling an empty facet slot: writing a new .md through update_lore_file instead produces an inert attachment that is never injected, because a facet is its frontmatter and only this tool generates it. 'content' is the body markdown alone (no frontmatter). 'keys' are the trigger words the injector matches against the manuscript — without any, a mode=auto facet never fires. Facets sharing a 'group' compete, so only the highest 'priority' one is injected. read_lore_entity lists the category's facet slots and what already covers them.",
+          "Add a NEW facet to an existing entity — one aspect of it (an outfit, a form, a stretch of backstory, one set of relationships) kept in its own file so it is injected only when the manuscript is actually about that aspect. THE tool for 'split this entry into facets' and for filling an empty facet slot: writing a new .md through update_lore_file instead produces an inert attachment that is never injected, because a facet is its frontmatter and only this tool generates it. 'content' is the body markdown alone (no frontmatter). 'keys' are the trigger words the injector matches against the manuscript for ordinary keyword retrieval. A group describes one narrative state, with multiple members available for reference. read_lore_entity lists the category's facet slots and what already covers them.",
         parameters: {
           type: "object",
           properties: {
@@ -150,7 +150,7 @@ export const LORE_TOOLS = {
             keys: {
               type: "array",
               items: { type: "string" },
-              description: "4-8 trigger words the injector matches against the manuscript — each specific enough that its appearance really means this facet is relevant; no pronouns or common verbs. Without any, a mode=auto facet never fires.",
+              description: "4-8 trigger words the injector matches against the manuscript — each specific enough that its appearance really means this facet is relevant; no pronouns or common verbs.",
             },
             slot: {
               type: "string",
@@ -158,9 +158,9 @@ export const LORE_TOOLS = {
             },
             group: {
               type: "string",
-              description: "Mutual-exclusion group: facets that cannot both be true (all outfits, all forms) share one, e.g. \"outfit\" — only the highest 'priority' one is injected.",
+              description: "Entry-local state group ID, e.g. \"outfit\". Use for alternatives on one state dimension.",
             },
-            priority: { type: "number", description: "Within a group, higher wins. Default 0." },
+            priority: { type: "number", description: "Higher loads earlier under a tight context budget. Default 0." },
             mode: {
               type: "string",
               enum: ["auto", "always", "manual"],
@@ -368,7 +368,7 @@ export const LORE_TOOLS = {
       function: {
         name: "update_facet_meta",
         description:
-          "Retune ONE facet's activation metadata — its title, slot, keys, group, priority or mode — without touching its body text. This is the right tool for 'this facet never fires' or 'these two outfits should exclude each other': update_lore_file would make you resend the whole file, risking silent edits to the prose. The file must ALREADY be a facet — create one with create_lore_facet. `keys` are the trigger words the injector matches against the manuscript; facets sharing a `group` compete so only the highest `priority` one is injected; `mode` auto = key-matched, always = every time, manual = pinned only. Read the file with read_lore_entity first — the fields you omit keep their current values.",
+          "Retune ONE facet's activation metadata — its title, slot, keys, group, priority or mode — without touching its body text. This is the right tool for 'this facet never fires' or 'track these outfits as alternative states': update_lore_file would make you resend the whole file, risking silent edits to the prose. The file must ALREADY be a facet — create one with create_lore_facet. `keys` are the trigger words the injector matches against the manuscript; `group` identifies states of the same dimension and `priority` orders retrieval under budget; `mode` auto = keyword or narrative-state selection, always = every time, manual = pinned only. Read the file with read_lore_entity first — the fields you omit keep their current values.",
         parameters: {
           type: "object",
           properties: {
@@ -395,16 +395,16 @@ export const LORE_TOOLS = {
             group: {
               type: "string",
               description:
-                "Mutual-exclusion group (e.g. \"outfit\"); pass an empty string to clear it",
+                "Entry-local state group ID (e.g. \"outfit\"); pass an empty string to clear it",
             },
             priority: {
               type: "number",
-              description: "Higher wins within a group; default 0",
+              description: "Higher loads earlier under a tight context budget; default 0",
             },
             mode: {
               type: "string",
               enum: ["auto", "always", "manual"],
-              description: "auto = key-matched, always = always injected, manual = pin-only",
+              description: "auto = keyword or narrative-state selection, always = always injected, manual = pin-only",
             },
           },
           required: ["entity", "file"],

@@ -33,7 +33,6 @@ export const ROLEPLAY_PRESET: TaskPreset = {
     "search_conversation",
     "read_conversation",
     // 只写自己的会话状态与记忆。
-    "set_facet_state",
     "remember",
     "revise_memory",
     "recall",
@@ -89,14 +88,8 @@ export const NARRATOR_PRESET: TaskPreset = {
   scratchpad: "offered",
 };
 
-const CHARACTER_WITHOUT_FACET_STATE: TaskPreset = {
-  ...ROLEPLAY_PRESET,
-  tools: ROLEPLAY_PRESET.tools.filter((tool) => tool !== "set_facet_state"),
-};
-
-export function presetFor(kind: "character" | "narrator", facetState = true): TaskPreset {
-  if (kind === "narrator") return NARRATOR_PRESET;
-  return facetState ? ROLEPLAY_PRESET : CHARACTER_WITHOUT_FACET_STATE;
+export function presetFor(kind: "character" | "narrator"): TaskPreset {
+  return kind === "narrator" ? NARRATOR_PRESET : ROLEPLAY_PRESET;
 }
 
 /**

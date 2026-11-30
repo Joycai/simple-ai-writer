@@ -253,7 +253,7 @@ export function LoreReadView({
   };
 
   /** One facet node: 节头短线 + 标题 + mono 边注 + 完整正文。 */
-  const facetNode = (f: LoreFacet, opts?: { inGroup?: boolean; priorityTag?: "active" | "plain" }) => {
+  const facetNode = (f: LoreFacet, inGroup = false) => {
     const body = bodies?.get(f.file);
     const failed = bodies !== null && body === null;
     const metaParts = facetMetaParts(f, failed);
@@ -271,15 +271,10 @@ export function LoreReadView({
             <div key={i}>{part}</div>
           ))}
         </div>
-        <div className={`${s.mark} ${opts?.inGroup ? s.markAuto : MODE_MARK[f.mode]}`} />
+        <div className={`${s.mark} ${inGroup ? s.markAuto : MODE_MARK[f.mode]}`} />
         <div className={s.facetTitleRow}>
           <span className={s.facetTitle}>{f.title}</span>
-          {opts?.priorityTag === "active" && (
-            <span className={s.prioActive}>
-              {t("lore.read.prioActive", { p: f.priority, defaultValue: `优先级 ${f.priority} · 当前采用` })}
-            </span>
-          )}
-          {opts?.priorityTag === "plain" && (
+          {inGroup && (
             <span className={s.prioPlain}>
               {t("lore.read.prio", { p: f.priority, defaultValue: `优先级 ${f.priority}` })}
             </span>
@@ -306,7 +301,7 @@ export function LoreReadView({
     );
   };
 
-  /** 互斥组：骑缝组边 + 组头 mono 说明；组内按优先级降序，首条挂「当前采用」。 */
+  /** State groups show retrieval priority; narrative position determines the active member. */
   const renderBlocks = (blocks: FacetBlock[]) =>
     blocks.map((block) =>
       block.kind === "facet" ? (
@@ -321,14 +316,12 @@ export function LoreReadView({
           <div className={s.groupBody}>
             <div className={s.metaLine}>
               {t("lore.read.groupHead", {
-                group: block.group,
+                group: entity.stateGroups?.find((g) => g.id === block.group)?.name ?? block.group,
                 n: block.facets.length,
-                defaultValue: `互斥组「${block.group}」· 以下 ${block.facets.length} 节，AI 每次只读其一 · 按优先级`,
+                defaultValue: `状态组「${block.group}」· ${block.facets.length} 个特征`,
               })}
             </div>
-            {block.facets.map((f, i) =>
-              facetNode(f, { inGroup: true, priorityTag: i === 0 ? "active" : "plain" }),
-            )}
+            {block.facets.map((f) => facetNode(f, true))}
           </div>
         </div>
       ),

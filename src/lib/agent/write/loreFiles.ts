@@ -1052,6 +1052,7 @@ export async function createLoreFacetTool(
   // authorise exactly one file, and it has to be told which.
   let file: string;
   let existingBody: string | null = null;
+  let existingRaw: string | null = null;
   if (args.file !== undefined) {
     const checked = checkFacetFilename(toolCallId, args.file);
     if (typeof checked !== "string") return checked;
@@ -1066,6 +1067,7 @@ export async function createLoreFacetTool(
             `Retune its metadata with update_facet_meta, rewrite its body with update_lore_file, or omit 'file' to add a separate facet.`,
         };
       }
+      existingRaw = raw;
       existingBody = parseFrontmatter(raw).content; // an attachment: promote it
     } catch {
       // Nothing there yet — a plain create under the name the model chose.
@@ -1118,7 +1120,7 @@ export async function createLoreFacetTool(
     ? null
     : await snapshotFile(ctx.projectPath, `${entity.dirPath}/${file}`);
   const backupPath = snap?.path ?? null;
-  await saveFacetFile(entity.dirPath, file, meta, body);
+  await saveFacetFile(entity.dirPath, file, meta, body, existingRaw);
 
   if (!(entity.mdFiles ?? []).includes(file)) (entity.mdFiles ??= []).push(file);
   const snapshot: LoreFacet = { file, ...meta, slot: meta.slot ?? null, charCount: body.length };
@@ -1258,7 +1260,7 @@ export async function updateFacetMetaTool(
   // paraphrasing the prose on its way past.
   const body = parseFrontmatter(raw).content;
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/${file}`);
-  await saveFacetFile(entity.dirPath, file, next, body);
+  await saveFacetFile(entity.dirPath, file, next, body, raw);
 
   const at = (entity.facets ?? []).findIndex((f) => f.file === file);
   // `slot` is optional on FacetMeta and definite on LoreFacet — the run's index

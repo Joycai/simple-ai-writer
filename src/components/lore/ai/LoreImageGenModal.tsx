@@ -61,7 +61,7 @@ export function LoreImageGenModal({ entity, onClose, onSaved }: Props) {
                 if (on) next.delete(f.file); else next.add(f.file);
                 return next;
               })}
-              title={f.group ? `${f.title} · ${f.group}` : f.title}
+              title={f.group ? `${f.title} · ${entity.stateGroups?.find((g) => g.id === f.group)?.name ?? f.group}` : f.title}
             >
               {f.title}
             </button>
@@ -70,7 +70,7 @@ export function LoreImageGenModal({ entity, onClose, onSaved }: Props) {
       </div>
       <div className={gen.hint}>{t("lore.imageGen.facetsHint")}</div>
     </div>
-  ), [entity.facets, pickedFacets, t]);
+  ), [entity.facets, entity.stateGroups, pickedFacets, t]);
 
   const subAgents = useAiStore((s) => s.subAgents);
 

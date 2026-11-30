@@ -24,6 +24,9 @@ interface StreamArgs {
 const h = vi.hoisted(() => ({
   /** The author's requested draft count, as appStore would report it. */
   draftCount: 1,
+  stateGroups: false,
+  manuscript: "document body",
+  prepareStates: vi.fn(async (_opts: unknown) => ({ text: "now: gown", facetKeys: new Set(), degraded: false, omitted: false })),
   /** Every streamCompletion call, in fire order. */
   streams: [] as Pick<StreamArgs, "signal" | "accounting">[],
   /** Per-call-index behaviour; default is "emit some text and finish". */
@@ -79,7 +82,7 @@ vi.mock("../../lib/context/budget", async (importOriginal) => ({
   measureCharsPerToken: () => 3,
   reflowMemoryBudget: () => 0,
   planContextBudget: () => ({
-    loreChars: 0, memoryChars: 0, bookPriorChars: 0, recentWindowChars: 100,
+    loreChars: h.stateGroups ? 500 : 0, memoryChars: 0, bookPriorChars: 0, recentWindowChars: 100,
     charsPerToken: 3, dynamic: false,
     inputCeilingTokens: 1000, messageCeilingTokens: 1000, toolSchemaTokens: 0,
   }),
@@ -121,11 +124,12 @@ vi.mock("../agentStore", () => ({
     getState: () => ({ rejectAll: vi.fn(), requestApproval: vi.fn(), requestPlanApproval: vi.fn() }),
   },
 }));
+vi.mock("../../lib/context/stateGroups", () => ({ prepareStateGroups: h.prepareStates }));
 vi.mock("../openDocument", () => ({
-  getWritingFocus: () => ({ text: "document body", filePath: "/proj/writing/a.md", settled: true }),
+  getWritingFocus: () => ({ text: h.manuscript, filePath: "/proj/writing/a.md", settled: true }),
 }));
 vi.mock("../loreStore", () => ({
-  useLoreStore: { getState: () => ({ index: {} }) },
+  useLoreStore: { getState: () => ({ index: h.stateGroups ? { people: [{ stateGroups: [{ id: "outfit" }] }] } : {} }) },
 }));
 vi.mock("../projectStore", () => ({
   useProjectStore: {
@@ -196,6 +200,8 @@ beforeEach(() => {
     activeModelId: "m1", activePromptId: null,
   });
   h.draftCount = 1;
+  h.stateGroups = false;
+  h.manuscript = "document body";
   useAiTaskStore.setState({
     drafts: [], activeDraftId: null, error: null, isRunning: false,
     selection: "", selectionRange: null, agentLog: [], abortController: null,
@@ -543,5 +549,39 @@ describe("runTask — instruction", () => {
     expect(await instructionOf("agent", "整理设定")).toBe(
       "MY BRIEFING\n\n整理设定\n\nai.instructions.workflows",
     );
+  });
+});
+
+describe("state preflight at the actual writing position", () => {
+  it("interprets a rewrite once for all drafts and separates the outgoing paragraph from established events", async () => {
+    h.stateGroups = true;
+    h.draftCount = 3;
+    h.manuscript = "gown. puts on coat. exits.";
+    useAiTaskStore.getState().setSelection("puts on coat.", { from: 6, to: 19 });
+    await useAiTaskStore.getState().runTask("rewrite", undefined, undefined,
+      { requirement: "she declines", stateBridgeChapter: null });
+    expect(h.prepareStates).toHaveBeenCalledTimes(1);
+    expect(h.prepareStates).toHaveBeenCalledWith(expect.objectContaining({
+      acceptedText: "gown. ", instruction: "she declines", rewriteText: "puts on coat.", followingText: " exits.",
+    }));
+    expect(h.streams).toHaveLength(3);
+
+    // Only the accepted editor contents feed the next run. Discarded candidates
+    // never enter the prefix, and an undo restores the old source immediately.
+    for (const text of ["gown. she declines. exits.", "gown. puts on coat. exits."]) {
+      h.manuscript = text;
+      await useAiTaskStore.getState().runTask("continue", undefined, undefined,
+        { appendAnchor: text.length, stateBridgeChapter: null });
+      expect(h.prepareStates).toHaveBeenLastCalledWith(expect.objectContaining({ acceptedText: text }));
+    }
+  });
+
+  it("starts a standalone opening before the first character and skips general questions", async () => {
+    h.stateGroups = true;
+    await useAiTaskStore.getState().runTask("continue", undefined, undefined,
+      { appendAnchor: 0, stateBridgeChapter: null });
+    expect(h.prepareStates).toHaveBeenCalledWith(expect.objectContaining({ acceptedText: "" }));
+    await useAiTaskStore.getState().runTask("custom", "discuss this dress");
+    expect(h.prepareStates).toHaveBeenCalledTimes(1);
   });
 });

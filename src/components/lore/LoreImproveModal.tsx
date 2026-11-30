@@ -62,6 +62,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const [target, setTarget] = useState<string>(INDEX);
   const isFacet = target !== INDEX && target !== NEW;
   const isNewFacet = target === NEW;
+  const facetSourceRef = useRef<string | undefined>(undefined);
   const facetMetaRef = useRef<FacetMeta | null>(null);
 
   const [currentContent, setCurrentContent] = useState("");
@@ -95,6 +96,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   // save. A new facet has no file yet — the pane starts empty.
   useEffect(() => {
     if (isNewFacet) {
+      facetSourceRef.current = undefined;
       facetMetaRef.current = null;
       setCurrentContent("");
       return;
@@ -103,9 +105,11 @@ export function LoreImproveModal({ entity, onClose }: Props) {
     readEntityFile(entity.dirPath, file)
       .then((raw) => {
         if (isFacet) {
+          facetSourceRef.current = raw;
           facetMetaRef.current = parseFacetMeta(raw, file);
           setCurrentContent(parseFrontmatter(raw).content);
         } else {
+          facetSourceRef.current = undefined;
           facetMetaRef.current = null;
           setCurrentContent(raw);
         }
@@ -337,7 +341,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
           return f ? { title: f.title, keys: f.keys, group: f.group, priority: f.priority, mode: f.mode } : null;
         })();
         if (!meta) { setError(t("lore.improve.facetMetaError", { defaultValue: "无法读取该特征的元数据" })); setSaving(false); return; }
-        await saveFacetFile(entity.dirPath, target, meta, body);
+        await saveFacetFile(entity.dirPath, target, meta, body, facetSourceRef.current);
       } else {
         await writeEntityFile(entity.dirPath, "index.md", body);
       }

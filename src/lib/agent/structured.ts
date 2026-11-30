@@ -20,6 +20,7 @@ import { streamCompletion } from "../ai";
 import { pickConnOptions, type ConnOptions } from "../ai/conn";
 import { planRequest } from "../ai/capability/plan";
 import { stripNulls } from "../ai/jsonSchemaStrict";
+import type { StreamAccounting } from "../ai/streamUsage";
 import type { ContentPart, StreamMessage, ToolDefinition } from "../ai/types";
 import { extractJsonObject } from "../ai/json";
 
@@ -34,6 +35,9 @@ export interface StructuredTaskArgs extends ConnOptions {
   outputTool: ToolDefinition;
   userContent: string | ContentPart[];
   signal?: AbortSignal;
+  accounting?: StreamAccounting;
+  /** Optional per-request output reserve shared by both structured-output paths. */
+  maxTokens?: number;
   /** Raw streamed text (fallback path, or stray prose around a tool call). */
   onText?: (accumulated: string) => void;
   /**
@@ -99,7 +103,7 @@ export async function runStructuredTask(args: StructuredTaskArgs): Promise<strin
   // this line a 一致性检查 could pause to search the web mid-extraction — on
   // the forced-tool path, in a request whose one allowed tool call is the
   // output schema.
-  const common = { ...pickConnOptions(args), serverTools: undefined, signal: args.signal };
+  const common = { ...pickConnOptions(args), serverTools: undefined, signal: args.signal, accounting: args.accounting, maxTokens: args.maxTokens };
   const toolName = args.outputTool.function.name;
 
   let reasoning = "";

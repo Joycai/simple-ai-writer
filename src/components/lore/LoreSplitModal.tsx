@@ -339,7 +339,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
                 rows={3}
-                placeholder={t("lore.split.instructionPlaceholder", { defaultValue: "如：服装和形态单独拆成互斥组；背景故事合成一条…" })}
+                placeholder={t("lore.split.instructionPlaceholder", { defaultValue: "如：服装和形态单独拆成状态组；背景故事合成一条…" })}
               />
               {error && <div className={styles.error}><AlertTriangle size={12} /> {error}</div>}
             </>
@@ -426,9 +426,9 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
                         className={styles.draftGroup}
                         value={d.meta.group ?? ""}
                         onChange={(e) => updateDraftMeta(i, { group: e.target.value.trim() || null })}
-                        placeholder={t("lore.split.groupPlaceholder", { defaultValue: "互斥组" })}
+                        placeholder={t("lore.split.groupPlaceholder", { defaultValue: "状态组" })}
                         disabled={!d.include}
-                        title={t("lore.facet.fieldGroup", { defaultValue: "互斥组" })}
+                        title={t("lore.facet.fieldGroup", { defaultValue: "状态组" })}
                       />
                       <input
                         className={styles.draftPriority}
@@ -456,7 +456,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
                           </span>
                           <KeysEditor keys={d.meta.keys} onChange={(keys) => updateDraftMeta(i, { keys })} />
                         </div>
-                        {d.meta.keys.length === 0 && (
+                        {d.meta.keys.length === 0 && !d.meta.group && (
                           <div className={styles.draftWarn}>
                             <AlertTriangle size={11} />
                             {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}

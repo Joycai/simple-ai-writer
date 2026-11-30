@@ -403,14 +403,13 @@ function ResidentLine({ row, onEditBindings }: { row: ResidentRow; onEditBinding
 
 /**
  * 一行落选。原因芯片之外，行尾写的是**去处**（设计稿 04c 屏 2f）：「没命中」列它
- * 现有的关键字（作者最常改的就是这一条）、「同组挤掉」写出是哪一组、谁赢了、
+ * 现有的关键字（作者最常改的就是这一条）、
  * 「超预算」写差多少字、没装下的配图写清单里装下了几张。
  */
 function DropLine({ row }: { row: DropRow }) {
   const { t } = useTranslation();
   const reasonText = {
     "no-key": t("roleplay.trace.dropNoKey", { defaultValue: "没命中" }),
-    "group-lost": t("roleplay.trace.dropGroup", { defaultValue: "同组挤掉" }),
     budget: t("roleplay.trace.dropBudget", { defaultValue: "超预算" }),
     "manual-only": t("roleplay.trace.dropManual", { defaultValue: "只能手动" }),
     resident: "",
@@ -428,16 +427,7 @@ function DropLine({ row }: { row: DropRow }) {
       ? t("roleplay.trace.dropImagesDetail", {
           k: row.imagesKept ?? 0, defaultValue: `配图清单只装下 ${row.imagesKept ?? 0} 张`,
         })
-      : row.reason === "group-lost" && row.winner
-        ? row.group
-          ? t("roleplay.trace.dropGroupDetailFull", {
-              group: row.group, winner: row.winner,
-              defaultValue: `互斥组 ${row.group} ·「${row.winner}」优先`,
-            })
-          : t("roleplay.trace.dropGroupDetail", {
-              winner: row.winner, defaultValue: `「${row.winner}」优先`,
-            })
-        : row.reason === "budget" && row.neededChars
+      : row.reason === "budget" && row.neededChars
           ? t("roleplay.trace.dropBudgetDetail", {
               n: num(row.neededChars), defaultValue: `差 ${num(row.neededChars)} 字`,
             })
@@ -597,6 +587,11 @@ export function TraceBody({ trace, onRaiseBudget, onOpenArea, onUnbind, onEditBi
           right={budgetRight(trace.lore)}
           notRun={trace.lore === null}
         />
+        {trace.lore?.stateGroups && <div className={styles.emptyLine}>
+          {trace.lore.stateGroups.text.split("\n").filter(Boolean).map((line, i) => <div key={i}>{line}</div>)}
+          {trace.lore.stateGroups.degraded && <div>{t("ai.panel.stateGroupsDegraded")}</div>}
+          {trace.lore.stateGroups.omitted && <div>{t("ai.panel.stateGroupsOmitted")}</div>}
+        </div>}
         {trace.lore === null ? (
           <div className={styles.emptyLine}>
             {t("roleplay.trace.notRunNote", {

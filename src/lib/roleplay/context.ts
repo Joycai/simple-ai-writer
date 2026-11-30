@@ -33,7 +33,8 @@ import {
 } from "../agent/compact";
 import { estimateTextTokens } from "../ai/tokenEstimate";
 import type { MessageContent, StreamMessage } from "../ai/types";
-import { parsePins, selectLore, type LoreActivationReport } from "../context/loreSelect";
+import { selectWithNarrativeState, type TaskExtras } from "../context/rag";
+import { parsePins, type LoreActivationReport } from "../context/loreSelect";
 import { readEntityFile } from "../lore/entity";
 import type { LoreEntity, LoreIndex } from "../lore/model";
 import type { LoreScope } from "../lore/collections";
@@ -123,7 +124,6 @@ function piece(
 export async function buildBoundContent(
   loreIndex: LoreIndex,
   boundPaths: string[],
-  skipFacets?: ReadonlySet<string>,
 ): Promise<BoundContent> {
   const byDir = indexByDir(loreIndex);
   const parts: string[] = [];
@@ -135,7 +135,6 @@ export async function buildBoundContent(
   let used = 0;
 
   for (const raw of boundPaths) {
-    if (skipFacets?.has(raw)) continue;
     const [pin] = parsePins([raw]);
     const entity = byDir.get(pin.dirPath);
     if (!entity) { stalePaths.push(raw); continue; }
@@ -512,7 +511,8 @@ export async function seedRoleplayHistory(opts: {
    * 由检索送第二份，见 {@link recordInlinedRefs}。
    */
   refDirs?: readonly string[];
-  managedFacetKeys?: ReadonlySet<string>;
+  stateGroups?: TaskExtras["stateGroups"];
+  hiddenFacets?: ReadonlySet<string>;
   loreBudgetChars: number;
   /** 这个 agent 已经记下的东西；只有 `open` 的会进上下文。 */
   memory: readonly MemoryRecord[];
@@ -524,7 +524,7 @@ export async function seedRoleplayHistory(opts: {
   /** `summary.md` 里存着的滚动摘要，回放时一并接回来。 */
   priorSummary?: string;
 }): Promise<SeedResult> {
-  const bound = await buildBoundContent(opts.loreIndex, opts.agent.boundPaths, opts.managedFacetKeys);
+  const bound = await buildBoundContent(opts.loreIndex, opts.agent.boundPaths);
   const system: StreamMessage = {
     role: "system",
     content: buildSystemPrompt({
@@ -572,7 +572,7 @@ export async function seedRoleplayHistory(opts: {
   // 自动注入」这条期望，靠的就是这一行。
   const coreDone = coreDoneFor(meta, opts.loreIndex);
   for (const dir of opts.refDirs ?? []) coreDone.add(dir);
-  const { text: snippets, report } = await selectLore(
+  const { text: snippets, report } = await selectWithNarrativeState(
     opts.matchText,
     opts.loreIndex,
     opts.agent.primaryDirPath ? [opts.agent.primaryDirPath] : [],
@@ -580,9 +580,10 @@ export async function seedRoleplayHistory(opts: {
     {
       coreDone,
       excludeFacets: injectedFacetsFor(meta, opts.loreIndex),
-      skipFacets: opts.managedFacetKeys,
+      skipFacets: opts.hiddenFacets,
       scope: opts.loreScope ?? null,
     },
+    opts.stateGroups,
   );
   if (snippets) {
     const seed: StreamMessage = {
@@ -744,9 +745,8 @@ export async function refreshBoundBlock(
   loreIndex: LoreIndex,
   agent: RoleplayAgent,
   meta: RoleplaySessionMeta,
-  managedFacetKeys?: ReadonlySet<string>,
 ): Promise<BoundContent> {
-  const bound = await buildBoundContent(loreIndex, agent.boundPaths, managedFacetKeys);
+  const bound = await buildBoundContent(loreIndex, agent.boundPaths);
   if (meta.boundBlock) {
     meta.boundBlock.content = boundBlockContent(bound.text);
     // 先忘掉这块上一版带来的账目：作者刚取消勾选的那一段既不在新块里了，也不该

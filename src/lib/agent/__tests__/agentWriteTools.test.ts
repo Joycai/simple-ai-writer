@@ -7,6 +7,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // ── In-memory filesystem standing in for the Tauri-backed fileio ─────────────
 const fs = new Map<string, string>();
 
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@tauri-apps/api/core")>(),
+  invoke: (cmd: string, args: { dir: string; files: {file: string; expected: string | null; content: string | null}[] }) => {
+    if (cmd !== "fs_publish_lore_batch") throw new Error(cmd);
+    if (args.files.some((f) => (fs.get(args.dir + "/" + f.file) ?? null) !== f.expected)) return false;
+    for (const f of args.files) if (f.content !== null) fs.set(args.dir + "/" + f.file, f.content);
+    return true;
+  },
+}));
+
 vi.mock("../../fs/fileio", () => ({
   readFile: vi.fn(async (p: string) => {
     if (!fs.has(p)) throw new Error(`ENOENT: ${p}`);
@@ -922,7 +932,7 @@ describe("create_lore_facet", () => {
     expect(written).toContain('slot: "outfit"');
     expect(written).toContain('keys: ["战甲", "板甲"]');
     // The slot's default group lands because the model left it neutral.
-    expect(written).toContain('group: "outfit"');
+    expect(written).toContain('stateGroup: "outfit"');
     expect(written).toContain("通体漆黑的板甲。");
     // The whole point: the scanner has to agree it is a facet.
     const scanned = await scanLore(PROJECT);
@@ -1005,7 +1015,7 @@ describe("update_facet_meta", () => {
     expect(res.content).toContain("mode=always");
     const written = fs.get(ARMOR)!;
     expect(written).toContain('facet: "战甲"');       // untouched field kept
-    expect(written).toContain('group: "outfit"');
+    expect(written).toContain('stateGroup: "outfit"');
     expect(written).toContain("priority: 2");
     expect(written).toContain("mode: always");
     expect(written).toContain("她的战甲是黑色的。");   // body survived byte-for-byte
@@ -1020,12 +1030,12 @@ describe("update_facet_meta", () => {
 
     const written = fs.get(ARMOR)!;
     expect(written).toContain('facet: "银甲"');
-    expect(written).toContain('group: "outfit"'); // survived the second call
+    expect(written).toContain('stateGroup: "outfit"'); // survived the second call
     expect(written).toContain('keys: ["战甲", "板甲"]');
 
     const cleared = await run("update_facet_meta", { entity: "Ava", file: "armor.md", group: "" }, ctx);
     expect(cleared.content).toContain("group=none");
-    expect(fs.get(ARMOR)).not.toContain("group:");
+    expect(fs.get(ARMOR)).not.toContain("stateGroup:");
   });
 
   /**

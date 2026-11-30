@@ -501,8 +501,8 @@ export const NOVEL_PROFILE: WorkspaceProfile = {
           id: "outfit",
           labelZh: "装扮",
           labelEn: "Outfit",
-          hintZh: "一套造型一条：便装、战甲、礼服。同组只会注入一套",
-          hintEn: "One look per facet: casual, armour, formal. Only one of a group is injected",
+          hintZh: "一套造型一条：便装、战甲、礼服。同组记录穿着的变化",
+          hintEn: "One look per facet: casual, armour, formal. Group looks to track outfit changes",
           // Looks are mutually exclusive by nature, so a new one starts in the
           // group rather than needing the author to remember it.
           defaults: { group: "outfit" },

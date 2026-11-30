@@ -71,16 +71,16 @@ export const COLLECTOR_TOOLS = {
               type: "array",
               items: { type: "string" },
               description:
-                "4-8 trigger words that make this facet inject: referring terms from the text, scene triggers, common synonyms. Each must pass \"if this word appears in prose, this facet is almost certainly relevant\". Without keys the facet never fires.",
+                "4-8 trigger words that make this facet inject: referring terms from the text, scene triggers, common synonyms. Each must pass \"if this word appears in prose, this facet is almost certainly relevant\".",
             },
             group: {
               type: "string",
               description:
-                "Mutual-exclusion group. Facets only one of which can be true at a time (outfits, forms, phase states) MUST share one, e.g. \"outfit\". Omit when the facet excludes nothing.",
+                "Entry-local state group ID for alternatives such as outfits or forms. Omit for ordinary facets.",
             },
             priority: {
               type: "number",
-              description: "Higher wins within a group; default 0.",
+              description: "Higher loads earlier under a tight context budget; default 0.",
             },
           },
           required: ["title", "content", "keys"],

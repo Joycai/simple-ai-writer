@@ -1002,8 +1002,6 @@ export interface ToolContext {
    * 缺席意味着当前 surface 不是扮演面板，记忆工具直接说明而不是静默无操作。
    */
   agentMemory?: AgentMemoryStore;
-  /** Stage a state update for the character's current reply. */
-  setRoleplayFacetState?: (args: Record<string, unknown>) => Promise<boolean>;
 }
 
 /**
@@ -1151,7 +1149,6 @@ export type ToolId =
   | "read_scene_memory"
   | "search_conversation"
   | "read_conversation"
-  | "set_facet_state"
   | "remember"
   | "revise_memory"
   | "recall"

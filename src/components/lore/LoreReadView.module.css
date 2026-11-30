@@ -227,7 +227,6 @@
 .faceHead + .facetSect, .faceHead + .groupWrap { margin-top: 26px; }
 .facetTitleRow { margin-top: 12px; display: flex; align-items: baseline; gap: 10px; }
 .facetTitle { font: 500 19px/1.4 var(--font-serif); color: var(--color-text-primary); }
-.prioActive { font: 400 10px/1 var(--font-mono); color: var(--color-accent); }
 .prioPlain { font: 400 10px/1 var(--font-mono); color: var(--color-text-faint); }
 .metaLine { margin-top: 6px; font: 400 11px/1.6 var(--font-mono); color: var(--color-text-muted); }
 
@@ -246,7 +245,7 @@
   cursor: pointer;
 }
 
-/* ── 互斥组：骑缝组边，不是虚线盒——盒子会把完整正文压成引文块 ──────── */
+/* ── 状态组：骑缝组边，不是虚线盒——盒子会把完整正文压成引文块 ──────── */
 
 .groupWrap { margin-top: 34px; display: flex; gap: 14px; }
 .groupEdge {

@@ -461,12 +461,14 @@ The vocabulary — `toPosixPath` / `baseName` / `dirName` / `joinPath` / `projec
 
 #### Facet-aware lore selection (`loreSelect.ts`)
 
-An entity is a folder; any sibling `.md` with a `facet` frontmatter field (title, `keys`, `group`, `priority`, `mode: auto|always|manual`) is an independently-activatable **facet** — an outfit, a backstory arc, etc. Selection layers under one char budget (user setting in `appStore.loreBudgetTokens`, default 600 tk, range 200–128k, converted to chars by the planner's measured chars/token — presets + a free number field in `AiPanel`):
+An entity is a folder; any sibling `.md` with a `facet` frontmatter field (title, `keys`, `stateGroup`, `priority`, `mode: auto|always|manual`) is an independently-activatable **facet** — an outfit, a backstory arc, etc. Selection layers under one char budget (user setting in `appStore.loreBudgetTokens`, default 600 tk, range 200–128k, converted to chars by the planner's measured chars/token — presets + a free number field in `AiPanel`):
 
 1. **Summary** (frontmatter one-liner) — every matched entity, guaranteed
 2. **Gallery notice** — one bounded line naming the entity's pictures and what each one shows; see below
 3. **Core** (`index.md` body) — paragraph-boundary truncated to fit
-4. **Facets** — `auto` fires on entity match AND any key in the match target; same-`group` facets are mutually exclusive (highest priority wins; pins override); a facet that doesn't fit whole is dropped, never truncated
+4. **Facets.** Keywords, narrative-state references and explicit pins can each select relevant members of the same group. Priority orders candidates under the remaining budget. Each selected facet must fit whole.
+
+An entry owns its state-group definitions and member files. The narrative position determines the previous, current and intended values. A mention can select another member for comparison or recollection while preserving the current value. The writing and roleplay paths prepare these decisions before generation. [State groups and narrative memory](../feature/lore/state-groups.md)
 
 Pins come from `AiPanel` as `dirPath` (whole entity) or `dirPath#file` (single facet; implies its entity). Facet/core content is re-read from disk each call so hand edits are never stale. AI-assisted splitting of an oversized `index.md` into facets lives in `src/lib/lore/splitter.ts` + `LoreSplitModal` (backs up to `.ai-writer/backups/` before applying). See `docs/feature/lore/lore-facet-plan.md` for the full design.
 
