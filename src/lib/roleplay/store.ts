@@ -27,6 +27,7 @@ import {
   deserializeChatSession, serializeChatSession, type ChatSnapshot,
 } from "../agent/chatSession";
 import type { StreamMessage } from "../ai/types";
+import type { FacetImageCandidate } from "../context/facetImages";
 import { toPosixPath } from "../paths";
 import {
   isValidAgentId, NO_PERSONA, type AuthorPersona, type FacetStateChange, type RoleplayAgent,
@@ -255,16 +256,46 @@ export interface RoleplaySession {
   memoryBlock: StreamMessage | null;
 }
 
+interface SavedRoleplayRetry {
+  authorIndex: number;
+  authorText: string;
+  wireText: string;
+  match: string;
+  refDirs: string[];
+  imagePaths: string[];
+  facetImages?: readonly Omit<FacetImageCandidate, "image">[];
+  committed: boolean;
+  error: string | null;
+}
+
 interface SerializedSession {
   v: 1;
   agentId: string;
   /** ./agent/chatSession 的 blob，原样嵌套——那套下标↔身份的重链接不重写第二遍。 */
-  chat: string;
+  chat: string | null;
   /** 绑定块在 history 里的下标，-1 表示没有。 */
   boundBlock: number;
   /** 记忆块的下标。加法字段：旧文件读成 undefined，按「没有」处理，恢复时补块。 */
   memoryBlock?: number;
   facetStateKey?: string;
+  retry?: SavedRoleplayRetry;
+}
+
+function readRetry(value: unknown): SavedRoleplayRetry | null {
+  if (!value || typeof value !== "object") return null;
+  const retry = value as Partial<SavedRoleplayRetry>;
+  const strings = (items: unknown) =>
+    Array.isArray(items) && items.every((item) => typeof item === "string");
+  if (!(Number.isSafeInteger(retry.authorIndex) && typeof retry.authorText === "string"
+    && typeof retry.wireText === "string" && typeof retry.match === "string"
+    && strings(retry.refDirs) && strings(retry.imagePaths) && typeof retry.committed === "boolean"
+    && (retry.error === null || typeof retry.error === "string"))) return null;
+  const facetImages = Array.isArray(retry.facetImages) ? retry.facetImages.filter((item) =>
+    item && typeof item.entityDir === "string" && typeof item.facetFile === "string"
+    && typeof item.facetTitle === "string" && typeof item.imageId === "string"
+    && (item.entityLabel === null || typeof item.entityLabel === "string"),
+  ) : undefined;
+  return { ...retry, facetImages } as SavedRoleplayRetry;
 }
 
 /**
@@ -275,41 +306,46 @@ interface SerializedSession {
  * 想要的——session.json 丢了只损失模型脑子里的细节，不损失一个字的对话。
  */
 export async function saveSession(
-  projectPath: string, agentId: string, session: RoleplaySession,
+  projectPath: string, agentId: string, session: RoleplaySession | null, retry?: SavedRoleplayRetry,
 ): Promise<void> {
   const data: SerializedSession = {
     v: 1,
     agentId,
-    chat: serializeChatSession({ ...session.snapshot, turns: [], history: session.history }),
-    boundBlock: session.boundBlock ? session.history.indexOf(session.boundBlock) : -1,
-    memoryBlock: session.memoryBlock ? session.history.indexOf(session.memoryBlock) : -1,
-    facetStateKey: session.facetStateKey,
+    chat: session ? serializeChatSession({ ...session.snapshot, turns: [], history: session.history }) : null,
+    boundBlock: session?.boundBlock ? session.history.indexOf(session.boundBlock) : -1,
+    memoryBlock: session?.memoryBlock ? session.history.indexOf(session.memoryBlock) : -1,
+    facetStateKey: session?.facetStateKey,
+    retry,
   };
   await makeDir(agentDir(projectPath, agentId));
   await writeFile(sessionPath(projectPath, agentId), JSON.stringify(data));
 }
 
-/** 读一次会话。任何形状意外都返回 null——调用方从 transcript 重新播种。 */
+/** 会话缓存和重试记录分别校验，历史损坏时仍可用重试记录重新播种。 */
 export async function loadSession(
   projectPath: string, agentId: string,
-): Promise<RoleplaySession | null> {
+): Promise<{ session: RoleplaySession | null; retry: SavedRoleplayRetry | null } | null> {
   try {
     const path = sessionPath(projectPath, agentId);
     if (!(await fileExists(path))) return null;
     const raw = JSON.parse(await readFile(path)) as SerializedSession;
-    if (raw.v !== 1 || typeof raw.chat !== "string") return null;
-    const snapshot = deserializeChatSession(raw.chat);
-    if (!snapshot) return null;
+    if (raw.v !== 1) return null;
+    const retry = readRetry(raw.retry);
+    const snapshot = typeof raw.chat === "string" ? deserializeChatSession(raw.chat) : null;
+    if (!snapshot) return { session: null, retry };
     const at = (i: number | undefined): StreamMessage | null =>
       Number.isInteger(i) && (i as number) >= 0 && (i as number) < snapshot.history.length
         ? snapshot.history[i as number]
         : null;
     return {
-      history: snapshot.history,
-      snapshot,
-      boundBlock: at(raw.boundBlock),
-      memoryBlock: at(raw.memoryBlock),
-      ...(typeof raw.facetStateKey === "string" ? { facetStateKey: raw.facetStateKey } : {}),
+      retry,
+      session: {
+        history: snapshot.history,
+        snapshot,
+        boundBlock: at(raw.boundBlock),
+        memoryBlock: at(raw.memoryBlock),
+        ...(typeof raw.facetStateKey === "string" ? { facetStateKey: raw.facetStateKey } : {}),
+      },
     };
   } catch (e) {
     console.warn(`[roleplay] session unreadable for ${agentId}, will reseed:`, e);

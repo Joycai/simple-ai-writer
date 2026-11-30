@@ -1,12 +1,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RoleplayAgent } from "../../lib/roleplay/model";
 import type { LoreEntity, LoreImage, LoreIndex } from "../../lib/lore/model";
+import type { AttachedItem } from "../../lib/lore/aiTask";
+import { hasImageParts } from "../../lib/agent/imageHistory";
 import * as fileio from "../../lib/fs/fileio";
+import * as imageNormalize from "../../lib/image/normalize";
 import * as chatRefs from "../../lib/agent/chatRefs";
 import { runAgent } from "../../lib/agent/runtime";
 import { runStructuredTask } from "../../lib/agent/structured";
 import { appendTurn, loadTranscript } from "../../lib/roleplay/transcript";
-import { listArchives, rosterPath, transcriptPath } from "../../lib/roleplay/store";
+import { listArchives, rosterPath, sessionPath, transcriptPath } from "../../lib/roleplay/store";
 import { useRoleplayStore } from "../roleplayStore";
 
 const files = new Map<string, string>();
@@ -78,6 +81,124 @@ beforeEach(() => {
   loreIndex = { people: [hero] };
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it.each(["request error", "missing model", "legacy cache", "stopped"] as const)(
+  "retries the same roleplay turn after reopening a session with %s", async (failure) => {
+    const { id } = agent;
+    const state = useRoleplayStore.getState();
+    const path = transcriptPath("/p", id);
+    const message = "Tell me about the trip.";
+    const quote = "We left in the rain.";
+    const modelMissing = failure === "missing model";
+    const refs: AttachedItem[] = failure === "request error" ? ["map.png", "harbor.png"].map((name) => ({
+      kind: "image", file: { kind: "image", name, path: `/p/${name}` },
+      dataUrl: "data:image/png;base64,original",
+    })) : [];
+    if (failure === "request error") {
+      const facet = { ...hero.facets[0], group: null, keys: ["trip"], imageIds: ["trip-photo"] };
+      loreIndex = { people: [{
+        ...hero, stateGroups: [], facets: [facet],
+        images: [{ id: "trip-photo", file: "trip.png", absPath: `${hero.dirPath}/trip.png`, desc: "The harbor", slot: null }],
+      }] };
+      files.set(`${hero.dirPath}/${facet.file}`, "We stopped at the harbor.");
+    }
+    files.set(rosterPath("/p"), JSON.stringify({ agents: [{
+      ...agent, modelId: modelMissing ? "missing" : null,
+    }] }));
+    vi.mocked(runStructuredTask).mockResolvedValue(JSON.stringify({ events: [] }));
+    vi.mocked(runAgent).mockRejectedValue(failure === "stopped"
+      ? new DOMException("Aborted", "AbortError") : new Error("Connection lost"));
+    await state.load("/p");
+    await state.select(id);
+    await state.send(id, message, refs, quote);
+    await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
+    const expectedError = useRoleplayStore.getState().sessions[id].error;
+    expect(expectedError).toBe(failure === "stopped" ? null
+      : modelMissing ? "ai.errors.modelNotFound" : "Error: Connection lost");
+    expect(files.get(sessionPath("/p", id))).not.toContain("base64,original");
+    if (failure === "request error") {
+      expect(vi.mocked(runAgent).mock.lastCall?.[0].turnContextParts).toEqual(
+        expect.arrayContaining([expect.objectContaining({ type: "image_url" })]),
+      );
+    }
+
+    if (failure === "legacy cache") {
+      const cachePath = sessionPath("/p", id);
+      const legacyCache = JSON.parse(files.get(cachePath)!);
+      delete legacyCache.retry;
+      files.set(cachePath, JSON.stringify(legacyCache));
+    }
+    state.reset();
+    await state.load("/p");
+    await state.select(id);
+    expect(useRoleplayStore.getState().sessions[id]).toMatchObject({
+      lastJob: { authorIndex: 1 },
+      error: failure === "legacy cache" ? "roleplay.unanswered" : expectedError,
+      stopped: failure === "stopped",
+    });
+    if (modelMissing) await state.setAgentModel(id, "test");
+    if (failure === "request error") {
+      const read = imageNormalize.imageForModel;
+      const readImage = vi.spyOn(imageNormalize, "imageForModel").mockImplementation(async (imagePath, root) => {
+        if (imagePath === "/p/map.png") throw new Error("missing");
+        return read(imagePath, root);
+      });
+      state.retry(id);
+      await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
+      expect(useRoleplayStore.getState().sessions[id]).toMatchObject({
+        error: "Error: roleplay.composer.refUnreadable",
+        lastJob: { authorIndex: 1 },
+      });
+      expect(runAgent).toHaveBeenCalledTimes(1);
+      readImage.mockRestore();
+    }
+
+    const prompts: string[] = [];
+    const withImages: boolean[] = [];
+    vi.mocked(runAgent).mockImplementation(async ({ messages, onOutputText, turnContextParts }) => {
+      prompts.push(messages.map((m) => typeof m.content === "string" ? m.content
+        : (m.content ?? []).flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")).join("\n"));
+      withImages.push(messages.some(hasImageParts));
+      if (failure === "request error") {
+        expect(turnContextParts).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image_url" })]));
+        const imageParts = messages.filter(hasImageParts).flatMap((m) =>
+          Array.isArray(m.content) ? m.content.filter((part) => part.type === "image_url") : [],
+        );
+        expect(imageParts).toHaveLength(2);
+      }
+      onOutputText?.("We walked to the harbor.");
+      messages.push({ role: "assistant", content: "We walked to the harbor." });
+      return { rounds: 1, inputTokens: 1, outputTokens: 1, cachedTokens: 0, reportedCost: null, outcome: "completed" };
+    });
+    state.retry(id);
+    await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
+    expect(prompts).toHaveLength(1);
+    expect(withImages).toEqual([failure === "request error"]);
+    expect(prompts[0].split(message)).toHaveLength(2);
+    expect(prompts[0].includes(quote)).toBe(failure !== "legacy cache");
+    const { turns } = await loadTranscript(path);
+    expect(turns.map((turn) => [turn.speaker, turn.replyTo])).toEqual([["author", undefined], ["agent", 1]]);
+
+    state.reset();
+    await state.load("/p");
+    await state.select(id);
+    expect(useRoleplayStore.getState().sessions[id]).toMatchObject({ lastJob: null, error: null, stopped: false });
+  },
+);
+
+it("recovers the latest unanswered question even when an earlier reply was appended after it", async () => {
+  const { id } = agent;
+  const state = useRoleplayStore.getState();
+  const path = transcriptPath("/p", id);
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  await appendTurn(path, id, { index: 1, speaker: "author", speakerName: "", at: 0, text: "First question." });
+  await appendTurn(path, id, { index: 2, speaker: "author", speakerName: "", at: 0, text: "Second question." });
+  await appendTurn(path, id, { index: 3, speaker: "agent", speakerName: hero.name, at: 0, replyTo: 1, text: "First answer." });
+  await state.load("/p");
+  await state.select(id);
+  expect(useRoleplayStore.getState().sessions[id].lastJob).toMatchObject({ authorIndex: 2, wire: "Second question." });
+  expect(runAgent).not.toHaveBeenCalled();
 });
 
 it("files bound gallery reports on their actual reply when another author turn queues mid-run", async () => {

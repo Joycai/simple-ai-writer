@@ -4892,6 +4892,9 @@
     "newAgent": "新建 agent",
     "editAgent": "编辑",
     "stopped": "已停止，这一问还没有回复",
+    "unanswered": "上一条消息还没有回复。",
+    "retryImagesUnsupported": "请切换到支持图片的模型再重试。",
+    "retryImagesTooLarge": "附图超出大小限制，请缩小图片后再重试。",
     "retry": "重试",
     "rewind": {
       "here": "回到这里重说",
