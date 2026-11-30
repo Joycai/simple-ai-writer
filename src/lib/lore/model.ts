@@ -66,11 +66,13 @@ export interface LoreFacet {
   slot: string | null;
   /** Secondary activation keywords. Empty + mode "auto" ⇒ never auto-fires. */
   keys: string[];
-  /** Mutual-exclusion group (scoped to the entity); null = ungrouped. */
+  /** Stable state-group id scoped to this entry; null = ungrouped. */
   group: string | null;
-  /** Higher wins within a group and fills budget earlier. Default 0. */
+  /** Higher fills the context budget earlier. Default 0. */
   priority: number;
   mode: "auto" | "always" | "manual";
+  /** First paragraph excerpt used to identify a state member during context preparation. */
+  summary?: string;
   /** Body length in chars (frontmatter excluded), for UI token estimates. */
   charCount: number;
 }
@@ -95,7 +97,31 @@ export interface FacetMeta {
   mode: "auto" | "always" | "manual";
 }
 
+export const STATE_GROUP_PRESETS = ["outfit", "appearance"] as const;
+export type StateGroupPreset = typeof STATE_GROUP_PRESETS[number];
+
+export interface LoreStateGroup {
+  /** The built-in default this new identity implements after its predecessor was retired. */
+  preset?: StateGroupPreset;
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** Only for new authoring choices. Stored facet references always use their exact id. */
+export function authoredGroupId(id: string, groups: readonly LoreStateGroup[] = []): string {
+  return groups.find((group) => group.preset === id)?.id ?? id;
+}
+
+/** Existing definitions plus the built-in templates that have no current definition. */
+export function stateGroupChoices(groups: readonly LoreStateGroup[]): string[] {
+  return [...new Set([...groups.map((g) => g.id), ...STATE_GROUP_PRESETS.map((id) => authoredGroupId(id, groups))])];
+}
+
 export interface LoreEntity {
+  stateGroups?: LoreStateGroup[];
+  /** A read-only or interrupted migration is retried on the next scan. */
+  stateGroupMigrationPending?: boolean;
   id: string;          // dir name, e.g. "elden"
   category: CategoryId;
   dirPath: string;     // absolute path to entity folder

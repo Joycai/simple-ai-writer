@@ -31,7 +31,8 @@ interface SplitDraftFacet {
   /** Slot of the category's type schema, when the model named a declared one. */
   slot: string | null;
   keys: string[];
-  group: string | null;
+  group?: string;
+  sourceFile?: string;
   priority: number;
   content: string;
 }
@@ -105,10 +106,9 @@ export async function splitCoreTool(
 /**
  * split_facet — append one facet to the plan.
  *
- * Re-submitting a title that is already in the plan **replaces** it rather than
- * duplicating. That is the recovery path: when the output cap cuts a call in
- * half the runtime drops it and tells the model, and the natural next move —
- * send that facet again, shorter — has to be safe.
+ * A retry retains the draft's title and exact source filename. Two files can
+ * contribute identically titled drafts, and one file can produce several
+ * titles. Drafts without a source file still use their title for retries.
  */
 export async function splitFacetTool(
   toolCallId: string,
@@ -118,6 +118,7 @@ export async function splitFacetTool(
     content?: unknown;
     keys?: unknown;
     group?: unknown;
+    sourceFile?: unknown;
     priority?: unknown;
   },
   ctx: ToolContext,
@@ -143,7 +144,7 @@ export async function splitFacetTool(
         .filter(Boolean)
     : [];
 
-  const group = typeof args.group === "string" && args.group.trim() ? args.group.trim() : null;
+  const group = typeof args.group === "string" ? args.group.trim() : undefined;
   const priority =
     typeof args.priority === "number" && Number.isFinite(args.priority) ? args.priority : 0;
 
@@ -168,12 +169,13 @@ export async function splitFacetTool(
   }
 
   const facet: SplitDraftFacet = { title, slot, keys, group, priority, content };
-  const existing = sink.facets.findIndex((f) => f.title === title);
+  if (typeof args.sourceFile === "string") facet.sourceFile = args.sourceFile;
+  const existing = sink.facets.findIndex((f) => f.title === title && f.sourceFile === facet.sourceFile);
   if (existing >= 0) sink.facets[existing] = facet;
   else sink.facets.push(facet);
 
-  const note = keys.length === 0
-    ? " Warning: no trigger keys, so this facet would never be injected automatically — resend it with keys."
+  const note = !group && keys.length === 0
+    ? " This draft has no trigger keys for keyword matching."
     : "";
   return commit(
     sink,

@@ -62,6 +62,7 @@ import { LoreImproveModal } from "./LoreImproveModal";
 import { LoreMetaImproveModal } from "./LoreMetaImproveModal";
 import { LoreDictNormalizeModal } from "./LoreDictNormalizeModal";
 import { parseDictBody } from "../../lib/translate/glossary";
+import { StateGroupModal } from "./StateGroupModal";
 import { FacetEditModal } from "./FacetEditModal";
 import { LoreSplitModal } from "./LoreSplitModal";
 import { EntityAiHubModal } from "./ai/EntityAiHubModal";
@@ -123,6 +124,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const [showMetaImprove, setShowMetaImprove] = useState(false);
   const [showDictNormalize, setShowDictNormalize] = useState(false);
   // Facet form modal: { file: null } → create, { file } → edit/convert.
+  const [showGroups, setShowGroups] = useState(false);
   const [facetModal, setFacetModal] = useState<{ file: string | null; slot?: string | null } | null>(null);
   const [showSplit, setShowSplit] = useState(false);
   // The hero's ⋯ button opens the secondary actions (open in editor / reveal /
@@ -779,10 +781,10 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           <div key={`g:${block.group}`} className={styles.groupBox}>
             <div className={styles.groupHead}>
               <span className={styles.groupName}>
-                {t("lore.facet.groupBoxHead", { group: block.group, defaultValue: `互斥组 · ${block.group}` })}
+                {t("lore.facet.groupBoxHead", { group: entity.stateGroups?.find((g) => g.id === block.group)?.name ?? block.group, defaultValue: `状态组 · ${block.group}` })}
               </span>
               <span className={styles.groupHint}>
-                {t("lore.facet.groupBoxHint", { defaultValue: "同组按优先级只注入一条" })}
+                {entity.stateGroups?.find((g) => g.id === block.group)?.description || t("lore.facet.groupBoxHint")}
               </span>
             </div>
             <div className={styles.groupRows}>
@@ -851,7 +853,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             <span key={k} className={styles.facetKey}>{k}</span>
           ))}
         </div>
-      ) : f.mode === "auto" ? (
+      ) : f.mode === "auto" && !f.group ? (
         <div className={styles.facetWarn}>
           {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
         </div>
@@ -900,6 +902,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           onClose={() => { setShowDictNormalize(false); setContentVersion((v) => v + 1); }}
         />
       )}
+      {showGroups && <StateGroupModal entity={entity} refresh={refresh} onClose={() => setShowGroups(false)} />}
       {facetModal && (
         <FacetEditModal
           entity={entity}
@@ -1472,7 +1475,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
               {sections.length === 0
                 ? orphanPack
                   // 屏 23: say what still works, since the grouping just vanished.
-                  ? t("lore.slot.hintFlat", { defaultValue: "平铺列表 · 每条的注入方式、触发词、互斥组照常生效" })
+                  ? t("lore.slot.hintFlat", { defaultValue: "平铺列表 · 每条的注入方式、触发词、状态组照常生效" })
                   : t("lore.facet.sectionHint", { defaultValue: "每条特征独立决定是否注入上下文" })
                 : coverage.missing.length > 0
                   ? t("lore.slot.hintGaps", { defaultValue: "空着的面只是缺口提示，不影响已有特征的注入" })
@@ -1482,6 +1485,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                     })}
             </span>
             <span className={styles.spacer} />
+            <button className={styles.addBtn} disabled={busy} onClick={() => setShowGroups(true)}>{t("lore.stateGroups.manage")}</button>
             <button
               className={styles.addBtn}
               onClick={() => setFacetModal({ file: null })}

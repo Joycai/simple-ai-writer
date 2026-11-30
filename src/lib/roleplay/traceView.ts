@@ -192,11 +192,7 @@ export interface DropRow {
   label: string;
   /** 落选的是一段特征，还是没装下的配图清单。 */
   kind: "facet" | "images";
-  reason: "no-key" | "group-lost" | "budget" | "manual-only" | "resident";
-  /** `group-lost`：赢的那一条。 */
-  winner: string | null;
-  /** `group-lost`：那个互斥组的名字——「被挤掉」要说清是哪一组的位子。 */
-  group: string | null;
+  reason: "no-key" | "budget" | "manual-only" | "resident";
   /** `no-key`：它现有的关键字——作者最常改的就是这一条，不列出来等于让他去翻。 */
   keys: string[];
   /** `budget`：这一段需要多少字符——即提高预算能换回什么。 */
@@ -220,8 +216,6 @@ export function dropRows(report: LoreActivationReport | null): DropRow[] {
         label: `${e.name} · ${d.title}`,
         kind: "facet",
         reason: d.reason,
-        winner: d.winner ?? null,
-        group: d.group ?? null,
         keys: d.keys ?? [],
         neededChars: d.neededChars ?? null,
         imageCount: null,
@@ -233,8 +227,6 @@ export function dropRows(report: LoreActivationReport | null): DropRow[] {
         label: e.name,
         kind: "images",
         reason: "budget",
-        winner: null,
-        group: null,
         keys: [],
         neededChars: null,
         imageCount: e.droppedImages,

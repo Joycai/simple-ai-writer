@@ -4,7 +4,7 @@
  * 设计与任务书：docs/feature/lore/lore-browse-mode-ui-brief.md。UI 等设计稿，
  * 这里先落不随设计稿变的数据侧：模式偏好、激活标签、落款统计。分组**不在**这里
  * ——阅读模式复用 `slots.ts` 的 facetSections/imageSections 与 `facetBlocks.ts`
- * 的互斥组盒，只换渲染；词典正文用 `translate/glossary` 的 `parseDictBody`，
+ * 的状态组盒，只换渲染；词典正文用 `translate/glossary` 的 `parseDictBody`，
  * 由组件直接引（lore → translate 的反向依赖不值得为一个转发函数背上）。
  */
 

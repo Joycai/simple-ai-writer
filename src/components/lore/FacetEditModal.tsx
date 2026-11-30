@@ -8,21 +8,21 @@
  *   file is a plain attachment → convert it (defaults + body preserved)
  *
  * Single column, in the mockup's field order — 名称 / 注入方式 / 触发词 /
- * 互斥组 · 优先级 / 正文. The 注入方式 radio rows carry their own one-line
+ * 状态组 · 优先级 / 正文. The 注入方式 radio rows carry their own one-line
  * explanation, which is what retired the old left-hand 检索行为 card; the
  * facet *list* that used to live here is the entry detail's 特征 column now
  * (屏 15), so the modal only ever edits the one facet it was opened on.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles } from "lucide-react";
 import {
   categoryTypeName,
-  createFacetFile,
+  facetFileName,
   parseFacetMeta,
   readEntityFile,
-  saveFacetFile,
+  serializeFacetFrontmatter,
   type FacetMeta,
   type LoreEntity,
 } from "../../lib/lore";
@@ -34,7 +34,9 @@ import { useLoreStore } from "../../stores/loreStore";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { MarkdownPreview } from "../common/MarkdownPreview";
 import { ModalShell } from "../common/ModalShell";
-import { Combobox } from "../common/Combobox";
+import { Select } from "../common/Select";
+import { defaultStateGroup, saveEditedFacet } from "../../lib/lore/stateGroups";
+import { authoredGroupId, stateGroupChoices, type LoreStateGroup } from "../../lib/lore/model";
 import { useImeGuard } from "../../lib/ime";
 import { CategorySlotsModal } from "./CategorySlotsModal";
 import { FacetAiAssistantModal } from "./ai/FacetAiAssistantModal";
@@ -88,11 +90,16 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
   const [showSlots, setShowSlots] = useState(false);
   const [showAi, setShowAi] = useState(false);
 
-  // Group suggestions: every group already used on this entity.
-  const knownGroups = useMemo(
-    () => [...new Set((entity.facets ?? []).map((f) => f.group).filter(Boolean))] as string[],
-    [entity.facets],
-  );
+  const [groupEdits, setGroupEdits] = useState<Record<string, LoreStateGroup>>({});
+  const [definitions] = useState(() => entity.stateGroups ?? []);
+  const openedContent = useRef<string | null>(null);
+  const knownIds = [...new Set([...stateGroupChoices(definitions), ...(group ? [group] : [])])];
+  const definition = (id: string) => Object.prototype.hasOwnProperty.call(groupEdits, id) ? groupEdits[id]
+    : definitions.find((g) => g.id === id) ?? defaultStateGroup(id);
+  const activeGroup = group ? definition(group) : null;
+  const editGroup = (patch: Partial<Pick<LoreStateGroup, "name" | "description">>) => {
+    if (activeGroup) setGroupEdits({ ...groupEdits, [group]: { ...activeGroup, ...patch } });
+  };
 
   // ── 归属槽位 (屏 21) ────────────────────────────────────────────────────
   // Active categories always offer slot creation, including an empty schema.
@@ -126,7 +133,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
       filled.keys = !!defaults?.keys?.length;
     }
     if (prefilled.group || group.trim() === "") {
-      setGroup(defaults?.group ?? "");
+      setGroup(authoredGroupId(defaults?.group ?? "", definitions));
       filled.group = !!defaults?.group;
     }
     if (prefilled.priority || priority === 0) {
@@ -146,6 +153,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
     setKeys([]);
     setKeyInput("");
     setGroup("");
+    setGroupEdits({});
     setPriority(0);
     setMode("auto");
     setBody("");
@@ -162,7 +170,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
       setSlot(initialSlot);
       if (defaults?.mode) setMode(defaults.mode);
       if (defaults?.keys?.length) setKeys([...defaults.keys]);
-      if (defaults?.group) setGroup(defaults.group);
+      if (defaults?.group) setGroup(authoredGroupId(defaults.group, definitions));
       if (defaults?.priority !== undefined) setPriority(defaults.priority);
       setPrefilled({
         mode: !!defaults?.mode,
@@ -178,12 +186,13 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
     setLoaded(false);
     readEntityFile(entity.dirPath, file)
       .then((raw) => {
+        openedContent.current = raw;
         const meta = parseFacetMeta(raw, file);
         if (meta) {
           setSlot(meta.slot);
           setTitle(meta.title);
           setKeys(meta.keys);
-          setGroup(meta.group ?? "");
+          setGroup(meta.group && definitions.some((g) => g.id === meta.group) ? meta.group : "");
           setPriority(meta.priority);
           setMode(meta.mode);
         } else {
@@ -205,13 +214,14 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
 
   // Dirty tracking: snapshot the form once it's loaded, then compare. A close
   // gesture only prompts when the current form differs from that baseline.
-  const snapshot = JSON.stringify({ title, slot, keys, group, priority, mode, body });
+  const snapshot = JSON.stringify({ title, slot, keys, group, activeGroup, priority, mode, body });
   useEffect(() => {
     if (loaded && initialSnapshot.current === null) initialSnapshot.current = snapshot;
   }, [loaded, snapshot]);
   const dirty = loaded && initialSnapshot.current !== null && initialSnapshot.current !== snapshot;
 
-  const canSave = loaded && !busy && title.trim().length > 0;
+  const canSave = loaded && !busy && title.trim().length > 0 &&
+    (!activeGroup || !!(activeGroup.name.trim() && activeGroup.description.trim()));
 
   const anyPrefilled = prefilled.mode || prefilled.keys || prefilled.group || prefilled.priority;
   const slotName = slot
@@ -235,12 +245,11 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
         priority: Number.isFinite(priority) ? priority : 0,
         mode,
       };
-      let savedFile = file;
-      if (file) {
-        await saveFacetFile(entity.dirPath, file, meta, body);
-      } else {
-        savedFile = await createFacetFile(entity.dirPath, meta, body);
-      }
+      const savedFile = file ?? await facetFileName(entity.dirPath, meta.title);
+      const nextGroup = activeGroup && { ...activeGroup, name: activeGroup.name.trim(), description: activeGroup.description.trim() };
+      await saveEditedFacet(entity.dirPath, savedFile, file ? openedContent.current : null,
+        serializeFacetFrontmatter(meta) + "\n" + body.trimStart(),
+        nextGroup, definitions.find((g) => g.id === group));
       // 特征文件从头到尾都在条目自己的文件夹里，没有任何东西会出现或消失——
       // 重读这一个文件夹就够了，全量扫描在几百条目的项目上是上千次 IPC。
       await refreshEntity(projectPath, entity);
@@ -398,7 +407,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
                 placeholder={t("lore.facet.addKeyEnter", { defaultValue: "输入后回车…" })}
               />
             </div>
-            {mode === "auto" && keys.length === 0 && (
+            {mode === "auto" && !group && keys.length === 0 && (
               <div className={styles.hintWarn}>
                 {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
               </div>
@@ -408,18 +417,31 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
           <div className={styles.fieldRow}>
             <div className={styles.fieldGrow}>
               <label className={styles.label}>
-                {t("lore.facet.fieldGroup", { defaultValue: "互斥组" })}
+                {t("lore.facet.fieldGroup", { defaultValue: "状态组" })}
                 <span className={styles.labelOptional}>
                   {t("lore.facet.optional", { defaultValue: "可选" })}
                 </span>
                 {prefilled.group && <span className={styles.prefillBadge}>{prefillLabel}</span>}
               </label>
-              <Combobox
+              <Select
                 className={styles.input}
-                value={group}
-                suggestions={knownGroups}
-                onChange={(v) => { setGroup(v); own("group"); }}
-                placeholder={t("lore.facet.groupPlaceholder", { defaultValue: "可留空；同组同时命中只注入优先级最高的一个（如 outfit）" })}
+                ariaLabel={t("lore.facet.fieldGroup")}
+                value={group ? `id:${group}` : ""}
+                options={[
+                  { value: "", label: t("lore.stateGroups.none") },
+                  ...knownIds.map((id) => ({ value: `id:${id}`, label: definition(id).name || t("lore.stateGroups.create") })),
+                  { value: "create", label: t("lore.stateGroups.create") },
+                ]}
+                onChange={(value) => {
+                  if (value === "create") {
+                    const id = crypto.randomUUID();
+                    setGroupEdits({ ...groupEdits, [id]: { id, name: "", description: "" } });
+                    setGroup(id);
+                  } else {
+                    setGroup(value.slice(3));
+                  }
+                  own("group");
+                }}
               />
             </div>
             <div className={styles.fieldNarrow}>
@@ -435,6 +457,15 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
               />
             </div>
           </div>
+
+          {activeGroup && (
+            <div className={styles.fieldGrow}>
+              <label className={styles.label} htmlFor="state-group-name">{t("lore.stateGroups.name")}</label>
+              <input className={styles.input} id="state-group-name" value={activeGroup.name} onChange={(e) => editGroup({ name: e.target.value })} />
+              <label className={styles.label} htmlFor="state-group-description">{t("lore.stateGroups.description")}</label>
+              <input className={styles.input} id="state-group-description" value={activeGroup.description} onChange={(e) => editGroup({ description: e.target.value })} />
+            </div>
+          )}
 
           <div className={styles.bodyBlock}>
             <div className={styles.bodyHead}>

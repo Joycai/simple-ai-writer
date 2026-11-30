@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   selectLore,
-  parsePins,
   galleryNotice,
   rankAutoMatches,
   DEFAULT_LORE_BUDGET_CHARS,
@@ -117,26 +116,18 @@ describe("selectLore — layered activation", () => {
     expect(text).not.toContain("## Aria");
   });
 
-  it("resolves same-group conflicts by priority with a deterministic tie-break", async () => {
-    // Both outfit keys present — armor (priority 2) must win over casual (1).
-    const { text, report } = await selectLore("Aria left the tavern for battle.", makeIndex(), []);
-    expect(text).toContain("Silver plate armor.");
-    expect(text).not.toContain("Linen dress.");
-    const aria = report.entities.find((e) => e.name === "Aria")!;
-    // 赢的那一条要写在输的那一条上——「被同组挤掉」不点名等于没解释，作者
-    // 无从判断赢的是不是该赢的那个。
-    expect(aria.droppedFacets).toContainEqual({
-      file: "outfit-casual.md", title: "便装形象", reason: "group-lost", winner: "战甲形象", group: "outfit",
-    });
+  it("retrieves both mentioned outfits and uses priority for budget order", async () => {
+    const { text } = await selectLore("Aria left the tavern for battle.", makeIndex(), []);
+    expect(text).toContain("Linen dress.");
+    expect(text.indexOf("Silver plate armor.")).toBeLessThan(text.indexOf("Linen dress."));
   });
 
-  it("lets pins override group exclusion — two pinned same-group facets both inject", async () => {
-    const { text } = await selectLore("Aria changes clothes.", makeIndex(), [
-      `${ARIA}#outfit-armor.md`,
-      `${ARIA}#outfit-casual.md`,
-    ]);
-    expect(text).toContain("Silver plate armor.");
+  it("retrieves a state member by inference even when no name or key was repeated", async () => {
+    const { text } = await selectLore("She changed back.", makeIndex(), [], undefined, {
+      stateFacets: new Set([`${ARIA}#outfit-casual.md`, `${ARIA}#secret.md`]),
+    });
     expect(text).toContain("Linen dress.");
+    expect(text).not.toContain("She is the lost heir.");
   });
 
   it("facet pin implies its entity: summary + core ride along", async () => {
@@ -320,12 +311,23 @@ describe("selectLore — gallery notice", () => {
   });
 });
 
-describe("parsePins", () => {
-  it("parses bare dirPaths and dirPath#facet forms", () => {
-    expect(parsePins(["/a/b", "/a/b#outfit.md"])).toEqual([
-      { dirPath: "/a/b", facetFile: null },
-      { dirPath: "/a/b", facetFile: "outfit.md" },
-    ]);
+describe("indexed pin paths", () => {
+  it.each([
+    ["drive", "D:/Draft#1/Characters/Aria#2", String.raw`d:\DRAFT#1\characters\ARIA#2`, "LOOK#1.MD"],
+    ["UNC", "//Server/Books#1/Aria#2", String.raw`\\server\BOOKS#1\aria#2`, "LOOK#1.MD"],
+    ["POSIX", String.raw`/Draft#1/Aria\Book#2`, String.raw`/Draft#1/Aria\Book#2`, "Look#1.md"],
+  ])("injects the scoped-out core or exact facet on %s", async (_kind, dir, pin, file) => {
+    const index = { characters: [entity({ dirPath: dir, name: "A", collections: ["Elsewhere"],
+      facets: [facet({ file: "Look#1.md", title: "Look", mode: "manual" })] })] };
+    files.set(dir + "/index.md", "Pinned core.");
+    files.set(dir + "/Look#1.md", "Pinned member.");
+    const get = (raw: string) => selectLore("", index, [raw], 500, { scope: ["Here"] });
+    const core = await get(pin);
+    expect(core.text).toContain("Pinned core.");
+    expect(core.text).not.toContain("Pinned member.");
+    expect((await get(pin + "#" + file)).text).toContain("Pinned member.");
+    expect((await get(pin + "#deleted.md")).text).toBe("");
+    if (_kind === "POSIX") expect((await get(pin.toLowerCase())).text).toBe("");
   });
 });
 
@@ -507,35 +509,15 @@ describe("selectLore — 已在上下文（coreDone / excludeFacets）", () => {
     });
   });
 
-  it("excludeFacets：常驻的一段占住它的互斥组", async () => {
-    // 「战甲」常驻着 outfit 这个槽位——同一句里「便装」也命中了，但它不能进来，
-    // 否则上下文里会同时存在两套形象。
+  it("deduplicates resident bodies while retrieving another member of the same group", async () => {
     const { text, report } = await selectLore(
       "Aria left the tavern for battle.", makeIndex(), [], undefined,
       { excludeFacets: new Set([`${ARIA}#outfit-armor.md`]) },
     );
-    expect(text).not.toContain("Silver plate armor."); // 已经在上下文里
-    expect(text).not.toContain("Linen dress.");        // 亚军也不得递补
-    const aria = report.entities.find((e) => e.name === "Aria")!;
-    expect(aria.droppedFacets).toContainEqual({
+    expect(text).not.toContain("Silver plate armor.");
+    expect(text).toContain("Linen dress.");
+    expect(report.entities.find((e) => e.name === "Aria")!.droppedFacets).toContainEqual({
       file: "outfit-armor.md", title: "战甲形象", reason: "resident",
-    });
-    // 常驻的那一段就是占住组的那一条，所以它是这里的赢家。
-    expect(aria.droppedFacets).toContainEqual({
-      file: "outfit-casual.md", title: "便装形象", reason: "group-lost", winner: "战甲形象", group: "outfit",
-    });
-  });
-
-  it("excludeFacets：这一轮的字面没命中它，它照样占着组", async () => {
-    // 只提了「便装」。常驻判断如果排在关键词之后，casual 就会在这种轮次里溜进来。
-    const { text, report } = await selectLore(
-      "Aria left the tavern.", makeIndex(), [], undefined,
-      { excludeFacets: new Set([`${ARIA}#outfit-armor.md`]) },
-    );
-    expect(text).not.toContain("Linen dress.");
-    const aria = report.entities.find((e) => e.name === "Aria")!;
-    expect(aria.droppedFacets).toContainEqual({
-      file: "outfit-casual.md", title: "便装形象", reason: "group-lost", winner: "战甲形象", group: "outfit",
     });
   });
 

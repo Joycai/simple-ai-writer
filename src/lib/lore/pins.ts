@@ -9,6 +9,9 @@
  * 匹配——`lib/prefs` 的 `prunePrefsWithPrefix` 负责收尸。
  */
 
+import { resolveLorePins } from "./resolvePins";
+import type { LoreEntity } from "./model";
+import { pathKey } from "../paths";
 import { PINNED_LORE_PREFIX, readPref, writePref } from "../prefs";
 
 export function loadPinnedLore(projectPath: string | null): string[] {
@@ -27,30 +30,8 @@ export function savePinnedLore(projectPath: string | null, paths: string[]): voi
   writePref(`${PINNED_LORE_PREFIX}${projectPath}`, JSON.stringify(paths));
 }
 
-/**
- * 置顶串里**条目**那一层的 dirPath 集合。
- *
- * 置顶项可能是 `"<dirPath>"` 也可能是 `"<dirPath>#<facet>"`（见 loreSelect 的
- * `parsePins`）。墙上问的是「这个条目越不越栏」，特征级的置顶同样让整条越栏——
- * 摘掉 `#` 后缀是这里唯一要做的事。
- */
-export function pinnedEntityDirs(pins: string[]): Set<string> {
-  const out = new Set<string>();
-  for (const raw of pins) out.add(splitPin(raw).dir);
-  return out;
-}
-
-/**
- * 一条置顶拆成「条目目录」和「特征后缀」。
- *
- * 两个读置顶的地方（问「这条越不越栏」和「搬家之后它指哪」）必须用同一条拆法，否则
- * 一个把 `…/角色/凯尔#外袍` 当条目目录、另一个当特征，结果是重指之后墙上还画着旧的。
- */
-function splitPin(raw: string): { dir: string; facet: string } {
-  const hash = raw.lastIndexOf("#");
-  return hash > 0 && hash < raw.length - 1
-    ? { dir: raw.slice(0, hash), facet: raw.slice(hash) }
-    : { dir: raw, facet: "" };
+export function pinnedEntityDirs(pins: string[], entries: LoreEntity[]): Set<string> {
+  return new Set(Array.from(resolveLorePins(pins, entries).values(), (pin) => pin.entity.dirPath));
 }
 
 /**
@@ -66,12 +47,16 @@ function splitPin(raw: string): { dir: string; facet: string } {
 export function repointPins(
   pins: readonly string[],
   moves: readonly { from: string; to: string }[],
+  entries: readonly LoreEntity[],
 ): string[] {
   if (moves.length === 0) return [...pins];
-  const byFrom = new Map(moves.map((m) => [m.from, m.to]));
+  const byFrom = new Map(moves.map((m) => [pathKey(m.from), m.to]));
+  const resolved = resolveLorePins(pins, entries);
   return pins.map((raw) => {
-    const { dir, facet } = splitPin(raw);
-    const to = byFrom.get(dir);
-    return to ? `${to}${facet}` : raw;
+    const pin = resolved.get(raw);
+    if (!pin) return raw;
+    const to = byFrom.get(pathKey(pin.entity.dirPath));
+    if (!to) return raw;
+    return pin.facetFile ? to + "#" + pin.facetFile : to;
   });
 }

@@ -32,7 +32,8 @@ import {
   loadChatSession,
   upsertChatSession,
 } from "./agent/sessionDb";
-import { toPosixPath } from "./paths";
+import { lorePinCandidates } from "./lore/resolvePins";
+import { isSamePath, toPosixPath } from "./paths";
 
 /** What a sweep removed, by kind. All zeroes means nothing was stale. */
 interface StaleSweep {
@@ -77,11 +78,10 @@ async function isGone(path: string): Promise<boolean> {
   const clean = toPosixPath(path).replace(/\/+$/, "");
   const cut = clean.lastIndexOf("/");
   if (cut < 0) return false; // not a path we can reason about — leave it alone
-  const parent = cut === 0 ? "/" : clean.slice(0, cut);
+  const parent = /^[A-Za-z]:\/$/.test(clean.slice(0, cut + 1)) ? clean.slice(0, cut + 1) : clean.slice(0, cut) || "/";
   try {
     const entries = await readDir(parent);
-    const name = clean.slice(cut + 1);
-    return !entries.some((e) => e.name === name && e.isDirectory);
+    return !entries.some((e) => e.isDirectory && isSamePath(e.path, clean));
   } catch {
     return false; // could not tell — not grounds for deleting anything
   }
@@ -96,10 +96,13 @@ async function fileGone(path: string): Promise<boolean> {
   }
 }
 
-/** A pin is `<dirPath>` or `<dirPath>#<facet file>` — the entity is the part before `#`. */
-function pinnedDir(pin: string): string {
-  const hash = pin.lastIndexOf("#");
-  return hash < 0 ? pin : pin.slice(0, hash);
+/** The maintenance sweep has no live index for unopened projects. Remove a
+ * binding only when every possible owning directory is verified absent. */
+async function pinGone(pin: string) {
+  for (const { dirPath } of lorePinCandidates(pin)) {
+    if (!await isGone(dirPath)) return false;
+  }
+  return true;
 }
 
 // ─── Pinned lore (every project, not just the open one) ──────────────────────
@@ -128,7 +131,7 @@ async function sweepPinnedLore(into: StaleSweep): Promise<void> {
     const live: string[] = [];
     for (const pin of pins) {
       if (typeof pin !== "string") continue;
-      if (await isGone(pinnedDir(pin))) into.pinnedEntries++;
+      if (await pinGone(pin)) into.pinnedEntries++;
       else live.push(pin);
     }
     if (live.length !== pins.length) writePref(key, JSON.stringify(live));
@@ -178,7 +181,7 @@ async function sweepRoster(projectPath: string, into: StaleSweep): Promise<void>
     if (Array.isArray(a.boundPaths)) {
       const live: string[] = [];
       for (const p of a.boundPaths) {
-        if (await gone(p)) into.rosterRefs++;
+        if (typeof p === "string" && await pinGone(p)) into.rosterRefs++;
         else live.push(p as string);
       }
       a.boundPaths = live;

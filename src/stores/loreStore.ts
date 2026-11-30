@@ -461,11 +461,12 @@ export const useLoreStore = create<LoreState>((set, get) => ({
   },
 
   moveToCategory: async (projectPath, entities, category, onProgress) => {
+    const before = Object.values(get().index).flat();
     const { moves, skipped, failed } = await moveEntitiesToCategory(projectPath, entities, category, onProgress);
     // 置顶跟着搬。顺序是「先重指、再重扫」：墙上的置顶记号是按 `index` 重算的
     // （LoreWall 的 pinnedDirs），扫描在后，作者就不会看见中间那一帧「置顶没了」。
     if (moves.length > 0) {
-      savePinnedLore(projectPath, repointPins(loadPinnedLore(projectPath), moves));
+      savePinnedLore(projectPath, repointPins(loadPinnedLore(projectPath), moves, before));
     }
     await get().scanProject(projectPath);
     // 详情页握的是 dirPath，被搬走的那一条得跟过去而不是被关掉——作者看的还是同一条

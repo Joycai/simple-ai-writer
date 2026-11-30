@@ -64,7 +64,7 @@ import { fillLayer, pushBackdrop, pushForward, springScreen, useMotionPreset } f
 import styles from "./LoreWall.module.css";
 
 import { categoryColor } from "./catColor";
-import { baseName } from "../../lib/paths";
+import { baseName, isSamePath } from "../../lib/paths";
 
 // Stable, deterministic small rotation per entity id
 function rotationFor(id: string): number {
@@ -273,8 +273,8 @@ export function LoreWall() {
    */
   const [pinRev, setPinRev] = useState(0);
   const pinnedDirs = useMemo(
-    () => pinnedEntityDirs(loadPinnedLore(projectPath)),
-    [projectPath, index, pinRev],
+    () => pinnedEntityDirs(loadPinnedLore(projectPath), allEntities),
+    [projectPath, allEntities, pinRev],
   );
 
   const unfiled = useMemo(() => ungroupedCount(index), [index]);
@@ -679,7 +679,7 @@ export function LoreWall() {
             label: t("lore.collections.assign.makeVisible"),
             action: () => {
               const cur = loadPinnedLore(projectPath);
-              if (!cur.includes(e.dirPath)) savePinnedLore(projectPath, [...cur, e.dirPath]);
+              if (!cur.some((p) => isSamePath(p, e.dirPath))) savePinnedLore(projectPath, [...cur, e.dirPath]);
               setPinRev((n) => n + 1);
             },
           }]

@@ -47,6 +47,16 @@ describe("parseTranscript", () => {
     expect(turns.map((t) => t.index)).toEqual([1, 2]);
   });
 
+  it("drops a reply association when hand edits have renumbered the addressed turns", () => {
+    const stamp = formatStamp(1755000000);
+    const { turns, renumbered } = parseTranscript(
+      `## [8] 我 · ${stamp}\n\n檐下有人。\n\n## [2] 沈砚 · ${stamp} <!-- reply-to=1 -->\n\n谁？`,
+    );
+    expect(renumbered).toBe(true);
+    expect(turns[1]).toMatchObject({ speaker: "agent", speakerName: "沈砚", text: "谁？" });
+    expect(turns[1].replyTo).toBeUndefined();
+  });
+
   // 作者手改这个文件是被允许的行为，不是错误。
   it("folds an unparsable heading into the previous turn instead of dropping it", () => {
     const md = [

@@ -52,9 +52,12 @@ vi.mock("../../lore/entity", () => ({
 }));
 
 import type { StreamMessage } from "../../ai/types";
-import { facetGroups } from "../facetState";
 import { createRoleplayMeta } from "../context";
 import { conversationReader, injectAreaRecall, loadStaticContext, compactSceneNow } from "../run";
+import { runStructuredTask } from "../../agent/structured";
+vi.mock("../../agent/structured", () => ({ runStructuredTask: vi.fn() }));
+import { roleplayStateContext } from "../facetState";
+import type { AiConn } from "../../ai/conn";
 import { recalledNames } from "../trace";
 import { renderTranscript } from "../transcript";
 import type { SceneTurn } from "../model";
@@ -543,26 +546,169 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
     expect(injected).not.toContain("寒露之变的幸存者。");    // 正文在 system 层
   });
 
-  it("leaves managed facet bodies out of seed and continued retrieval, including a bound facet", async () => {
+  it.each([
+    { title: "老年形态", mentioned: "老年形态", guess: "我对访客说：我猜你是老年形态。", witnessed: "我亲眼看见访客变成了老年形态。" },
+    { title: "约会洋装", mentioned: "黑裙", guess: "我对访客说：我猜你换了黑裙。", witnessed: "我亲眼看见访客换上黑裙。" },
+  ])("resolves $mentioned for a witness and keeps hidden details out of a guess", async ({ title, mentioned, guess, witnessed }) => {
+    seedFixture();
+    const outsider = HERO_IDX.world![0];
+    const facet = { ...HERO_IDX.characters![0].facets[0], group: "form", title, file: title + ".md",
+      keys: [mentioned, "未公开触发词"], summary: "秘密能力：停止时间" };
+    const index = { ...HERO_IDX, world: [{ ...outsider, name: "访客",
+      stateGroups: [{ id: "form", name: "外貌", description: "当前实际维持的魔法形态" }], facets: [facet],
+    }] };
+    files.set(`${outsider.dirPath}/${facet.file}`, facet.summary);
+    const conn = { provider: { id: "test", apiStandard: "openai", baseUrl: "https://test.invalid" },
+      model: { id: "test", modelId: "test", contextSize: 8192 }, apiKey: "" } as AiConn;
+    const read = async (turnText: string, prior: SceneTurn[] = [], scope: string[] | null = null) => roleplayStateContext({
+      projectPath: "/p", agent: NO_AREA_AGENT, sceneNo: 1, prior, turnText, matchText: turnText,
+      refDirs: [], loreIndex: index, scope, conn,
+      signal: new AbortController().signal, maxChars: 2000, isCurrent: () => true,
+    });
+    const probe = vi.mocked(runStructuredTask);
+    probe.mockClear();
+    probe.mockImplementation(async ({ userContent }) => {
+      const request = JSON.parse(String(userContent));
+      const [candidate] = request.groups[0].members;
+      expect(candidate).toEqual({ member: expect.stringMatching(/^candidate\//), name: mentioned, keywords: [] });
+      expect(userContent).not.toContain(facet.file);
+      if (title !== mentioned) expect(userContent).not.toContain(title);
+      expect(userContent).not.toContain("停止时间");
+      expect(userContent).not.toContain("未公开触发词");
+      const seen = request.sources.turn === witnessed;
+      return JSON.stringify({ events: [{ group: request.groups[0].group, action: seen ? "current" : "reference",
+        purpose: seen ? "continuity" : "hypothesis", source: "turn", quote: request.sources.turn, member: candidate.member, from: "" }] });
+    });
+    const imagined = await read(guess);
+    expect(imagined.stateGroups?.degraded).toBe(false);
+    expect(imagined.stateGroups?.text).toContain("hypothesis");
+    expect(imagined.stateGroups?.facetKeys.size).toBe(0);
+    const seeded = await prepareSeededHistory(seedOpts({
+      agent: NO_AREA_AGENT, loreIndex: index, wire: guess, matchText: guess, ...imagined,
+    }));
+    expect(seeded.history.some((m) => m.content === guess)).toBe(true);
+    expect(JSON.stringify(seeded.history)).not.toContain("停止时间");
+    expect(JSON.stringify(seeded.history)).not.toContain("未公开触发词");
+    if (title !== mentioned) expect(JSON.stringify(seeded.history)).not.toContain(title);
+
+    const observed = await read(witnessed, [{ index: 1, at: 0, speaker: "author", speakerName: "", text: guess }]);
+    expect(observed.stateGroups?.text).toContain("now=" + mentioned);
+    expect(observed.stateGroups?.facetKeys).toEqual(new Set([`${outsider.dirPath}#${facet.file}`]));
+    const next = await prepareContinuedHistory(contOpts(seeded.history, seeded.meta, {
+      agent: NO_AREA_AGENT, loreIndex: index, wire: witnessed, matchText: witnessed, ...observed,
+    }));
+    expect(JSON.stringify(next.history)).toContain("停止时间");
+    expect((await read(witnessed, [], ["out-of-scope"])).stateGroups?.facetKeys.size).toBe(0);
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  function anonymousOutfit(id: string) {
+    seedFixture();
+    const file = "王室礼服.md";
+    const dir = "/lore/秘密目录/失踪的王室成员";
+    const group = { id: "王室衣橱", name: "女王的伪装身份", description: "记录艾琳用魔法维持的伪装" };
+    const outfit = { ...HERO_IDX.characters![0].facets[0], group: group.id, title: "约会洋装", file,
+      keys: ["黑裙", "宫廷密语"], summary: "礼裙来自王宫" };
+    const bystander = { ...HERO_IDX.world![0], dirPath: dir, id: "失踪的王室成员", category: "秘密目录",
+      name: "失踪女王艾琳", aliases: ["陌生访客", "陛下"], summary: "王位的唯一继承人", stateGroups: [group],
+      refs: ["知情侍女"], images: [{ file: "王冠画像.png", slot: null, absPath: dir + "/王冠画像.png", desc: "加冕时的她" }],
+      facets: [outfit, { ...outfit, group: null, file: "other.md", title: "纹章", mode: "always" as const }] };
+    const index = { ...HERO_IDX, 秘密目录: [bystander, { ...HERO_IDX.world![0], dirPath: dir + "-aide",
+      name: "知情侍女", summary: "从宫中带走她的人" }] };
+    const body = "裙摆缀着三粒玻璃珠。";
+    const core = "她在暗中筹备复位。";
+    files.set(dir + "/index.md", core);
+    files.set(dir + "/" + file, body);
+    files.set(dir + "/other.md", "王室纹章在肩上。");
+    const agent = { ...NO_AREA_AGENT, id };
+    files.set(`/p/.ai-writer/roleplay/${agent.id}/agent.md`, "说话短。");
+    const conn = { provider: { id: "p", apiStandard: "openai", baseUrl: "https://test.invalid" },
+      model: { id: "reader", modelId: "reader", contextSize: 8192 }, apiKey: "" } as AiConn;
+    const hidden = [bystander.id, bystander.category, bystander.name, "陛下", bystander.summary,
+      core, group.id, group.name, group.description, ...bystander.refs, bystander.images[0].file,
+      file, outfit.title, outfit.summary, "宫廷密语", "王室纹章在肩上"];
+    async function read(turnText: string, action: "reference" | "current", viewer = agent) {
+      const probe = vi.mocked(runStructuredTask);
+      probe.mockClear();
+      probe.mockImplementationOnce(async ({ userContent }) => {
+        const [candidate] = JSON.parse(String(userContent)).groups;
+        return JSON.stringify({ events: [{ group: candidate.group, action, source: "turn", quote: turnText,
+          member: candidate.members[0].member, from: "", purpose: action === "current" ? "continuity" : "hypothesis" }] });
+      });
+      const state = await roleplayStateContext({ projectPath: "/p", agent: viewer, sceneNo: 1, prior: [], turnText,
+        matchText: turnText, refDirs: [], loreIndex: index, scope: null, conn, signal: new AbortController().signal,
+        isCurrent: () => true, maxChars: 2000 });
+      expect(state.stateGroups?.degraded).toBe(false);
+      expect(probe).toHaveBeenCalledTimes(1);
+      return { state, request: String(probe.mock.lastCall![0].userContent) };
+    }
+    return { agent, index, dir, file, hidden, body, core, read };
+  }
+
+  it.each(["我猜你穿了黑裙。", "我猜陌生访客穿了黑裙。"])("猜到黑裙只留下假设，判读请求和正式首轮均隐藏身份：%s", async (guess) => {
+    const f = anonymousOutfit("rp-fixture-0001");
+    const { state, request } = await f.read(guess, "reference");
+    expect(state.stateGroups?.facetKeys.size).toBe(0);
+    const out = await prepareSeededHistory(seedOpts({ agent: f.agent, loreIndex: f.index, wire: guess, matchText: guess, ...state }));
+    const prompt = JSON.stringify(out.history);
+    expect(prompt).toMatch(/黑裙 \([^)]*hypothesis\)/);
+    for (const secret of [...f.hidden, f.body]) {
+      expect(request).not.toContain(secret);
+      expect(prompt).not.toContain(secret);
+    }
+  });
+
+  it.each(["我亲眼看见一个陌生人换上黑裙。", "我亲眼看见陌生访客换上黑裙。"])("亲眼看到换上黑裙只展开该成员，后续回合仍隐藏档案：%s", async (witnessed) => {
+    const f = anonymousOutfit("rp-fixture-0002");
+    const { state, request } = await f.read(witnessed, "current");
+    expect(state.stateGroups?.facetKeys).toEqual(new Set([f.dir + "#" + f.file]));
+    const seeded = await prepareSeededHistory(seedOpts({ agent: f.agent, loreIndex: f.index, wire: "你好", matchText: "你好" }));
+    seeded.history.push({ role: "assistant", content: "你好。" });
+    const out = await prepareContinuedHistory(contOpts(seeded.history, seeded.meta, {
+      agent: f.agent, loreIndex: f.index, wire: witnessed, matchText: witnessed, ...state }));
+    const prompt = JSON.stringify(out.history);
+    expect(prompt).toContain("now=黑裙");
+    expect(prompt).toContain("### 黑裙");
+    expect(prompt).toContain(f.body);
+    expect(request).not.toContain(f.body);
+    for (const secret of f.hidden) {
+      expect(request).not.toContain(secret);
+      expect(prompt).not.toContain(secret);
+    }
+  });
+
+  it("作者显式绑定外人档案时保留绑定正文，绑定单个特征只保留该份正文", async () => {
+    const f = anonymousOutfit("rp-fixture-0003");
+    const guess = "我猜陌生访客穿了黑裙。";
+    for (const whole of [false, true]) {
+      const agent = { ...f.agent, boundPaths: [whole ? f.dir : f.dir + "#" + f.file] };
+      const { state } = await f.read(guess, "reference", agent);
+      const out = await prepareSeededHistory(seedOpts({ agent, loreIndex: f.index, wire: guess, matchText: guess, ...state }));
+      const prompt = JSON.stringify(out.history);
+      expect(prompt).toContain(whole ? f.core : f.body);
+      expect(prompt).not.toContain(whole ? f.body : f.core);
+    }
+  });
+
+  it("injects state on seed and later turns while deduplicating an explicitly bound body", async () => {
     seedFixture();
     const hero = HERO_IDX.characters![0];
     const outfit = { ...hero.facets[0], group: "outfit" };
     const index = { ...HERO_IDX, characters: [{ ...hero, facets: [outfit] }] };
     const agent = { ...NO_AREA_AGENT, boundPaths: [`${ELDEN_DIR}#${outfit.file}`] };
-    const managedFacetKeys = facetGroups(agent, index).keys;
-    files.set(`${ELDEN_DIR}/${outfit.file}`, "managed facet body");
+    const state = { text: "now=gown", facetKeys: new Set([agent.boundPaths[0]]), degraded: false, omitted: false };
+    files.set(`${ELDEN_DIR}/${outfit.file}`, "gown fabric");
     const seeded = await prepareSeededHistory(seedOpts({
-      agent, loreIndex: index, managedFacetKeys, wire: "伤疤", matchText: "伤疤",
+      agent, loreIndex: index, stateGroups: state, wire: "begin", matchText: "begin",
     }));
-    expect(seeded.history.map((message) => message.content)).not.toEqual(
-      expect.arrayContaining([expect.stringContaining("managed facet body")]),
-    );
+    expect(seeded.report?.stateGroups?.text).toBe("now=gown");
+    expect(seeded.history.filter((m) => String(m.content).includes("gown fabric"))).toHaveLength(1);
     const next = await prepareContinuedHistory(contOpts(seeded.history, seeded.meta, {
-      agent, loreIndex: index, managedFacetKeys, wire: "伤疤", matchText: "伤疤",
+      agent, loreIndex: index, stateGroups: { ...state, text: "before=gown · now=coat" },
+      wire: "continue", matchText: "continue",
     }));
-    expect(next.history.map((message) => message.content)).not.toEqual(
-      expect.arrayContaining([expect.stringContaining("managed facet body")]),
-    );
+    expect(next.history[next.history.length - 2]?.content).toContain("before=gown · now=coat");
+    expect(next.history.filter((m) => String(m.content).includes("gown fabric"))).toHaveLength(1);
   });
 
   it("`@` 引用过的条目，这一轮不再被检索送第二份", async () => {

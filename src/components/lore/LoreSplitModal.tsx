@@ -6,23 +6,16 @@
  *                until Apply, which backs up index.md first
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Scissors, RotateCw, ArrowLeft, AlertTriangle } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { connOptions } from "../../lib/ai/conn";
-import {
-  createFacetFile,
-  readEntityFile,
-  writeEntityFile,
-  type FacetMeta,
-  type LoreEntity,
-} from "../../lib/lore";
+import type { FacetMeta, LoreEntity } from "../../lib/lore";
+import { applyLoreSplit, readSplitSource, splitDraftsForReview } from "../../lib/lore/splitApply";
 import { splitLore, type SplitResult } from "../../lib/lore/splitter";
-import { parseFrontmatter } from "../../lib/fs/markdown";
-import { makeDir, writeFile, removeFile } from "../../lib/fs/fileio";
 import { loadApiKey } from "../../lib/keyStore";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { ModalShell } from "../common/ModalShell";
@@ -43,6 +36,7 @@ interface Props {
 }
 
 interface EditableDraft {
+  sourceFile?: string;
   include: boolean;
   meta: FacetMeta;
   content: string;
@@ -95,7 +89,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const refreshEntity = useLoreStore((s) => s.refreshEntity);
 
-  const [phase, setPhase] = useState<"input" | "generating" | "review">("input");
+  const [phase, setPhase] = useState<"input" | "generating" | "review" | "applied">("input");
   /**
    * The plan as the model submits it, piece by piece. The split arrives as one
    * tool call per facet now, so there is something real to show while the run
@@ -109,7 +103,8 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
    * two places at once, which the author has to be told before they apply it.
    */
   const [coreMissing, setCoreMissing] = useState(false);
-  const [indexRaw, setIndexRaw] = useState("");
+  const [source, setSource] = useState<Awaited<ReturnType<typeof readSplitSource>> | null>(null);
+  const reviewedSource = useRef<typeof source>(null);
   const [instruction, setInstruction] = useState("");
   const [core, setCore] = useState("");
   const [drafts, setDrafts] = useState<EditableDraft[]>([]);
@@ -121,20 +116,18 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
   const { reasoning, usageTokens, onEvent: onRunEvent, reset: resetTelemetry } = useRunTelemetry();
 
   useEffect(() => {
-    // Normalize CRLF up front: the frontmatter regex below assumes \n, and a
-    // Windows-edited file would otherwise lose its frontmatter on Apply.
-    readEntityFile(entity.dirPath, "index.md")
-      .then((raw) => setIndexRaw(raw.replace(/\r\n/g, "\n")))
-      .catch(() => setIndexRaw(""));
+    let active = true;
+    setSource(null);
+    readSplitSource(entity.dirPath)
+      .then((snapshot) => { if (active) setSource(snapshot); })
+      .catch((e) => { if (active) setError(String(e)); });
+    return () => { active = false; };
   }, [entity.dirPath]);
 
   // Abort a running generation when the modal unmounts.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const indexBody = useMemo(
-    () => indexRaw.replace(/^---\n[\s\S]*?\n---\n?/, "").trim(),
-    [indexRaw],
-  );
+  const indexBody = source?.body ?? "";
 
   const estTk = (chars: number) => Math.ceil(chars / 3);
 
@@ -142,7 +135,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
     const model = models.find((m) => m.id === modelId);
     const provider = model ? providerFor(model, providers) : null;
     if (!model || !provider) { setError(t("ai.errors.noModel")); return; }
-    if (!indexBody && entity.facets.length === 0) { setError(t("lore.split.emptyEntry", { defaultValue: "当前条目没有正文，无需拆分" })); return; }
+    if (!source || source.dir !== entity.dirPath) return;
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -152,27 +145,21 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
     setPhase("generating");
 
     try {
+      const snapshot = await readSplitSource(entity.dirPath);
+      setSource(snapshot);
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       // Fold existing facets back in so the model reorganizes the whole entity,
       // not just the core body. Their files are replaced on Apply.
-      const existingFacets = await Promise.all(
-        entity.facets.map(async (f) => {
-          try {
-            const raw = await readEntityFile(entity.dirPath, f.file);
-            return { title: f.title, keys: f.keys, body: parseFrontmatter(raw).content };
-          } catch {
-            return { title: f.title, keys: f.keys, body: "" };
-          }
-        }),
-      );
-
+      const existingFacets = snapshot.existingFacets;
+      if (!snapshot.body && !existingFacets.length) throw new Error(t("lore.split.emptyEntry"));
       const result: SplitResult = await splitLore({
         projectPath: projectPath ?? undefined,
         entityName: entity.name,
         // Resolves the category's facet slots into a checklist for the prompt and
         // into `split_facet`'s validation (lib/lore/slots).
         category: entity.category,
-        indexBody,
+        stateGroups: snapshot.definition.manifest.groups,
+        indexBody: snapshot.body,
         existingFacets,
         instruction,
         ...connOptions({ provider, model, apiKey }),
@@ -182,8 +169,9 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
       });
       // Empty core would wipe the entry on Apply — fall back to the original.
       setCoreMissing(!result.core.trim() && result.facets.length > 0);
-      setCore(result.core || indexBody);
-      setDrafts(result.facets.map((f) => ({ include: true, meta: f.meta, content: f.content })));
+      setCore(result.core.trim() ? result.core : snapshot.body);
+      setDrafts(splitDraftsForReview(snapshot, result.facets).map((f) => ({ ...f, include: true })));
+      reviewedSource.current = snapshot;
       setNotes(result.notes);
       setPhase("review");
     } catch (e) {
@@ -235,48 +223,24 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
   const canApply = !saving && core.trim().length > 0 && included.length > 0;
 
   const handleApply = async () => {
-    if (!canApply || !projectPath) return;
+    const snapshot = reviewedSource.current;
+    if (!canApply || !projectPath || snapshot?.dir !== entity.dirPath) return;
     setSaving(true);
     setError(null);
     try {
-      // 1. Snapshot the original index.md AND every existing facet — the split
-      //    replaces the whole facet set, so the author's text must be recoverable.
-      const backupDir = `${projectPath}/.ai-writer/backups`;
-      await makeDir(backupDir);
-      const stamp = Date.now();
-      await writeFile(`${backupDir}/${entity.category}-${entity.id}-index-${stamp}.md`, indexRaw);
-      for (const f of entity.facets) {
-        try {
-          const raw = await readEntityFile(entity.dirPath, f.file);
-          await writeFile(`${backupDir}/${entity.category}-${entity.id}-${f.file}-${stamp}.md`, raw);
-        } catch { /* best-effort backup */ }
-      }
-
-      // 2. Remove the old facet files — the drafts below are the complete new set.
-      for (const f of entity.facets) {
-        try { await removeFile(`${entity.dirPath}/${f.file}`); } catch { /* already gone */ }
-      }
-
-      // 3. Facet files next: if anything fails mid-way the worst case is a
-      //    few extra files — index.md is only rewritten once they all exist.
-      for (const d of included) {
-        await createFacetFile(entity.dirPath, {
-          ...d.meta,
-          title: d.meta.title.trim() || "未命名特征",
-          keys: d.meta.keys.map((k) => k.trim()).filter(Boolean),
-        }, d.content);
-      }
-
-      // 4. Rewrite index.md, preserving its frontmatter verbatim.
-      const fm = indexRaw.match(/^---\n[\s\S]*?\n---\n?/)?.[0] ?? "";
-      await writeEntityFile(entity.dirPath, "index.md", fm + core.trim() + "\n");
-
-      // 拆分只在条目自己的文件夹里加文件、重写 index.md——重读这一个文件夹。
-      await refreshEntity(projectPath, entity);
-      onApplied?.();
-      requestClose();
+      await applyLoreSplit(projectPath, snapshot, core, included);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+      return;
+    }
+    try {
+      await refreshEntity(projectPath, entity);
+      await onApplied?.();
+      requestClose();
+    } catch (e) {
+      setPhase("applied");
+      setError(t("lore.split.refreshFailed", { detail: String(e) }));
       setSaving(false);
     }
   };
@@ -284,7 +248,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
   // Block dismissal entirely while generating (matches the disabled close button);
   // otherwise prompt once there's a draft under review or typed guidance.
   const generating = phase === "generating";
-  const dirty = phase === "review" || instruction.trim().length > 0;
+  const dirty = phase !== "applied" && (phase === "review" || instruction.trim().length > 0);
 
   const shellCloseRef = useRef<(() => void) | null>(null);
   const requestClose = () => (shellCloseRef.current ?? onClose)();
@@ -339,7 +303,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
                 rows={3}
-                placeholder={t("lore.split.instructionPlaceholder", { defaultValue: "如：服装和形态单独拆成互斥组；背景故事合成一条…" })}
+                placeholder={t("lore.split.instructionPlaceholder", { defaultValue: "如：服装和形态单独拆成状态组；背景故事合成一条…" })}
               />
               {error && <div className={styles.error}><AlertTriangle size={12} /> {error}</div>}
             </>
@@ -426,9 +390,9 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
                         className={styles.draftGroup}
                         value={d.meta.group ?? ""}
                         onChange={(e) => updateDraftMeta(i, { group: e.target.value.trim() || null })}
-                        placeholder={t("lore.split.groupPlaceholder", { defaultValue: "互斥组" })}
+                        placeholder={t("lore.split.groupPlaceholder", { defaultValue: "状态组" })}
                         disabled={!d.include}
-                        title={t("lore.facet.fieldGroup", { defaultValue: "互斥组" })}
+                        title={t("lore.facet.fieldGroup", { defaultValue: "状态组" })}
                       />
                       <input
                         className={styles.draftPriority}
@@ -456,7 +420,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
                           </span>
                           <KeysEditor keys={d.meta.keys} onChange={(keys) => updateDraftMeta(i, { keys })} />
                         </div>
-                        {d.meta.keys.length === 0 && (
+                        {d.meta.keys.length === 0 && !d.meta.group && (
                           <div className={styles.draftWarn}>
                             <AlertTriangle size={11} />
                             {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
@@ -480,6 +444,8 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
           )}
         </div>
 
+        {phase === "applied" && <div className={styles.error}><AlertTriangle size={12} /> {error}</div>}
+
         {/* Footer */}
         <div className={styles.footer}>
           <ModelPicker
@@ -489,6 +455,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
             onChange={setModelId}
             disabled={phase === "generating"}
           />
+          {phase === "applied" && <button className={styles.btn} onClick={requestClose}>{t("common.close")}</button>}
           {phase === "input" && (
             <>
               <span className={styles.footerSpacer} />
@@ -498,7 +465,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
               <button
                 className={`${styles.btn} ${styles.btnPrimary}`}
                 onClick={handleGenerate}
-                disabled={!indexBody}
+                disabled={!source || (!indexBody && !source.members.some((m) => m.facet))}
               >
                 <Scissors size={12} />
                 {t("lore.split.start", { defaultValue: "开始拆解" })}

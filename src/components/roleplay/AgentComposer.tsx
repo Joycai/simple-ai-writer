@@ -8,6 +8,8 @@
  * 选「旁白」时隐去主角一节，其余相同。
  */
 
+import { resolveLorePins } from "../../lib/lore/resolvePins";
+import { baseName, isSamePath } from "../../lib/paths";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Search, X } from "lucide-react";
@@ -123,33 +125,26 @@ export function AgentComposer({
   const active = entities.find((e) => e.dirPath === openEntity) ?? visible[0] ?? null;
   /** 主角条目的正文常驻在 system 层，所以它的「整条」在这里不是一个可选项。 */
   const activeIsPrimary = !!active && active.dirPath === primary;
-  const boundSet = new Set(bound);
+  const livePins = useMemo(() => resolveLorePins(bound, entities), [bound, entities]);
+  const boundSet = new Set(Array.from(livePins.values(), ({ entity, facetFile }) => pinFor(entity, facetFile ?? undefined)));
 
   const toggle = (pin: string) =>
-    setBound((prev) => (prev.includes(pin) ? prev.filter((p) => p !== pin) : [...prev, pin]));
+    setBound((prev) => (prev.some((p) => isSamePath(p, pin)) ? prev.filter((p) => !isSamePath(p, pin)) : [...prev, pin]));
 
   /** 选定主角：顺手摘掉它的裸 pin，否则同一份正文会在上下文里出现两遍。 */
   const choosePrimary = (dirPath: string) => {
     setPrimary(dirPath);
-    setBound((prev) => prev.filter((p) => p !== dirPath));
+    setBound((prev) => prev.filter((p) => !isSamePath(p, dirPath)));
   };
 
   const boundTokens = useMemo(() => {
     let total = 0;
-    for (const pin of bound) {
-      const hash = pin.lastIndexOf("#");
-      const dir = hash < 0 ? pin : pin.slice(0, hash);
-      const entity = entities.find((e) => e.dirPath === dir);
-      if (!entity) continue;
-      if (hash < 0) {
-        total += facetTokens(entity.summary.length + 400);
-      } else {
-        const facet = (entity.facets ?? []).find((f) => f.file === pin.slice(hash + 1));
-        total += facetTokens(facet?.charCount ?? 200);
-      }
+    for (const { entity, facetFile } of livePins.values()) {
+      const facet = entity.facets?.find((f) => f.file === facetFile);
+      total += facetTokens(facet ? facet.charCount : entity.summary.length + 400);
     }
     return total;
-  }, [bound, entities]);
+  }, [livePins]);
 
   const nameFor = (e: LoreEntity) => e.name;
   const countFor = (e: LoreEntity) => {
@@ -174,7 +169,7 @@ export function AgentComposer({
       primaryDirPath: kind === "narrator" ? null : primary,
       // 主角条目的正文住在 system 层；再绑一次就是同一个文件进两遍上下文。
       // 读花名册时也有同样一道过滤（lib/roleplay/store），管的是这次改动之前的数据。
-      boundPaths: kind === "narrator" || !primary ? bound : bound.filter((p) => p !== primary),
+      boundPaths: kind === "narrator" || !primary ? bound : bound.filter((p) => !isSamePath(p, primary)),
       modelId,
       instruction,
     };
@@ -418,13 +413,10 @@ export function AgentComposer({
 
               <div className={styles.chips}>
                 {bound.map((pin) => {
-                  const hash = pin.lastIndexOf("#");
-                  const dir = hash < 0 ? pin : pin.slice(0, hash);
-                  const entity = entities.find((e) => e.dirPath === dir);
-                  const facet = hash < 0
-                    ? null
-                    : (entity?.facets ?? []).find((f) => f.file === pin.slice(hash + 1));
-                  const gone = !entity || (hash >= 0 && !facet);
+                  const resolved = livePins.get(pin);
+                  const entity = resolved?.entity;
+                  const facet = entity?.facets?.find((f) => f.file === resolved?.facetFile);
+                  const gone = !resolved;
                   return (
                     <button
                       key={pin}
@@ -434,7 +426,7 @@ export function AgentComposer({
                     >
                       {entity
                         ? `${entity.name} · ${facet ? facet.title : t("roleplay.composer.whole", { defaultValue: "整条" })}`
-                        : dir.split(/[/\\]/).pop()}
+                        : baseName(pin)}
                       <X size={9} strokeWidth={2.4} />
                     </button>
                   );

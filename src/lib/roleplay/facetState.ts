@@ -1,175 +1,166 @@
+import i18n from "../../i18n";
+import { digest } from "../context/embeddingCache";
+import { resolveLorePins } from "../lore/resolvePins";
 import { facetKey } from "../context/loreSelect";
-import { planRequest } from "../ai/capability/plan";
-import { connOptions, type ConnPair } from "../ai/conn";
-import type { StreamMessage } from "../ai/types";
-import { parseFrontmatter } from "../fs/markdown";
-import { readEntityFile } from "../lore/entity";
-import type { LoreFacet, LoreIndex } from "../lore/model";
+import { prepareStateGroups, type StateGroupRequest } from "../context/stateGroups";
+import { readFile } from "../fs/fileio";
+import { isSamePath } from "../paths";
+import type { LoreIndex } from "../lore/model";
 import type { FacetStateChange, RoleplayAgent, SceneTurn } from "./model";
+import { listArchives } from "./store";
+import { parseTranscript } from "./transcript";
 
-export function supportsFacetState(conn: ConnPair): boolean {
-  return planRequest(connOptions({ ...conn, apiKey: "" })).functionCalling;
-}
-
-/** Only the character this conversation is playing gets mutable facet state. */
-export function facetGroups(agent: RoleplayAgent, index: LoreIndex, enabled = true) {
-  const entity = enabled && agent.kind === "character" && agent.primaryDirPath
-    ? Object.values(index).flat().find((entry) => entry.dirPath === agent.primaryDirPath)
-    : undefined;
-  const groups = new Map<string, LoreFacet[]>();
-  const keys = new Set<string>();
-  if (entity) {
-    for (const facet of entity.facets ?? []) {
-      if (!facet.group) continue;
-      const members = groups.get(facet.group) ?? [];
-      members.push(facet);
-      groups.set(facet.group, members);
-      keys.add(facetKey(entity.dirPath, facet.file));
-    }
-  }
-  return { entity, groups, keys };
-}
-
-type FacetGroups = ReturnType<typeof facetGroups>;
-
-export function facetStateKey(config: FacetGroups): string | null {
-  if (!config.entity || !config.groups.size) return null;
-  const groups = [...config.groups].sort(([a], [b]) => a.localeCompare(b))
-    .map(([group, members]) => [group, members.map((facet) => facet.file).sort()]);
-  return JSON.stringify([config.entity.dirPath, groups]);
-}
-
-export function restoreFacetStates(
-  agent: RoleplayAgent, config: FacetGroups, turns: readonly SceneTurn[],
-  initialFacetStates: readonly FacetStateChange[] = [],
-): Map<string, FacetStateChange> {
-  const states = new Map<string, FacetStateChange>();
-  const entity = config.entity?.dirPath;
-  if (!entity) return states;
-  for (const [group, members] of config.groups) {
-    const bound = members.filter((facet) => agent.boundPaths.includes(facetKey(entity, facet.file)));
-    if (bound.length === 1) states.set(group, { entity, group, current: bound[0].file, target: null });
-  }
-  const apply = (row: FacetStateChange) => {
-    const members = config.groups.get(row.group);
-    if (row.entity !== entity || !members) return;
-    const valid = (file: string | null) => members.some((facet) => facet.file === file) ? file : null;
-    const current = valid(row.current);
-    const target = valid(row.target);
-    states.set(row.group, { entity, group: row.group, current, target });
-  };
-  initialFacetStates.forEach(apply);
+/** Transcript indices address the append-only file. At an inference boundary
+ * put confirmed replies beside the question the runtime actually answered.
+ * Older or hand-edited transcripts may have no association; keep their order. */
+function conversationOrder(turns: readonly SceneTurn[]) {
+  const replies = new Map<number, SceneTurn[]>();
+  const sequence: SceneTurn[] = [];
   for (const turn of turns) {
-    if (turn.speaker === "agent") turn.facetStates?.forEach(apply);
-  }
-  return states;
-}
-
-export function parseFacetStateUpdate(
-  config: FacetGroups, args: Record<string, unknown>,
-): FacetStateChange | null {
-  const { group, current, target } = args;
-  if (!config.entity || typeof group !== "string" || typeof current !== "string" ||
-    typeof target !== "string" || (current && current === target)) return null;
-  const members = config.groups.get(group);
-  if (!members || [current, target].some((file) => file && !members.some((facet) => facet.file === file))) return null;
-  return { entity: config.entity.dirPath, group, current: current || null, target: target || null };
-}
-
-export async function renderFacetStates(
-  config: FacetGroups, states: ReadonlyMap<string, FacetStateChange>, budget: number, matchText = "",
-): Promise<string> {
-  if (!config.entity || !config.groups.size) return "";
-  const dir = config.entity.dirPath;
-  const sections = [
-    "【Roleplay facet state】",
-    "This table describes the present scene. Prior dialogue, summaries and old tool calls describe earlier moments.",
-    "When the story establishes or changes a group, update this table before writing your reply. A target is a transition in progress. On completion only the new facet is current. An established empty position stays empty until the scene establishes a new value.",
-  ];
-  const details: { heading: string; body: string }[] = [];
-  const options: { text: string; matched: boolean }[] = [];
-  const lower = matchText.toLowerCase();
-  for (const [group, members] of config.groups) {
-    const state = states.get(group);
-    if (state) sections.push(JSON.stringify({ group, current: state.current, target: state.target }));
-    for (const { file, title, keys } of members) {
-      options.push({
-        text: JSON.stringify({ group, file, title, keys: keys.join(", ").slice(0, 96) }),
-        matched: [title, ...keys].some((key) => key && lower.includes(key.toLowerCase())),
-      });
-    }
-    for (const [label, file] of [["Current", state?.current], ["Transition target", state?.target]]) {
-      const facet = members.find((member) => member.file === file);
-      if (!facet || budget <= 0) continue;
-      try {
-        const body = parseFrontmatter(await readEntityFile(dir, facet.file)).content.trim();
-        const heading = `### ${label} · ${group} · ${facet.title}`;
-        if (body) details.push({ heading, body });
-      } catch {
-        // A concurrent deletion leaves the status row available without a body.
-      }
+    const parent = turn.speaker === "agent" && turn.replyTo !== undefined ? replies.get(turn.replyTo) : undefined;
+    if (parent) parent.push(turn);
+    else {
+      sequence.push(turn);
+      if (turn.speaker === "author") replies.set(turn.index, []);
     }
   }
-  // Reserve room for both positions and for each active group.
-  let room = Math.max(0, budget - details.reduce((used, { heading }) => used + heading.length + 3, 0));
-  details.forEach(({ heading, body }, index) => {
-    const clipped = body.slice(0, Math.floor(room / (details.length - index)));
-    if (clipped) sections.push(`${heading}\n${clipped}`);
-    room -= clipped.length;
+  return sequence.flatMap((turn) => [turn, ...(replies.get(turn.index) ?? [])]);
+}
+
+export function roleplayTurnWindow(turns: readonly SceneTurn[], authorIndex: number) {
+  const question = turns.find((turn) => turn.index === authorIndex && turn.speaker === "author");
+  const prior = turns.filter((turn) => turn.speaker === "author" ? turn.index < authorIndex
+    : turn.replyTo === undefined || turn.replyTo < authorIndex);
+  return { prior: conversationOrder(prior), question };
+}
+
+/** Old transcripts encode confirmed current/target values as hidden metadata.
+ * Translate those at their original turn, using only this character's own
+ * real members. Rewinding the transcript also removes the associated evidence. */
+function legacyEvidence(rows: readonly FacetStateChange[], agent: RoleplayAgent, index: LoreIndex): string[] {
+  const entity = Object.values(index).flat().find((e) => isSamePath(e.dirPath, agent.primaryDirPath));
+  if (!entity) return [];
+  const member = (file: string | null) => file === null ? undefined : entity.facets.find((f) =>
+    isSamePath(entity.dirPath + "/" + f.file, entity.dirPath + "/" + file));
+  return rows.flatMap((row) => {
+    if (!isSamePath(row.entity, entity.dirPath)) return [];
+    const now = member(row.current);
+    const will = member(row.target);
+    const group = entity.stateGroups?.find((g) => g.id === (now?.group ?? will?.group)
+      || g.id === row.group || g.name === row.group);
+    return group ? [`${entity.name} / ${group.name} · current: ${now?.title ?? "unknown"} · planned: ${will?.title ?? "none"}`] : [];
   });
-  sections.push("Available facet files (groups absent from the state table are unestablished):");
-  let catalogueRoom = 2400;
-  let omitted = false;
-  for (const { text } of options.sort((a, b) => Number(b.matched) - Number(a.matched))) {
-    if (text.length + 2 > catalogueRoom) {
-      omitted = true;
-      continue;
-    }
-    catalogueRoom -= text.length + 2;
-    sections.push(text);
-  }
-  if (omitted) sections.push("Some options are omitted for space. Consult your knowledge-base entry for the other facet files.");
-  return sections.join("\n\n");
 }
 
-/** Project the draft into this run only, then commit it with the reply. */
-export async function beginFacetStateTurn(opts: {
-  agent: RoleplayAgent;
-  config: FacetGroups;
-  turns: readonly SceneTurn[];
-  initialFacetStates?: readonly FacetStateChange[];
-  history: StreamMessage[];
-  question: StreamMessage | undefined;
-  budget: number;
-  matchText: string;
-  signal: AbortSignal;
+function narrative(turns: readonly SceneTurn[], initial: readonly FacetStateChange[], agent: RoleplayAgent, index: LoreIndex) {
+  const lines = legacyEvidence(initial, agent, index);
+  for (const turn of turns) {
+    lines.push(`${turn.speakerName || turn.speaker}: ${turn.text}`);
+    if (turn.facetStates?.length) lines.push(...legacyEvidence(turn.facetStates, agent, index));
+  }
+  return lines.join("\n");
+}
+
+/** An outsider's form mentioned in the visible scene may be a guess. Give
+ * the reader its matching name, reserving unseen synonyms, summaries and the
+ * actual body until a grounded before/now value confirms the observation. */
+export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, mentioned: string) {
+  const visible: LoreIndex = {};
+  const hidden = new Set<string>();
+  const realKeys = new Map<string, string>();
+  const memberLabels = new Map<string, string>();
+  const unidentifiedDirs = new Set<string>();
+  const entries = Object.values(index).flat();
+  const primaryDir = entries.find((entry) => isSamePath(entry.dirPath, agent.primaryDirPath))?.dirPath;
+  const bindings = [...resolveLorePins(agent.boundPaths, entries).values()];
+  const boundDirs = new Set(bindings.map(({ entity }) => entity.dirPath));
+  const boundCores = new Set(bindings.filter(({ facetFile }) => facetFile === null).map(({ entity }) => entity.dirPath));
+  const boundFacets = new Set(bindings.flatMap(({ entity, facetFile }) =>
+    facetFile ? [facetKey(entity.dirPath, facetFile)] : []));
+  const lower = mentioned.toLowerCase();
+  const mentionedName = (word: string) => !!word.trim() && lower.includes(word.toLowerCase());
+  for (const [category, entries] of Object.entries(index)) {
+    visible[category] = await Promise.all(entries.map(async (entry) => {
+      if (entry.dirPath === primaryDir || !entry.stateGroups?.length) return entry;
+      if (!mentionedName(entry.name) && !boundCores.has(entry.dirPath)) unidentifiedDirs.add(entry.dirPath);
+      const projected = await Promise.all(entry.facets.map(async (facet) => {
+        if (!facet.group) return facet;
+        const key = facetKey(entry.dirPath, facet.file);
+        if (boundFacets.has(key)) {
+          memberLabels.set(key, facet.title);
+          return facet;
+        }
+        hidden.add(key);
+        const mentionedNames = [...new Set([facet.title, ...facet.keys])].filter(mentionedName);
+        const [title, ...keys] = mentionedNames;
+        if (!title) return null;
+        const id = await digest(JSON.stringify([entry.category, entry.id, facet.file]));
+        const file = `candidate/${id}`;
+        realKeys.set(facetKey(entry.dirPath, file), key);
+        memberLabels.set(key, title);
+        return { ...facet, file, title, keys, summary: undefined };
+      }));
+      const facets = projected.filter((facet) => facet !== null);
+      const needed = new Set(facets.map((facet) => facet.group));
+      // Entry, category and group IDs can all be author-written spoilers. Hash
+      // the meaning too so an edited definition invalidates old observations.
+      const groupIds = new Map(await Promise.all(entry.stateGroups.filter((group) => needed.has(group.id)).map(async (group) => {
+        const id = await digest(JSON.stringify([entry.category, entry.id, group.id, group.description]));
+        return [group.id, id] as const;
+      })));
+      const stateGroups = [...groupIds.values()].map((id) => ({
+        id, name: i18n.t("narrativeState.perception"), description: "",
+      }));
+      const [name = "", ...aliases] = [entry.name, ...entry.aliases].filter((word) =>
+        mentionedName(word) || (word === entry.name && boundDirs.has(entry.dirPath)));
+      return { ...entry, category: "observed", id: "", name, aliases, stateGroups,
+        facets: facets.map((facet) => ({ ...facet, group: groupIds.get(facet.group ?? "") ?? null })) };
+    }));
+  }
+  return { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir };
+}
+
+export async function roleplayStateContext(opts: {
+  projectPath: string; agent: RoleplayAgent; sceneNo: number; prior: readonly SceneTurn[];
+  initial?: readonly FacetStateChange[]; turnText: string; matchText: string; refDirs: readonly string[];
+  loreIndex: LoreIndex; scope: StateGroupRequest["scope"]; conn: StateGroupRequest["conn"];
+  signal: AbortSignal; maxChars: number; isCurrent: () => boolean;
 }) {
-  const { agent, config, turns, history, question, budget, matchText, signal } = opts;
-  if (!config.groups.size) return null;
-  const states = restoreFacetStates(agent, config, turns, opts.initialFacetStates);
-  const changes = new Map<string, FacetStateChange>();
-  const message: StreamMessage = { role: "user", content: await renderFacetStates(config, states, budget, matchText) };
-  const beforeRun = history.length;
-  const position = question ? history.indexOf(question) : -1;
-  history.splice(position < 0 ? beforeRun : position, 0, message);
-  return {
-    update: async (args: Record<string, unknown>) => {
-      const change = parseFacetStateUpdate(config, args);
-      if (!change) return false;
-      signal.throwIfAborted();
-      states.set(change.group, change);
-      changes.set(change.group, change);
-      message.content = await renderFacetStates(config, states, budget, matchText);
-      signal.throwIfAborted();
-      return true;
-    },
-    changes: () => [...changes.values()],
-    dispose: (committed: boolean) => {
-      const at = history.indexOf(message);
-      if (at >= 0) history.splice(at, 1);
-      // On retry the question is reused. Discard failed tool acknowledgements
-      // that would otherwise refer to a draft the conversation never committed.
-      if (!committed && changes.size) history.splice(beforeRun);
-    },
-  };
+  const { agent, loreIndex, projectPath, sceneNo } = opts;
+  if (agent.kind !== "character" || !Object.values(loreIndex).flat().some((e) => e.stateGroups?.length)) return {};
+  const scenes = [narrative(opts.prior, opts.initial ?? [], agent, loreIndex)];
+  let incomplete = false;
+  if (sceneNo > 1) {
+    try {
+      for (const archive of await listArchives(projectPath, agent.id)) {
+        if (archive.no >= sceneNo) continue;
+        if (archive.discarded) break;
+        opts.signal.throwIfAborted();
+        const previous = parseTranscript(await readFile(archive.path));
+        scenes.push(narrative(conversationOrder(previous.turns), previous.initialFacetStates ?? [], agent, loreIndex));
+      }
+    } catch {
+      opts.signal.throwIfAborted();
+      incomplete = true;
+    }
+  }
+  const acceptedText = scenes.reverse().filter(Boolean).join("\n\n");
+  const { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir } = await visibleStateIndex(agent, loreIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
+  for (const dir of opts.refDirs) unidentifiedDirs.delete(dir);
+  const state = await prepareStateGroups({
+    projectPath, timeline: `roleplay:${agent.id}:${sceneNo}`, acceptedText, turnText: opts.turnText,
+    // Quoted/referenced material can select details but cannot enact a change.
+    rewriteText: opts.matchText !== opts.turnText ? opts.matchText : undefined,
+    loreIndex: visible, scope: opts.scope, explicitDirs: [
+      ...opts.refDirs, ...boundDirs,
+      ...(primaryDir ? [primaryDir] : []),
+    ],
+    conn: opts.conn, signal: opts.signal, maxChars: opts.maxChars, isCurrent: opts.isCurrent,
+  });
+  const realKey = (key: string) => realKeys.get(key) ?? key;
+  for (const key of state.facetKeys) {
+    if (state.enactedFacetKeys.has(key)) hidden.delete(realKey(key));
+  }
+  const facetKeys = new Set([...state.facetKeys].map(realKey).filter((key) => !hidden.has(key)));
+  return { stateGroups: { ...state, facetKeys, memberLabels, unidentifiedDirs, degraded: state.degraded || incomplete }, hiddenFacets: hidden };
 }

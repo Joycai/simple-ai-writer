@@ -119,7 +119,7 @@ describe("收起行的三个数", () => {
       stalePaths: ["/lore/gone", "/lore/gone2"],
       lore: report([entity({
         droppedFacets: [
-          { file: "a.md", title: "产地", reason: "group-lost" },
+          { file: "a.md", title: "产地", reason: "manual-only" },
           { file: "b.md", title: "旧伤", reason: "no-key" },
         ],
         droppedImages: 2,
@@ -212,13 +212,13 @@ describe("没进去", () => {
   it("超预算排最前", () => {
     const rows = dropRows(report([entity({
       droppedFacets: [
-        { file: "a.md", title: "产地", reason: "group-lost", winner: "战甲" },
+        { file: "a.md", title: "产地", reason: "manual-only" },
         { file: "b.md", title: "正文", reason: "budget", neededChars: 600 },
       ],
     })]));
     expect(rows[0].reason).toBe("budget");
     expect(rows[0].neededChars).toBe(600);
-    expect(rows[1].winner).toBe("战甲");
+    expect(rows[1].reason).toBe("manual-only");
   });
 
   it("行头是「条目名 · 那一段」", () => {
@@ -229,17 +229,16 @@ describe("没进去", () => {
     expect(row.label).toBe("铁鳞甲 · 产地");
   });
 
-  /** 「没命中」要带现有关键字，「同组挤掉」要带组名——不然作者不知道去调谁（设计稿 04c 屏 2f）。 */
+  /** 「没命中」要带现有关键字——不然作者不知道去调谁（设计稿 04c 屏 2f）。 */
   it("原因带着它要的细节", () => {
     const rows = dropRows(report([entity({
       droppedFacets: [
         { file: "a.md", title: "左手旧伤", reason: "no-key", keys: ["伤", "疤"] },
-        { file: "b.md", title: "产地", reason: "group-lost", winner: "战甲", group: "装备" },
+        { file: "b.md", title: "产地", reason: "manual-only" },
       ],
     })]));
     expect(rows[0].keys).toEqual(["伤", "疤"]);
-    expect(rows[1].group).toBe("装备");
-    expect(rows[1].winner).toBe("战甲");
+    expect(rows[1].reason).toBe("manual-only");
   });
 
   /** 收起行的「N 没进去」数着配图，展开的清单就也得列它——否则一展开数字就对不上。 */

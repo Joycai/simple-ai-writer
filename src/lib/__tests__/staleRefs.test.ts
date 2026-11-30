@@ -60,6 +60,7 @@ vi.mock("../agent/sessionDb", () => ({
   }),
 }));
 
+import { readDir } from "../fs/fileio";
 import { sweepStaleRefs, sweepTotal } from "../staleRefs";
 
 const PROJECT = "/home/me/proj";
@@ -92,6 +93,43 @@ describe("pinned lore", () => {
     // The facet pin survives: its entity is alive, and the `#facet` suffix is
     // not part of the path that gets checked.
     expect(JSON.parse(prefs.get(`ai:pinnedLore:${PROJECT}`)!)).toEqual([ALIVE, `${ALIVE}#armor.md`]);
+  });
+
+  it("keeps live bare and facet pins containing hashes during preference and roster cleanup", async () => {
+    const project = PROJECT + "#draft";
+    const dir = project + "/.ai-writer/lore/characters/Ava#2";
+    mkdir(dir);
+    const pins = [dir, dir + "#Look#1.md"];
+    const roster = project + "/.ai-writer/roleplay/agents.json";
+    files.set(roster, JSON.stringify({ agents: [{ boundPaths: pins }] }));
+    prefs.set("ai:pinnedLore:" + project, JSON.stringify(pins));
+    expect(sweepTotal(await sweepStaleRefs(project))).toBe(0);
+    expect(JSON.parse(prefs.get("ai:pinnedLore:" + project)!)).toEqual(pins);
+    expect(JSON.parse(files.get(roster)!).agents[0].boundPaths).toEqual(pins);
+  });
+
+  it.each([
+    ["D:/Book#1", String.raw`d:\BOOK#1`, "d:/"],
+    ["//Host/Share/Book#1", String.raw`\\HOST\SHARE\BOOK#1`, "//HOST/SHARE"],
+  ])("keeps a live Windows project and entity whose on-disk spelling differs: %s", async (disk, project, parent) => {
+    const listing = vi.mocked(readDir);
+    const original = listing.getMockImplementation()!;
+    const dir = disk + "/Aria#2";
+    const raw = project + String.raw`\ARIA#2`;
+    const pins = [raw, raw + "#Look.md"];
+    listing.mockImplementation(async (path) => {
+      if (path === parent) return [{ name: "Book#1", path: disk, isDirectory: true }];
+      if (path.toLowerCase() === disk.toLowerCase()) return [{ name: "Aria#2", path: dir, isDirectory: true }];
+      return original(path);
+    });
+    try {
+      prefs.set("ai:pinnedLore:" + project, JSON.stringify(pins));
+      expect(sweepTotal(await sweepStaleRefs(PROJECT))).toBe(0);
+      expect(JSON.parse(prefs.get("ai:pinnedLore:" + project)!)).toEqual(pins);
+      expect(listing).toHaveBeenCalledWith(parent);
+    } finally {
+      listing.mockImplementation(original);
+    }
   });
 
   it("drops the whole row when the project folder itself is gone", async () => {

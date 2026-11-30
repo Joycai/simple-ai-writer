@@ -1,123 +1,99 @@
-import { describe, expect, it, vi } from "vitest";
-import type { StreamMessage } from "../../ai/types";
-import type { LoreFacet, LoreIndex } from "../../lore/model";
-import { beginFacetStateTurn, facetGroups, parseFacetStateUpdate, renderFacetStates, restoreFacetStates } from "../facetState";
-import type { FacetStateChange, RoleplayAgent, SceneTurn } from "../model";
-import { parseTranscript, renderTranscript, renderTurn, truncateTurns } from "../transcript";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { AiConn } from "../../ai/conn";
+import { prepareStateGroups } from "../../context/stateGroups";
+import type { LoreEntity, LoreIndex } from "../../lore/model";
+import { readFile } from "../../fs/fileio";
+import type { RoleplayAgent, SceneTurn } from "../model";
+import { roleplayStateContext, roleplayTurnWindow, visibleStateIndex } from "../facetState";
+import { listArchives } from "../store";
+import { renderTranscript } from "../transcript";
 
-vi.mock("../../lore/entity", () => ({
-  readEntityFile: vi.fn(async (_dir: string, file: string) => `---\nmode: auto\n---\n\nBody for ${file}`),
+vi.mock("../store", () => ({ listArchives: vi.fn() }));
+vi.mock("../../fs/fileio", () => ({ readFile: vi.fn() }));
+vi.mock("../../context/stateGroups", () => ({
+  prepareStateGroups: vi.fn(async () => ({ text: "", facetKeys: new Set(), enactedFacetKeys: new Set(), degraded: false, omitted: false })),
 }));
-
-const dir = "/lore/hero";
-const agent = { kind: "character", primaryDirPath: dir, boundPaths: [] } as unknown as RoleplayAgent;
-const facet = (file: string, group: string): LoreFacet => ({
-  file, group, title: file, slot: null, keys: [file], priority: 0, mode: "auto", charCount: 100,
+const character = { id: "rp-hero", kind: "character", primaryDirPath: "/hero", boundPaths: [] } as unknown as RoleplayAgent;
+const entity = (name: string): LoreEntity => ({
+  dirPath: "/" + name, id: name, name, aliases: [], category: "people",
+  summary: "", collections: [], mdFiles: [], images: [], avatarPath: null,
+  stateGroups: [{ id: "form", name: "Form", description: "Current appearance" }],
+  facets: ["girl", "elder"].map((title) => ({ title, group: "form", file: title + ".md",
+    slot: null, keys: [], priority: 0, mode: "auto", charCount: 1 })),
 });
-const index: LoreIndex = {
-  characters: [{
-    dirPath: dir, name: "Hero", id: "hero", category: "characters",
-    summary: "", aliases: [], collections: [], images: [], avatarPath: null,
-    mdFiles: ["index.md"], facets: [facet("armor.md", "outfit"), facet("casual.md", "outfit"), facet("wolf.md", "form")],
-  }],
-};
-const config = facetGroups(agent, index);
-const change = (current: string | null, target: string | null): FacetStateChange => ({
-  entity: dir, group: "outfit", current, target,
+const index: LoreIndex = { people: [entity("hero"), entity("guest")] };
+const turn = (index: number, speaker: SceneTurn["speaker"], text: string): SceneTurn => ({
+  index, speaker, speakerName: speaker, text, at: 0,
 });
-const turn = (index: number, state?: FacetStateChange): SceneTurn => ({
-  index, at: 0, speakerName: "", speaker: state ? "agent" : "author", text: `Turn ${index}`,
-  ...(state ? { facetStates: [state] } : {}),
+const options = () => ({ projectPath: "/p", agent: character, sceneNo: 3, loreIndex: index, scope: null,
+  prior: [turn(1, "agent", "I came home.")], turnText: "welcome", matchText: "welcome", refDirs: [],
+  conn: {} as AiConn, signal: new AbortController().signal, isCurrent: () => true, maxChars: 2000 });
+
+beforeEach(() => { vi.clearAllMocks(); });
+
+it("includes retained earlier replies and keeps later queued questions out of the job", () => {
+  const turns = [turn(1, "author", "Q1"), turn(2, "author", "Q2"), turn(3, "author", "Q3"), turn(4, "agent", "A1")];
+  expect(roleplayTurnWindow(turns, 2)).toEqual({ prior: [turns[0], turns[3]], question: turns[1] });
 });
 
-describe("roleplay facet state", () => {
-  it("shows both facets during transition and only the new body after completion", async () => {
-    const transitioning = restoreFacetStates(agent, config, [turn(1, change("armor.md", "casual.md"))]);
-    const first = await renderFacetStates(config, transitioning, 1000);
-    expect(first).toContain("### Current · outfit · armor.md\nBody for armor.md");
-    expect(first).toContain("### Transition target · outfit · casual.md\nBody for casual.md");
+it("filters other people's unseen forms from the reader and from automatic facet retrieval", async () => {
+  const { visible, hidden } = await visibleStateIndex(character, index, "guest looks like a girl");
+  expect(visible.people![0].facets).toHaveLength(2);
+  expect(visible.people![1].facets.map((f) => f.title)).toEqual(["girl"]);
+  expect(visible.people![1].facets[0]).toMatchObject({ summary: undefined, keys: [] });
+  expect(hidden).toEqual(new Set(["/guest#elder.md", "/guest#girl.md"]));
+});
 
-    const completed = restoreFacetStates(agent, config, [turn(1, change("casual.md", null))]);
-    const next = await renderFacetStates(config, completed, 1000);
-    expect(next).toContain("### Current · outfit · casual.md\nBody for casual.md");
-    expect(next).not.toContain("Body for armor.md");
-    expect(next).not.toContain("mode: auto");
+it("keeps the character's own Windows entry visible and restores its legacy state", async () => {
+  const self = { ...entity("hero"), dirPath: "D:/Draft#1/People/Hero" };
+  const result = await roleplayStateContext({
+    ...options(), agent: { ...character, primaryDirPath: String.raw`d:\DRAFT#1\people\HERO` },
+    sceneNo: 1, loreIndex: { people: [self] }, scope: ["Elsewhere"],
+    initial: [{ entity: "D:/Draft#1/People/HERO", group: "form", current: "GIRL.md", target: null }],
   });
+  const [call] = vi.mocked(prepareStateGroups).mock.calls[0];
+  expect(call.loreIndex.people?.[0]).toBe(self);
+  expect(call.explicitDirs).toContain(self.dirPath);
+  expect(call.acceptedText).toContain("current: girl");
+  expect(result.hiddenFacets?.size).toBe(0);
+});
 
-  it("reserves body space for the transition target when the current facet is long", async () => {
-    const states = restoreFacetStates(agent, config, [turn(1, change("armor.md", "casual.md"))]);
-    const message = await renderFacetStates(config, states, 95);
-    expect(message).toContain("### Current · outfit · armor.md\nBody");
-    expect(message).toContain("### Transition target · outfit · casual.md\nBody");
-  });
+it("reads this character's continued scenes back to the latest fresh boundary", async () => {
+  vi.mocked(listArchives).mockResolvedValue([
+    { no: 2, path: "/p/mine", discarded: false }, { no: 1, path: "/p/discarded", discarded: true },
+  ]);
+  const change = { entity: "/hero", group: "form", current: "girl.md", target: "elder.md" };
+  vi.mocked(readFile).mockResolvedValue(renderTranscript(character.id, [turn(1, "agent", "homeward")], [change]));
+  await roleplayStateContext(options());
+  expect(readFile).toHaveBeenCalledExactlyOnceWith("/p/mine");
+  const call = vi.mocked(prepareStateGroups).mock.calls[0][0];
+  expect(call.timeline).toBe("roleplay:rp-hero:3");
+  expect(call.acceptedText).toContain("current: girl · planned: elder");
+  expect(call.acceptedText).toContain("homeward");
+  expect(call.acceptedText).toContain("I came home.");
+  expect(call.acceptedText).not.toContain("welcome");
+  expect(call.turnText).toBe("welcome");
+});
 
-  it("replaces the live block and drops failed tool acknowledgements before retry", async () => {
-    const question: StreamMessage = { role: "user", content: "换上便装吧。" };
-    const history: StreamMessage[] = [question];
-    const opts = {
-      agent, config, history, question, turns: [turn(1, change("armor.md", null))],
-      budget: 1000, matchText: "casual", signal: new AbortController().signal,
-    };
-    const draft = (await beginFacetStateTurn(opts))!;
-    expect(history[0].content).toContain("Body for armor.md");
-    expect(await draft.update({ group: "outfit", current: "casual.md", target: "" })).toBe(true);
-    expect(history[0].content).toContain("Body for casual.md");
-    expect(history[0].content).not.toContain("Body for armor.md");
-    history.push({ role: "tool", tool_call_id: "call", content: "Updated" });
-    draft.dispose(false);
-    expect(history).toEqual([question]);
-    const retry = (await beginFacetStateTurn(opts))!;
-    expect(history[0].content).toContain("Body for armor.md");
-    expect(retry.changes()).toEqual([]);
-    await retry.update({ group: "outfit", current: "casual.md", target: "" });
-    expect(retry.changes()).toEqual([change("casual.md", null)]);
-    const reply: StreamMessage = { role: "assistant", content: "我穿好了。" };
-    history.push(reply);
-    retry.dispose(true);
-    expect(history).toEqual([question, reply]);
-  });
+it("replays archived replies with their recorded questions, preserving unanswered and legacy turns", async () => {
+  vi.mocked(listArchives).mockResolvedValue([{ no: 2, path: "/p/mine", discarded: false }]);
+  const turns = [turn(1, "agent", "Legacy"), turn(2, "author", "Q1"), turn(3, "author", "Q2"),
+    turn(4, "author", "Q3"), { ...turn(5, "agent", "A1"), replyTo: 2 },
+    { ...turn(6, "agent", "A3"), replyTo: 4 }];
+  vi.mocked(readFile).mockResolvedValue(renderTranscript(character.id, turns));
+  await roleplayStateContext(options());
+  const { acceptedText } = vi.mocked(prepareStateGroups).mock.calls[0][0];
+  expect(acceptedText.split("\n").slice(0, 6)).toEqual([
+    "agent: Legacy", "author: Q1", "agent: A1", "author: Q2", "author: Q3", "agent: A3",
+  ]);
+});
 
-  it("keeps changes with the reply across reload and restores the kept state after rewind", () => {
-    const before = change("armor.md", null);
-    const after = change("casual.md", null);
-    const turns = [turn(1), turn(2, before), turn(3), turn(4, after)];
-    const reloaded = parseTranscript(renderTranscript("hero", turns)).turns;
-    expect(reloaded).toEqual(turns);
-    expect(restoreFacetStates(agent, config, reloaded).get("outfit")).toEqual(after);
-    expect(renderTurn(reloaded[3])).not.toContain("roleplay-facets");
-    const rewound = parseTranscript(renderTranscript("hero", truncateTurns(reloaded, 3))).turns;
-    expect(restoreFacetStates(agent, config, rewound).get("outfit")).toEqual(before);
-  });
-
-  it("restores both inherited positions when rewinding the first turn of a continued scene", () => {
-    const inherited = change("armor.md", "casual.md");
-    const continued = parseTranscript(renderTranscript("hero", [
-      turn(1), turn(2, change("casual.md", null)),
-    ], [inherited]));
-    expect(restoreFacetStates(agent, config, continued.turns, continued.initialFacetStates).get("outfit"))
-      .toEqual(change("casual.md", null));
-    const rewound = parseTranscript(renderTranscript(
-      "hero", truncateTurns(continued.turns, 1), continued.initialFacetStates,
-    ));
-    expect(rewound.turns).toEqual([]);
-    expect(restoreFacetStates(agent, config, rewound.turns, rewound.initialFacetStates).get("outfit"))
-      .toEqual(inherited);
-  });
-
-  it("rejects unknown groups, other groups' facets and duplicate positions", () => {
-    expect(parseFacetStateUpdate(config, { group: "outfit", current: "wolf.md", target: "" })).toBeNull();
-    expect(parseFacetStateUpdate(config, { group: "outfit", current: "armor.md", target: "armor.md" })).toBeNull();
-    expect(parseFacetStateUpdate(config, { group: "unknown", current: "", target: "" })).toBeNull();
-    expect(parseFacetStateUpdate(config, { group: "outfit", current: "", target: "casual.md" }))
-      .toEqual(change(null, "casual.md"));
-  });
-
-  it("uses a single bound facet as the starting state and preserves an explicit clear", () => {
-    const bound = { ...agent, boundPaths: [`${dir}#armor.md`] };
-    expect(restoreFacetStates(bound, config, []).get("outfit")).toEqual(change("armor.md", null));
-    const cleared = change(null, null);
-    expect(restoreFacetStates(bound, config, [turn(1, cleared)]).get("outfit")).toEqual(cleared);
-    expect(restoreFacetStates({ ...bound, boundPaths: [...bound.boundPaths, `${dir}#casual.md`] }, config, []).size)
-      .toBe(0);
-  });
+it("leaves narrator and other characters' sessions outside the character state source", async () => {
+  vi.mocked(listArchives).mockResolvedValue([{ no: 2, path: "/old", discarded: true }]);
+  const opts = options();
+  await roleplayStateContext(opts);
+  expect(readFile).not.toHaveBeenCalled();
+  expect(listArchives).toHaveBeenCalledExactlyOnceWith("/p", character.id);
+  expect(await roleplayStateContext({ ...opts, agent: { ...character, kind: "narrator" } })).toEqual({});
+  expect(prepareStateGroups).toHaveBeenCalledTimes(1);
 });

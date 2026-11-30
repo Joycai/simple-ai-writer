@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { parseSplitResponse } from "../splitter";
+import { splitFacetTool } from "../../agent/splitTools";
+import type { AgentRuntimeOptions } from "../../agent/runtime";
+import { parseSplitResponse, splitLore } from "../splitter";
 
 // i18n touches localStorage at import time (browser-only).
 vi.mock("../../../i18n", () => ({ default: { t: (key: string) => key } }));
@@ -53,4 +55,26 @@ describe("parseSplitResponse", () => {
     const broken = '{"core": "其名取自"在黑暗中举行的盛宴"——", "facets": []}';
     expect(() => parseSplitResponse(broken)).toThrow(/Failed to parse[\s\S]*黑暗/);
   });
+});
+
+const mockRunAgent = vi.hoisted(() => vi.fn<(opts: AgentRuntimeOptions) => Promise<void>>());
+vi.mock("../../agent/runtime", () => ({ runAgent: mockRunAgent }));
+
+it("uses the recreated preset in the split prompt, streamed drafts and final plan", async () => {
+  const id = crypto.randomUUID();
+  const stateGroups = [{ id, preset: "outfit" as const, name: "Gala", description: "Dress code" }];
+  const partial = vi.fn();
+  mockRunAgent.mockImplementationOnce(async (opts) => {
+    expect(opts.messages[1].content).toContain(`state group "${id}"`);
+    await splitFacetTool("f", { title: "Cape", slot: "outfit", content: "Velvet." }, opts.toolContext);
+  });
+  const args = { baseUrl: "", apiKey: "", standard: "openai" as const, modelId: "test", category: "characters",
+    entityName: "Ava", indexBody: "Velvet.", stateGroups, onPartial: partial };
+  const result = await splitLore(args);
+  expect(partial.mock.calls[0][0].facets[0].meta.group).toBe(id);
+  expect(result.facets[0].meta.group).toBe(id);
+  mockRunAgent.mockImplementationOnce(async (opts) => {
+    opts.onOutputText(JSON.stringify({ facets: [{ title: "Cape", slot: "outfit", content: "Velvet." }] }));
+  });
+  expect((await splitLore(args)).facets[0].meta.group).toBe(id);
 });

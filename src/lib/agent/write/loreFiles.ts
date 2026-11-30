@@ -995,6 +995,12 @@ function resolveFacetSlotArg(
   };
 }
 
+function facetTriggerHint(meta: FacetMeta): string {
+  return meta.mode === "auto" && !meta.group && meta.keys.length === 0
+    ? " NOTE: add keywords to enable automatic keyword matching for this ungrouped facet."
+    : "";
+}
+
 /**
  * create_lore_facet — the only tool that brings a facet into existence.
  *
@@ -1052,6 +1058,7 @@ export async function createLoreFacetTool(
   // authorise exactly one file, and it has to be told which.
   let file: string;
   let existingBody: string | null = null;
+  let existingRaw: string | null = null;
   if (args.file !== undefined) {
     const checked = checkFacetFilename(toolCallId, args.file);
     if (typeof checked !== "string") return checked;
@@ -1066,6 +1073,7 @@ export async function createLoreFacetTool(
             `Retune its metadata with update_facet_meta, rewrite its body with update_lore_file, or omit 'file' to add a separate facet.`,
         };
       }
+      existingRaw = raw;
       existingBody = parseFrontmatter(raw).content; // an attachment: promote it
     } catch {
       // Nothing there yet — a plain create under the name the model chose.
@@ -1105,7 +1113,7 @@ export async function createLoreFacetTool(
   // decision it actually made survives (see withSlotDefaults).
   const meta: FacetMeta = withSlotDefaults(
     { title, slot, keys, group: args.group?.trim() || null, priority, mode },
-    entity.category,
+    entity.category, entity.stateGroups,
   );
 
   // Gated as "update" on the entity — the entity itself already exists — and a
@@ -1118,7 +1126,9 @@ export async function createLoreFacetTool(
     ? null
     : await snapshotFile(ctx.projectPath, `${entity.dirPath}/${file}`);
   const backupPath = snap?.path ?? null;
-  await saveFacetFile(entity.dirPath, file, meta, body);
+  const published = await saveFacetFile(entity.dirPath, file, meta, body, existingRaw);
+  meta.group = published.group;
+  if (published.definitions) entity.stateGroups = published.definitions;
 
   if (!(entity.mdFiles ?? []).includes(file)) (entity.mdFiles ??= []).push(file);
   const snapshot: LoreFacet = { file, ...meta, slot: meta.slot ?? null, charCount: body.length };
@@ -1127,14 +1137,13 @@ export async function createLoreFacetTool(
   else (entity.facets ??= []).push(snapshot);
 
   await syncLore(ctx, entity);
-  const inert = meta.mode === "auto" && meta.keys.length === 0;
   return {
     toolCallId,
     content:
       `${existingBody === null ? "Created" : "Promoted the attachment"} ${file} on entity "${entity.name}" as facet "${meta.title}": ` +
       `slot=${meta.slot ?? "none"}, keys=[${meta.keys.join(", ")}], group=${meta.group ?? "none"}, priority=${meta.priority}, mode=${meta.mode}.` +
       (existingBody !== null && !args.content?.trim() ? " Its text was carried through unchanged." : "") +
-      (inert ? " NOTE: with mode=auto and no keys this facet will never be injected — give it trigger words with update_facet_meta." : "") +
+      facetTriggerHint(meta) +
       (backupPath ? ` Previous version backed up to ${backupPath}.` : "") +
       ` Plan step: ${gated.step.detail}. The lore index has been refreshed.`,
     change: await changeAfterWrite({
@@ -1258,7 +1267,9 @@ export async function updateFacetMetaTool(
   // paraphrasing the prose on its way past.
   const body = parseFrontmatter(raw).content;
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/${file}`);
-  await saveFacetFile(entity.dirPath, file, next, body);
+  const published = await saveFacetFile(entity.dirPath, file, next, body, raw);
+  next.group = published.group;
+  if (published.definitions) entity.stateGroups = published.definitions;
 
   const at = (entity.facets ?? []).findIndex((f) => f.file === file);
   // `slot` is optional on FacetMeta and definite on LoreFacet — the run's index
@@ -1268,14 +1279,13 @@ export async function updateFacetMetaTool(
   else (entity.facets ??= []).push(snapshot);
 
   await syncLore(ctx, entity);
-  const inert = next.mode === "auto" && next.keys.length === 0;
   return {
     toolCallId,
     content:
       `Updated facet metadata of ${file} ("${next.title}") on entity "${entity.name}": ` +
       `slot=${next.slot ?? "none"}, keys=[${next.keys.join(", ")}], group=${next.group ?? "none"}, priority=${next.priority}, mode=${next.mode}. ` +
       `The body was left untouched.` +
-      (inert ? " NOTE: with mode=auto and no keys this facet will never be injected." : "") +
+      facetTriggerHint(next) +
       (backupPath ? ` Previous version backed up to ${backupPath}.` : "") +
       ` Plan step: ${gated.step.detail}.`,
     // Only the frontmatter moved, and that is exactly what the record shows —

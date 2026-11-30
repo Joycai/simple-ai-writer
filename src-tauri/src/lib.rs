@@ -93,6 +93,8 @@ pub fn run() {
             commands::read_dir_recursive,
             commands::fs_write_binary_file,
             commands::fs_write_text_file,
+            commands::fs_publish_lore_text,
+            commands::fs_publish_lore_batch,
             commands::fs_read_text_file,
             commands::fs_read_head,
             commands::fs_read_workspace_instructions,

@@ -461,14 +461,16 @@ The vocabulary — `toPosixPath` / `baseName` / `dirName` / `joinPath` / `projec
 
 #### Facet-aware lore selection (`loreSelect.ts`)
 
-An entity is a folder; any sibling `.md` with a `facet` frontmatter field (title, `keys`, `group`, `priority`, `mode: auto|always|manual`) is an independently-activatable **facet** — an outfit, a backstory arc, etc. Selection layers under one char budget (user setting in `appStore.loreBudgetTokens`, default 600 tk, range 200–128k, converted to chars by the planner's measured chars/token — presets + a free number field in `AiPanel`):
+An entity is a folder; any sibling `.md` with a `facet` frontmatter field (title, `keys`, `stateGroup`, `priority`, `mode: auto|always|manual`) is an independently-activatable **facet** — an outfit, a backstory arc, etc. Selection layers under one char budget (user setting in `appStore.loreBudgetTokens`, default 600 tk, range 200–128k, converted to chars by the planner's measured chars/token — presets + a free number field in `AiPanel`):
 
 1. **Summary** (frontmatter one-liner) — every matched entity, guaranteed
 2. **Gallery notice** — one bounded line naming the entity's pictures and what each one shows; see below
 3. **Core** (`index.md` body) — paragraph-boundary truncated to fit
-4. **Facets** — `auto` fires on entity match AND any key in the match target; same-`group` facets are mutually exclusive (highest priority wins; pins override); a facet that doesn't fit whole is dropped, never truncated
+4. **Facets.** Keywords, narrative-state references and explicit pins can each select relevant members of the same group. Priority orders candidates under the remaining budget. Each selected facet must fit whole.
 
-Pins come from `AiPanel` as `dirPath` (whole entity) or `dirPath#file` (single facet; implies its entity). Facet/core content is re-read from disk each call so hand edits are never stale. AI-assisted splitting of an oversized `index.md` into facets lives in `src/lib/lore/splitter.ts` + `LoreSplitModal` (backs up to `.ai-writer/backups/` before applying). See `docs/feature/lore/lore-facet-plan.md` for the full design.
+An entry owns its state-group definitions and member files. The narrative position determines the previous, current and intended values. A mention can select another member for comparison or recollection while preserving the current value. The writing and roleplay paths prepare these decisions before generation. [State groups and narrative memory](../feature/lore/state-groups.md)
+
+Pins come from `AiPanel` as `dirPath` (whole entity) or `dirPath#file` (single facet; implies its entity). Writing preflight, retrieval and roleplay bindings resolve these strings against the same live index. A complete directory match takes precedence because both directories and facet filenames may contain a literal `#`. Drive-letter and UNC paths use Windows separator and case rules, while POSIX paths retain case and literal backslashes. Facet/core content is re-read from disk each call so hand edits are never stale. AI-assisted splitting of an oversized `index.md` into facets lives in `src/lib/lore/splitter.ts` + `LoreSplitModal` (backs up to `.ai-writer/backups/` before applying). See `docs/feature/lore/lore-facet-plan.md` for the full design.
 
 #### 配图在注入里：一行字，不是图（`galleryNotice`）
 
@@ -502,7 +504,7 @@ The controlled experiment was already in the app: asked to do the same split, th
 So `splitLore` runs a tool loop over `split_core` + `split_facet` (`lib/agent/splitTools.ts`) — the only tools in the registry that write nothing anywhere. They append to a `SplitSink` handed in on `ToolContext`; the modal renders the sink as its review list and the author's Apply is still the only thing that reaches disk. Consequences worth keeping straight:
 
 - **Escaping stops being the model's job.** Same mechanism `update_lore_file` has always had.
-- **The output cap can only cut one facet short.** The runtime drops a truncated call and tells the model so (`argumentsUsable`); resending the facet under the same title *replaces* it, so the retry can't duplicate.
+- **The output cap can only cut one facet short.** The runtime drops a truncated call and tells the model so (`argumentsUsable`). Resubmitting the same title and exact source filename replaces the draft. Separate source files may contribute identically titled facets, and drafts without a source filename still use the title for retries.
 - **A run that ends early still delivers.** `force-text` withholds tools on the last round, so whatever was submitted arrives at the review list. When the core card is among the missing pieces the modal fills in the original body and says so — otherwise Apply would leave the facet text in two places.
 - **No JSON mode.** `response_format` conflicts with tool calling on several providers; the schema is the enforcement now.
 - `parseSplitResponse` survives as the fallback for a model that ignores the tools and prints the old object anyway.

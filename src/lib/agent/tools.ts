@@ -424,6 +424,15 @@ function loreGutterNote(canRewrite: boolean): string {
  */
 export type GalleryViewer = "here" | "delegate" | "none";
 
+function stateGroupNote(entity: LoreEntity, file: string): string {
+  const id = entity.facets?.find((facet) => facet.file === file)?.group;
+  if (!id) return "";
+  const group = entity.stateGroups?.find((item) => item.id === id);
+  return group
+    ? ` [state group: ${id} · ${group.name} · ${group.description}]`
+    : ` [state group: ${id}]`;
+}
+
 export async function readLoreEntity(
   toolCallId: string,
   name: string,
@@ -444,18 +453,6 @@ export async function readLoreEntity(
 
   if (file) return readEntitySingleFile(toolCallId, found, file, startLine, canRewrite);
 
-  // Mutual-exclusion groups, from the scan. The injection path enforces them
-  // (lib/context/loreSelect picks one member per group); this path cannot,
-  // because reading an entity means reading all of it. So say so: without the
-  // note the model gets both of a character's outfits with equal standing and
-  // writes a scene that mixes them — which reads as a model failure and is
-  // actually a missing sentence. Result text, not schema: it costs nothing
-  // until the tool is actually called.
-  const groupOf = new Map<string, string>();
-  for (const f of found.facets ?? []) {
-    if (f.group) groupOf.set(f.file, f.group);
-  }
-
   const filenames = found.mdFiles?.length ? found.mdFiles : ["index.md"];
   const contents = new Map<string, string>();
   for (const filename of filenames) {
@@ -466,13 +463,6 @@ export async function readLoreEntity(
       // skip unreadable files silently
     }
   }
-
-  const groupNote = (filename: string): string => {
-    const group = groupOf.get(filename);
-    return group
-      ? ` [group: ${group} — mutually exclusive with the other facets in this group; use only one of them in any single scene]`
-      : "";
-  };
 
   const parts: string[] = [];
   const total = [...contents.values()].reduce((n, c) => n + c.length, 0);
@@ -496,7 +486,7 @@ export async function readLoreEntity(
       .filter(([f]) => f !== "index.md")
       .map(([f, c]) => {
         const title = (found.facets ?? []).find((x) => x.file === f)?.title;
-        return `- ${f}: ${title ? `"${title}", ` : ""}${c.split(/\r?\n/).length} lines, ${c.length} chars${groupOf.get(f) ? ` [group: ${groupOf.get(f)}]` : ""}`;
+        return `- ${f}: ${title ? `"${title}", ` : ""}${c.split(/\r?\n/).length} lines, ${c.length} chars${stateGroupNote(found, f)}`;
       });
     parts.push(
       `=== other files === (this entry is ${total} chars in all — too large to return whole; ` +
@@ -505,7 +495,7 @@ export async function readLoreEntity(
     );
   } else {
     for (const [filename, content] of contents) {
-      parts.push(`=== ${filename} ===${groupNote(filename)}\n${numberLines(content, 1)}`);
+      parts.push(`=== ${filename} ===${stateGroupNote(found, filename)}\n${numberLines(content, 1)}`);
     }
   }
 
@@ -595,8 +585,7 @@ async function readEntitySingleFile(
   }
   const page = pageLines(raw, startLine ?? 1);
   if ("error" in page) return { toolCallId, content: `Error: ${page.error}` };
-  const group = (found.facets ?? []).find((f) => f.file === wanted)?.group;
-  const note = group ? ` [group: ${group}]` : "";
+  const note = stateGroupNote(found, wanted);
   return {
     toolCallId,
     content:

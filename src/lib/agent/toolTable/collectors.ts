@@ -50,13 +50,13 @@ export const COLLECTOR_TOOLS = {
       function: {
         name: "split_facet",
         description:
-          "Submit ONE facet of the entry being split — one outfit, one backstory arc, one set of relationships, one ability. Call it once per facet, never batching several into one call: each call is size-capped on its own, so a long facet can only ever cut short itself, and you can resend just that one. Re-sending a title already submitted REPLACES it, which is how you retry a call that came back truncated.",
+          "Submit one facet per call. To retry a truncated submission, resend its title and exact sourceFile, keeping sourceFile omitted if originally omitted. This replaces that draft. Different sources may use the same title.",
         parameters: {
           type: "object",
           properties: {
             title: {
               type: "string",
-              description: "Facet name, e.g. \"Battle armor\". Also its identity when resending.",
+              description: "Facet name, e.g. \"Battle armor\". Use distinct titles for multiple drafts from the same source.",
             },
             slot: {
               type: "string",
@@ -71,16 +71,20 @@ export const COLLECTOR_TOOLS = {
               type: "array",
               items: { type: "string" },
               description:
-                "4-8 trigger words that make this facet inject: referring terms from the text, scene triggers, common synonyms. Each must pass \"if this word appears in prose, this facet is almost certainly relevant\". Without keys the facet never fires.",
+                "4-8 trigger words that make this facet inject: referring terms from the text, scene triggers, common synonyms. Each must pass \"if this word appears in prose, this facet is almost certainly relevant\".",
             },
             group: {
               type: "string",
               description:
-                "Mutual-exclusion group. Facets only one of which can be true at a time (outfits, forms, phase states) MUST share one, e.g. \"outfit\". Omit when the facet excludes nothing.",
+                "Stable state group ID from the entry. Omit to inherit an existing facet’s membership, or use an empty string to clear it.",
+            },
+            sourceFile: {
+              type: "string",
+              description: "Exact source filename from EXISTING FACETS when reorganizing or renaming an existing facet.",
             },
             priority: {
               type: "number",
-              description: "Higher wins within a group; default 0.",
+              description: "Higher loads earlier under a tight context budget; default 0.",
             },
           },
           required: ["title", "content", "keys"],

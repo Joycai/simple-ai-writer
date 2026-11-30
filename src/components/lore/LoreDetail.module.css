@@ -475,8 +475,7 @@
   color: var(--color-warning-text);
 }
 
-/* Mutual-exclusion group: a dashed box around the members, since only one of
-   them can ever reach the context. */
+/* Keep members of the same state group together in the editor. */
 .groupBox {
   border: 1px dashed var(--color-border-strong);
   padding: 10px 14px 12px;

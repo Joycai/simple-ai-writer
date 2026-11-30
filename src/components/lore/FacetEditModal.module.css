@@ -1,6 +1,6 @@
 /* FacetEditModal (设计稿 03a · 屏 16 「特征编辑」): 640px 单列对话框 —
    标题 + mono 文件名 header，字段依次 名称 / 注入方式(三行单选) / 触发词 /
-   互斥组·优先级 / 正文(+mono 字数·token)，#F1E8D5 底条: AI 助手链 + 取消/保存特征。 */
+   状态组·优先级 / 正文(+mono 字数·token)，#F1E8D5 底条: AI 助手链 + 取消/保存特征。 */
 
 .overlay {
   position: fixed;

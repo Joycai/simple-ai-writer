@@ -169,33 +169,6 @@ export const ROLEPLAY_TOOLS = {
     execute: (call, ctx) => readConversationTool(call.id, parseArgs(call.arguments), ctx),
   },
 
-  set_facet_state: {
-    access: "write-auto",
-    definition: {
-      type: "function",
-      function: {
-        name: "set_facet_state",
-        description: "Update your own live facet group when the present scene establishes or changes it. Call before replying so you can use its details. Carry out an explicit author direction or reflect the action your reply will actually depict. Mere mention, plans, inventory, memories and hypotheticals do not change the state.",
-        parameters: {
-          type: "object",
-          properties: {
-            group: { type: "string", description: "Exact group from the current facet state table." },
-            current: { type: "string", description: "Exact filename now in effect, or empty when none is known or in effect." },
-            target: { type: "string", description: "Exact filename being switched to, or empty. On completion, move it to current and clear target." },
-          },
-          required: ["group", "current", "target"],
-        },
-      },
-    },
-    execute: async (call, ctx) => {
-      const updated = await ctx.setRoleplayFacetState?.(parseArgs(call.arguments));
-      const content = updated
-        ? "Updated the live facet state for this reply. Use the refreshed state table."
-        : "Error: state was not updated. Use a group and distinct filenames from the table, or an empty string for an empty position.";
-      return { toolCallId: call.id, content };
-    },
-  },
-
   // ── Agent memory (lib/roleplay/memoryTools) ──
   // L1: applied without a card. The safety valve is that nothing can be
   // destroyed — see lib/roleplay/memory's three write rules.

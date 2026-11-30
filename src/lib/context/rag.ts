@@ -21,7 +21,7 @@ import type { MessageContent } from "../ai/types";
 import type { LoreEntity, LoreIndex, LoreScope } from "../lore";
 import { promptParams, sectionLabel } from "../profile/active";
 import { RECENT_WINDOW_MIN_CHARS } from "./budget";
-import { selectLore, type LoreActivationReport } from "./loreSelect";
+import { DEFAULT_LORE_BUDGET_CHARS, selectLore, type LoreActivationReport } from "./loreSelect";
 import { selectMemoryForContext, type DocMemory } from "./memory";
 
 const APPROX_CHARS_PER_TOKEN = 3; // rough CJK-aware estimate
@@ -32,8 +32,43 @@ const APPROX_CHARS_PER_TOKEN = 3; // rough CJK-aware estimate
  */
 const MAX_CONTEXT_CHARS = RECENT_WINDOW_MIN_CHARS;
 
+interface NarrativeStateContext {
+  text: string;
+  facetKeys: ReadonlySet<string>;
+  /** Only these visible member labels may accompany an outsider observation. */
+  memberLabels?: ReadonlyMap<string, string>;
+  unidentifiedDirs?: ReadonlySet<string>;
+  degraded: boolean;
+  omitted: boolean;
+}
+
+/** Reserve room for the preflight's state lines in the same lore allocation as
+ * the facet bodies. The reader already renders complete lines under this cap. */
+export async function selectWithNarrativeState(
+  matchTarget: string,
+  loreIndex: LoreIndex,
+  pins: string[],
+  budget: number | undefined,
+  opts: Parameters<typeof selectLore>[4],
+  state?: NarrativeStateContext,
+) {
+  if (!state) return selectLore(matchTarget, loreIndex, pins, budget, opts);
+  budget ??= DEFAULT_LORE_BUDGET_CHARS;
+  const stateCost = state.text.length ? state.text.length + 2 : 0;
+  const { text, report } = await selectLore(matchTarget, loreIndex, pins, Math.max(0, budget - stateCost), {
+    ...opts, stateFacets: state.facetKeys, stateMemberLabels: state.memberLabels, unidentifiedDirs: state.unidentifiedDirs,
+  });
+  if (!state.text && !state.degraded && !state.omitted) return { text, report };
+  const combined = [state.text, text].filter(Boolean).join("\n\n");
+  report.stateGroups = { text: state.text, degraded: state.degraded, omitted: state.omitted };
+  report.budgetChars = budget;
+  report.usedChars += combined.length - text.length;
+  return { text: combined, report };
+}
+
 /** Extra options available for AI tasks (continue / polish / rewrite / summary). */
 export interface TaskExtras {
+  stateGroups?: NarrativeStateContext;
   semantic?: SemanticRequest;
   /** Writing-task snapshot only; never infer scope from the whole project tree. */
   documentFile?: string;
@@ -66,6 +101,9 @@ export interface TaskExtras {
    * that chapter. Consumed by aiTaskStore before assembly — see ./bookContext.
    */
   bridgeChapter?: string | null;
+  /** Narrative ancestry also applies mid-document and on rewrite, after the
+   * opening-only control for the verbatim bridge has disappeared. */
+  stateBridgeChapter?: string | null;
   /**
    * Append/continuation mode (the "continue" task). The selection, if any, is
    * an *anchor* — text to write after — not an edit target: no 【选中内容】 block
@@ -399,12 +437,13 @@ export async function assembleContext(
     endIdx >= 0 ? documentText.slice(Math.max(0, endIdx - MATCH_TAIL_CHARS), endIdx) : ""
   );
   const matchTarget = documentMatch + (extras?.extraMatchText ? `\n${extras.extraMatchText}` : "");
-  const { text: loreSnippets, report: loreReport } = await selectLore(
+  const { text: loreSnippets, report: loreReport } = await selectWithNarrativeState(
     matchTarget,
     loreIndex,
     extras?.manualLorePaths ?? [],
     loreBudgetChars,
     { scope: extras?.loreScope ?? null, semantic: extras?.semantic ? { ...extras.semantic, query: extras.semantic.query ?? `${extras.extraMatchText ?? ""}\n${documentMatch}` } : undefined },
+    extras?.stateGroups,
   );
 
   // Layer 4: recent context — the text immediately *before* the selection, used
@@ -585,6 +624,7 @@ interface TurnInjection {
  * body-only.
  */
 export async function assembleTurnInjection(opts: {
+  stateGroups?: NarrativeStateContext;
   semantic?: SemanticRequest;
   loreIndex: LoreIndex;
   /** Question + quote + current document tail — same targets the seed used. */
@@ -627,7 +667,7 @@ export async function assembleTurnInjection(opts: {
     } | null;
   } | null;
 }): Promise<TurnInjection> {
-  const { text: loreSnippets, report } = await selectLore(
+  const { text: loreSnippets, report } = await selectWithNarrativeState(
     opts.matchTarget,
     opts.loreIndex,
     opts.pinPaths ?? [],
@@ -640,6 +680,7 @@ export async function assembleTurnInjection(opts: {
       scope: opts.scope ?? null,
       semantic: opts.semantic,
     },
+    opts.stateGroups,
   );
 
   // Same section order as the seed (bundleContextSections): file → lore →

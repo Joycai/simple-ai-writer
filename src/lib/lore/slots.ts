@@ -20,7 +20,7 @@
 
 import { categoryFacetSlots, categoryImageSlots, findCategory, findFacetSlot } from "../profile/active";
 import { categoryLabel, type FacetSlot, type ImageSlot } from "../profile/model";
-import type { FacetMeta, LoreEntity, LoreFacet, LoreImage } from "./model";
+import { authoredGroupId, type FacetMeta, type LoreEntity, type LoreFacet, type LoreImage, type LoreStateGroup } from "./model";
 
 /**
  * `novel/人物` — the pack that declares this category, then the category's own
@@ -264,7 +264,11 @@ export function imageSlotChecklistText(entity: LoreEntity): string {
  * Called once, when the file is created. Nothing resolves defaults on read:
  * that is invariant two, and it is why disabling a pack can't change injection.
  */
-export function withSlotDefaults(meta: FacetMeta, category: string): FacetMeta {
+export function withSlotDefaults(meta: FacetMeta, category: string, groups?: readonly LoreStateGroup[]): FacetMeta {
+  if (meta.group) {
+    const id = authoredGroupId(meta.group, groups);
+    if (id !== meta.group) meta = { ...meta, group: id };
+  }
   if (!meta.slot) return meta;
   const slot = findFacetSlot(category, meta.slot);
   const defaults = slot?.defaults;
@@ -275,7 +279,7 @@ export function withSlotDefaults(meta: FacetMeta, category: string): FacetMeta {
     // file on disk matches the schema even if the model shouted it.
     slot: slot.id,
     keys: meta.keys.length === 0 && defaults.keys?.length ? [...defaults.keys] : meta.keys,
-    group: meta.group === null && defaults.group ? defaults.group : meta.group,
+    group: meta.group === null && defaults.group ? authoredGroupId(defaults.group, groups) : meta.group,
     priority: meta.priority === 0 && defaults.priority !== undefined ? defaults.priority : meta.priority,
     mode: meta.mode === "auto" && defaults.mode ? defaults.mode : meta.mode,
   };
