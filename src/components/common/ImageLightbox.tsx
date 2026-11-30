@@ -32,8 +32,10 @@ function clamp(v: number, lo: number, hi: number): number {
  * exit animation; the zoom/pan interaction is self-contained here.
  */
 export function ImageLightbox({ path, onClose }: { path: string; onClose: () => void }) {
+  const { t } = useTranslation();
   return (
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} closeOnBackdrop={false}>
+    <ModalShell overlayClassName={styles.overlay} onClose={onClose} closeOnBackdrop={false}
+      focusScopeLabel={t("common.lightbox.title")}>
       <LightboxContent path={path} />
     </ModalShell>
   );

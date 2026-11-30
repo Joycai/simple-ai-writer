@@ -3,7 +3,7 @@
  * replacement. Text descriptions keep galleries useful for text-only models.
  */
 
-import { fileExists, readFile, removeFile, writeBinaryFile, writeFile } from "../fs/fileio";
+import { fileExists, readDir, readFile, removeFile, renamePath, writeBinaryFile, writeFile } from "../fs/fileio";
 import { safeAssetName } from "../image/assets";
 
 /** One images.md entry: the file, its description, and its image slot. */
@@ -219,7 +219,7 @@ export async function removeLoreImage(dirPath: string, file: string): Promise<vo
 
 // ─── Avatar mutation ─────────────────────────────────────────────────────────
 
-const AVATAR_EXTS = ["png", "jpg", "jpeg", "webp"] as const;
+export const AVATAR_EXTS = ["png", "jpg", "jpeg", "webp"] as const;
 
 /**
  * Replace the entity's avatar. Removes any existing `avatar.<ext>` (so we don't
@@ -251,11 +251,19 @@ export async function setEntityAvatar(
   ext: string,
 ): Promise<void> {
   const normalizedExt = ext.toLowerCase().replace(/^\./, "");
-  for (const e of AVATAR_EXTS) {
-    const path = `${dirPath}/avatar.${e}`;
-    if (await fileExists(path)) {
-      try { await removeFile(path); } catch { /* best-effort */ }
-    }
+  const existing = (await readDir(dirPath)).filter(entry =>
+    !entry.isDirectory && AVATAR_EXTS.some(ext => entry.name.toLowerCase() === `avatar.${ext}`));
+  const name = `avatar.${normalizedExt}`;
+  const destination = existing.find(file => file.name.toLowerCase() === name)?.path ?? `${dirPath}/${name}`;
+  const temporary = `${dirPath}/.avatar-${crypto.randomUUID()}.tmp`;
+  try {
+    await writeBinaryFile(temporary, bytes);
+    await renamePath(temporary, destination);
+  } catch (error) {
+    await removeFile(temporary).catch(() => {});
+    throw error;
   }
-  await writeBinaryFile(`${dirPath}/avatar.${normalizedExt}`, bytes);
+  for (const entry of existing) {
+    if (entry.path !== destination) await removeFile(entry.path);
+  }
 }

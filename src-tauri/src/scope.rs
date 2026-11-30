@@ -161,7 +161,6 @@ fn resolve_symlinks(path: &Path) -> PathBuf {
 
 /// Check a project-internal target against this project, not the union of all
 /// previously opened roots (which also includes the app's config directory).
-#[cfg(any(test, all(target_os = "macos", feature = "app-store")))]
 pub(crate) fn check_project_target(root: &Path, target: &Path) -> Result<(), String> {
     let relative = target.strip_prefix(root).map_err(|e| e.to_string())?;
     let mut cursor = root.to_path_buf();
@@ -173,7 +172,7 @@ pub(crate) fn check_project_target(root: &Path, target: &Path) -> Result<(), Str
         match std::fs::symlink_metadata(&cursor) {
             // Metadata must be local. Reject dangling links as well: canonicalize
             // cannot resolve them, but a later write would follow their target.
-            Ok(meta) if meta.file_type().is_symlink() => {
+            Ok(meta) if is_project_link(&meta) => {
                 return Err("PROJECT_ACCESS_UNSAFE_METADATA".into());
             }
             Ok(_) => {}
@@ -182,6 +181,20 @@ pub(crate) fn check_project_target(root: &Path, target: &Path) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+fn is_project_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Junctions and other reparse points can also leave the resource root.
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
 }
 
 #[cfg(all(target_os = "macos", feature = "app-store"))]

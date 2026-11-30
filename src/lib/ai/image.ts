@@ -897,11 +897,15 @@ async function openaiEdit(
   }
 }
 
+export const MINIMAX_IMAGE_PROMPT_LIMIT = 1500;
+
 /** MiniMax image-01 has a dedicated endpoint, not OpenAI Images. */
 async function minimaxImage(conn: ImageConn, req: ImageRequest): Promise<ImageResult> {
   if (req.images?.length && !req.referenceOnly) throw new Error("MiniMax image-01 supports subject references, not general image editing. Use a model with editing support.");
   if ((req.images?.length ?? 0) > 1) throw new Error("MiniMax accepts one character reference.");
-  if ((req.n ?? 1) > 9 || req.prompt.length > 1500) throw new Error("MiniMax accepts at most 9 images and a 1500-character prompt.");
+  if ((req.n ?? 1) > 9 || req.prompt.length > MINIMAX_IMAGE_PROMPT_LIMIT) {
+    throw new Error(`MiniMax accepts at most 9 images and a ${MINIMAX_IMAGE_PROMPT_LIMIT}-character prompt.`);
+  }
   const dimensions = req.size?.split(/[x*×]/).map(Number);
   if (dimensions && (dimensions.length !== 2 || dimensions.some(n => !Number.isInteger(n) || n < 512 || n > 2048 || n % 8))) {
     throw new Error("MiniMax dimensions must be multiples of 8 between 512 and 2048.");

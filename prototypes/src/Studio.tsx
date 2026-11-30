@@ -17,9 +17,11 @@ import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
 import { GenerateWorkspace } from "./GenerateWorkspace";
 import { Workspace } from "./Workspace";
 import { SessionPermissionsReview } from "./SessionPermissionsReview";
+import { LoreAvatarReview } from "./LoreAvatarReview";
 import { themes } from "./fixtures";
 
 const pages = [
+  { id: "lore-avatar", label: "生成条目头像", number: "10", icon: BookOpen },
   { id: "session-permissions-live", label: "会话权限验收", number: "09", icon: LayoutPanelLeft },
   { id: "consistency-workspace", label: "一致性核对工作区", number: "08", icon: LayoutPanelLeft },
   { id: "generate-workspace", label: "生成页重构", number: "07", icon: LayoutPanelLeft },
@@ -68,6 +70,7 @@ export function Studio() {
   };
 
   if (page === "session-permissions-live") return <SessionPermissionsReview />;
+  if (page === "lore-avatar") return <LoreAvatarReview />;
 
   return (
     <div className="studio">

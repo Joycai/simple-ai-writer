@@ -68,6 +68,7 @@ import { LoreSplitModal } from "./LoreSplitModal";
 import { EntityAiHubModal } from "./ai/EntityAiHubModal";
 import { LoreReadView } from "./LoreReadView";
 import { LoreImageGenModal } from "./ai/LoreImageGenModal";
+import { LoreAvatarModal } from "./ai/LoreAvatarModal";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { categoryColor } from "./catColor";
 import { Select } from "../common/Select";
@@ -178,6 +179,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // stand in for it, so the entry point stays disabled until one is configured.
   const imageGenReady = models.some((m) => m.type === "image");
   const [showImageGen, setShowImageGen] = useState(false);
+  const [showAvatarGen, setShowAvatarGen] = useState(false);
 
   // Lightbox state: which gallery image to show at full size (index into
   // entity.images), or null when the lightbox is closed.
@@ -227,7 +229,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // 或焦点在输入框里时不生效——一个字母键必须让位于正在打字的人。
   const anyOverlayOpen =
     showAiHub || showImprove || showMetaImprove || showDictNormalize ||
-    facetModal !== null || showSplit || showImageGen || moreMenu !== null ||
+    facetModal !== null || showSplit || showImageGen || showAvatarGen || moreMenu !== null ||
     assignAnchor !== null || previewIndex !== null;
   useEffect(() => {
     if (editing || anyOverlayOpen) return;
@@ -928,6 +930,21 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
         />
       )}
 
+      {showAvatarGen && projectPath && (
+        <LoreAvatarModal
+          key={entity.dirPath}
+          projectPath={projectPath}
+          entryDir={entity.dirPath}
+          entryName={entity.name}
+          categoryLabel={cat ? categoryLabel(cat, isZh) : entity.category}
+          onClose={() => setShowAvatarGen(false)}
+          onApplied={() => {
+            void refresh().then(() => setAvatarVersion((version) => version + 1))
+              .catch((cause) => console.warn("[LoreDetail] avatar refresh failed", cause));
+          }}
+        />
+      )}
+
       {previewImg && (
         // Escape stays with the component's own keydown listener above (it
         // also owns ←/→), routed through closeLightbox for the exit animation.
@@ -1265,10 +1282,17 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                   {entity.name.charAt(0)}
                 </div>
               )}
-              {/* 两个动作分成两个按钮，而不是整块可点 + 某处一个角标：「摘掉头像」
-                  和「换一张」都是明确的动作，作者不该靠试出来哪块区域是哪个。摘的
-                  那个只在真有头像时出现。 */}
               <div className={styles.avatarOverlay}>
+                <button
+                  type="button"
+                  className={styles.avatarAction}
+                  onClick={() => setShowAvatarGen(true)}
+                  disabled={busy || !projectPath}
+                  title={t("lore.avatarGen.title")}
+                  aria-label={t("lore.avatarGen.title")}
+                >
+                  <Sparkles size={17} strokeWidth={1.8} />
+                </button>
                 <button
                   type="button"
                   className={styles.avatarAction}
@@ -1686,6 +1710,9 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           x={moreMenu.x}
           y={moreMenu.y}
           items={([
+            { kind: "item", icon: <Sparkles size={13} />, label: t("lore.avatarGen.title"),
+              disabled: busy || !projectPath, action: () => setShowAvatarGen(true) },
+            { kind: "divider" },
             ...presentationItems(entity, busy || editing),
             { kind: "divider" },
             { kind: "item", icon: <ExternalLink size={13} />, label: t("lore.detail.openInEditor", { defaultValue: "在编辑器中打开" }),

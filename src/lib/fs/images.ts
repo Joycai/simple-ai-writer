@@ -6,8 +6,8 @@
  * multimodal prompts / in-app rendering).
  */
 
-import { readFile as readBinaryFile } from "@tauri-apps/plugin-fs";
-import { readFile as readTextFile } from "./fileio";
+import { readFile as readPluginFile } from "@tauri-apps/plugin-fs";
+import { readBinaryFile, readFile as readTextFile } from "./fileio";
 import { transcribeExtOf } from "../asr/formats";
 import type { FileNode } from "../project";
 
@@ -179,13 +179,14 @@ export async function imageToDataUrl(imagePath: string): Promise<{ dataUrl: stri
  * was wasted work, and where reaching for the model-bound reader instead
  * would silently re-encode what lands on disk.
  */
-export async function readImageBytes(imagePath: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; ext: string }> {
+export async function readImageBytes(imagePath: string, localRoot?: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; ext: string }> {
   // plugin-fs `readFile` already hands back a Uint8Array<ArrayBuffer>. The old
   // `new Uint8Array(bytes as ArrayBuffer)` round-trip was a no-op that copied
   // the whole image: the cast silenced the mismatch (TS 6 rejects it outright,
   // since Uint8Array and ArrayBuffer don't overlap) while the constructor
   // treated the view as array-like and duplicated it element by element.
-  const bytes = await readBinaryFile(imagePath);
+  const bytes = localRoot === undefined
+    ? await readPluginFile(imagePath) : await readBinaryFile(imagePath, localRoot);
   return { bytes, ext: imagePath.split(".").pop()?.toLowerCase() ?? "png" };
 }
 

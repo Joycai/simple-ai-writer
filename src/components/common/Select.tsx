@@ -114,9 +114,8 @@ export function Select({
 
   const pick = (v: string) => {
     setOpen(false);
-    // The searchable menu held focus in its (now unmounted) filter field —
-    // hand it back to the trigger, as the native popup would.
-    if (searchable) triggerRef.current?.focus();
+    // Picking unmounts the focused filter input or option button.
+    triggerRef.current?.focus();
     if (v !== value) onChange(v);
   };
 
@@ -140,7 +139,7 @@ export function Select({
       if (e.key !== "Escape") return;
       e.stopPropagation();
       setOpen(false);
-      if (searchable) triggerRef.current?.focus();
+      triggerRef.current?.focus();
     };
     // The menu is position: fixed, so scrolling the surface underneath would
     // leave it floating over nothing — close it, as native popups do. Scrolls
@@ -158,7 +157,7 @@ export function Select({
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
     };
-  }, [open, searchable]);
+  }, [open]);
 
   // Keep the keyboard cursor visible while arrowing through a scrolled menu.
   // By id, not child index — group headers sit between the option buttons.

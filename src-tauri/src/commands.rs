@@ -747,12 +747,127 @@ pub async fn fs_read_range(
 /// Read text from a file, guessing the encoding when it isn't UTF-8 —
 /// see [`decode_text`].
 #[command]
-pub async fn fs_read_text_file(path: String, scope: State<'_, FsScope>) -> Result<String, String> {
+pub async fn fs_read_text_file(
+    path: String,
+    local_root: Option<String>,
+    scope: State<'_, FsScope>,
+) -> Result<String, String> {
     let scope = scope.inner().clone();
     blocking(move || {
-        scope.check(&path)?;
-        let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+        let path = local_resource_path(&scope, &path, local_root.as_deref())?;
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
         decode_text(bytes)
+    })
+    .await
+}
+
+/// Resource reads below a project directory may narrow scope and refuse links.
+fn local_resource_path(
+    scope: &FsScope,
+    path: &str,
+    local_root: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
+    let target = Path::new(path);
+    if let Some(root) = local_root {
+        scope.check(root)?;
+        crate::scope::check_project_target(Path::new(root), target)?;
+    }
+    scope.check(path)?;
+    Ok(target.to_path_buf())
+}
+
+#[derive(Default)]
+pub struct ProjectFileLocks(
+    std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, fs::File>>>,
+);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", tag = "action")]
+pub enum ProjectFileLock {
+    Probe,
+    Acquire { token: String, wait: bool },
+    Release { token: String },
+}
+
+fn open_project_lock(path: &Path, create: bool) -> std::io::Result<Option<fs::File>> {
+    match fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false)
+        .open(path)
+    {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if !create && error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn try_project_lock(file: &fs::File) -> Result<bool, String> {
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.to_string()),
+    }
+}
+
+/// OS locks survive dialog closes and are released automatically on process exit.
+/// Keep the file on disk so concurrent callers always lock the same inode.
+#[command]
+pub async fn fs_project_file_lock(
+    path: String,
+    local_root: String,
+    operation: ProjectFileLock,
+    scope: State<'_, FsScope>,
+    held: State<'_, ProjectFileLocks>,
+) -> Result<bool, String> {
+    let scope = scope.inner().clone();
+    let held = held.inner().0.clone();
+    blocking(move || {
+        if let ProjectFileLock::Release { token } = operation {
+            held.lock().map_err(|e| e.to_string())?.remove(&token);
+            return Ok(true);
+        }
+        let path = local_resource_path(&scope, &path, Some(&local_root))?;
+        match operation {
+            ProjectFileLock::Probe => {
+                let Some(file) = open_project_lock(&path, false).map_err(|e| e.to_string())? else {
+                    return Ok(false);
+                };
+                Ok(!try_project_lock(&file)?)
+            }
+            ProjectFileLock::Acquire { token, wait } => {
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                let file = open_project_lock(&path, true)
+                    .map_err(|e| e.to_string())?
+                    .ok_or("Could not open project lock")?;
+                if wait {
+                    file.lock().map_err(|e| e.to_string())?;
+                } else if !try_project_lock(&file)? {
+                    return Ok(false);
+                }
+                held.lock().map_err(|e| e.to_string())?.insert(token, file);
+                Ok(true)
+            }
+            ProjectFileLock::Release { .. } => unreachable!(),
+        }
+    })
+    .await
+}
+
+#[command]
+pub async fn fs_read_local_binary_file(
+    path: String,
+    local_root: String,
+    scope: State<'_, FsScope>,
+) -> Result<tauri::ipc::Response, String> {
+    let scope = scope.inner().clone();
+    blocking(move || {
+        let path = local_resource_path(&scope, &path, Some(&local_root))?;
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(bytes))
     })
     .await
 }
@@ -811,11 +926,15 @@ pub struct FileStat {
 /// metadata call per entry would be paid for two sentences that each concern a
 /// single file.
 #[command]
-pub async fn fs_stat(path: String, scope: State<'_, FsScope>) -> Result<Option<FileStat>, String> {
+pub async fn fs_stat(
+    path: String,
+    local_root: Option<String>,
+    scope: State<'_, FsScope>,
+) -> Result<Option<FileStat>, String> {
     let scope = scope.inner().clone();
     blocking(move || {
-        scope.check(&path)?;
-        let meta = match fs::metadata(&path) {
+        let path = local_resource_path(&scope, &path, local_root.as_deref())?;
+        let meta = match fs::metadata(path) {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.to_string()),
@@ -1066,12 +1185,50 @@ pub fn open_with_default_app(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn project_file_lock_blocks_other_handles_until_released() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("project.lock");
+        assert!(super::open_project_lock(&path, false).unwrap().is_none());
+        let owner = super::open_project_lock(&path, true).unwrap().unwrap();
+        let contender = super::open_project_lock(&path, false).unwrap().unwrap();
+        assert!(super::try_project_lock(&owner).unwrap());
+        assert!(!super::try_project_lock(&contender).unwrap());
+        drop(owner);
+        assert!(super::try_project_lock(&contender).unwrap());
+    }
+
     use super::{
         decode_text, is_within, project_read_path, read_head_bytes, read_range_bytes,
         read_workspace_instructions, valid_category, write_workspace_instructions, MAX_RANGE_BYTES,
         WORKSPACE_INSTRUCTIONS, WORKSPACE_INSTRUCTIONS_LIMIT,
     };
     use std::path::Path;
+
+    #[cfg(unix)]
+    #[test]
+    fn local_resource_reads_reject_links_to_other_entries_in_the_same_project() {
+        use std::{fs, os::unix::fs::symlink};
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let source = root.join("entry");
+        fs::create_dir(&source).unwrap();
+        let local = source.join("local.txt");
+        let link = source.join("linked.txt");
+        let other = root.join("other-entry.txt");
+        fs::write(&local, "local").unwrap();
+        fs::write(&other, "other").unwrap();
+        symlink(&other, &link).unwrap();
+        let scope = crate::scope::FsScope::new();
+        scope.allow(root);
+        let scoped_root = root.to_str();
+        assert_eq!(
+            super::local_resource_path(&scope, local.to_str().unwrap(), scoped_root).unwrap(),
+            local
+        );
+        assert!(super::local_resource_path(&scope, link.to_str().unwrap(), scoped_root).is_err());
+        assert!(super::local_resource_path(&scope, link.to_str().unwrap(), None).is_ok());
+    }
 
     #[test]
     fn state_group_sibling_names_follow_the_host_filesystem() {

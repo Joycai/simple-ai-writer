@@ -53,6 +53,7 @@ pub fn run() {
                 fs_scope.allow(&dir);
             }
             app.manage(fs_scope);
+            app.manage(commands::ProjectFileLocks::default());
             #[cfg(all(target_os = "macos", feature = "app-store"))]
             app.manage(bookmarks::Bookmarks::default());
 
@@ -96,6 +97,8 @@ pub fn run() {
             commands::fs_publish_lore_text,
             commands::fs_publish_lore_batch,
             commands::fs_read_text_file,
+            commands::fs_read_local_binary_file,
+            commands::fs_project_file_lock,
             commands::fs_read_head,
             commands::fs_read_workspace_instructions,
             commands::fs_write_workspace_instructions,
