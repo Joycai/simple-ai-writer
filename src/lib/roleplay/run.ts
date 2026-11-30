@@ -84,10 +84,11 @@ export async function inspectAgent(opts: {
   agent: RoleplayAgent;
   persona: AuthorPersona;
   loreIndex: LoreIndex;
+  managedFacetKeys?: ReadonlySet<string>;
 }): Promise<{ signature: string; preflight: PreflightEstimate }> {
   const { projectPath, agent, persona, loreIndex } = opts;
   const [bound, statics, memoryDoc] = await Promise.all([
-    buildBoundContent(loreIndex, agent.boundPaths),
+    buildBoundContent(loreIndex, agent.boundPaths, opts.managedFacetKeys),
     loadStaticContext(projectPath, agent),
     loadMemoryDoc(memoryPath(projectPath, agent.id)),
   ]);
@@ -278,6 +279,7 @@ export async function prepareSeededHistory(opts: {
   matchText: string;
   /** `@` 引用已经把正文内联进 `wire` 的条目（dirPath），不再由检索送第二份。 */
   refDirs?: readonly string[];
+  managedFacetKeys?: ReadonlySet<string>;
   loreBudgetChars: number;
   areaBudgetChars: number;
   /** 显示层的当前对话（store 传入），用来算回放轮。 */
@@ -293,6 +295,7 @@ export async function prepareSeededHistory(opts: {
     firstMessage: opts.wire,
     matchText: opts.matchText,
     refDirs: opts.refDirs,
+    managedFacetKeys: opts.managedFacetKeys,
     loreBudgetChars: opts.loreBudgetChars,
     memory: memoryDoc.records,
     priorTurns,
@@ -441,6 +444,7 @@ export async function prepareContinuedHistory(opts: {
   matchText: string;
   /** `@` 引用已经把正文内联进 `wire` 的条目（dirPath），不再由检索送第二份。 */
   refDirs?: readonly string[];
+  managedFacetKeys?: ReadonlySet<string>;
   loreBudgetChars: number;
   areaBudgetChars: number;
   ceilingTokens: number;
@@ -489,6 +493,7 @@ export async function prepareContinuedHistory(opts: {
     pinPaths: agent.primaryDirPath ? [agent.primaryDirPath] : [],
     coreDone,
     excludeFacets: injectedFacetsFor(meta, loreIndex),
+    skipFacets: opts.managedFacetKeys,
     scope: opts.loreScope,
     loreBudgetChars: opts.loreBudgetChars,
     doc: null,

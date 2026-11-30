@@ -452,6 +452,8 @@ export async function selectLore(
     excludeDirs?: ReadonlySet<string>;
     coreDone?: ReadonlySet<string>;
     excludeFacets?: ReadonlySet<string>;
+    /** Managed by the caller as live state, including explicit pins. */
+    skipFacets?: ReadonlySet<string>;
     scope?: LoreScope;
     semantic?: SemanticRequest;
   },
@@ -716,6 +718,7 @@ export async function selectLore(
     if (s.refOnly) return;
     const active: Candidate[] = [];
     for (const facet of s.entity.facets ?? []) {
+      if (opts?.skipFacets?.has(facetKey(s.entity.dirPath, facet.file))) continue;
       const pinned = s.pinnedFacets.has(facet.file);
       if (pinned) {
         active.push({ sel: s, facet, matchedKeys: [], pinned: true, resident: false, entityIdx });
@@ -898,7 +901,7 @@ export async function selectLore(
       opts.semantic.signal?.throwIfAborted();
       const remaining = Math.max(0, budgetChars - used - 7);
       const picked = await selectLore(`${matchTarget}\n${entity.name}`, { [entity.category]: [entity] }, [], remaining,
-        { excludeFacets: opts.excludeFacets, scope: opts.scope });
+        { excludeFacets: opts.excludeFacets, skipFacets: opts.skipFacets, scope: opts.scope });
       if (!picked.text || picked.report.usedChars > remaining) {
         if (semantic) semantic.budgetDropped++;
         continue;

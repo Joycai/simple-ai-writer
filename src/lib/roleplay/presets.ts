@@ -3,7 +3,7 @@
  *
  * 两条刻意的收紧，都不是省事：
  *
- * **扮演 agent 没有任何写工具，也没有 `read_file` / `search_text`。** 一个角色
+ * **扮演 agent 只能写自己的会话状态和记忆，也没有 `read_file` / `search_text`。** 一个角色
  * 不需要读作者的稿子——它活在故事里，不在文档里。扮演到一半弹出一张「要不要改
  * 第三章」的审批卡，是把两种完全不同的心流搅在一起。
  *
@@ -32,7 +32,8 @@ export const ROLEPLAY_PRESET: TaskPreset = {
     // 回看自己这一场说过的话。没有 agent id 可传，所以它只够得到自己。
     "search_conversation",
     "read_conversation",
-    // 唯一能写的东西：自己的记忆。碰不到稿子，也碰不到知识库。
+    // 只写自己的会话状态与记忆。
+    "set_facet_state",
     "remember",
     "revise_memory",
     "recall",
@@ -88,8 +89,14 @@ export const NARRATOR_PRESET: TaskPreset = {
   scratchpad: "offered",
 };
 
-export function presetFor(kind: "character" | "narrator"): TaskPreset {
-  return kind === "narrator" ? NARRATOR_PRESET : ROLEPLAY_PRESET;
+const CHARACTER_WITHOUT_FACET_STATE: TaskPreset = {
+  ...ROLEPLAY_PRESET,
+  tools: ROLEPLAY_PRESET.tools.filter((tool) => tool !== "set_facet_state"),
+};
+
+export function presetFor(kind: "character" | "narrator", facetState = true): TaskPreset {
+  if (kind === "narrator") return NARRATOR_PRESET;
+  return facetState ? ROLEPLAY_PRESET : CHARACTER_WITHOUT_FACET_STATE;
 }
 
 /**

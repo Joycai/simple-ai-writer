@@ -52,6 +52,7 @@ vi.mock("../../lore/entity", () => ({
 }));
 
 import type { StreamMessage } from "../../ai/types";
+import { facetGroups } from "../facetState";
 import { createRoleplayMeta } from "../context";
 import { conversationReader, injectAreaRecall, loadStaticContext, compactSceneNow } from "../run";
 import { recalledNames } from "../trace";
@@ -540,6 +541,28 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
     const injected = String(out.history[out.history.length - 2].content);
     expect(injected).toContain("那道疤是寒露之变留下的。"); // pin 进候选 → keys 激活
     expect(injected).not.toContain("寒露之变的幸存者。");    // 正文在 system 层
+  });
+
+  it("leaves managed facet bodies out of seed and continued retrieval, including a bound facet", async () => {
+    seedFixture();
+    const hero = HERO_IDX.characters![0];
+    const outfit = { ...hero.facets[0], group: "outfit" };
+    const index = { ...HERO_IDX, characters: [{ ...hero, facets: [outfit] }] };
+    const agent = { ...NO_AREA_AGENT, boundPaths: [`${ELDEN_DIR}#${outfit.file}`] };
+    const managedFacetKeys = facetGroups(agent, index).keys;
+    files.set(`${ELDEN_DIR}/${outfit.file}`, "managed facet body");
+    const seeded = await prepareSeededHistory(seedOpts({
+      agent, loreIndex: index, managedFacetKeys, wire: "伤疤", matchText: "伤疤",
+    }));
+    expect(seeded.history.map((message) => message.content)).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("managed facet body")]),
+    );
+    const next = await prepareContinuedHistory(contOpts(seeded.history, seeded.meta, {
+      agent, loreIndex: index, managedFacetKeys, wire: "伤疤", matchText: "伤疤",
+    }));
+    expect(next.history.map((message) => message.content)).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("managed facet body")]),
+    );
   });
 
   it("`@` 引用过的条目，这一轮不再被检索送第二份", async () => {

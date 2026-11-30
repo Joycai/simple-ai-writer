@@ -57,6 +57,9 @@ import {
   type BoundContent, type RoleplaySessionMeta,
 } from "../lib/roleplay/context";
 import {
+  beginFacetStateTurn, facetGroups, facetStateKey, restoreFacetStates, supportsFacetState,
+} from "../lib/roleplay/facetState";
+import {
   addRecord, dropRecordsFrom, dropSceneRecords, loadMemoryDoc, reviseRecord, saveMemoryDoc,
   takeSinkable,
   type MemoryDoc,
@@ -65,7 +68,7 @@ import type { AgentMemoryStore } from "../lib/roleplay/memoryTools";
 import {
   AREA_BUDGET_TOKENS, ARCHIVE_DETAIL_LIMIT, MAX_CONCURRENT_RUNS, NO_PERSONA,
   ROSTER_PREVIEW_CHARS, generateAgentId,
-  type AgentKind, type AuthorPersona, type MemoryRecord, type MemoryStatus,
+  type AgentKind, type AuthorPersona, type FacetStateChange, type MemoryRecord, type MemoryStatus,
   type RoleplayAgent, type SceneTurn,
 } from "../lib/roleplay/model";
 import { scriptPreview } from "../lib/roleplay/markup";
@@ -133,6 +136,7 @@ interface Job {
 export interface LiveSession {
   /** 显示用的对话，**从 transcript 派生**——不从 session.json 来。 */
   turns: SceneTurn[];
+  initialFacetStates?: readonly FacetStateChange[];
   /**
    * 当前这一场是第几场（`peekNextArchiveNo` 的口径：最大归档号 + 1）。
    *
@@ -389,6 +393,12 @@ function indexByDir(loreIndex: LoreIndex): Map<string, LoreEntity> {
   return byDir;
 }
 
+function managedFacetKeys(agent: RoleplayAgent, index: LoreIndex): ReadonlySet<string> {
+  const { models, providers, activeModelId } = useAiStore.getState();
+  const conn = resolveConn(models, providers, agent.modelId ?? activeModelId);
+  return facetGroups(agent, index, conn.ok && supportsFacetState(conn)).keys;
+}
+
 export const useRoleplayStore = create<RoleplayState>((set, get) => {
   /** 局部更新一个会话，缺席时先建一个空的。 */
   const patchSession = (id: string, patch: (s: LiveSession) => LiveSession) =>
@@ -408,6 +418,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    * 错误原样抛给本次调用方。
    */
   const appendChains: Record<string, Promise<unknown>> = {};
+  const pendingSends = new Map<string, number>();
   const appendTurnChained = (
     agentId: string,
     make: () => Omit<SceneTurn, "index">,
@@ -532,6 +543,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     }));
 
     const loreIndex = useLoreStore.getState().index;
+    const managed = facetGroups(agent, loreIndex, supportsFacetState(resolved));
+    const managedKey = facetStateKey(managed) ?? undefined;
+    const preset = presetFor(agent.kind, managed.keys.size > 0);
     const {
       loreBudgetTokens, contextUtilization, autoCompact, compactTriggerTokens, compactTriggerRatio,
     } = useAppStore.getState();
@@ -543,7 +557,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     const messageCeiling = messageCeilingFor(
       contextWindow,
       contextUtilization,
-      presetFor(agent.kind),
+      preset,
       subAgentsFor(
         agent.kind,
         withSessionOverrides(subAgents, get().sessions[job.agentId]?.disabledSubAgents ?? []),
@@ -571,11 +585,19 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }));
     });
 
+    let facetTurn: Awaited<ReturnType<typeof beginFacetStateTurn>> = null;
+    let replyCommitted = false;
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       let session = get().sessions[job.agentId] ?? emptySession();
       let history = session.history;
       let meta = session.meta;
+      // Historical retrieval blocks are plain text. Re-seed from the transcript
+      // when the set of managed facets changes so no stale copy survives there.
+      if (meta && meta.facetStateKey !== managedKey) {
+        history = null;
+        meta = null;
+      }
 
       if (job.committed && history && meta) {
         // 重试：这一问、这一轮的注入、这一次的压缩都已经在 history 里了。
@@ -591,12 +613,14 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           wire: job.wire,
           matchText: job.match,
           refDirs: job.refDirs,
+          managedFacetKeys: managed.keys,
           loreBudgetChars: loreBudgetTokens * charsPerToken,
           areaBudgetChars: AREA_BUDGET_TOKENS * charsPerToken,
           currentTurns: get().sessions[job.agentId]?.turns ?? [],
         });
         history = seeded.history;
         meta = seeded.meta;
+        meta.facetStateKey = managedKey;
         // 基线进花名册而不是进内存的会话：没打开过的 agent 也要能亮起
         // 「设定已更新」，而那正是刚打开应用时最需要它的时刻。
         set((st) => ({
@@ -646,6 +670,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           wire: job.wire,
           matchText: job.match,
           refDirs: job.refDirs,
+          managedFacetKeys: managed.keys,
           loreBudgetChars: loreBudgetTokens * charsPerToken,
           areaBudgetChars: AREA_BUDGET_TOKENS * charsPerToken,
           ceilingTokens: messageCeiling,
@@ -667,7 +692,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             : s.liveLog,
           ...(cont.memoryRecords ? { memory: cont.memoryRecords, memoryStale: false } : {}),
         }));
-        if (cont.summaryToSave) void saveSummary(projectPath, job.agentId, cont.summaryToSave);
+        if (cont.summaryToSave) {
+          await saveSummary(projectPath, job.agentId, cont.summaryToSave)
+            .catch((error: unknown) => console.warn("[roleplay] summary cache write failed", error));
+        }
         // 常驻层这一轮没有重算——它只在播种和「刷新绑定」时变。沿用上一轮的那
         // 份，而不是留空：作者翻到第 12 轮，绑定条目当时确实在上下文里。
         //
@@ -706,7 +734,6 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         patchSession(job.agentId, (s) => ({ ...s, workspace, taskId: workspace!.taskId }));
       }
 
-      const preset = presetFor(agent.kind);
       // 白名单在这里，不在 routeTools 里：`delegate` 该不该出现、`translate`
       // 该不该追加、`resolveSubAgent` 放行哪些 kind，三件事读的都是这一份。
       const effectiveSubs = subAgentsFor(agent.kind, withSessionOverrides(
@@ -714,6 +741,14 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       ));
       const routed = routeTools(preset, effectiveSubs, workspace, models, { providers });
 
+      session = get().sessions[job.agentId] ?? emptySession();
+      facetTurn = await beginFacetStateTurn({
+        agent, config: managed, turns: session.turns, initialFacetStates: session.initialFacetStates, history,
+        question: meta.turnStarts[meta.turnStarts.length - 1],
+        budget: loreBudgetTokens * measureCharsPerToken(job.match),
+        matchText: job.match,
+        signal: controller.signal,
+      });
       const result = await runAgent({
         accounting: { projectPath, model, task: agent.kind === "narrator" ? "roleplay:narrator" : "roleplay:character" },
         ...connOptions({ provider, model, apiKey }),
@@ -730,6 +765,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           searchReadsPages: routed.searchReadsPages,
           taskWorkspace: workspace,
           signal: controller.signal,
+          setRoleplayFacetState: facetTurn?.update,
           // 只有旁白拿得到这个通道，所以扮演 agent 的 scene 工具即使被硬塞
           // 进 preset 也只会得到一句「你不是旁白」。双保险，不是冗余。
           scenes: agent.kind === "narrator" ? get().sceneReader() : undefined,
@@ -821,12 +857,15 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
       const reply = get().sessions[job.agentId]?.streaming.trim() ?? "";
       if (reply) {
+        const facetChanges = facetTurn?.changes();
         const turn = await appendTurnChained(job.agentId, () => ({
           speaker: "agent",
           speakerName: agent.name,
           at: Math.floor(Date.now() / 1000),
           text: reply,
+          ...(facetChanges?.length ? { facetStates: facetChanges } : {}),
         }));
+        replyCommitted = true;
         patchSession(job.agentId, (s) => ({
           ...s,
           log: { ...s.log, [turn.index]: s.liveLog },
@@ -880,18 +919,20 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         }));
       }
     } finally {
+      facetTurn?.dispose(replyCommitted);
       useAgentStore.getState().rejectAll("roleplay run ended", controller);
 
       patchSession(job.agentId, (x) => ({ ...x, contextVersion: x.contextVersion + 1 }));
 
       const s = get().sessions[job.agentId];
       if (s?.history && s.meta) {
-        void saveSession(projectPath, job.agentId, {
+        await saveSession(projectPath, job.agentId, {
           history: s.history,
           snapshot: { turns: [], history: s.history, meta: s.meta, usage: null, taskId: s.workspace?.taskId ?? null },
           boundBlock: s.meta.boundBlock,
           memoryBlock: s.meta.memoryBlock,
-        });
+          facetStateKey: s.meta.facetStateKey,
+        }).catch((error: unknown) => console.warn("[roleplay] session cache write failed", error));
       }
       set((st) => {
         const aborts = { ...st.aborts };
@@ -1121,7 +1162,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       if (
         get().running.includes(id) ||
         get().compacting.includes(id) ||
-        hasQueuedJob(get().queue, id)
+        hasQueuedJob(get().queue, id) ||
+        pendingSends.has(id)
       ) return;
 
       const continuing = opts.mode === "continue" && !!opts.recap;
@@ -1134,8 +1176,20 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
        */
       const discarding = opts.mode === "fresh";
       const now = Math.floor(Date.now() / 1000);
+      let initialFacetStates: FacetStateChange[] | undefined;
+      let summaryError: string | null = null;
+      set((st) => ({ compacting: [...st.compacting, id] }));
 
       try {
+        if (!discarding) {
+          const prior = get().sessions[id] ?? await loadTranscript(transcriptPath(projectPath, id));
+          if (prior.turns.length || prior.initialFacetStates?.length) {
+            const config = facetGroups(agent, useLoreStore.getState().index);
+            initialFacetStates = [
+              ...restoreFacetStates(agent, config, prior.turns, prior.initialFacetStates).values(),
+            ];
+          }
+        }
         // **先写记忆，再封存。** 反过来的话，摘要落盘失败时上一场已经不在当前
         // transcript 里了，作者眼前一片空白却什么也没留下（06 §5.4）。
         //
@@ -1213,41 +1267,49 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           await saveMemoryDoc(path, id, next);
         }
 
-        await archiveSession(projectPath, id, {
+        const hadTranscript = await fileExists(transcriptPath(projectPath, id));
+        const archived = await archiveSession(projectPath, id, {
           clearMemory: opts.clearMemory === true,
           discard: discarding,
+          initialFacetStates,
         });
+        if (!hadTranscript || archived === null) initialFacetStates = undefined;
 
         // 封存把旧的 summary.md 一起搬走了，所以新的一场的摘要要在这之后写。
         // 它服务的是旁白的 read_scene_summary，以及下一次压缩的 prevSummary。
         if (continuing) {
-          await saveSummary(projectPath, id, `${opts.recap!.title}\n\n${opts.recap!.body}`);
+          await saveSummary(projectPath, id, `${opts.recap!.title}\n\n${opts.recap!.body}`)
+            .catch((error: unknown) => { summaryError = String(error); });
         }
+        if (get().projectPath !== projectPath) return;
+        // Reset the wire session after the archive is committed. The returned
+        // archive number and the memory document already reflect the disk writes.
+        // Archiving only memory does not create a numbered scene transcript.
+        const nextSceneNo = hadTranscript && archived !== null ? archived + 1 : sceneNo;
+        set((st) => ({
+          sessions: {
+            ...st.sessions,
+            [id]: {
+              ...emptySession(), sceneNo: nextSceneNo,
+              memory: opts.clearMemory ? [] : next.records, initialFacetStates, error: summaryError,
+            },
+          },
+          unread: { ...st.unread, [id]: false },
+          stale: { ...st.stale, [id]: false },
+          agents: {
+            ...st.agents,
+            [id]: { ...agent, turnCount: 0, contextHash: null, updatedAt: now },
+          },
+        }));
+        await persistRoster();
       } catch (e) {
-        patchSession(id, (s) => ({ ...s, error: String(e) }));
-        return;
+        if (get().projectPath === projectPath) patchSession(id, (s) => ({ ...s, error: String(e) }));
+      } finally {
+        if (get().projectPath === projectPath) {
+          set((st) => ({ compacting: st.compacting.filter((agentId) => agentId !== id) }));
+          void pump();
+        }
       }
-
-      // 会话整个归零。`contextHash` 一并清掉——它是「设定已更新」的基线，而这一
-      // 场还没播种过，没有基线可比；留着旧的会让提示按上一场的状态亮。
-      const doc = await loadMemoryDoc(memoryPath(projectPath, id));
-      // 刚封存完，所以这一场的号是上面那个 `sceneNo` 的下一个。重读一次而不是
-      // 写 `sceneNo + 1`：封存要么成功要么整个中止，但真相在盘上，不在算式里。
-      const nextSceneNo = await peekNextArchiveNo(projectPath, id);
-      set((st) => ({
-        // `emptySession()` 的 `taskId: null` 正是想要的：新的一场配新的工作区。
-        sessions: {
-          ...st.sessions,
-          [id]: { ...emptySession(), sceneNo: nextSceneNo, memory: doc.records },
-        },
-        unread: { ...st.unread, [id]: false },
-        stale: { ...st.stale, [id]: false },
-        agents: {
-          ...st.agents,
-          [id]: { ...agent, turnCount: 0, contextHash: null, updatedAt: now },
-        },
-      }));
-      await persistRoster();
     },
 
     removeAgent: async (id) => {
@@ -1320,7 +1382,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
       // 打开一个 agent：对话从 transcript 来，wire history 从 session.json 来。
       // 后者读不出就留空——下一次发送会重新播种，作者一个字都不会少。
-      const { turns } = await loadTranscript(transcriptPath(projectPath, id));
+      const { turns, initialFacetStates } = await loadTranscript(transcriptPath(projectPath, id));
       const stored = await loadSession(projectPath, id);
       const doc = await loadMemoryDoc(memoryPath(projectPath, id));
       // 和写记忆时取的是同一个函数，所以「这条是不是本场记的」这个比较两边同口径。
@@ -1332,7 +1394,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       let meta: RoleplaySessionMeta | null = null;
       if (stored) {
         history = stored.history;
-        meta = { ...stored.snapshot.meta, boundBlock: stored.boundBlock, memoryBlock: stored.memoryBlock };
+        meta = {
+          ...stored.snapshot.meta, boundBlock: stored.boundBlock, memoryBlock: stored.memoryBlock,
+          facetStateKey: stored.facetStateKey,
+        };
         // 旧版本播种的历史可能缺块（那时空内容不建块、序列化也不存 memoryBlock
         // 的身份）——先补齐，刷新才有落点。
         ensureBlocks(history, meta);
@@ -1342,6 +1407,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       patchSession(id, (s) => ({
         ...s,
         turns,
+        initialFacetStates,
         sceneNo,
         history,
         meta,
@@ -1364,66 +1430,73 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       // chatCompacting）。composer 的按钮也据此禁用，这里是最后一道门。
       if (get().compacting.includes(agentId)) return;
 
-      const persona = agent.authorPersona ?? get().authorPersona;
-      const personaName = persona.mode === "lore" && persona.dirPath
-        ? indexByDir(useLoreStore.getState().index).get(persona.dirPath!)?.name ?? ""
-        : "";
-
-      // 先落盘，再排队。模型跑不动只是一次重试，写不进去是数据丢失。
-      // 轮号由追加链在落盘前一刻算出——见 appendTurnChained。
+      pendingSends.set(agentId, (pendingSends.get(agentId) ?? 0) + 1);
       try {
-        await appendTurnChained(agentId, () => ({
-          speaker: "author",
-          speakerName: personaName,
-          at: Math.floor(Date.now() / 1000),
-          text: body,
-        }));
-      } catch (e) {
-        patchSession(agentId, (s) => ({ ...s, error: String(e) }));
-        return;
-      }
-      patchSession(agentId, (s) => ({ ...s, error: null, stopped: false }));
+        const persona = agent.authorPersona ?? get().authorPersona;
+        const personaName = persona.mode === "lore" && persona.dirPath
+          ? indexByDir(useLoreStore.getState().index).get(persona.dirPath!)?.name ?? ""
+          : "";
 
-      // `@` 引用是**内联**的，不是提名的：作者打了 @西厢 就已经决定助手该看着
-      // 它说话，把那变成模型可以跳过的建议是在赌一件已经定了的事（见
-      // lib/agent/chatRefs 的开头）。transcript 里存的仍是作者敲的那句话。
-      const { buildChatMessage } = await import("../lib/agent/chatRefs");
-      // 图片能不能上线，取决于**这个 agent 绑的模型**，不是全局那个——两级
-      // 解析和 runJob 里那一句必须是同一句话（§2.14）。识图子代理开着时另外
-      // 告诉模型「图在这个路径上，可以 delegate」，那和把 base64 塞给一个读不
-      // 了图的模型是两件事（docs/feature/agent/subagent-lld.md §6.1）。
-      const { models, activeModelId, subAgents } = useAiStore.getState();
-      const model = models.find((m) => m.id === (agent.modelId ?? activeModelId));
-      const subs = subAgentsFor(agent.kind, withSessionOverrides(
-        subAgents, get().sessions[agentId]?.disabledSubAgents ?? [],
-      ));
-      const { visionSubAgentModel } = await import("../lib/agent/subagentModel");
-      // 正文已经常驻在上下文里的条目**不再内联第二份**：绑定块（或 system 层）
-      // 一份、【引用资料】一份，是同一段文字在同一次请求里出现两遍，而且会一直
-      // 留到那一轮被折叠。作者敲的 `@名字` 仍在正文里，模型照样知道他在说谁——
-      // 那段设定本来就在它眼前。芯片也保留：作者说过要带上，界面不该偷偷抹掉。
-      const resident = residentCoreDirs(
-        agent, get().sessions[agentId]?.meta ?? null,
-        useLoreStore.getState().index,
-      );
-      const inlined = refs.filter((r) => !(r.kind === "lore" && resident.has(r.entity.dirPath)));
-      const composed = await buildChatMessage(body, quote, inlined, {
-        // Project-relative paths in the 【附图】 list, as the assistant's.
-        projectPath: get().projectPath ?? undefined,
-        allowImages: !!model && canSeeImages(model),
-        visionDelegate: visionSubAgentModel(models, subs) !== null,
-      });
-      set((st) => ({
-        queue: [...st.queue, {
-          agentId,
-          wire: composed.content,
-          match: composed.matchText,
-          // 只记**真的内联了**的那些：常驻的早已在账本里，重复记一笔只会把
-          // carrier 换成这条问句，等它折叠掉，绑定块里还在的正文就被当成没了。
-          refDirs: inlined.flatMap((r) => (r.kind === "lore" ? [r.entity.dirPath] : [])),
-        }],
-      }));
-      void pump();
+        // 先落盘，再排队。模型跑不动只是一次重试，写不进去是数据丢失。
+        // 轮号由追加链在落盘前一刻算出——见 appendTurnChained。
+        try {
+          await appendTurnChained(agentId, () => ({
+            speaker: "author",
+            speakerName: personaName,
+            at: Math.floor(Date.now() / 1000),
+            text: body,
+          }));
+        } catch (e) {
+          patchSession(agentId, (s) => ({ ...s, error: String(e) }));
+          return;
+        }
+        patchSession(agentId, (s) => ({ ...s, error: null, stopped: false }));
+
+        // `@` 引用是**内联**的，不是提名的：作者打了 @西厢 就已经决定助手该看着
+        // 它说话，把那变成模型可以跳过的建议是在赌一件已经定了的事（见
+        // lib/agent/chatRefs 的开头）。transcript 里存的仍是作者敲的那句话。
+        const { buildChatMessage } = await import("../lib/agent/chatRefs");
+        // 图片能不能上线，取决于**这个 agent 绑的模型**，不是全局那个——两级
+        // 解析和 runJob 里那一句必须是同一句话（§2.14）。识图子代理开着时另外
+        // 告诉模型「图在这个路径上，可以 delegate」，那和把 base64 塞给一个读不
+        // 了图的模型是两件事（docs/feature/agent/subagent-lld.md §6.1）。
+        const { models, activeModelId, subAgents } = useAiStore.getState();
+        const model = models.find((m) => m.id === (agent.modelId ?? activeModelId));
+        const subs = subAgentsFor(agent.kind, withSessionOverrides(
+          subAgents, get().sessions[agentId]?.disabledSubAgents ?? [],
+        ));
+        const { visionSubAgentModel } = await import("../lib/agent/subagentModel");
+        // 正文已经常驻在上下文里的条目**不再内联第二份**：绑定块（或 system 层）
+        // 一份、【引用资料】一份，是同一段文字在同一次请求里出现两遍，而且会一直
+        // 留到那一轮被折叠。作者敲的 `@名字` 仍在正文里，模型照样知道他在说谁——
+        // 那段设定本来就在它眼前。芯片也保留：作者说过要带上，界面不该偷偷抹掉。
+        const resident = residentCoreDirs(
+          agent, get().sessions[agentId]?.meta ?? null,
+          useLoreStore.getState().index,
+        );
+        const inlined = refs.filter((r) => !(r.kind === "lore" && resident.has(r.entity.dirPath)));
+        const composed = await buildChatMessage(body, quote, inlined, {
+          // Project-relative paths in the 【附图】 list, as the assistant's.
+          projectPath: get().projectPath ?? undefined,
+          allowImages: !!model && canSeeImages(model),
+          visionDelegate: visionSubAgentModel(models, subs) !== null,
+        });
+        set((st) => ({
+          queue: [...st.queue, {
+            agentId,
+            wire: composed.content,
+            match: composed.matchText,
+            // 只记**真的内联了**的那些：常驻的早已在账本里，重复记一笔只会把
+            // carrier 换成这条问句，等它折叠掉，绑定块里还在的正文就被当成没了。
+            refDirs: inlined.flatMap((r) => (r.kind === "lore" ? [r.entity.dirPath] : [])),
+          }],
+        }));
+        void pump();
+      } finally {
+        const remaining = (pendingSends.get(agentId) ?? 1) - 1;
+        if (remaining) pendingSends.set(agentId, remaining);
+        else pendingSends.delete(agentId);
+      }
     },
 
     compactNow: async (agentId) => {
@@ -1458,7 +1531,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const messageCeiling = messageCeilingFor(
           plannedLimits({ model, provider }).contextSize,
           useAppStore.getState().contextUtilization,
-          presetFor(agent.kind),
+          presetFor(agent.kind, managedFacetKeys(agent, useLoreStore.getState().index).size > 0),
           subAgentsFor(agent.kind, withSessionOverrides(subAgents, session.disabledSubAgents)),
           models,
           { providers },
@@ -1492,15 +1565,16 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
               : s.log,
           };
         });
-        if (out.summaryToSave) void saveSummary(projectPath, agentId, out.summaryToSave);
+        if (out.summaryToSave) await saveSummary(projectPath, agentId, out.summaryToSave);
         // 历史刚换了形状——丢会话的那种崩溃从不提前打招呼（同 runJob 的 finally）。
         const s = get().sessions[agentId];
         if (s?.history && s.meta) {
-          void saveSession(projectPath, agentId, {
+          await saveSession(projectPath, agentId, {
             history: s.history,
             snapshot: { turns: [], history: s.history, meta: s.meta, usage: null, taskId: s.workspace?.taskId ?? null },
             boundBlock: s.meta.boundBlock,
             memoryBlock: s.meta.memoryBlock,
+            facetStateKey: s.meta.facetStateKey,
           });
         }
       } catch (e) {
@@ -1583,7 +1657,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         hasQueuedJob(queue, agentId)
       ) return null;
 
-      const turns = get().sessions[agentId]?.turns ?? [];
+      const session = get().sessions[agentId];
+      const turns = session?.turns ?? [];
       const target = turns.find((t) => t.index === turnIndex);
       if (!target || target.speaker !== "author") return null;
 
@@ -1591,7 +1666,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       try {
         const tPath = transcriptPath(projectPath, agentId);
         await backupFile(projectPath, tPath);
-        await writeFile(tPath, renderTranscript(agentId, kept));
+        await writeFile(tPath, renderTranscript(agentId, kept, session?.initialFacetStates));
 
         const mPath = memoryPath(projectPath, agentId);
         const doc = await loadMemoryDoc(mPath);
@@ -1664,6 +1739,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
       const loreIndex = useLoreStore.getState().index;
       const session = get().sessions[agentId];
+      const facetKeys = managedFacetKeys(agent, loreIndex);
       const persona = agent.authorPersona ?? get().authorPersona;
       const { primaryText, personaCard } = await loadStaticContext(projectPath, agent);
 
@@ -1676,9 +1752,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       let bound: BoundContent;
       if (session?.meta && session.history) {
         ensureBlocks(session.history, session.meta);
-        bound = await refreshBoundBlock(loreIndex, agent, session.meta);
+        bound = await refreshBoundBlock(loreIndex, agent, session.meta, facetKeys);
       } else {
-        bound = await buildBoundContent(loreIndex, agent.boundPaths);
+        bound = await buildBoundContent(loreIndex, agent.boundPaths, facetKeys);
       }
 
       // 绑定块之外，system 层也要一起刷：主角条目、扮演指令、作者此刻的身份
@@ -1848,6 +1924,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         if (!agent) return null;
         const { signature, preflight: pre } = await inspectAgent({
           projectPath, agent, loreIndex,
+          managedFacetKeys: managedFacetKeys(agent, loreIndex),
           persona: agent.authorPersona ?? globalPersona,
         });
         return {

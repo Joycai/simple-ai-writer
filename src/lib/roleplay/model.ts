@@ -88,6 +88,15 @@ export interface SceneTurn {
   /** Unix 秒。 */
   at: number;
   text: string;
+  /** Changes committed together with the completed reply. */
+  facetStates?: FacetStateChange[];
+}
+
+export interface FacetStateChange {
+  entity: string;
+  group: string;
+  current: string | null;
+  target: string | null;
 }
 
 /**
