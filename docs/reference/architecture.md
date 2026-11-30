@@ -249,6 +249,16 @@ all, and drawing a menu bar inside this app's custom titlebar would be a
 regression, not a feature. The menu's own wording stays English (Tauri's
 default already was); only the window entries are author-facing text.
 
+### AI 任务红点
+
+macOS 的 Dock 和 Windows 的任务栏沿用各自的系统图标。只要当前项目进程有 AI 任务在执行，就在图标上叠加一个红点。排队和等待用户确认的任务暂停计入，恢复执行时重新计入。成功、失败和取消都会释放运行状态。徽标随进程管理，因为每个项目窗口都是独立进程。
+
+**Windows 真机验收（待验证）**
+
+1. 使用默认任务栏图标大小启动应用。分别运行对话或续写、角色扮演、生图，确认等待模型首字或首张图时任务栏已有红点，最小化后仍可看到。
+2. 同时运行两个任务，先完成或取消一个，确认红点保留。再结束另一个，确认红点消失。用两个项目窗口重复此步骤，确认 Windows 合并任务栏图标后的行为。
+3. 分别检查失败、手动取消和等待审批。单个任务失败或取消后应清除红点。单个任务等待审批时应暂时清除，批准后恢复。Windows 的小图标模式会忽略叠加图标。 [Microsoft 任务栏叠加图标说明](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon)
+
 ### The AI target (选区) and where a task acts
 
 Every AI task acts *somewhere*, and getting that spot wrong is the failure mode

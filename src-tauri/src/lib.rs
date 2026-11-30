@@ -1,3 +1,4 @@
+mod ai_task_badge;
 mod blocking;
 #[cfg(all(target_os = "macos", feature = "app-store"))]
 mod bookmarks;
@@ -89,6 +90,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ai_task_badge::set_ai_task_badge,
             distribution::distribution_channel,
             commands::scaffold_project,
             commands::read_dir_recursive,

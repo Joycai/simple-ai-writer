@@ -128,7 +128,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
     "objc2-core-foundation",
+    "NSApplication",
+    "NSDockTile",
+    "NSImage",
+    "NSImageView",
     "NSResponder",
+    "NSView",
     "NSWindow",
     "NSPrintInfo",
     "NSPrintOperation",

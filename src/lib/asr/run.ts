@@ -15,6 +15,7 @@
  * 付费动作的确认不在这里：`transcribeFile` 假定调用方已经让作者点过头（不变量 4）。
  */
 
+import { withAiActivity } from "../aiActivity";
 import {
   fileExists,
   makeDir,
@@ -248,7 +249,11 @@ function effectiveOptions(format: AsrFormat, options: AsrRequestOptions): AsrReq
   return { diarization: false, ...(options.languageHints?.length ? { languageHints: options.languageHints } : {}) };
 }
 
-export async function transcribeFile(req: TranscribeRequest): Promise<TranscribeOutcome> {
+export function transcribeFile(req: TranscribeRequest): Promise<TranscribeOutcome> {
+  return withAiActivity(req.signal, () => transcribeFileInner(req));
+}
+
+async function transcribeFileInner(req: TranscribeRequest): Promise<TranscribeOutcome> {
   const { projectPath, sourcePath, conn, onProgress } = req;
   const format: AsrFormat = conn.format ?? "dashscope-filetrans";
   const sync = format === "dashscope-sync";

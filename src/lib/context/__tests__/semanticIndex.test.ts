@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareIndex, indexStatus, resolveIndexConnection, indexIdentity } from "../semanticIndex";
 import type { SemanticRequest } from "../semanticLore";
 import { embed } from "../../ai/retrieval";
+import { hasAiActivity, subscribeAiActivity } from "../../aiActivity";
 import type { LoreEntity, LoreIndex } from "../../lore";
 import type { Model, Provider } from "../../ai/configDb";
 
@@ -84,6 +85,23 @@ describe("index preparation", () => {
     expect(embed).toHaveBeenCalledTimes(1);
     await prepareIndex(args, "e", index, null, new AbortController().signal, () => {}, true);
     expect(embed).toHaveBeenCalledTimes(2);
+  });
+  it("tracks embedding work and skips standby and cached preparation", async () => {
+    const active = () => hasAiActivity(new Set());
+    const transitions: boolean[] = [];
+    const unsubscribe = subscribeAiActivity(() => transitions.push(active()));
+    vi.mocked(embed).mockImplementation(async (_conn, texts) => {
+      expect(active()).toBe(true);
+      return texts.map(() => [1, 0]);
+    });
+    try {
+      expect(active()).toBe(false);
+      await Promise.all([1, 2].map(() => prepareIndex(args, "e", index, null, new AbortController().signal, () => {})));
+      expect(transitions).toEqual([true, false]);
+      expect(active()).toBe(false);
+    } finally {
+      unsubscribe();
+    }
   });
   it("resumes an interrupted rebuild without accepting the old unfinished rows", async () => {
     const all = { custom: Array.from({ length: 40 }, (_, i) => entity(`item-${i}`)) };

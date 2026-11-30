@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "./styles/fonts";
 import { hydratePrefs, readPref } from "./lib/prefs";
 import { hydrateDistribution } from "./lib/distribution";
+import { IS_MAC, IS_TAURI, IS_WINDOWS } from "./lib/platform";
 import { applyFontFaces, preloadSelectedThemes } from "./lib/theme/install";
 import { isFontPackId, packFacesCss, readInstalled } from "./lib/theme/fontPacks";
 import { installMarkdownThemeStyles } from "./lib/theme/markdownThemes";
@@ -79,6 +80,10 @@ async function boot() {
     import("./App"),
     import("./components/common/ErrorBoundary"),
   ]);
+  if (IS_TAURI && (IS_MAC || IS_WINDOWS)) {
+    const { installAiTaskBadge } = await import("./stores/aiTaskBadge");
+    installAiTaskBadge();
+  }
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
