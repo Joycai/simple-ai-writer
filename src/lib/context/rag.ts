@@ -22,6 +22,7 @@ import type { LoreEntity, LoreIndex, LoreScope } from "../lore";
 import { promptParams, sectionLabel } from "../profile/active";
 import { RECENT_WINDOW_MIN_CHARS } from "./budget";
 import { DEFAULT_LORE_BUDGET_CHARS, selectLore, type LoreActivationReport } from "./loreSelect";
+import type { FacetImageCandidate } from "./facetImages";
 import { selectMemoryForContext, type DocMemory } from "./memory";
 
 const APPROX_CHARS_PER_TOKEN = 3; // rough CJK-aware estimate
@@ -55,15 +56,16 @@ export async function selectWithNarrativeState(
   if (!state) return selectLore(matchTarget, loreIndex, pins, budget, opts);
   budget ??= DEFAULT_LORE_BUDGET_CHARS;
   const stateCost = state.text.length ? state.text.length + 2 : 0;
-  const { text, report } = await selectLore(matchTarget, loreIndex, pins, Math.max(0, budget - stateCost), {
+  const selected = await selectLore(matchTarget, loreIndex, pins, Math.max(0, budget - stateCost), {
     ...opts, stateFacets: state.facetKeys, stateMemberLabels: state.memberLabels, unidentifiedDirs: state.unidentifiedDirs,
   });
-  if (!state.text && !state.degraded && !state.omitted) return { text, report };
+  if (!state.text && !state.degraded && !state.omitted) return selected;
+  const { text, report } = selected;
   const combined = [state.text, text].filter(Boolean).join("\n\n");
   report.stateGroups = { text: state.text, degraded: state.degraded, omitted: state.omitted };
   report.budgetChars = budget;
   report.usedChars += combined.length - text.length;
-  return { text: combined, report };
+  return { ...selected, text: combined };
 }
 
 /** Extra options available for AI tasks (continue / polish / rewrite / summary). */
@@ -183,6 +185,7 @@ interface ContextBundle {
   loreSnippets: string;
   /** Why each entity/facet was (or wasn't) injected — surfaced in the UI. */
   loreReport: LoreActivationReport;
+  facetImages?: FacetImageCandidate[];
   /** Cross-chapter recap of everything before the current chapter (continue). */
   priorChaptersSummary: string;
   /** Verbatim ending of the previous chapter (continue, near chapter start). */
@@ -437,7 +440,7 @@ export async function assembleContext(
     endIdx >= 0 ? documentText.slice(Math.max(0, endIdx - MATCH_TAIL_CHARS), endIdx) : ""
   );
   const matchTarget = documentMatch + (extras?.extraMatchText ? `\n${extras.extraMatchText}` : "");
-  const { text: loreSnippets, report: loreReport } = await selectWithNarrativeState(
+  const { text: loreSnippets, report: loreReport, facetImages } = await selectWithNarrativeState(
     matchTarget,
     loreIndex,
     extras?.manualLorePaths ?? [],
@@ -513,6 +516,7 @@ export async function assembleContext(
 
   return {
     systemPrompt, loreSnippets, loreReport, priorChaptersSummary, prevChapterTail,
+    ...(facetImages ? { facetImages } : {}),
     prevChapterTitle, storySummary, recentContext, documentExcerpts, taskText, outline,
     additionalKnowledge, estimatedTokens, currentFilePath: extras?.currentFilePath,
     documentBrief: extras?.documentBrief,
@@ -602,6 +606,7 @@ interface TurnInjection {
   text: string;
   /** Lore activation, for the context-seeded log event. */
   loreReport: LoreActivationReport;
+  facetImages?: FacetImageCandidate[];
   /** The activated entities resolved back to index objects, for the ledger. */
   matchedEntities: LoreEntity[];
   /** Recent-window chars injected; 0 when the document didn't change. */
@@ -667,7 +672,7 @@ export async function assembleTurnInjection(opts: {
     } | null;
   } | null;
 }): Promise<TurnInjection> {
-  const { text: loreSnippets, report } = await selectWithNarrativeState(
+  const { text: loreSnippets, report, facetImages } = await selectWithNarrativeState(
     opts.matchTarget,
     opts.loreIndex,
     opts.pinPaths ?? [],
@@ -723,6 +728,7 @@ export async function assembleTurnInjection(opts: {
       ? `${i18n.t("ai.instructions.chatInjection")}\n\n${parts.join("\n\n")}`
       : "",
     loreReport: report,
+    ...(facetImages ? { facetImages } : {}),
     matchedEntities: report.entities
       .map((r) => byDir.get(r.dirPath))
       .filter((e): e is LoreEntity => !!e),

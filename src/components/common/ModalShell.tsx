@@ -35,6 +35,11 @@ import { ModalErrorBoundary } from "./ErrorBoundary";
  */
 const modalStack: object[] = [];
 
+/** App-level shortcuts yield to the mounted modal stack. */
+export function hasOpenModal(): boolean {
+  return modalStack.length > 0;
+}
+
 /** 子组件用它关闭模态即可获得退出动画；直接调 onClose 则立即关闭（旧行为）。 */
 const ModalCloseContext = createContext<(() => void) | null>(null);
 export function useModalClose(): (() => void) | null {

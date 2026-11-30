@@ -25,6 +25,7 @@ import { SCHEMA_PATH, schemaMerge, schemaHash } from "./schema";
  * *showed them*, while `If-Match` catches what changed on the server between
  * the plan being drawn and this write landing. Dropping the header because the
  * author clicked through a warning would remove the second one silently.
+ * A pull checks the local target under the lock shared by entry gallery writes.
  *
  * A step that fails does not abort the run: the remaining entries are still
  * worth syncing, and the snapshot advances only for the ones that landed, so a
@@ -44,6 +45,7 @@ import {
   writeBinaryFile,
   writeFile,
 } from "../fs/fileio";
+import { withGalleryWrite } from "../lore/gallery";
 import type { SyncBinding, SyncPlan, SyncStep } from "./model";
 import { actionableSteps } from "./plan";
 import type { Expect, SyncClient } from "./client";
@@ -54,7 +56,7 @@ import { baseName, dirName, joinPath, toPosixPath } from "../paths";
 
 interface StepFailure {
   path: string;
-  /** True when the server moved since the plan was drawn — re-plan and retry. */
+  /** True when a target moved since the plan was drawn. */
   conflict: boolean;
   message: string;
 }
@@ -242,7 +244,10 @@ async function pullStep(options: RunOptions, step: SyncStep, staging: string): P
   const target = entryDir(projectPath, step.path);
 
   if (step.action === "delete") {
-    await displace(projectPath, step.path, target);
+    await withGalleryWrite(target, async () => {
+      await checkPullTarget(target, step);
+      await displace(projectPath, step.path, target);
+    });
     return;
   }
 
@@ -268,28 +273,37 @@ async function pullStep(options: RunOptions, step: SyncStep, staging: string): P
     );
   }
 
-  const displaced = (await fileExists(target)) ? await displace(projectPath, step.path, target) : null;
-  await makeDir(dirName(target));
-  try {
-    await renamePath(unpacked, target);
-  } catch (err) {
-    // The move in failed with the author's entry already out of the way. Put it
-    // back before reporting, or a failed pull would read as a deletion — the
-    // same recovery `applyLoreImport` performs, for the same reason.
-    if (displaced) {
-      try {
-        await renamePath(displaced, target);
-      } catch (restoreErr) {
-        throw new Error(
-          `Could not write "${step.path}", and the entry it was replacing could not be restored ` +
-            `either. It is at ${displaced} — move it back to ${target} by hand. ` +
-            `(${String(err)}; ${String(restoreErr)})`,
-        );
+  await withGalleryWrite(target, async () => {
+    const exists = await checkPullTarget(target, step);
+    await makeDir(dirName(target));
+    const displaced = exists ? await displace(projectPath, step.path, target) : null;
+    try {
+      await renamePath(unpacked, target);
+    } catch (err) {
+      // A failed install must put the previous entry back before releasing the lock.
+      if (displaced) {
+        try {
+          await renamePath(displaced, target);
+        } catch (restoreErr) {
+          throw new Error(
+            `Could not write "${step.path}", and the entry it was replacing could not be restored ` +
+              `either. It is at ${displaced} — move it back to ${target} by hand. ` +
+              `(${String(err)}; ${String(restoreErr)})`,
+          );
+        }
       }
+      throw err;
     }
-    throw err;
-  }
+  });
   await removeFile(zipPath).catch(() => {});
+}
+
+async function checkPullTarget(target: string, step: SyncStep): Promise<boolean> {
+  const actual = await fileExists(target) ? await hashEntryDir(target) : null;
+  if (actual !== step.targetHash) {
+    throw new SyncConflictError(step.path, actual, `Local entry "${step.path}" changed after the sync preview.`);
+  }
+  return actual !== null;
 }
 
 /** Move an entry directory into `backups/` and return where it went. */

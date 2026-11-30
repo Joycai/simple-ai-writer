@@ -6,6 +6,7 @@ import { documentWindowLimit } from "../../lib/context/documentRetrievalPolicy";
 import { semanticPrefs, subscribeSemanticPrefs } from "../../lib/context/semanticPrefs";
 import { OutputRecoveryPanel } from "./OutputRecoveryPanel";
 import { SemanticReport } from "./SemanticReport";
+import { FacetImageTrace } from "./FacetImageTrace";
 /**
  * 生成面板 — the task-driven half of the AI assistant (续写 / 重写 / 润色 /
  * 总结 / 自定义).
@@ -672,6 +673,7 @@ function LoreReportSection({
         meta={`${estTk(report.usedChars)} / ${estTk(report.budgetChars)} tk`}
       />
       <div className={styles.hintLine}><SemanticReport report={report} /></div>
+      <FacetImageTrace images={report.facetImages} className={styles.hintLine} />
       {report.stateGroups && <div className={styles.hintLine} role="status">
         {report.stateGroups.text.split("\n").filter(Boolean).map((line, i) => <div key={i}>{line}</div>)}
         {report.stateGroups.degraded && <div>{t("ai.panel.stateGroupsDegraded")}</div>}

@@ -90,14 +90,14 @@ export class SyncHttpError extends Error {
 }
 
 /**
- * A precondition was not met — the remote moved since the plan was made.
+ * A target changed since the sync plan was made.
  * Distinct from a generic HTTP failure because it is the one error the caller
  * can act on without the author: re-fetch the manifest and re-plan.
  */
 export class SyncConflictError extends SyncHttpError {
   constructor(
     readonly path: string,
-    /** What the server actually holds; null when it holds nothing. */
+    /** What the target currently holds, or null if the entry is absent. */
     readonly currentHash: string | null,
     message: string,
   ) {

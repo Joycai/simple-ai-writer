@@ -20,6 +20,7 @@ import { repairToolCallPairing } from "../agent/runtime";
 import type { MessageContent, StreamMessage } from "../ai/types";
 import { hashText } from "../context/memory";
 import { selectLore, type LoreActivationReport } from "../context/loreSelect";
+import { facetImageCandidates, type FacetImageCandidate } from "../context/facetImages";
 import { assembleTurnInjection, type TaskExtras } from "../context/rag";
 import { readEntityFile } from "../lore/entity";
 import type { LoreIndex } from "../lore/model";
@@ -37,11 +38,25 @@ import {
 } from "./store";
 import { currentSceneNo } from "./scene";
 import {
-  primaryPiece, residentPieces, type PreflightEstimate, type ResidentPiece,
+  indexByDir, primaryPiece, residentPieces, type PreflightEstimate, type ResidentPiece,
 } from "./trace";
 import { loadTranscript } from "./transcript";
 
 // ─── 静态上下文 ──────────────────────────────────────────────────────────────
+
+/** Retry the same match, resolving its stable ID against the current gallery. */
+export function refreshRoleplayFacetImages(candidates: readonly FacetImageCandidate[], loreIndex: LoreIndex): FacetImageCandidate[] {
+  const byDir = indexByDir(loreIndex);
+  return candidates.map((candidate) => {
+    const entity = byDir.get(candidate.entityDir);
+    const facet = entity?.facets.find((item) => item.file === candidate.facetFile);
+    const current = entity && facet
+      ? facetImageCandidates(entity, facet, candidate.facetTitle, candidate.entityLabel)
+          .find((item) => item.imageId === candidate.imageId)
+      : undefined;
+    return current ?? { ...candidate, image: undefined };
+  });
+}
 
 interface StaticContext {
   primaryText: string;
@@ -238,6 +253,7 @@ export interface SeedOutcome {
   bound: BoundContent;
   /** context-seeded 事件里的数字。 */
   report: LoreActivationReport | null;
+  facetImages?: FacetImageCandidate[];
   /** 记事本面板的初始数据。 */
   memoryRecords: MemoryRecord[];
   /** 「设定已更新」的新基线，store 写进花名册。 */
@@ -322,6 +338,7 @@ export async function prepareSeededHistory(opts: {
     meta: seeded.meta,
     bound: seeded.bound,
     report: seeded.report,
+    ...(seeded.facetImages?.length ? { facetImages: seeded.facetImages } : {}),
     memoryRecords: memoryDoc.records,
     contextHash,
     recall,
@@ -353,6 +370,7 @@ export interface ContinueOutcome {
    * 回来：播种轮好歹还有 `SeedOutcome.report`，续跑轮什么都没有。
    */
   loreReport: LoreActivationReport | null;
+  facetImages?: FacetImageCandidate[];
   recall: LoreActivationReport | null;
 }
 
@@ -527,6 +545,7 @@ export async function prepareContinuedHistory(opts: {
     // 报告无条件带出去，`inj.text` 为空时也带：一次「什么都没命中」和一次
     // 「没跑过检索」在界面上是两句话，而只有这里分得清。
     loreReport: inj.loreReport,
+    ...(inj.facetImages?.length ? { facetImages: inj.facetImages } : {}),
     recall,
   };
 }

@@ -47,7 +47,8 @@ import { useAiStore } from "../../stores/aiStore";
 import { loadApiKey } from "../../lib/keyStore";
 import { chainCanSeeImages, resolveVisionConn } from "../../lib/agent/subagentModel";
 import { describeLoreImage } from "../../lib/lore/vision";
-import { readFile, removeFile } from "../../lib/fs/fileio";
+import { publishLoreChanges } from "../../lib/lore/stateGroups";
+import { readFile } from "../../lib/fs/fileio";
 import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
 import { imageForModel } from "../../lib/image/normalize";
 import { useImageDataUrl, useImageThumbnails } from "./useImageDataUrl";
@@ -64,6 +65,7 @@ import { LoreDictNormalizeModal } from "./LoreDictNormalizeModal";
 import { parseDictBody } from "../../lib/translate/glossary";
 import { StateGroupModal } from "./StateGroupModal";
 import { FacetEditModal } from "./FacetEditModal";
+import { FacetImageThumbnails, GalleryFacetLinks, galleryFacetIndex } from "./FacetImageLinks";
 import { LoreSplitModal } from "./LoreSplitModal";
 import { EntityAiHubModal } from "./ai/EntityAiHubModal";
 import { LoreReadView } from "./LoreReadView";
@@ -179,6 +181,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // Lightbox state: which gallery image to show at full size (index into
   // entity.images), or null when the lightbox is closed.
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const facetRows = useRef(new Map<string, HTMLDivElement>());
+  const navigateToFacet = (file: string) => {
+    const row = facetRows.current.get(file);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  };
 
   // 阅读模式「改完那节」的一次性淡染（设计稿 03c 屏 1d）：保存回调点名要闪的
   // 锚点，动画由 CSS 播一次，超时清掉以免模式切换回来时重播。管理台没有这个
@@ -202,23 +210,11 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const lightboxCloseRef = useRef<(() => void) | null>(null);
   const closeLightbox = () => (lightboxCloseRef.current ?? (() => setPreviewIndex(null)))();
 
-  // Wire keyboard nav for the lightbox: Esc closes, ←/→ flip between images.
-  // Effect only attaches a listener while open, so it doesn't intercept keys
-  // during normal browsing.
-  useEffect(() => {
-    if (previewIndex === null) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        closeLightbox();
-      } else if (ev.key === "ArrowRight" && entity.images.length > 1) {
-        setPreviewIndex((i) => (i === null ? null : (i + 1) % entity.images.length));
-      } else if (ev.key === "ArrowLeft" && entity.images.length > 1) {
-        setPreviewIndex((i) => (i === null ? null : (i - 1 + entity.images.length) % entity.images.length));
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [previewIndex, entity.images.length]);
+  const moveLightbox = (direction: -1 | 1) => {
+    const count = entity.images.length;
+    if (count < 2) return;
+    setPreviewIndex((index) => index === null ? null : (index + direction + count) % count);
+  };
 
   // R 在阅读/管理两态间来回（设计稿 03c 屏 1d）。编辑表单、任何模态/菜单开着、
   // 或焦点在输入框里时不生效——一个字母键必须让位于正在打字的人。
@@ -256,6 +252,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // LoreWall's avatar loading was already written to avoid.
   const galleryPaths = useMemo(() => entity.images.map((img) => img.absPath), [entity.images]);
   const imageDataUrls = useImageThumbnails(galleryPaths, 480);
+  const linkedFacets = useMemo(() => galleryFacetIndex(entity), [entity]);
   // Full resolution only for the open lightbox slide — that surface exists to
   // review pixels. Falls back to the thumbnail while the full read is landing.
   const lightboxPath = previewIndex !== null ? entity.images[previewIndex]?.absPath ?? null : null;
@@ -606,12 +603,19 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
 
   const handleRemove = async (file: string) => {
     if (busy) return;
-    if (!window.confirm(t("lore.detail.removeConfirm", { file, defaultValue: `删除「${file}」？` }))) return;
+    const image = entity.images.find((item) => item.file === file);
+    if (!image) return;
+    const facets = linkedFacets.get(file) ?? [];
+    const question = t("lore.detail.removeConfirm", { file, defaultValue: `删除「${file}」？` });
+    const impact = facets.length > 0 ? `\n\n${t("lore.facetImages.deleteImpact", { facets: facets.map((facet) => facet.title).join(isZh ? "、" : ", ") })}` : "";
+    if (!window.confirm(question + impact)) return;
     setBusy(true);
     try {
-      await removeLoreImage(entity.dirPath, file);
+      await removeLoreImage(entity.dirPath, file, image.id ?? null);
       if (editingFile === file) cancelEdit();
       await refresh();
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -622,7 +626,8 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     if (!window.confirm(t("lore.facet.deleteConfirm", { title, defaultValue: `删除特征「${title}」？文件将从磁盘移除。` }))) return;
     setBusy(true);
     try {
-      await removeFile(`${entity.dirPath}/${file}`);
+      const expected = await readFile(`${entity.dirPath}/${file}`);
+      await publishLoreChanges(entity.dirPath, [{ file, expected, content: null, remove: true }]);
       await refresh();
     } catch (e) {
       // Surface instead of leaving an unhandled rejection — the card staying
@@ -764,6 +769,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                           {t("lore.detail.noDesc", { defaultValue: "（无描述 — 点击添加）" })}
                         </span>
                       )}
+                      <GalleryFacetLinks facets={linkedFacets.get(img.file) ?? []} onNavigate={navigateToFacet} />
                     </figcaption>
                   </figure>
                 );
@@ -796,6 +802,11 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     <div
       key={f.file}
       className={`${styles.facetRow} ${f.mode === "always" ? styles.facetRowAlways : ""} ${f.mode === "manual" ? styles.facetRowManual : ""}`}
+      ref={(row) => {
+        if (row) facetRows.current.set(f.file, row);
+        else facetRows.current.delete(f.file);
+      }}
+      tabIndex={-1}
       onClick={() => setFacetModal({ file: f.file })}
       title={t("lore.facet.editTitle", { defaultValue: "编辑特征" })}
     >
@@ -855,6 +866,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
         </div>
       ) : null}
+      <FacetImageThumbnails
+        entity={entity}
+        facet={f}
+        thumbnails={imageDataUrls}
+        onPreview={(image) => setPreviewIndex(entity.images.indexOf(image))}
+      />
     </div>
   );
 
@@ -903,6 +920,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       {facetModal && (
         <FacetEditModal
           entity={entity}
+          imageDataUrls={imageDataUrls}
           file={facetModal.file}
           initialSlot={facetModal.slot ?? null}
           onClose={() => setFacetModal(null)}
@@ -934,25 +952,24 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       )}
 
       {previewImg && (
-        // Escape stays with the component's own keydown listener above (it
-        // also owns ←/→), routed through closeLightbox for the exit animation.
         <ModalShell
           overlayClassName={styles.lightbox}
           onClose={() => setPreviewIndex(null)}
-          closeOnEscape={false}
+          focusScopeLabel={previewImg.desc || previewImg.file}
           closeRef={lightboxCloseRef}
         >
           <div
             className={styles.lightboxDialog}
-            role="dialog"
-            aria-label={previewImg.desc || previewImg.file}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              moveLightbox(event.key === "ArrowLeft" ? -1 : 1);
+            }}
           >
             {entity.images.length > 1 && (
               <button
                 className={`${styles.lightboxNav} ${styles.lightboxPrev}`}
-                onClick={() => {
-                  setPreviewIndex((i) => (i === null ? null : (i - 1 + entity.images.length) % entity.images.length));
-                }}
+                onClick={() => moveLightbox(-1)}
                 title={t("lore.detail.previewPrev", { defaultValue: "上一张" })}
               >
                 <ChevronLeft size={28} strokeWidth={1.5} />
@@ -995,9 +1012,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             {entity.images.length > 1 && (
               <button
                 className={`${styles.lightboxNav} ${styles.lightboxNext}`}
-                onClick={() => {
-                  setPreviewIndex((i) => (i === null ? null : (i + 1) % entity.images.length));
-                }}
+                onClick={() => moveLightbox(1)}
                 title={t("lore.detail.previewNext", { defaultValue: "下一张" })}
               >
                 <ChevronRight size={28} strokeWidth={1.5} />

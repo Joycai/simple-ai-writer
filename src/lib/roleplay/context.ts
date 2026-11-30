@@ -32,6 +32,7 @@ import {
   recordInjection, recordInjectionsFromReport, type ChatSessionMeta,
 } from "../agent/compact";
 import { estimateTextTokens } from "../ai/tokenEstimate";
+import { facetImageCandidates, type FacetImageCandidate } from "../context/facetImages";
 import type { MessageContent, StreamMessage } from "../ai/types";
 import { selectWithNarrativeState, type TaskExtras } from "../context/rag";
 import { resolveLorePins } from "../lore/resolvePins";
@@ -488,7 +489,19 @@ interface SeedResult {
   messages: StreamMessage[];
   meta: RoleplaySessionMeta;
   report: LoreActivationReport | null;
+  facetImages?: FacetImageCandidate[];
   bound: BoundContent;
+}
+
+/** Only explicitly bound facets whose bodies reached the binding prelude. */
+export function boundFacetImages(meta: RoleplaySessionMeta, loreIndex: LoreIndex): FacetImageCandidate[] {
+  if (!meta.boundBlock) return [];
+  return Object.values(loreIndex).flatMap((entities) => entities.flatMap((entity) => {
+    const carriers = meta.injected.get(entity.dirPath)?.facetCarriers;
+    if (!carriers) return [];
+    return entity.facets.flatMap((facet) => carriers.get(facet.file) === meta.boundBlock
+      ? facetImageCandidates(entity, facet) : []);
+  }));
 }
 
 export async function seedRoleplayHistory(opts: {
@@ -568,7 +581,7 @@ export async function seedRoleplayHistory(opts: {
   // 自动注入」这条期望，靠的就是这一行。
   const coreDone = coreDoneFor(meta, opts.loreIndex);
   for (const dir of opts.refDirs ?? []) coreDone.add(dir);
-  const { text: snippets, report } = await selectWithNarrativeState(
+  const { text: snippets, report, facetImages } = await selectWithNarrativeState(
     opts.matchText,
     opts.loreIndex,
     opts.agent.primaryDirPath ? [opts.agent.primaryDirPath] : [],
@@ -619,7 +632,7 @@ export async function seedRoleplayHistory(opts: {
   noteTurnStart(meta, question);
   recordInlinedRefs(meta, opts.loreIndex, opts.refDirs, question);
 
-  return { messages, meta, report, bound };
+  return { messages, meta, report, bound, ...(facetImages?.length ? { facetImages } : {}) };
 }
 
 /**

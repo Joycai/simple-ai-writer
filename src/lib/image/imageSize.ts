@@ -25,6 +25,7 @@
  */
 
 interface ImageHeader {
+  format: "png" | "jpeg" | "gif" | "webp";
   /** Stored pixel width — see the note above about EXIF rotation. */
   width: number;
   height: number;
@@ -63,6 +64,7 @@ function readPng(b: Uint8Array): ImageHeader | null {
   if (!tagAt(b, 12, "IHDR")) return null;
   const colorType = b[25];
   return {
+    format: "png",
     width: be32(b, 16),
     height: be32(b, 20),
     // APNG is a PNG with an `acTL` chunk before the first frame. Not scanned
@@ -79,6 +81,7 @@ function readGif(b: Uint8Array): ImageHeader | null {
   if (b.length < 10) return null;
   if (!tagAt(b, 0, "GIF8")) return null;
   return {
+    format: "gif",
     width: le16(b, 6),
     height: le16(b, 8),
     // Every GIF is treated as animated. Finding out otherwise means walking
@@ -99,12 +102,13 @@ function readWebp(b: Uint8Array): ImageHeader | null {
     const flags = b[20];
     const w = (b[24] | (b[25] << 8) | (b[26] << 16)) + 1;
     const h = (b[27] | (b[28] << 8) | (b[29] << 16)) + 1;
-    return { width: w, height: h, animated: (flags & 0x02) !== 0, alpha: (flags & 0x10) !== 0 };
+    return { format: "webp", width: w, height: h, animated: (flags & 0x02) !== 0, alpha: (flags & 0x10) !== 0 };
   }
   // Lossy: 14-bit dimensions after the 3-byte start code at 23..25.
   if (tagAt(b, 12, "VP8 ")) {
     if (!(b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)) return null;
     return {
+      format: "webp",
       width: le16(b, 26) & 0x3fff,
       height: le16(b, 28) & 0x3fff,
       animated: false,
@@ -117,6 +121,7 @@ function readWebp(b: Uint8Array): ImageHeader | null {
     if (b[20] !== 0x2f) return null;
     const bits = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24);
     return {
+      format: "webp",
       width: (bits & 0x3fff) + 1,
       height: ((bits >>> 14) & 0x3fff) + 1,
       animated: false,
@@ -147,7 +152,7 @@ function readJpeg(b: Uint8Array): ImageHeader | null {
       marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (isSof) {
       if (i + 9 > b.length) return null;
-      return { width: be16(b, i + 7), height: be16(b, i + 5), animated: false, alpha: false };
+      return { format: "jpeg", width: be16(b, i + 7), height: be16(b, i + 5), animated: false, alpha: false };
     }
     // Start of scan — past here is compressed data, and there is no frame
     // header to find that we haven't already passed.

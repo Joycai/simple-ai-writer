@@ -367,6 +367,7 @@ export type AgentEvent = AgentEventScope & (
        */
       kind: "context-seeded";
       semanticReport?: Pick<LoreActivationReport, "semantic" | "entities">;
+      facetImages?: LoreActivationReport["facetImages"];
       /** Document the verbatim window was taken from, if one is open. */
       documentName: string | null;
       /** Verbatim manuscript chars injected. */

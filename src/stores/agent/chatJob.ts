@@ -42,7 +42,9 @@ import { useLoreStore } from "../loreStore";
 import {
   hashText, loadMemory, MEMORY_BUDGET_CHARS, projectRelativePath,
 } from "../../lib/context/memory";
-import { contributingEntities } from "../../lib/context/loreSelect";
+import { contributingEntities, type LoreActivationReport } from "../../lib/context/loreSelect";
+import { prepareTurnFacetImages } from "../../lib/context/prepareTurnFacetImages";
+import { facetImageCandidates, projectedFacetImageReport, type FacetImageCandidate, type FacetImageReport } from "../../lib/context/facetImages";
 import {
   assembleContext, assembleTurnInjection, bundleToChatMessages, profileSystemPrompt,
 } from "../../lib/context/rag";
@@ -50,8 +52,9 @@ import { currentTimeLine } from "../../lib/context/clock";
 import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../../lib/context/workspaceInstructions";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { docModel, promptParams } from "../../lib/profile/active";
-import type { StreamMessage } from "../../lib/ai/types";
+import type { ContentPart, StreamMessage } from "../../lib/ai/types";
 import { fileExists, readFile } from "../../lib/fs/fileio";
+import type { LoreIndex } from "../../lib/lore/model";
 import { loadApiKey } from "../../lib/keyStore";
 import { expandAuthorIntent } from "../../lib/context/expand";
 import { recordRunOutcome } from "../../lib/ai/modelHealth";
@@ -230,6 +233,18 @@ export function pump(set: Set, get: Get): void {
   }
 }
 
+/** Keep the previous turn's selection order and re-read only still-linked IDs. */
+function retryFacetImageCandidates(reports: readonly FacetImageReport[], loreIndex: LoreIndex): FacetImageCandidate[] {
+  const byDir = new Map(Object.values(loreIndex).flat().map((entry) => [entry.dirPath, entry]));
+  return reports.map(({ entityDir, facetFile, facetTitle, imageId }) => {
+    const entity = byDir.get(entityDir);
+    const facet = entity?.facets.find((item) => item.file === facetFile);
+    const candidate = entity && facet && facetImageCandidates(entity, facet, facetTitle)
+      .find((item) => item.imageId === imageId);
+    return candidate || { entityDir, entityLabel: entity?.name ?? null, facetFile, facetTitle, imageId };
+  });
+}
+
 /**
  * One turn of one conversation — everything from "the slot is ours" to "the
  * slot is free". The job carries what was decided at send time (model,
@@ -380,6 +395,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
 
   try {
     const apiKey = (await loadApiKey(provider.id)) ?? "";
+    const conn = connOptions({ provider, model, apiKey });
     const rules = await loadWorkspaceInstructions(projectPath, workspaceInit);
 
     // ── History: seed on first turn, append afterwards ──
@@ -414,6 +430,8 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         );
     const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling);
     const historyCeiling = Math.max(1, messageCeiling - estimateTextTokens(workspaceInstructions));
+    let turnContextParts: ContentPart[] | undefined;
+    let preparedImageReport: FacetImageReport[] | undefined;
     let history = get().chats[key]?.history ?? null;
     if (!history) {
       // The agent briefing belongs in the SYSTEM layer, not in the first user
@@ -503,6 +521,12 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       }
       patchChat(set, key, { history, meta });
       bumpContext();
+      turnContextParts = await prepareTurnFacetImages(bundle.facetImages, {
+        history, conn, messageCeiling, workspaceInstructions,
+        signal: controller.signal, report: bundle.loreReport,
+      });
+      controller.signal.throwIfAborted();
+      preparedImageReport = bundle.loreReport.facetImages;
 
       // Report the seeded layers into this turn's log. This is the only turn
       // that gets automatic RAG — from here on the history is inherited and
@@ -519,6 +543,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           memoryChars: bundle.storySummary.length,
           loreEntities: bundle.loreReport.entities.length,
           loreChars: bundle.loreReport.usedChars,
+          facetImages: preparedImageReport,
           semanticReport: bundle.loreReport.semantic ? bundle.loreReport : undefined,
           at: Date.now(),
         }),
@@ -629,6 +654,9 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // the document ("把这一段…") sends the window, however many turns ago
       // the file was opened — this is where the deferred body lands when the
       // seed described the file instead of injecting it.
+      let turnReport: LoreActivationReport | undefined;
+      let imageCandidates: readonly FacetImageCandidate[] | undefined;
+      let contextEvent: Extract<AgentEvent, { kind: "context-seeded" }> | undefined;
       if (meta && !workspaceInit) {
         const docSwitched = !!activeFilePath && !isSamePath(activeFilePath, meta.lastDocPath);
         const needsBody = wantsDocBody && !!activeFilePath
@@ -675,35 +703,30 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
               }
             : null,
         });
-        if (!inj.text && inj.loreReport.semantic) {
-          patchAssistant((tn) => ({ ...tn, log: appendAgentEventTo(tn.log, {
-            kind: "context-seeded", documentName: null, recentChars: 0, memoryChars: 0,
-            loreEntities: 0, loreChars: 0, semanticReport: inj.loreReport, at: Date.now(),
-          }) }));
-        }
+        turnReport = inj.loreReport;
+        imageCandidates = opts?.retryFacetImages?.length
+          ? retryFacetImageCandidates(opts.retryFacetImages, loreIdx)
+          : inj.facetImages;
         if (inj.text) {
           const injMsg: StreamMessage = { role: "user", content: inj.text };
           history.push(injMsg);
           recordInjectionsFromReport(meta, inj.loreReport, loreIdx, injMsg);
           if (docSwitched) meta.lastDocPath = activeFilePath;
           if (needsBody) meta.bodyDocPath = activeFilePath;
-          patchAssistant((tn) => ({
-            ...tn,
-            log: appendAgentEventTo(tn.log, {
-              kind: "context-seeded",
-              documentName: (docSwitched || needsBody) && activeFilePath
-                ? (activeFilePath.split(/[\\/]/).pop() ?? "").replace(/\.md$/i, "")
-                : null,
-              recentChars: inj.docChars,
-              memoryChars: inj.memoryChars,
-              // 只数真的贡献了文字的条目：正文已常驻、这一轮又没有新特征的
-              // 条目照样会进报告，把它们算进去等于告诉作者注入了并不存在的东西。
-              loreEntities: contributingEntities(inj.loreReport).length,
-              loreChars: inj.loreReport.usedChars,
-              semanticReport: inj.loreReport.semantic ? inj.loreReport : undefined,
-              at: Date.now(),
-            }),
-          }));
+        }
+        if (inj.text || inj.loreReport.semantic || imageCandidates?.length) {
+          contextEvent = {
+            kind: "context-seeded",
+            documentName: inj.text && (docSwitched || needsBody) && activeFilePath
+              ? (activeFilePath.split(/[\\/]/).pop() ?? "").replace(/\.md$/i, "")
+              : null,
+            recentChars: inj.docChars,
+            memoryChars: inj.memoryChars,
+            loreEntities: contributingEntities(inj.loreReport).length,
+            loreChars: inj.loreReport.usedChars,
+            semanticReport: inj.loreReport.semantic ? inj.loreReport : undefined,
+            at: Date.now(),
+          };
         }
       }
 
@@ -715,6 +738,16 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // cache would be broken on every tool round.
       if (meta) elideExpiredTurnImages(history, meta);
       bumpContext();
+      turnContextParts = await prepareTurnFacetImages(imageCandidates, {
+        history, conn, messageCeiling, workspaceInstructions,
+        signal: controller.signal, report: turnReport,
+      });
+      controller.signal.throwIfAborted();
+      preparedImageReport = turnReport?.facetImages;
+      if (contextEvent) {
+        const event = { ...contextEvent, facetImages: preparedImageReport };
+        patchAssistant((tn) => ({ ...tn, log: appendAgentEventTo(tn.log, event) }));
+      }
     }
 
     const tw = workspaceInit ? undefined : taskWorkspace();
@@ -759,13 +792,23 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     recoveryContext = recoveryRequest(history);
     const { inputTokens, outputTokens, cachedTokens, reportedCost, outcome } = await runAgent({
       accounting: { projectPath, model, task: "chat" },
-      ...connOptions({ provider, model, apiKey }),
+      ...conn,
       // Never undefined: without a ceiling the tool loop's history trimming
       // is a no-op, and a chat that reads pictures accumulates base64 in a
       // history that persists across turns until the provider rejects it.
       inputCeilingTokens: messageCeiling,
       preset: effectivePreset,
       messages: history,
+      turnContextParts,
+      onFirstTurnContextProjection: (included) => {
+        if (!preparedImageReport || !turnContextParts?.length || get().chatAborts[key] !== controller) return;
+        const facetImages = projectedFacetImageReport(preparedImageReport, turnContextParts, included);
+        if (facetImages === preparedImageReport) return;
+        patchAssistant((turn) => ({
+          ...turn,
+          log: turn.log.map((event) => event.kind === "context-seeded" ? { ...event, facetImages } : event),
+        }));
+      },
       workspaceInstructions,
       systemPromptOverride: workspaceInit ? workspaceInitDirective(projectPath) : undefined,
       writerSystem,

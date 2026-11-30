@@ -9,10 +9,10 @@
 
 
 import { categoryImageSlots, findFacetSlot, findImageSlot, loreCategoryIds } from "../../profile/active";
-import { addLoreImage, dropLoreImageEntry, normalizeCollections, parseFacetMeta, readEntityFile, saveEntityMetaAndBody, setEntityAvatar, updateLoreImageEntry, type CategoryId, type LoreEntity } from "../../lore";
+import { copyGalleryImage, normalizeCollections, parseFacetMeta, readEntityFile, readGalleryImageForCopy, registerLoreImage, relocateLoreEntry, resolveFacetImages, retireLoreImage, saveEntityMetaAndBody, updateLoreImageEntry, withGalleryWrite, writeEntityAvatar, type CategoryId, type LoreEntity } from "../../lore";
 import { publishCopiedLoreFile } from "../../lore/stateGroups";
 import { parseFrontmatter } from "../../fs/markdown";
-import { fileExists, makeDir, readBinaryFile, renamePath } from "../../fs/fileio";
+import { fileExists, makeDir, readBinaryFile } from "../../fs/fileio";
 import { IMAGE_EXT_LIST, isImagePath } from "../../fs/images";
 import { backupFile, backupFileByMove, changeOf } from "../backup";
 import { checkPlan, type LorePlanStep } from "../plan";
@@ -119,10 +119,11 @@ export async function addLoreImageTool(
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/images.md`);
   const desc = args.desc?.trim() ?? "";
   // Copied, not moved: the picture may be a document illustration or reference
-  // art the author still wants where it is. addLoreImage auto-numbers a name
+  // art the author still wants where it is. Registration auto-numbers a name
   // already taken in the entity dir, so the file always lands.
-  const saved = await addLoreImage(entity.dirPath, landing, bytes, desc, slot);
-  (entity.images ??= []).push({ file: saved, desc, slot, absPath: `${entity.dirPath}/${saved}` });
+  const image = await registerLoreImage(entity.dirPath, landing, bytes, desc, slot);
+  const saved = image.file;
+  (entity.images ??= []).push({ ...image, absPath: `${entity.dirPath}/${saved}` });
 
   await syncLore(ctx, entity);
   return {
@@ -251,10 +252,14 @@ async function deleteLoreAvatar(
 
   // 四个后缀全走一遍，理由同 clearEntityAvatar：手工建的文件夹里可能不止一张，
   // 只摘扫描器挑中的那张，下一次扫描头像又回来了。
-  let moved: string | null = null;
-  for (const e of AVATAR_EXTS) {
-    moved ??= await backupFileByMove(ctx.projectPath, `${entity.dirPath}/avatar.${e}`);
-  }
+  const moved = await withGalleryWrite(entity.dirPath, async () => {
+    let backup: string | null = null;
+    for (const e of AVATAR_EXTS) {
+      const file = await backupFileByMove(ctx.projectPath, `${entity.dirPath}/avatar.${e}`);
+      backup ??= file;
+    }
+    return backup;
+  });
   entity.avatarPath = null;
 
   await syncLore(ctx, entity);
@@ -307,9 +312,13 @@ export async function deleteLoreImageTool(
   // The binary cannot ride the text backup, so the move IS its backup — the
   // same trick delete_lore_entity plays with the whole folder. images.md gets
   // the ordinary text snapshot before the entry is dropped.
-  const mdBackup = await backupFile(ctx.projectPath, `${entity.dirPath}/images.md`);
-  const binBackup = await backupFileByMove(ctx.projectPath, `${entity.dirPath}/${listed.file}`);
-  await dropLoreImageEntry(entity.dirPath, listed.file);
+  const backups = await retireLoreImage(entity.dirPath, listed.file, listed.id ?? null, async () => {
+    const mdBackup = await backupFile(ctx.projectPath, `${entity.dirPath}/images.md`);
+    const binBackup = await backupFileByMove(ctx.projectPath, `${entity.dirPath}/${listed.file}`);
+    return { mdBackup, binBackup };
+  });
+  if (!backups) return { toolCallId, content: `Error: the gallery image "${listed.file}" was changed before deletion.` };
+  const { mdBackup, binBackup } = backups;
   entity.images = (entity.images ?? []).filter((i) => i.file !== listed.file);
 
   await syncLore(ctx, entity);
@@ -371,13 +380,17 @@ export async function setLoreAvatarTool(
     return { toolCallId, content: `Error: could not read "${source}" — check the path with list_files or read_lore_entity.` };
   }
 
-  // The old avatar is moved into backups before setEntityAvatar would erase it
+  // The old avatar is moved into backups before the replacement would erase it
   // — the recoverability every other L1 write already guarantees.
-  let previous: string | null = null;
-  for (const e of AVATAR_EXTS) {
-    previous ??= await backupFileByMove(ctx.projectPath, `${entity.dirPath}/avatar.${e}`);
-  }
-  await setEntityAvatar(entity.dirPath, bytes, ext);
+  const previous = await withGalleryWrite(entity.dirPath, async () => {
+    let backup: string | null = null;
+    for (const e of AVATAR_EXTS) {
+      const file = await backupFileByMove(ctx.projectPath, `${entity.dirPath}/avatar.${e}`);
+      backup ??= file;
+    }
+    await writeEntityAvatar(entity.dirPath, bytes, ext);
+    return backup;
+  });
   entity.avatarPath = `${entity.dirPath}/avatar.${ext}`;
 
   await syncLore(ctx, entity);
@@ -432,28 +445,39 @@ export async function copyLoreFileTool(
     const gated = gate(toolCallId, ctx, "update", target.name, checkedName);
     if ("refusal" in gated) return gated.refusal;
 
-    let bytes: Uint8Array;
+    let selected: Awaited<ReturnType<typeof readGalleryImageForCopy>>;
     try {
-      bytes = await readBinaryFile(`${source.dirPath}/${img.file}`);
-    } catch {
-      return { toolCallId, content: `Error: could not read "${img.file}" from entity "${source.name}" — its file may have been moved.` };
+      selected = await readGalleryImageForCopy(source.dirPath, img.file, img.id ?? null);
+    } catch (error) {
+      return { toolCallId, content: `Error: could not read "${img.file}" from entity "${source.name}". ${String(error)}` };
     }
     const backupPath = await backupFile(ctx.projectPath, `${target.dirPath}/images.md`);
-    // addLoreImage auto-numbers a colliding name, so the copy always lands.
-    const saved = await addLoreImage(target.dirPath, checkedName, bytes, img.desc, img.slot);
-    (target.images ??= []).push({ file: saved, desc: img.desc, slot: img.slot, absPath: `${target.dirPath}/${saved}` });
+    let copied: Awaited<ReturnType<typeof copyGalleryImage>>;
+    try {
+      copied = await copyGalleryImage(target.dirPath, checkedName, selected.bytes, selected.image);
+    } catch (error) {
+      return { toolCallId, content: `Error: could not copy "${img.file}" to entity "${target.name}". ${String(error)}` };
+    }
+    const { image, reused } = copied;
+    const saved = image.file;
+    target.images = [
+      ...(target.images ?? []).filter(item => item.file !== saved),
+      { ...image, absPath: `${target.dirPath}/${saved}` },
+    ];
 
     // The slot rides verbatim, like a facet's does across categories: it shows
     // as unclassified until a schema declares it, and comes back if one does.
     const slotNote =
-      img.slot && !findImageSlot(target.category, img.slot)
-        ? ` Note: its slot "${img.slot}" is not declared by category "${target.category}", so it shows as unclassified there.`
+      image.slot && !findImageSlot(target.category, image.slot)
+        ? ` Note: its slot "${image.slot}" is not declared by category "${target.category}", so it shows as unclassified there.`
         : "";
     await syncLore(ctx, target);
     return {
       toolCallId,
       content:
-        `Copied gallery image ${img.file} from "${source.name}" to "${target.name}" as ${saved}, with its description${img.slot ? " and slot" : ""} carried over.` +
+        (reused
+          ? `Gallery image ${img.file} already exists on "${target.name}" as ${saved}, with the same ID and bytes.`
+          : `Copied gallery image ${img.file} from "${source.name}" to "${target.name}" as ${saved}, with its description${image.slot ? " and slot" : ""} carried over.`) +
         ` The source is untouched — delete it with delete_lore_image (its own plan step) if this was a move.${slotNote}` +
         (backupPath ? ` Previous images.md of the target backed up to ${backupPath}.` : "") +
         ` Plan step: ${gated.step.detail}.`,
@@ -500,12 +524,15 @@ export async function copyLoreFileTool(
     facet?.slot && !findFacetSlot(target.category, facet.slot)
       ? ` Note: its slot "${facet.slot}" is not declared by category "${target.category}", so it shows as unclassified there.`
       : "";
+  const imageNote = facet?.imageIds?.length && resolveFacetImages(target, facet).length < facet.imageIds.length
+    ? " Some linked images are missing in the destination gallery. Copy the corresponding gallery images separately to retain those links."
+    : "";
   await syncLore(ctx, target);
   return {
     toolCallId,
     content:
       `Copied ${checkedSource} from "${source.name}" to "${target.name}" as ${checkedTarget}, byte for byte (${raw.length} chars).` +
-      ` The source is untouched — retire it with delete_lore_file (its own plan step) if this was a move.${slotNote}` +
+      ` The source is untouched — retire it with delete_lore_file (its own plan step) if this was a move.${slotNote}${imageNote}` +
       ` Plan step: ${gated.step.detail}.`,
   };
 }
@@ -715,7 +742,7 @@ export async function deleteLoreEntityTool(
   const backupRoot = `${ctx.projectPath}/.ai-writer/backups`;
   await makeDir(backupRoot);
   const trashPath = `${backupRoot}/deleted-${Date.now()}-${entity.category}-${entity.id}`;
-  await renamePath(entity.dirPath, trashPath);
+  await relocateLoreEntry(entity.dirPath, trashPath);
 
   relocateInSnapshot(ctx.loreIndex, entity, null);
   // Reads `entity.name`/`entity.category` below off the now-detached object on

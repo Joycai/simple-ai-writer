@@ -8,7 +8,7 @@
  *   file is a plain attachment → convert it (defaults + body preserved)
  *
  * Single column, in the mockup's field order — 名称 / 注入方式 / 触发词 /
- * 状态组 · 优先级 / 正文. The 注入方式 radio rows carry their own one-line
+ * 状态组 · 优先级 / 正文 / 关联配图. The 注入方式 radio rows carry their own one-line
  * explanation, which is what retired the old left-hand 检索行为 card; the
  * facet *list* that used to live here is the entry detail's 特征 column now
  * (屏 15), so the modal only ever edits the one facet it was opened on.
@@ -22,7 +22,8 @@ import {
   facetFileName,
   parseFacetMeta,
   readEntityFile,
-  serializeFacetFrontmatter,
+  saveEditedFacetWithImages,
+  type FacetImageDraft,
   type FacetMeta,
   type LoreEntity,
 } from "../../lib/lore";
@@ -35,15 +36,18 @@ import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { MarkdownPreview } from "../common/MarkdownPreview";
 import { ModalShell } from "../common/ModalShell";
 import { Select } from "../common/Select";
-import { defaultStateGroup, saveEditedFacet } from "../../lib/lore/stateGroups";
+import { defaultStateGroup } from "../../lib/lore/stateGroups";
 import { authoredGroupId, stateGroupChoices, type LoreStateGroup } from "../../lib/lore/model";
 import { useImeGuard } from "../../lib/ime";
 import { CategorySlotsModal } from "./CategorySlotsModal";
+import { FacetImageEditor, type FacetImageSelection } from "./FacetImageEditor";
 import { FacetAiAssistantModal } from "./ai/FacetAiAssistantModal";
 import styles from "./FacetEditModal.module.css";
 
 interface Props {
   entity: LoreEntity;
+  /** Shared gallery thumbnail cache, keyed by the image's absolute path. */
+  imageDataUrls: Record<string, string>;
   /** null → create; existing facet file → edit; plain attachment → convert. */
   file: string | null;
   /**
@@ -68,7 +72,7 @@ const NO_PREFILL: Prefilled = { mode: false, keys: false, group: false, priority
 /** The three injection modes, in the mockup's order, with their explanations. */
 const MODES: FacetMeta["mode"][] = ["auto", "always", "manual"];
 
-export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSaved }: Props) {
+export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null, onClose, onSaved }: Props) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const { projectPath } = useProjectStore();
@@ -83,6 +87,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
   const [priority, setPriority] = useState(0);
   const [mode, setMode] = useState<FacetMeta["mode"]>("auto");
   const [body, setBody] = useState("");
+  const [imageSelections, setImageSelections] = useState<FacetImageSelection[]>([]);
   const [bodyView, setBodyView] = useState<"editor" | "preview">("editor");
   const [loaded, setLoaded] = useState(file === null);
   const [busy, setBusy] = useState(false);
@@ -157,6 +162,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
     setPriority(0);
     setMode("auto");
     setBody("");
+    setImageSelections([]);
     setError(null);
     initialSnapshot.current = null;
     if (!file) {
@@ -195,6 +201,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
           setGroup(meta.group && definitions.some((g) => g.id === meta.group) ? meta.group : "");
           setPriority(meta.priority);
           setMode(meta.mode);
+          setImageSelections((meta.imageIds ?? []).map((id) => ({ kind: "id", id })));
         } else {
           // Convert flow: seed the title from the filename.
           setTitle(file.replace(/\.md$/, ""));
@@ -214,7 +221,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
 
   // Dirty tracking: snapshot the form once it's loaded, then compare. A close
   // gesture only prompts when the current form differs from that baseline.
-  const snapshot = JSON.stringify({ title, slot, keys, group, activeGroup, priority, mode, body });
+  const snapshot = JSON.stringify({ title, slot, keys, group, activeGroup, priority, mode, body, imageSelections });
   useEffect(() => {
     if (loaded && initialSnapshot.current === null) initialSnapshot.current = snapshot;
   }, [loaded, snapshot]);
@@ -236,6 +243,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
     if (!canSave || !projectPath) return;
     setBusy(true);
     setError(null);
+    let savedFile: string;
     try {
       const meta: FacetMeta = {
         title: title.trim(),
@@ -245,20 +253,29 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
         priority: Number.isFinite(priority) ? priority : 0,
         mode,
       };
-      const savedFile = file ?? await facetFileName(entity.dirPath, meta.title);
+      savedFile = file ?? await facetFileName(entity.dirPath, meta.title);
       const nextGroup = activeGroup && { ...activeGroup, name: activeGroup.name.trim(), description: activeGroup.description.trim() };
-      await saveEditedFacet(entity.dirPath, savedFile, file ? openedContent.current : null,
-        serializeFacetFrontmatter(meta) + "\n" + body.trimStart(),
-        nextGroup, definitions.find((g) => g.id === group));
-      // 特征文件从头到尾都在条目自己的文件夹里，没有任何东西会出现或消失——
-      // 重读这一个文件夹就够了，全量扫描在几百条目的项目上是上千次 IPC。
-      await refreshEntity(projectPath, entity);
-      if (savedFile) onSaved?.(savedFile);
-      requestClose();
+      const images = await Promise.all(imageSelections.map(async (item): Promise<FacetImageDraft> =>
+        item.kind === "upload"
+          ? { kind: "upload", requestedName: item.file.name, bytes: new Uint8Array(await item.file.arrayBuffer()) }
+          : item));
+      await saveEditedFacetWithImages(entity.dirPath, savedFile, file ? openedContent.current : null,
+        meta, body, nextGroup, definitions.find((g) => g.id === group), images);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
+      return;
     }
+    // The facet and gallery are already saved. A failed rescan must not retry
+    // their writes from the original upload drafts.
+    try {
+      await refreshEntity(projectPath, entity);
+    } catch (e) {
+      console.warn("[FacetEditModal] Saved facet could not refresh", e);
+      window.alert(t("lore.facetImages.savedRefreshFailed"));
+    }
+    onSaved?.(savedFile);
+    requestClose();
   };
 
   const modeLabel = (m: FacetMeta["mode"]) =>
@@ -276,7 +293,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
 
   return (
     <>
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeOnEscape={!busy} closeRef={shellCloseRef}>
       <div className={styles.panel}>
         <div className={styles.header}>
           <span className={styles.headerTitle}>
@@ -286,12 +303,12 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
           </span>
           <span className={styles.headerFile}>{file ?? `${entity.id}/*.md`}</span>
           <span className={styles.spacer} />
-          <button className={styles.closeBtn} onClick={requestClose} title={t("common.close", { defaultValue: "关闭" })}>
+          <button className={styles.closeBtn} onClick={requestClose} disabled={busy} title={t("common.close", { defaultValue: "关闭" })}>
             <X size={14} />
           </button>
         </div>
 
-        <div className={styles.form}>
+        <div className={styles.form} inert={busy} aria-busy={busy}>
           <div>
             <label className={styles.label}>
               {t("lore.facet.fieldTitle", { defaultValue: "名称" })}
@@ -506,6 +523,15 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
             </div>
           </div>
 
+          <FacetImageEditor
+            key={`${entity.dirPath}/${file ?? ""}`}
+            images={entity.images}
+            thumbnails={imageDataUrls}
+            selections={imageSelections}
+            setSelections={setImageSelections}
+            disabled={!loaded || busy}
+          />
+
           {error && <div className={styles.error}>{error}</div>}
         </div>
 
@@ -513,7 +539,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
           <button
             className={styles.aiLink}
             onClick={() => setShowAi(true)}
-            disabled={!loaded}
+            disabled={!loaded || busy}
             title={t("lore.facet.ai.open", { defaultValue: "AI 助手" })}
           >
             <Sparkles size={11} strokeWidth={2} />

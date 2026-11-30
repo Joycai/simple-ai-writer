@@ -14,6 +14,7 @@
 
 import { distributionAllows } from "../distribution";
 import { includeWorkspaceInstructions, loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../context/workspaceInstructions";
+import { projectTurnContextParts } from "../context/turnContextParts";
 import i18n from "../../i18n";
 import { streamCompletion } from "../ai";
 import { pickConnOptions, type ConnOptions } from "../ai/conn";
@@ -22,7 +23,7 @@ import { mediaProjection } from "../ai/capability/plan";
 import { imagePart, imagePayload, MAX_REQUEST_IMAGE_CHARS } from "../ai/imagePart";
 import { nonWebServerTools } from "../ai/serverTools";
 import { addReportedCost } from "../ai/reportedCost";
-import { ImagePayloadError, type StreamOptions } from "../ai/types";
+import { applyPrefix, ImagePayloadError, type StreamOptions } from "../ai/types";
 import { isOnOffCategory, type NativeReasoning } from "../ai/reasoning";
 import { effortMenuOnWire, resolveThinkingCategory } from "../ai/capabilities";
 import { wireOf } from "../ai/platforms";
@@ -649,6 +650,12 @@ export interface AgentRuntimeOptions extends ConnOptions {
    * holding the array sees the full transcript afterwards.
    */
   messages: StreamMessage[];
+  /** Per-turn reference material for the current user message. Never added to the saved history. */
+  turnContextParts?: readonly ContentPart[];
+  /** The author turn when retrying a history that already has tool messages after it. */
+  turnContextCarrier?: StreamMessage;
+  /** The parts that fit in the first request, after runtime notices and trimming. */
+  onFirstTurnContextProjection?: (parts: readonly ContentPart[], messages: StreamMessage[]) => void;
   /** An already-loaded snapshot, when the caller also plans its context budget. */
   workspaceInstructions?: string;
   /** A turn-specific system prompt that does not replace the saved conversation briefing. */
@@ -719,6 +726,7 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
     throw new Error(i18n.t("distribution.featureUnavailable"));
   }
   const history = opts.messages;
+  const turn = opts.turnContextCarrier ?? history[history.length - 1];
   /**
    * The toolset as it stands, growing as the run earns groups (see
    * `partitionByGroup`). Resident tools keep their original positions and
@@ -762,7 +770,11 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
   const project = mediaProjection(opts);
   const { systemPromptOverride } = opts;
   const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling ?? opts.contextSize);
-  const measure = (h: StreamMessage[]) => estimateMessagesTokens(includeWorkspaceInstructions(project(h), workspaceInstructions, systemPromptOverride));
+  const projectWire = (h: StreamMessage[]) => applyPrefix(
+    includeWorkspaceInstructions(project(h), workspaceInstructions, systemPromptOverride),
+    opts.turnContextParts?.length ? opts.prefix : undefined,
+  );
+  const measure = (h: StreamMessage[]) => estimateMessagesTokens(projectWire(h));
 
   // The run's own lore snapshot. The write tools patch it and resync it in
   // place (see writeTools.syncLore) — but the object callers hand in is the
@@ -1160,7 +1172,11 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
       history.push(answerNowNotice);
     }
 
-    const estInputTokens = measure(history);
+    const contextProjection = opts.turnContextParts?.length
+      ? projectTurnContextParts(history, opts.turnContextParts, turn, projectWire, messageCeiling ?? Infinity)
+      : undefined;
+    const wireHistory = contextProjection?.messages ?? history;
+    const estInputTokens = measure(wireHistory);
     // The handoff round carries one hand-written definition rather than the
     // preset's toolset, so the run's usual figure would overstate it wildly.
     const roundToolTokens = forceHandoff
@@ -1192,11 +1208,14 @@ export async function runAgent(opts: AgentRuntimeOptions): Promise<AgentRunResul
     opts.signal.addEventListener("abort", forwardAbort, { once: true });
 
     try {
+      if (round === 1 && contextProjection) {
+        opts.onFirstTurnContextProjection?.(contextProjection.parts, wireHistory);
+      }
       await streamCompletion({
         accounting: opts.accounting,
         ...pickConnOptions(opts),
         ...(thinkingFallback?.off ? { reasoningEffort: "off" as const } : {}),
-        messages: includeWorkspaceInstructions(history, workspaceInstructions, systemPromptOverride),
+        messages: includeWorkspaceInstructions(wireHistory, workspaceInstructions, systemPromptOverride),
         structured: opts.structured,
         tools: forceHandoff
           ? [handoffToolDefinition()]

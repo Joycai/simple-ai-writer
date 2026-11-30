@@ -52,7 +52,7 @@ vi.mock("../../lore/entity", () => ({
 }));
 
 import type { StreamMessage } from "../../ai/types";
-import { createRoleplayMeta } from "../context";
+import { boundFacetImages, createRoleplayMeta } from "../context";
 import { conversationReader, injectAreaRecall, loadStaticContext, compactSceneNow } from "../run";
 import { runStructuredTask } from "../../agent/structured";
 vi.mock("../../agent/structured", () => ({ runStructuredTask: vi.fn() }));
@@ -608,11 +608,11 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
     const dir = "/lore/秘密目录/失踪的王室成员";
     const group = { id: "王室衣橱", name: "女王的伪装身份", description: "记录艾琳用魔法维持的伪装" };
     const outfit = { ...HERO_IDX.characters![0].facets[0], group: group.id, title: "约会洋装", file,
-      keys: ["黑裙", "宫廷密语"], summary: "礼裙来自王宫" };
+      keys: ["黑裙", "宫廷密语"], summary: "礼裙来自王宫", imageIds: ["outfit-ref"] };
     const bystander = { ...HERO_IDX.world![0], dirPath: dir, id: "失踪的王室成员", category: "秘密目录",
       name: "失踪女王艾琳", aliases: ["陌生访客", "陛下"], summary: "王位的唯一继承人", stateGroups: [group],
-      refs: ["知情侍女"], images: [{ file: "王冠画像.png", slot: null, absPath: dir + "/王冠画像.png", desc: "加冕时的她" }],
-      facets: [outfit, { ...outfit, group: null, file: "other.md", title: "纹章", mode: "always" as const }] };
+      refs: ["知情侍女"], images: [{ id: "outfit-ref", file: "王冠画像.png", slot: null, absPath: dir + "/王冠画像.png", desc: "玻璃珠缀在黑裙裙摆" }],
+      facets: [outfit, { ...outfit, imageIds: [], group: null, file: "other.md", title: "纹章", mode: "always" as const }] };
     const index = { ...HERO_IDX, 秘密目录: [bystander, { ...HERO_IDX.world![0], dirPath: dir + "-aide",
       name: "知情侍女", summary: "从宫中带走她的人" }] };
     const body = "裙摆缀着三粒玻璃珠。";
@@ -650,6 +650,7 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
     const { state, request } = await f.read(guess, "reference");
     expect(state.stateGroups?.facetKeys.size).toBe(0);
     const out = await prepareSeededHistory(seedOpts({ agent: f.agent, loreIndex: f.index, wire: guess, matchText: guess, ...state }));
+    expect(out.facetImages).toBeUndefined();
     const prompt = JSON.stringify(out.history);
     expect(prompt).toMatch(/黑裙 \([^)]*hypothesis\)/);
     for (const secret of [...f.hidden, f.body]) {
@@ -666,6 +667,7 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
     seeded.history.push({ role: "assistant", content: "你好。" });
     const out = await prepareContinuedHistory(contOpts(seeded.history, seeded.meta, {
       agent: f.agent, loreIndex: f.index, wire: witnessed, matchText: witnessed, ...state }));
+    expect(out.facetImages).toMatchObject([{ entityLabel: null, facetTitle: "黑裙", imageId: "outfit-ref" }]);
     const prompt = JSON.stringify(out.history);
     expect(prompt).toContain("now=黑裙");
     expect(prompt).toContain("### 黑裙");
@@ -684,6 +686,7 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
       const agent = { ...f.agent, boundPaths: [whole ? f.dir : f.dir + "#" + f.file] };
       const { state } = await f.read(guess, "reference", agent);
       const out = await prepareSeededHistory(seedOpts({ agent, loreIndex: f.index, wire: guess, matchText: guess, ...state }));
+      expect(boundFacetImages(out.meta, f.index).map((image) => image.imageId)).toEqual(whole ? [] : ["outfit-ref"]);
       const prompt = JSON.stringify(out.history);
       expect(prompt).toContain(whole ? f.core : f.body);
       expect(prompt).not.toContain(whole ? f.body : f.core);

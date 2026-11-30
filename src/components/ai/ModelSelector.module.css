@@ -141,10 +141,12 @@
   transform-origin: top left;
 }
 
-/* footer 里的实例向上展开 (设计稿 03a 屏 10 的上拉菜单) */
+/* The footer menu is portaled outside the panel and anchored to the viewport. */
 .popoverUp {
+  position: fixed;
   top: auto;
-  bottom: calc(100% + 6px);
+  z-index: 1000;
+  max-width: none;
   animation-name: riseIn;
   transform-origin: bottom left;
 }

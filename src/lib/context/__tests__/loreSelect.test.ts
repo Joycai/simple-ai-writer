@@ -311,6 +311,73 @@ describe("selectLore — gallery notice", () => {
   });
 });
 
+describe("selectLore — facet image references", () => {
+  const withLinkedOutfits = () => {
+    const index = makeIndex();
+    const aria = index.characters![0] as LoreEntity;
+    aria.facets[0].imageIds = ["armor"];
+    aria.facets[1].imageIds = ["casual"];
+    aria.images = [
+      { id: "armor", file: "armor.png", desc: "A knight's armor", slot: null, absPath: `${ARIA}/armor.png` },
+      { id: "casual", file: "casual.png", desc: "A linen dress", slot: null, absPath: `${ARIA}/casual.png` },
+      { file: "portrait.png", desc: "A portrait", slot: null, absPath: `${ARIA}/portrait.png` },
+    ];
+    return index;
+  };
+
+  it("keeps linked image names and captions out of the general gallery notice", async () => {
+    const result = await selectLore("Aria walks in.", withLinkedOutfits(), []);
+    expect(result.text).toContain("portrait.png");
+    expect(result.text).not.toMatch(/armor\.png|casual\.png|knight's armor|A linen dress/);
+    expect(result.facetImages).toBeUndefined();
+  });
+
+  it("follows the admitted state members independently in the same group", async () => {
+    const armor = `${ARIA}#outfit-armor.md`;
+    const casual = `${ARIA}#outfit-casual.md`;
+    const result = await selectLore("Aria walks in.", withLinkedOutfits(), [], undefined, {
+      stateFacets: new Set([armor, casual]),
+    });
+    expect(result.facetImages?.map((image) => image.imageId)).toEqual(["armor", "casual"]);
+
+    const hidden = await selectLore("Aria goes to battle.", withLinkedOutfits(), [], undefined, {
+      stateFacets: new Set([casual]), skipFacets: new Set([armor]),
+    });
+    expect(hidden.facetImages?.map((image) => image.imageId)).toEqual(["casual"]);
+  });
+
+  it("reuses the historical body only when the facet activates again", async () => {
+    const options = { excludeFacets: new Set([`${ARIA}#outfit-armor.md`]) };
+    const eligible = await selectLore("Aria walks to battle.", withLinkedOutfits(), [], undefined, options);
+    expect(eligible.text).not.toContain("Silver plate armor.");
+    expect(eligible.facetImages?.map((image) => image.imageId)).toEqual(["armor"]);
+    const inactive = await selectLore("Aria visits a tavern.", withLinkedOutfits(), [], undefined, options);
+    expect(inactive.facetImages?.map((image) => image.imageId)).toEqual(["casual"]);
+  });
+
+  it("withholds images when the facet text would exceed the lore budget", async () => {
+    const result = await selectLore("Aria walks to battle.", withLinkedOutfits(), [], 30);
+    expect(result.facetImages).toBeUndefined();
+    expect(result.report.entities[0].droppedFacets).toContainEqual(expect.objectContaining({
+      file: "outfit-armor.md", reason: "budget",
+    }));
+  });
+
+  it("uses the public member label for an identified outfit on an unidentified person", async () => {
+    const armor = `${ARIA}#outfit-armor.md`;
+    const result = await selectLore("I see the armor.", withLinkedOutfits(), [], undefined, {
+      unidentifiedDirs: new Set([ARIA]), stateFacets: new Set([armor]),
+      stateMemberLabels: new Map([[armor, "observed armor"]]),
+    });
+    expect(result.text).not.toMatch(/Aria|portrait\.png|Linen dress/);
+    expect(result.facetImages).toMatchObject([{ entityLabel: null, facetTitle: "observed armor", imageId: "armor" }]);
+    const noPublicLabel = await selectLore("I see the armor.", withLinkedOutfits(), [], undefined, {
+      unidentifiedDirs: new Set([ARIA]), stateFacets: new Set([armor]),
+    });
+    expect(noPublicLabel.facetImages).toBeUndefined();
+  });
+});
+
 describe("indexed pin paths", () => {
   it.each([
     ["drive", "D:/Draft#1/Characters/Aria#2", String.raw`d:\DRAFT#1\characters\ARIA#2`, "LOOK#1.MD"],

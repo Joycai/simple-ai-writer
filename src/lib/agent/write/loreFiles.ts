@@ -11,6 +11,7 @@
 import { categoryFacetSlots, findFacetSlot, loreCategoryIds } from "../../profile/active";
 import { RESERVED_ENTITY_FILES, concreteScopeCollections, createEntityWithContent, facetFileName, isGalleryManifest, isPlainEntityFilename, normalizeCollections, sameCollection, parseFacetMeta, readEntityFile, saveEntityMetaAndBody, saveFacetFile, slugifyEntityId, uniqueEntityId, withSlotDefaults, writeEntityFile, type CategoryId, type FacetMeta, type LoreEntity, type LoreFacet } from "../../lore";
 import { parseFrontmatter } from "../../fs/markdown";
+import { publishLoreChanges } from "../../lore/stateGroups";
 import { removeFile } from "../../fs/fileio";
 import { isMajorRewrite } from "../destructive";
 import { backupFile, changeAfterWrite, changeOf, snapshotFile } from "../backup";
@@ -153,10 +154,13 @@ export async function updateLoreFileTool(
   if (typeof checked !== "string") return checked;
   const file = checked;
 
-  const content = args.content ?? "";
+  let content = args.content ?? "";
   if (!content.trim()) {
     return { toolCallId, content: "Error: 'content' argument is required (the complete new file content)." };
   }
+  const replacing = await currentText(entity.dirPath, file);
+  const previousFacet = file !== "index.md" && replacing !== null ? parseFacetMeta(replacing, file) : null;
+  const sentFacet = file !== "index.md" ? parseFacetMeta(content, file) : null;
 
   // ── Structural validation before any disk write ──
   if (file === "index.md") {
@@ -252,14 +256,32 @@ export async function updateLoreFileTool(
         }
       }
     }
-  } else if (entity.facets.some((f) => f.file === file)) {
+  } else if (previousFacet || entity.facets.some((f) => f.file === file)) {
     // Existing facet must remain a parseable facet.
-    if (!parseFacetMeta(content, file)) {
+    if (!sentFacet) {
       return {
         toolCallId,
         content:
           `Error: ${file} is a facet file — the new content must keep frontmatter with a \`facet\` title (plus \`keys\`, optional \`group\`/\`priority\`/\`mode\`), otherwise it would stop being injected.`,
       };
+    }
+  }
+  if (sentFacet) {
+    const originalIds = previousFacet?.imageIds ?? [];
+    if ("imageIds" in parseFrontmatter(content).data) {
+      if (JSON.stringify(sentFacet.imageIds ?? []) !== JSON.stringify(originalIds)) {
+        return {
+          toolCallId,
+          content: "Error: the author manages this facet's image links. Leave the existing imageIds unchanged, or omit the field to keep them.",
+        };
+      }
+    } else if (originalIds.length) {
+      const firstLine = content.indexOf("\n") + 1;
+      const eol = content[firstLine - 2] === "\r" ? "\r\n" : "\n";
+      const firstField = splitFrontmatter(content).head.split("\n").slice(1)
+        .find(line => line.trim() && !line.trimStart().startsWith("#"));
+      const indent = firstField?.match(/^[ \t]*/)?.[0] ?? "";
+      content = content.slice(0, firstLine) + `${indent}imageIds: ${JSON.stringify(originalIds)}${eol}` + content.slice(firstLine);
     }
   }
 
@@ -268,7 +290,6 @@ export async function updateLoreFileTool(
   if ("refusal" in gated) return gated.refusal;
 
   // A whole-file write is the one that can quietly replace an entry wholesale.
-  const replacing = await currentText(entity.dirPath, file);
   if (replacing !== null && isMajorRewrite(replacing, content)) {
     const skipped = await pauseForStep(
       toolCallId, ctx, gated.step,
@@ -280,7 +301,9 @@ export async function updateLoreFileTool(
   const targetPath = `${entity.dirPath}/${file}`;
   const snap = await snapshotFile(ctx.projectPath, targetPath);
   const backupPath = snap?.path ?? null;
-  await writeEntityFile(entity.dirPath, file, content);
+  if (sentFacet) await publishLoreChanges(entity.dirPath, [{ file, expected: replacing, content }]);
+  else await writeEntityFile(entity.dirPath, file, content);
+  refreshFacetInSnapshot(entity, file, content);
 
   await syncLore(ctx, entity);
   const suffix = backupPath
@@ -394,6 +417,15 @@ function refreshFacetInSnapshot(entity: LoreEntity, file: string, raw: string): 
   if (at < 0) return;
   const parsed = parseFacetMeta(raw, file);
   if (parsed) entity.facets[at] = parsed;
+}
+
+/** A body-only rewrite must not overwrite a concurrent facet association edit. */
+async function writeLoreBodyEdit(entity: LoreEntity, file: string, raw: string, content: string): Promise<void> {
+  if (file !== "index.md" && parseFacetMeta(raw, file)) {
+    await publishLoreChanges(entity.dirPath, [{ file, expected: raw, content }]);
+  } else {
+    await writeEntityFile(entity.dirPath, file, content);
+  }
 }
 
 export async function updateLoreMetaTool(
@@ -590,7 +622,7 @@ export async function appendLoreFileTool(
   // blank line silently welds it onto the last paragraph.
   const next = `${raw.replace(/\s+$/, "")}\n\n${addition}\n`;
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/${file}`);
-  await writeEntityFile(entity.dirPath, file, next);
+  await writeLoreBodyEdit(entity, file, raw, next);
   refreshFacetInSnapshot(entity, file, next);
 
   await syncLore(ctx, entity);
@@ -713,7 +745,7 @@ export async function editLoreFileTool(
     if (skipped) return skipped;
   }
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/${file}`);
-  await writeEntityFile(entity.dirPath, file, next);
+  await writeLoreBodyEdit(entity, file, raw, next);
   refreshFacetInSnapshot(entity, file, next);
 
   await syncLore(ctx, entity);
@@ -913,7 +945,7 @@ export async function rewriteLoreLinesTool(
     if (skipped) return skipped;
   }
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/${file}`);
-  await writeEntityFile(entity.dirPath, file, next);
+  await writeLoreBodyEdit(entity, file, raw, next);
   refreshFacetInSnapshot(entity, file, next);
 
   await syncLore(ctx, entity);
@@ -1226,6 +1258,7 @@ export async function updateFacetMetaTool(
     group: current.group,
     priority: current.priority,
     mode: current.mode,
+    ...(current.imageIds?.length ? { imageIds: current.imageIds } : {}),
   };
   if ("slot" in args) {
     // "" clears the classification; anything else is normalised to the casing
@@ -1331,15 +1364,19 @@ export async function deleteLoreFileTool(
   // deletion the author can never inspect.
   const targetPath = `${entity.dirPath}/${file}`;
   const snap = await snapshotFile(ctx.projectPath, targetPath);
-  const backupPath = snap?.path ?? null;
-  if (!backupPath) {
+  if (!snap) {
     const known = (entity.mdFiles ?? []).filter((f) => !RESERVED_ENTITY_FILES.includes(f));
     return {
       toolCallId,
       content: `Error: "${file}" does not exist in entity "${entity.name}". Its facet files are: ${known.join(", ") || "none"}.`,
     };
   }
-  await removeFile(targetPath);
+  const backupPath = snap.path;
+  if (parseFacetMeta(snap.text, file)) {
+    await publishLoreChanges(entity.dirPath, [{ file, expected: snap.text, content: null, remove: true }]);
+  } else {
+    await removeFile(targetPath);
+  }
   forgetFileInSnapshot(entity, file);
 
   await syncLore(ctx, entity);
@@ -1352,7 +1389,7 @@ export async function deleteLoreFileTool(
       projectPath: ctx.projectPath,
       path: targetPath,
       entity: entity.name,
-      before: snap?.text,
+      before: snap.text,
       backupPath,
     }),
   };

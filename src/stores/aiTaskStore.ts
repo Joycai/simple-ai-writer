@@ -9,6 +9,9 @@ import {
   assembleContext, bundleToMessages, profileSystemPrompt, resolveAppendAnchor, resolveEditRange,
   type TaskExtras,
 } from "../lib/context/rag";
+import { prepareTurnFacetImages } from "../lib/context/prepareTurnFacetImages";
+import { projectedFacetImageReport } from "../lib/context/facetImages";
+import { withTurnContextParts } from "../lib/context/turnContextParts";
 import { withCurrentTime } from "../lib/context/clock";
 import { docModel, findTask, promptParams } from "../lib/profile/active";
 import { taskLabel } from "../lib/profile";
@@ -680,9 +683,15 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         // re-run, and an unguarded set() here would overwrite the new run's
         // lore report with the aborted one's.
         const agentMessages = bundleToMessages(bundle);
+        const turnContextParts = await prepareTurnFacetImages(bundle.facetImages, {
+          history: agentMessages, conn,
+          messageCeiling: plan.messageCeilingTokens || ASSUMED_INPUT_CEILING_TOKENS,
+          workspaceInstructions, signal: controller.signal, report: bundle.loreReport,
+        });
+        controller.signal.throwIfAborted();
         if (get().abortController === controller) {
           recoveryContext = recoveryRequest(agentMessages);
-          set({ loreReport: bundle.loreReport, lastMessages: agentMessages });
+          set({ loreReport: bundle.loreReport, lastMessages: withTurnContextParts(agentMessages, turnContextParts) });
         }
 
         // Hoisted out of toolContext: the round-cap card and the paused
@@ -717,6 +726,12 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           preset: effectivePreset,
           workspaceInstructions,
           messages: agentMessages,
+          turnContextParts,
+          onFirstTurnContextProjection: turnContextParts?.length ? (included, wire) => {
+            if (get().abortController !== controller) return;
+            const facetImages = projectedFacetImageReport(bundle.loreReport.facetImages, turnContextParts, included);
+            set({ loreReport: { ...bundle.loreReport, facetImages }, lastMessages: wire });
+          } : undefined,
           toolContext: {
             projectPath,
             loreIndex,
@@ -872,9 +887,16 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           memoryBudgetChars,
         );
         const messages = bundleToMessages(bundle);
+        const turnContextParts = await prepareTurnFacetImages(bundle.facetImages, {
+          history: messages, conn,
+          messageCeiling: plan.messageCeilingTokens || ASSUMED_INPUT_CEILING_TOKENS,
+          signal: controller.signal, report: bundle.loreReport,
+        });
+        controller.signal.throwIfAborted();
+        const wireMessages = withTurnContextParts(messages, turnContextParts);
         if (get().abortController === controller) {
           recoveryContext = recoveryRequest(messages);
-          set({ loreReport: bundle.loreReport, lastMessages: messages });
+          set({ loreReport: bundle.loreReport, lastMessages: wireMessages });
         }
 
         // One request per draft, all sharing this run's AbortController so a
@@ -891,7 +913,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             return streamCompletion({
               accounting: { projectPath, model, task: kind },
               ...conn,
-              messages,
+              messages: wireMessages,
               signal: controller.signal,
               onChunk: (chunk) => {
                 if ("turnResumed" in chunk) {

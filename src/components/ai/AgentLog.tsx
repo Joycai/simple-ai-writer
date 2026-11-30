@@ -1,4 +1,5 @@
 import { SemanticReport } from "./SemanticReport";
+import { FacetImageTrace } from "./FacetImageTrace";
 /**
  * Execution log — the shared live view of an agent run. Used by AiPanel for
  * editor tasks, by AgentChat per assistant turn, and by the lore AI modals.
@@ -624,6 +625,10 @@ function AgentLogRow({ row, showTime, runStatus }: {
           {event.semanticReport && <li className={`${styles.row} ${styles.semanticRow}`}>
             <Marker state={event.semanticReport.semantic?.status === "complete" ? "done" : "error"} />
             <SemanticReport report={event.semanticReport} />
+          </li>}
+          {!!event.facetImages?.length && <li className={`${styles.row} ${styles.semanticRow}`}>
+            <Marker state="done" />
+            <FacetImageTrace images={event.facetImages} />
           </li>}
           {/* A named document with no window: the assistant was told which file
               is open and left to read it if the question turns out to be about

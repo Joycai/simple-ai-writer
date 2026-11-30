@@ -382,7 +382,7 @@ A preset carrying lore *write* tools must supply `onLoreChanged`; it stays optio
 
 A picture reaches a model exactly one way: an `image_url` part on a `role: "user"` message (`ContentPart`, `lib/ai/types.ts`). Everything below is about who is allowed to create one and what happens to it afterwards.
 
-**Three entry points**, all gated on `canSeeImages(model)` (type `multimodal` or `vision` — `lib/ai/capability/media`, re-exported by `lib/ai/configDb`) — a *declaration on the model row* in 设置 → 渠道与模型, not a guess from the model name. A text-only model is told the picture could not travel rather than silently losing it:
+Image admission depends on the selected model and route. The model declaration in 设置 → 渠道与模型 supplies the media capability, and the request planner decides which parts travel.
 
 | Entry | Who chooses the picture | Scope |
 | --- | --- | --- |
@@ -390,10 +390,11 @@ A picture reaches a model exactly one way: an `image_url` part on a `role: "user
 | `read_image` tool | the model | any image file **inside the project** — document illustrations in a sibling `assets/`, reference art anywhere else |
 | chat `@`-mention | the author | any image `scanProjectFiles` found; inlined by `lib/agent/chatRefs`, ≤ `MAX_MESSAGE_IMAGES` per message |
 | chat paste (⌘V) | the author | a picture from the clipboard, written to the session's scratch area `.ai-writer/tmp/chat/<stashId>/` first and then attached exactly like an `@` one — the same `MAX_MESSAGE_IMAGES`, shared ([`chat-image-paste-plan.md`](../feature/agent/chat-image-paste-plan.md)) |
+| [Facet-linked gallery image](../feature/lore/facet-images.md) | the author links it, context selection activates it | a selected facet's own gallery, validated by stable ID and projected onto the current request. The app can substitute a short description for a text-only model or when a linked image does not fit |
 
 Those gates hold at *attach* time. The history outlives the model, so every request asks again: `streamCompletion` projects the messages through the plan's media admission (`RequestPlan.media`, `lib/ai/capability/media.ts`; `admitMedia` in `lib/ai/mediaParts.ts`) — a picture the model now answering does not read goes out as a one-line note and stays in the history, so switching back sends it again (`docs/feature/video-input.md` §4).
 
-The model only *knows* a lore picture exists because the injected 【知识库】 block says so — `selectLore` writes one bounded 配图 line per matched entity (filenames + descriptions, never pixels). See RAG → 配图在注入里 below.
+For general gallery images, `selectLore` writes one bounded 配图 line per matched entry with filenames and descriptions. It removes facet-linked images from that generic summary and returns them as candidates when their facet is selected. See RAG → 配图在注入里 below.
 
 `read_image` is contained against the *whole project*, where `read_file` (and the other text tools) additionally exclude `.ai-writer/` (`isWorkspacePath` in `lib/paths.ts`). The text tools are narrower because a prompt-injected model could read `profile.json` or the lore back to whoever planted the instruction; an image tool decodes one file, by extension, into pixels — and lore gallery images live under `.ai-writer/lore/`, where it must still reach. Both refuse outright when there is no project path — every absolute path is "inside" an empty prefix.
 

@@ -186,6 +186,7 @@ describe("persistent lore gallery generation", () => {
     const index = await readFile(join(entryDir, "images.md"), "utf8");
     expect(index.match(/## ai-/g)).toHaveLength(1);
     expect(index).toContain("Manual caption");
+    expect(parseImagesMd(index).find(image => image.file === saved)?.id).toMatch(/^[0-9a-f-]{36}$/i);
     expect(await readFile(join(entryDir, "avatar.png"))).toEqual(Buffer.from([1, 2, 3]));
     const records = await readGenerationRecords(projectPath);
     expect(records).toHaveLength(1);

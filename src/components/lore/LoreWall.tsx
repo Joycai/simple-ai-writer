@@ -1449,7 +1449,7 @@ function LoreImportModal({
   };
 
   return (
-    <ModalShell overlayClassName={styles.modalBackdrop} onClose={onCancel} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.modalBackdrop} onClose={onCancel} closeOnBackdrop={false} closeOnEscape={!applying} closeRef={shellCloseRef}>
       <div className={styles.modal}>
         <div className={styles.modalHeader}>
           <div className={styles.modalEyebrow}>{isZh ? `导入${terms.kb}` : "IMPORT"}</div>

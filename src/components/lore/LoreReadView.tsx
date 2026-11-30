@@ -20,6 +20,7 @@ import {
 import { categoryLabel, findCategory, slotLabel } from "../../lib/profile";
 import { categoryColor } from "./catColor";
 import { MarkdownPreview } from "../common/MarkdownPreview";
+import { FacetImageThumbnails, GalleryFacetLinks, galleryFacetIndex } from "./FacetImageLinks";
 import s from "./LoreReadView.module.css";
 
 interface Props {
@@ -97,6 +98,7 @@ export function LoreReadView({
 
   const sections = useMemo(() => facetSections(entity), [entity, workspace]);
   const imgSections = useMemo(() => imageSections(entity), [entity, workspace]);
+  const linkedFacets = useMemo(() => galleryFacetIndex(entity), [entity]);
   const dict = entity.dict === true;
   const dictSplit = useMemo(() => (dict ? splitDictBody(indexBody) : null), [dict, indexBody]);
 
@@ -262,6 +264,7 @@ export function LoreReadView({
         key={f.file}
         className={`${s.sect} ${s.facetSect} ${flashId === `facet-${f.file}` ? s.flash : ""}`}
         ref={setAnchorEl(`facet-${f.file}`)}
+        tabIndex={-1}
       >
         {editMark(() => onEditFacet(f.file), editFacetTitle)}
         {/* ≥1400：同一串 mono 推到纸右页边成真边注（1c）——文字与常态完全一致，
@@ -297,6 +300,12 @@ export function LoreReadView({
             <div className={s.emptyNote}>{t("lore.read.emptyBody", { defaultValue: "（这一节还没有正文）" })}</div>
           )
         ) : null}
+        <FacetImageThumbnails
+          entity={entity}
+          facet={f}
+          thumbnails={imageDataUrls}
+          onPreview={(image) => onPreviewImage(entity.images.indexOf(image))}
+        />
       </div>
     );
   };
@@ -350,11 +359,17 @@ export function LoreReadView({
           <span>{img.file}</span>
         </div>
       )}
-      {img.desc ? (
-        <figcaption className={s.figureCaption}>{img.desc}</figcaption>
-      ) : (
-        <figcaption className={s.figureCaptionMono}>{img.file}</figcaption>
-      )}
+      <figcaption className={img.desc ? s.figureCaption : s.figureCaptionMono}>
+        {img.desc || img.file}
+        <GalleryFacetLinks
+          facets={linkedFacets.get(img.file) ?? []}
+          onNavigate={(file) => {
+            const id = `facet-${file}`;
+            anchorEls.current.get(id)?.focus({ preventScroll: true });
+            scrollToAnchor(id);
+          }}
+        />
+      </figcaption>
     </figure>
   );
 

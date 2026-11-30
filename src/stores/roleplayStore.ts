@@ -46,12 +46,15 @@ import { canSeeImages, costFor } from "../lib/ai/configDb";
 import { recordRunOutcome } from "../lib/ai/modelHealth";
 import type { MessageContent, StreamMessage } from "../lib/ai/types";
 import { measureCharsPerToken } from "../lib/context/budget";
+import { projectedFacetImageReport, type FacetImageCandidate } from "../lib/context/facetImages";
+import { prepareTurnFacetImages } from "../lib/context/prepareTurnFacetImages";
+import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../lib/context/workspaceInstructions";
 import { messageCeilingFor } from "../lib/agent/toolCost";
 import { hashText } from "../lib/context/memory";
 import { loadApiKey } from "../lib/keyStore";
 import { notify } from "../lib/notify";
 import {
-  buildBoundContent, buildSystemPrompt, contextSignature, ensureBlocks,
+  boundFacetImages, buildBoundContent, buildSystemPrompt, contextSignature, ensureBlocks,
   recordPrimaryCore, refreshBoundBlock, residentCoreDirs,
   refreshMemoryBlock, refreshSystemPrompt,
   type BoundContent, type RoleplaySessionMeta,
@@ -74,7 +77,7 @@ import { scriptPreview } from "../lib/roleplay/markup";
 import { runSceneRecap, type SceneRecap } from "../lib/roleplay/recap";
 import {
   conversationReader, inspectAgent, loadStaticContext, prepareContinuedHistory,
-  prepareSeededHistory, compactSceneNow,
+  prepareSeededHistory, compactSceneNow, refreshRoleplayFacetImages,
 } from "../lib/roleplay/run";
 import {
   namedRefs, type PreflightEstimate, type TurnContextTrace,
@@ -129,6 +132,9 @@ interface Job {
    * 开跑——失败的是模型调用，不是这一问的组装。
    */
   committed?: boolean;
+  /** A retry reuses what matched that turn without saving image bytes in history. */
+  facetImages?: readonly FacetImageCandidate[];
+  contextTrace?: TurnContextTrace;
 }
 
 /** 一个活着的会话。只有被打开过的 agent 才有。 */
@@ -477,16 +483,6 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
   };
 
   /**
-   * 把这一轮的取材事实记进会话。轮号 = 正在生成的这条回复的轮号：`send` 已经把
-   * 作者轮追加过了，所以是 `turns.length + 1`。prepare 期间 turns 不会变——pump
-   * 保证同 agent 不并发跑，而 `send` 的追加发生在入队之前——所以这里算和检索那
-   * 一刻算是同一个数。
-   *
-   * **空的取材事实也记**（和 `noteRecalled` 那时的「没想起就不记」不同）：一轮
-   * 什么都没命中，和这一轮根本没有记录，是两件事。前者要显示成「0 条」，后者
-   * 要显示成「本次运行之前的轮次没有记录」，而只有「这个键在不在」分得清。
-   */
-  /**
    * 重算一个 agent 的首轮预估。
    *
    * `checkBindings` 会顺带刷新全部 agent 的，但它只在**知识库重扫**之后跑——
@@ -503,13 +499,6 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       loreIndex: useLoreStore.getState().index,
     });
     set((st) => ({ preflight: { ...st.preflight, [agentId]: preflight } }));
-  };
-
-  const noteTrace = (agentId: string, trace: TurnContextTrace) => {
-    patchSession(agentId, (s) => ({
-      ...s,
-      contextTrace: { ...s.contextTrace, [(s.turns.length || 0) + 1]: trace },
-    }));
   };
 
   /**
@@ -585,9 +574,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
+      const conn = connOptions({ provider, model, apiKey });
       const session = get().sessions[job.agentId] ?? emptySession();
       let history = session.history;
       let meta = session.meta;
+      let facetImages: readonly FacetImageCandidate[] | undefined;
+      let contextTrace: TurnContextTrace | undefined;
       // Historical retrieval blocks are plain text. Re-seed from the transcript
       // when the set of managed facets changes so no stale copy survives there.
       if (meta?.facetStateKey) {
@@ -611,6 +603,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         // 重试：这一问、这一轮的注入、这一次的压缩都已经在 history 里了。
         // 再走一遍下面任何一支都会把它们叠第二份。
         repairToolCallPairing(history);
+        facetImages = job.facetImages?.length ? refreshRoleplayFacetImages(job.facetImages, loreIndex) : undefined;
+        contextTrace = job.contextTrace;
       } else if (!history || !meta) {
         // 历史准备的排序住在 lib（prepareSeededHistory），这里只剩状态：基线、
         // 会话字段、执行日志、「想起了…」。
@@ -627,6 +621,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         });
         history = seeded.history;
         meta = seeded.meta;
+        facetImages = seeded.facetImages;
         // 基线进花名册而不是进内存的会话：没打开过的 agent 也要能亮起
         // 「设定已更新」，而那正是刚打开应用时最需要它的时刻。
         set((st) => ({
@@ -655,7 +650,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             at: Date.now(),
           }),
         }));
-        noteTrace(job.agentId, {
+        contextTrace = {
           // 常驻层：system 里的主角那份 + 绑定块里逐项的实况（含只写了标题的）。
           resident: seeded.resident,
           stalePaths: seeded.bound.stalePaths,
@@ -663,7 +658,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           area: seeded.recall,
           refs: namedRefs(loreIndex, job.refDirs),
           charsPerToken,
-        });
+        };
       } else {
         // 排序（修对 → 压缩 → 刷新记忆块 → 条目注入 → 区检索 → 提问）住在
         // lib（prepareContinuedHistory），这里只剩状态：历史/事件/记事本/
@@ -689,6 +684,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             summarizeForCompaction(connOptions({ provider, model, apiKey }), input, controller.signal),
         });
         history = cont.history;
+        facetImages = cont.facetImages;
         patchSession(job.agentId, (s) => ({
           ...s,
           history,
@@ -713,20 +709,46 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const prevTrace = get().sessions[job.agentId]?.contextTrace ?? {};
         const turnNos = Object.keys(prevTrace).map(Number);
         const lastTrace = turnNos.length ? prevTrace[Math.max(...turnNos)] : undefined;
-        noteTrace(job.agentId, {
+        contextTrace = {
           resident: lastTrace?.resident ?? get().preflight[job.agentId]?.resident ?? [],
           stalePaths: get().sessions[job.agentId]?.stalePaths ?? [],
           lore: cont.loreReport,
           area: cont.recall,
           refs: namedRefs(loreIndex, job.refDirs),
           charsPerToken,
-        });
+        };
       }
 
+      const turnContextCarrier = meta.turnStarts[meta.turnStarts.length - 1];
+      const imageCandidates = [...boundFacetImages(meta, loreIndex), ...(facetImages ?? [])];
+      if (contextTrace?.lore) {
+        // On retry the author may have removed the links that supplied the
+        // previous attempt. Publish only the reports from the new request.
+        contextTrace = { ...contextTrace, lore: { ...contextTrace.lore, facetImages: undefined } };
+      } else if (imageCandidates.length) {
+        contextTrace = {
+          resident: get().preflight[job.agentId]?.resident ?? [],
+          stalePaths: get().sessions[job.agentId]?.stalePaths ?? [],
+          area: null,
+          refs: namedRefs(loreIndex, job.refDirs),
+          charsPerToken,
+          ...contextTrace,
+          lore: { entities: [], budgetChars: loreBudgetTokens * charsPerToken, usedChars: 0 },
+        };
+      }
       // 到这里这一问已经在 history 里了。往后任何一步失败，重试都必须走上面
       // 那条「拿现有历史开跑」的分支。
-      const committed: Job = { ...job, committed: true };
+      const committed: Job = { ...job, committed: true, facetImages, contextTrace };
       patchSession(job.agentId, (s) => ({ ...s, lastJob: committed }));
+
+      const workspaceInstructions = imageCandidates.length
+        ? workspaceInstructionsForBudget(await loadWorkspaceInstructions(projectPath), messageCeiling)
+        : undefined;
+      const turnContextParts = await prepareTurnFacetImages(imageCandidates, {
+        history, conn, messageCeiling, workspaceInstructions,
+        signal: controller.signal, report: contextTrace?.lore ?? undefined, turn: turnContextCarrier,
+      });
+      controller.signal.throwIfAborted();
 
       // 子代理需要一个 workspace 才拿得到 delegate；没有它，作者一开 vision
       // 子代理，routeTools 就会把 read_image 摘掉而不给替代品——看图能力凭空
@@ -748,10 +770,22 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
       const result = await runAgent({
         accounting: { projectPath, model, task: agent.kind === "narrator" ? "roleplay:narrator" : "roleplay:character" },
-        ...connOptions({ provider, model, apiKey }),
+        ...conn,
         inputCeilingTokens: messageCeiling,
         preset: { ...preset, tools: routed.tools, serverTools: routed.serverTools },
         messages: history,
+        turnContextCarrier,
+        turnContextParts,
+        onFirstTurnContextProjection: (included) => {
+          const lore = contextTrace?.lore;
+          if (!contextTrace || !lore?.facetImages || !turnContextParts?.length) return;
+          const facetImages = projectedFacetImageReport(lore.facetImages, turnContextParts, included);
+          if (facetImages === lore.facetImages) return;
+          contextTrace = { ...contextTrace, lore: { ...lore, facetImages } };
+          patchSession(job.agentId, (s) => s.lastJob === committed
+            ? { ...s, lastJob: { ...committed, contextTrace } } : s);
+        },
+        workspaceInstructions,
         toolContext: {
           projectPath,
           loreIndex,
@@ -863,6 +897,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         patchSession(job.agentId, (s) => ({
           ...s,
           log: { ...s.log, [turn.index]: s.liveLog },
+          // Queued sends can append author turns before this reply lands.
+          ...(contextTrace ? { contextTrace: { ...s.contextTrace, [turn.index]: contextTrace } } : {}),
           streaming: "",
           liveLog: [],
         }));

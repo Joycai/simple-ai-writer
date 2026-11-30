@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RoleplayAgent } from "../../lib/roleplay/model";
-import type { LoreEntity } from "../../lib/lore/model";
+import type { LoreEntity, LoreImage, LoreIndex } from "../../lib/lore/model";
 import * as fileio from "../../lib/fs/fileio";
 import * as chatRefs from "../../lib/agent/chatRefs";
 import { runAgent } from "../../lib/agent/runtime";
@@ -30,6 +30,19 @@ vi.mock("../../lib/fs/fileio", () => ({
 vi.mock("../../i18n", () => ({ default: { t: (key: string) => key, language: "zh-CN" } }));
 vi.mock("../../lib/keyStore", () => ({ loadApiKey: async () => "" }));
 vi.mock("../../lib/agent/runtime", () => ({ runAgent: vi.fn(), repairToolCallPairing: vi.fn() }));
+vi.mock("../../lib/image/normalize", () => ({
+  imageForModel: async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+    return { dataUrl: `data:image/png;base64,${png}`, bytes: Uint8Array.from(atob(png), c => c.charCodeAt(0)) };
+  },
+}));
+vi.mock("../../lib/lore/gallery", async (original) => ({
+  ...await original<typeof import("../../lib/lore/gallery")>(),
+  withCurrentGalleryImage: async (dir: string, id: string, use: (image: LoreImage) => Promise<unknown>) => {
+    const image = loreIndex.people?.find((entity) => entity.dirPath === dir)?.images.find((item) => item.id === id);
+    return image ? use(image) : undefined;
+  },
+}));
 vi.mock("../../lib/agent/structured", () => ({ runStructuredTask: vi.fn() }));
 vi.mock("../../lib/ai/modelHealth", () => ({ recordRunOutcome: vi.fn() }));
 vi.mock("../../lib/notify", () => ({ notify: vi.fn() }));
@@ -41,10 +54,10 @@ vi.mock("../appStore", () => ({ useAppStore: { getState: () => ({
 vi.mock("../agentStore", () => ({ useAgentStore: { getState: () => ({ rejectAll: vi.fn() }) } }));
 vi.mock("../toolAppState", () => ({ toolAppState: {} }));
 vi.mock("../aiStore", () => ({ useAiStore: { getState: () => ({
-  activeModelId: "test", models: [{ id: "test", providerId: "p", modelId: "test", contextSize: 16000 }],
+  activeModelId: "test", models: [{ id: "test", providerId: "p", modelId: "test", type: "multimodal", contextSize: 16000 }],
   providers: [{ id: "p", baseUrl: "https://test.invalid", apiStandard: "openai" }], subAgents: {},
 }) } }));
-vi.mock("../loreStore", () => ({ useLoreStore: { getState: () => ({ index: { people: [hero] }, scope: null }) } }));
+vi.mock("../loreStore", () => ({ useLoreStore: { getState: () => ({ index: loreIndex, scope: null }) } }));
 
 const hero: LoreEntity = {
   dirPath: "/p/lore/hero", id: "hero", name: "阿青", category: "people", aliases: [],
@@ -56,13 +69,56 @@ const hero: LoreEntity = {
 const agent: RoleplayAgent = { id: "rp-queue", kind: "character", name: hero.name,
   primaryDirPath: hero.dirPath, boundPaths: [], modelId: null, areaId: null, authorPersona: null,
   createdAt: 0, updatedAt: 0, turnCount: 0, contextHash: null };
+let loreIndex: LoreIndex;
 
 beforeEach(() => {
   useRoleplayStore.getState().reset();
   files.clear();
   dirs.clear();
+  loreIndex = { people: [hero] };
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it("files bound gallery reports on their actual reply when another author turn queues mid-run", async () => {
+  const { id } = agent;
+  const boundFile = hero.facets[0].file;
+  loreIndex = { people: [{
+    ...hero,
+    facets: [{ ...hero.facets[0], mode: "manual", imageIds: ["dress"] }],
+    images: [{ id: "dress", file: "dress.png", absPath: `${hero.dirPath}/dress.png`, desc: "Red fabric", slot: null }],
+  }] };
+  files.set(`${hero.dirPath}/${boundFile}`, "A red dress.");
+  useRoleplayStore.setState({
+    projectPath: "/p", activeAgentId: id, order: [id],
+    agents: { [id]: { ...agent, boundPaths: [`${hero.dirPath}#${boundFile}`] } },
+  });
+  vi.mocked(runStructuredTask).mockResolvedValue(JSON.stringify({ events: [] }));
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  vi.mocked(runAgent).mockImplementation(async ({ messages, onOutputText, turnContextParts, onFirstTurnContextProjection }) => {
+    const first = vi.mocked(runAgent).mock.calls.length === 1;
+    onFirstTurnContextProjection?.(first ? [] : turnContextParts ?? [], messages);
+    if (first) await blocked;
+    onOutputText?.("Reply.");
+    messages.push({ role: "assistant", content: "Reply." });
+    return { rounds: 1, inputTokens: 1, outputTokens: 1, cachedTokens: 0, reportedCost: null, outcome: "completed" };
+  });
+  const { send } = useRoleplayStore.getState();
+  try {
+    await send(id, "Hello.");
+    await vi.waitFor(() => expect(runAgent).toHaveBeenCalledTimes(1));
+    await send(id, "Another question.");
+    expect(useRoleplayStore.getState().sessions[id].turns.map((turn) => turn.speaker)).toEqual(["author", "author"]);
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
+  const session = useRoleplayStore.getState().sessions[id];
+  expect(session.turns.map((turn) => turn.speaker)).toEqual(["author", "author", "agent", "agent"]);
+  expect(Object.keys(session.contextTrace)).toEqual(["3", "4"]);
+  expect(session.contextTrace[3].lore?.facetImages).toMatchObject([{ imageId: "dress", status: "budget" }]);
+  expect(session.contextTrace[4].lore?.facetImages).toMatchObject([{ imageId: "dress", status: "sent" }]);
 });
 
 it("sends three questions while the first reply is pending and judges the third in conversation order", async () => {
