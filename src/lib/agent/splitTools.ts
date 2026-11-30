@@ -31,7 +31,8 @@ interface SplitDraftFacet {
   /** Slot of the category's type schema, when the model named a declared one. */
   slot: string | null;
   keys: string[];
-  group: string | null;
+  group?: string;
+  sourceFile?: string;
   priority: number;
   content: string;
 }
@@ -118,6 +119,7 @@ export async function splitFacetTool(
     content?: unknown;
     keys?: unknown;
     group?: unknown;
+    sourceFile?: unknown;
     priority?: unknown;
   },
   ctx: ToolContext,
@@ -143,7 +145,7 @@ export async function splitFacetTool(
         .filter(Boolean)
     : [];
 
-  const group = typeof args.group === "string" && args.group.trim() ? args.group.trim() : null;
+  const group = typeof args.group === "string" ? args.group.trim() : undefined;
   const priority =
     typeof args.priority === "number" && Number.isFinite(args.priority) ? args.priority : 0;
 
@@ -168,6 +170,7 @@ export async function splitFacetTool(
   }
 
   const facet: SplitDraftFacet = { title, slot, keys, group, priority, content };
+  if (typeof args.sourceFile === "string") facet.sourceFile = args.sourceFile;
   const existing = sink.facets.findIndex((f) => f.title === title);
   if (existing >= 0) sink.facets[existing] = facet;
   else sink.facets.push(facet);

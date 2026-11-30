@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authoredGroupId, stateGroupChoices } from "../model";
 import { scanEntity } from "../entity";
+import { resolveLorePins } from "../resolvePins";
 import { editStateGroup, saveEditedFacet, publishFacet, STATE_GROUPS_FILE } from "../stateGroups";
 
 const files = new Map<string, string>();
@@ -39,6 +40,43 @@ beforeEach(() => {
 });
 
 describe("state group migration", () => {
+  it("renames a group containing case-distinct POSIX filenames without changing either member", async () => {
+    const group = { id: "dress-id", name: "Outfit", description: "Currently worn" };
+    files.set("/a/" + STATE_GROUPS_FILE, JSON.stringify({ version: 2, groups: [group] }));
+    const originals = new Map([
+      ["Red.md", "---\nfacet: Scarlet\nstateGroup: dress-id\n---\nsilk"],
+      ["red.md", "---\r\nfacet: Crimson\r\nstateGroup: dress-id\r\n---\r\nsatin"],
+    ]);
+    for (const [name, raw] of originals) files.set("/a/" + name, raw);
+    const entity = await scan("a");
+    const renamed = { ...group, name: "Wardrobe" };
+    await editStateGroup(entity, renamed, new Set(entity.facets.map((f) => f.file)));
+    const refreshed = await scan("a");
+    expect(refreshed.stateGroups).toEqual([renamed]);
+    expect(refreshed.mdFiles.sort()).toEqual(["Red.md", "red.md"]);
+    expect(refreshed.facets.map((f) => [f.file, f.group]).sort()).toEqual([["Red.md", group.id], ["red.md", group.id]]);
+    for (const [name, raw] of originals) expect(files.get("/a/" + name)).toBe(raw);
+  });
+
+  it.each([String.raw`C:\Book\Hero`, String.raw`\\Server\Share\Hero`])(
+    "preserves the spelling of a Windows member across scan, group rename and pin lookup at %s", async (dir) => {
+      const raw = "---\nfacet: Scarlet\nstateGroup: outfit\n---\nsilk";
+      files.set(dir + "/Red.md", raw);
+      files.set(dir + "/avatar.PNG", "portrait");
+      const scanAtPath = () => scanEntity("characters", "Hero", dir);
+      const entity = await scanAtPath();
+      const renamed = { ...entity.stateGroups![0], name: "Wardrobe" };
+      await editStateGroup(entity, renamed, new Set(["Red.md"]));
+      const refreshed = await scanAtPath();
+      expect(refreshed.stateGroups).toEqual([renamed]);
+      expect(refreshed.facets).toMatchObject([{ file: "Red.md", group: "outfit" }]);
+      expect(refreshed.avatarPath).toBe(dir + "/avatar.PNG");
+      const pin = dir.toLowerCase() + "#red.md";
+      expect(resolveLorePins([pin], [refreshed]).get(pin)?.facetFile).toBe("Red.md");
+      expect(files.get(dir + "/Red.md")).toBe(raw);
+    },
+  );
+
   it("migrates same-named groups per entry and preserves unknown metadata and exact prose", async () => {
     files.set("/a/look.md", legacy);
     files.set("/b/look.md", legacy);

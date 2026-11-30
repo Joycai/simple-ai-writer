@@ -1,8 +1,9 @@
 // The same snapshot feeds the model, the backup and the compare-and-swap publish.
 import { fileExists, readDir, readFile, makeDir, writeFile } from "../fs/fileio";
+import { parseFrontmatter } from "../fs/markdown";
 import i18n from "../../i18n";
 import { facetFileName, parseFacetMeta, serializeFacetFrontmatter } from "./entity";
-import { RESERVED_ENTITY_FILES } from "./model";
+import { RESERVED_ENTITY_FILES, type LoreStateGroup } from "./model";
 import type { SplitResult } from "./splitter";
 import {
   defaultStateGroup, manifestChange, publishLoreChanges, readGroupManifest, type LoreFileChange,
@@ -19,15 +20,51 @@ export async function readSplitSource(dir: string) {
     const raw = await readFile(dir + "/" + name);
     return { name, raw, facet: RESERVED_ENTITY_FILES.includes(name.toLowerCase()) ? null : parseFacetMeta(raw, name) };
   }));
-  return { dir, index, header, body, definition, members, names: entries.map((e) => e.name) };
+  const existingFacets = members.flatMap(({ facet, raw }) => facet ? [{
+    file: facet.file, title: facet.title, keys: facet.keys, group: facet.group, body: parseFrontmatter(raw).content,
+  }] : []);
+  return { dir, index, header, body, definition, members, existingFacets, names: entries.map((e) => e.name) };
 }
 
 type SplitSource = Awaited<ReturnType<typeof readSplitSource>>;
 
+/** IDs win over labels. Older or imported manifests can contain duplicate labels. */
+function resolveSplitGroup(group: string | null, definitions: readonly LoreStateGroup[]) {
+  if (!group || definitions.some((definition) => definition.id === group)) return group;
+  const matches = definitions.filter((definition) => definition.name === group);
+  if (matches.length > 1) throw new Error(i18n.t("lore.split.ambiguousGroup", { group }));
+  return matches[0]?.id ?? group;
+}
+
+function originalGroup(source: SplitSource, draft: SplitResult["facets"][number]) {
+  const existing = source.existingFacets;
+  if (draft.sourceFile !== undefined) {
+    const member = existing.find((facet) => facet.file === draft.sourceFile);
+    if (!member) throw new Error(i18n.t("lore.split.unclearSource", { title: draft.meta.title }));
+    return member.group;
+  }
+  // Older model responses omit sourceFile. A title or the original verbatim
+  // paragraphs can identify a member; never guess among different groups.
+  const named = existing.filter((facet) => facet.title === draft.meta.title);
+  const byBody = existing.filter((facet) => facet.body.trim() === draft.content.trim());
+  const both = named.filter((facet) => byBody.includes(facet));
+  const matches = both.length ? both : [...named, ...byBody];
+  const groups = new Set(matches.map((facet) => facet.group));
+  if (groups.size > 1) throw new Error(i18n.t("lore.split.unclearSource", { title: draft.meta.title }));
+  return matches[0]?.group;
+}
+
 export function splitDraftsForReview(source: SplitSource, drafts: SplitResult["facets"]) {
-  const retired = new Set(source.definition.manifest.deleted);
-  return drafts.map((draft) => draft.meta.group && retired.has(draft.meta.group)
-    ? { ...draft, meta: { ...draft.meta, group: null } } : draft);
+  const { groups, deleted } = source.definition.manifest;
+  return drafts.map((draft) => {
+    let group = draft.meta.group;
+    if (draft.inheritGroup) {
+      const inherited = originalGroup(source, draft);
+      if (inherited !== undefined) group = inherited;
+    }
+    group = group && deleted?.includes(group) ? null : resolveSplitGroup(group, groups);
+    return { meta: { ...draft.meta, group }, content: draft.content };
+  });
 }
 
 export async function applyLoreSplit(project: string, source: SplitSource, core: string, drafts: SplitResult["facets"]) {
@@ -44,15 +81,18 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
   ]));
   const groupIds = new Set(manifest.groups.map((g) => g.id));
   for (const draft of drafts) {
+    // A retired ID must not be silently rebound through a later display name.
+    if (draft.meta.group && manifest.deleted?.includes(draft.meta.group)) throw new Error(i18n.t("lore.stateGroups.conflict"));
     const meta = {
       ...draft.meta,
+      group: resolveSplitGroup(draft.meta.group, manifest.groups),
       title: draft.meta.title.trim() || "未命名特征",
       keys: draft.meta.keys.map((k) => k.trim()).filter(Boolean),
     };
     if (meta.group && !groupIds.has(meta.group)) {
-      // Re-check edits made on the review screen; never recreate a retired identity.
-      if (manifest.deleted?.includes(meta.group)) throw new Error(i18n.t("lore.stateGroups.conflict"));
-      manifest.groups.push(defaultStateGroup(meta.group));
+      const definition = defaultStateGroup(meta.group);
+      if (manifest.groups.some((g) => g.name === definition.name)) throw new Error(i18n.t("lore.stateGroups.duplicateName"));
+      manifest.groups.push(definition);
       groupIds.add(meta.group);
     }
     const slug = await facetFileName(dir, meta.title, (name) => occupied.has(nameKey(name)));

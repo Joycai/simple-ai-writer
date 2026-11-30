@@ -76,7 +76,11 @@ export const COLLECTOR_TOOLS = {
             group: {
               type: "string",
               description:
-                "Entry-local state group ID for alternatives such as outfits or forms. Omit for ordinary facets.",
+                "Stable state group ID from the entry. Omit to inherit an existing facet’s membership, or use an empty string to clear it.",
+            },
+            sourceFile: {
+              type: "string",
+              description: "Exact source filename from EXISTING FACETS when reorganizing or renaming an existing facet.",
             },
             priority: {
               type: "number",

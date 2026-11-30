@@ -16,7 +16,6 @@ import { connOptions } from "../../lib/ai/conn";
 import type { FacetMeta, LoreEntity } from "../../lib/lore";
 import { applyLoreSplit, readSplitSource, splitDraftsForReview } from "../../lib/lore/splitApply";
 import { splitLore, type SplitResult } from "../../lib/lore/splitter";
-import { parseFrontmatter } from "../../lib/fs/markdown";
 import { loadApiKey } from "../../lib/keyStore";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { ModalShell } from "../common/ModalShell";
@@ -150,8 +149,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       // Fold existing facets back in so the model reorganizes the whole entity,
       // not just the core body. Their files are replaced on Apply.
-      const existingFacets = snapshot.members.flatMap(({ facet, raw }) => facet
-        ? [{ title: facet.title, keys: facet.keys, body: parseFrontmatter(raw).content }] : []);
+      const existingFacets = snapshot.existingFacets;
       if (!snapshot.body && !existingFacets.length) throw new Error(t("lore.split.emptyEntry"));
       const result: SplitResult = await splitLore({
         projectPath: projectPath ?? undefined,

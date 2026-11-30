@@ -55,7 +55,7 @@ describe("split_facet", () => {
     const sink = createSplitSink();
     await splitFacetTool("f1", FACET, ctxWith(sink));
     expect(sink.facets).toEqual([
-      { title: "战甲形象", slot: null, keys: ["战甲", "铠甲"], group: null, priority: 0, content: "她换上战甲。" },
+      { title: "战甲形象", slot: null, keys: ["战甲", "铠甲"], group: undefined, priority: 0, content: "她换上战甲。" },
     ]);
   });
 

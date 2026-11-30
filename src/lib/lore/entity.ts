@@ -143,11 +143,16 @@ export async function scanEntity(
   // scan's wall-clock, and a scan runs after every agent write
   // (`writeTools.syncLore`). Lowercased keys: the probes went through the
   // filesystem, which is case-insensitive on Windows and macOS, so `avatar.PNG`
-  // must keep counting — the value is the name as the disk spells it.
+  // must keep counting — the value is the name as the disk spells it. Keep
+  // the Markdown roster separately: a listing can contain both Red.md and
+  // red.md, and state group edits verify every listed member by its exact name.
   const onDisk = new Map<string, string>();
+  const mdFiles: string[] = [];
   try {
     for (const e of await readDir(dirPath)) {
-      if (!e.isDirectory) onDisk.set(e.name.toLowerCase(), e.name);
+      if (e.isDirectory) continue;
+      onDisk.set(e.name.toLowerCase(), e.name);
+      if (e.name.endsWith(".md")) mdFiles.push(e.name);
     }
   } catch {
     // unreadable dir — entity still listed with defaults, like a missing index.md
@@ -177,9 +182,6 @@ export async function scanEntity(
   } catch {
     // index.md missing — entity still listed with defaults
   }
-
-  // Collect *.md files in dir
-  const mdFiles = [...onDisk.values()].filter((f) => f.endsWith(".md"));
 
   let avatarPath: string | null = null;
   for (const ext of ["png", "jpg", "jpeg", "webp"]) {

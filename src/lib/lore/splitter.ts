@@ -28,6 +28,9 @@ import { authoredGroupId, type CategoryId, type FacetMeta, type LoreStateGroup }
 import { withSlotDefaults } from "./slots";
 
 interface SplitFacetDraft {
+  /** Resolved against the snapshot once, before the author edits the review. */
+  inheritGroup?: boolean;
+  sourceFile?: string;
   meta: FacetMeta;
   content: string;
 }
@@ -50,20 +53,16 @@ export interface SplitResult {
  * `withSlotDefaults`).
  */
 function toDraft(f: SplitSink["facets"][number], category: CategoryId, groups?: readonly LoreStateGroup[]): SplitFacetDraft {
-  return {
-    meta: withSlotDefaults(
-      {
-        title: f.title || "未命名特征",
-        slot: f.slot,
-        keys: f.keys,
-        group: f.group,
-        priority: f.priority,
-        mode: "auto" as const,
-      },
-      category, groups,
-    ),
-    content: f.content,
-  };
+  const meta = withSlotDefaults({
+    title: f.title || "未命名特征",
+    slot: f.slot,
+    keys: f.keys,
+    group: f.group || null,
+    priority: f.priority,
+    mode: "auto",
+  }, category, groups);
+  if (f.group === "") meta.group = null;
+  return { meta, content: f.content, inheritGroup: f.group === undefined, sourceFile: f.sourceFile };
 }
 
 export async function splitLore(opts: ConnOptions & {
@@ -83,7 +82,7 @@ export async function splitLore(opts: ConnOptions & {
    * model treats their text as part of the source and returns the COMPLETE
    * new facet set (the caller replaces the old files with it).
    */
-  existingFacets?: { title: string; keys: string[]; body: string }[];
+  existingFacets?: { file: string; group: string | null; title: string; keys: string[]; body: string }[];
   /** Optional author guidance, e.g. "服装单独拆组". */
   instruction?: string;
   /**
@@ -97,14 +96,15 @@ export async function splitLore(opts: ConnOptions & {
   signal?: AbortSignal;
   systemPrompt?: string;
 }): Promise<SplitResult> {
-  const existing = opts.existingFacets?.filter((f) => f.body.trim()) ?? [];
+  const existing = opts.existingFacets ?? [];
   const existingBlock = existing.length > 0
     ? [
         "",
         "EXISTING FACETS (already split out — treat their text as part of the source material;",
         "reorganize, merge, rename, or re-split them together with the core, and RESUBMIT THE COMPLETE new facet set):",
+        "Use the exact sourceFile for a reorganized member, including after a rename. Its existing state group carries forward unless you specify a different group.",
         ...existing.map((f) =>
-          `### ${f.title}${f.keys.length ? ` (keys: ${f.keys.join(", ")})` : ""}\n${f.body.trim()}`,
+          `### ${f.title}${f.keys.length ? ` (keys: ${f.keys.join(", ")})` : ""}\n${JSON.stringify({ sourceFile: f.file, group: f.group })}\n${f.body.trim()}`,
         ),
       ].join("\n")
     : "";
@@ -133,6 +133,7 @@ export async function splitLore(opts: ConnOptions & {
     `ENTITY NAME: ${opts.entityName}`,
     `CURRENT ENTRY (index.md body):`,
     opts.indexBody,
+    opts.stateGroups?.length ? "STATE GROUPS (reuse the stable id when assigning a member):\n" + JSON.stringify(opts.stateGroups) : "",
     existingBlock,
     slotBlock,
     opts.instruction?.trim() ? `\nAUTHOR GUIDANCE:\n${opts.instruction.trim()}` : "",
@@ -236,20 +237,17 @@ export function parseSplitResponse(fullText: string, category = "", groups?: rea
   const rawFacets = Array.isArray(parsed.facets) ? parsed.facets : [];
   const facets: SplitFacetDraft[] = rawFacets
     .filter((f): f is Record<string, unknown> => typeof f === "object" && f !== null)
-    .map((f) => ({
-      meta: withSlotDefaults({
-        title: typeof f.title === "string" && f.title.trim() ? f.title.trim() : "未命名特征",
-        // Unknown slot ids remain unclassified, like hand-written frontmatter.
-        slot: typeof f.slot === "string" && f.slot.trim() ? f.slot.trim() : null,
-        keys: Array.isArray(f.keys)
-          ? f.keys.filter((k): k is string => typeof k === "string").map((k) => k.trim()).filter(Boolean)
-          : [],
-        group: typeof f.group === "string" && f.group.trim() ? f.group.trim() : null,
-        priority: typeof f.priority === "number" && Number.isFinite(f.priority) ? f.priority : 0,
-        mode: "auto" as const,
-      }, category, groups),
+    .map((f) => toDraft({
+      title: typeof f.title === "string" ? f.title.trim() : "",
+      slot: typeof f.slot === "string" && f.slot.trim() ? f.slot.trim() : null,
+      keys: Array.isArray(f.keys)
+        ? f.keys.filter((k): k is string => typeof k === "string").map((k) => k.trim()).filter(Boolean)
+        : [],
+      group: typeof f.group === "string" ? f.group.trim() : undefined,
+      sourceFile: typeof f.sourceFile === "string" ? f.sourceFile : undefined,
+      priority: typeof f.priority === "number" && Number.isFinite(f.priority) ? f.priority : 0,
       content: typeof f.content === "string" ? f.content.trim() : "",
-    }))
+    }, category, groups))
     .filter((f) => f.content.length > 0);
 
   return {

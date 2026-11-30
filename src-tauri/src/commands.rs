@@ -1155,6 +1155,51 @@ mod tests {
     }
 
     #[test]
+    fn state_group_rename_preserves_members_with_the_volumes_case_rules() {
+        use super::{publish_lore_batch, LoreFileChange};
+        use std::fs;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let manifest = "state-groups.json";
+        let original = r#"{"version":2,"groups":[{"id":"wardrobe","name":"Old","description":"Currently worn"}]}"#;
+        let renamed = original.replace(r#""Old""#, r#""New""#);
+        fs::write(root.join(manifest), original).unwrap();
+
+        let mut members = vec![(
+            "Red.md",
+            "---\nfacet: Scarlet\nstateGroup: wardrobe\n---\nSilk",
+        )];
+        fs::write(root.join("Red.md"), members[0].1).unwrap();
+        if !root.join("red.md").exists() {
+            let second = "---\nfacet: Crimson\nstateGroup: wardrobe\n---\nSatin";
+            fs::write(root.join("red.md"), second).unwrap();
+            members.push(("red.md", second));
+        }
+
+        let roster: Vec<_> = members.iter().map(|(name, _)| (*name).to_owned()).collect();
+        let mut changes: Vec<_> = members
+            .iter()
+            .map(|(name, raw)| LoreFileChange {
+                file: (*name).to_owned(),
+                expected: Some((*raw).to_owned()),
+                content: None,
+                remove: false,
+            })
+            .collect();
+        changes.push(LoreFileChange {
+            file: manifest.to_owned(),
+            expected: Some(original.to_owned()),
+            content: Some(renamed.clone()),
+            remove: false,
+        });
+        assert!(publish_lore_batch(root, Some(&roster), &changes, None).unwrap());
+        assert_eq!(fs::read_to_string(root.join(manifest)).unwrap(), renamed);
+        for (name, raw) in members {
+            assert_eq!(fs::read_to_string(root.join(name)).unwrap(), raw);
+        }
+    }
+
+    #[test]
     fn split_publish_failure_restores_every_file_after_removals_creations_and_replacements() {
         use super::{commit_lore_files, StagedLoreFile};
         use std::{collections::BTreeMap, fs, io::Write};

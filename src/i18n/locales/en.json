@@ -3826,6 +3826,8 @@
       "apply": "Apply split",
       "applying": "Applying…",
       "backupHint": "The entry folder is backed up before applying",
+      "ambiguousGroup": "The name “{{group}}” refers to several state groups. Specify the group ID.",
+      "unclearSource": "The source of “{{title}}” is unclear. Specify its original filename or intended state group.",
       "refreshFailed": "The split was saved. Reopen the entry to refresh it. {{detail}}",
       "emptyEntry": "This entry has no body — nothing to split",
       "replaceWarn": "Applying will replace the existing {{count}} facet(s) with the ones below (the originals are backed up first)",

@@ -3817,6 +3817,8 @@
       "apply": "应用拆分",
       "applying": "应用中…",
       "backupHint": "执行前自动备份条目目录",
+      "ambiguousGroup": "多个状态组都叫「{{group}}」。请指定组 ID。",
+      "unclearSource": "无法确定「{{title}}」的来源。请指定原文件名或要使用的状态组。",
       "refreshFailed": "拆分已保存。请重新打开条目以刷新内容。{{detail}}",
       "emptyEntry": "当前条目没有正文，无需拆分",
       "replaceWarn": "应用后将用下面的特征替换现有的 {{count}} 个特征（原文件会先自动备份）",
