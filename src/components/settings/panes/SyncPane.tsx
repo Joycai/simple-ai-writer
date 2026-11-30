@@ -7,10 +7,12 @@ import { syncVerdict, type SyncVerdict } from "../../../lib/sync/status";
 import { ConfigBackupSection } from "./ConfigBackupSection";
 import { KbPicker } from "./KbPicker";
 import { useConfigSyncStore, slotHeader } from "../../../stores/configSyncStore";
-import { Pane, PaneHeader } from "./bits";
+import { Pane, PaneHeader, Row } from "./bits";
 import ui from "../settingsUi.module.css";
+import common from "../settingsCommon.module.css";
 import sp from "./syncPane.module.css";
 import { baseName } from "../../../lib/paths";
+import { cleanLocalBackups, readBackupLimit, writeBackupLimit } from "../../../lib/sync/backups";
 
 /**
  * 同步与备份 —— 设计稿 03d「同步在场感」的设置页半边。三个决定:
@@ -374,6 +376,7 @@ export function SyncPane() {
         <span className={sp.machineNote}>{t("sync.aMachineNote")}</span>
       </div>
       <div className={sp.machineRule} />
+      <LocalBackupRow />
       <button
         className={sp.machineSummary}
         aria-expanded={machineOpen}
@@ -397,6 +400,72 @@ export function SyncPane() {
         <ConfigBackupSection connected={connected} />
       </div>
     </Pane>
+  );
+}
+
+function LocalBackupRow() {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(() => String(readBackupLimit()));
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const limit = Number(draft);
+  const valid = Number.isSafeInteger(limit) && limit > 0;
+  const title = t("sync.localBackupLimit");
+
+  const saveLimit = () => {
+    if (valid) writeBackupLimit(limit);
+  };
+
+  const clean = async () => {
+    if (!valid || busy) return;
+    saveLimit();
+    setBusy(true);
+    setResult(null);
+    try {
+      const count = await cleanLocalBackups(limit);
+      setResult({
+        ok: true,
+        text: count ? t("sync.localBackupCleaned", { count }) : t("sync.localBackupNothingToClean"),
+      });
+    } catch (error) {
+      setResult({ ok: false, text: t("sync.localBackupCleanFailed", { error: String(error) }) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Row
+      top
+      title={title}
+      desc={t("sync.localBackupLimitDesc")}
+      warn={valid ? undefined : t("sync.localBackupLimitInvalid")}
+      foot={(
+        <div role="status">
+          {result && <div className={result.ok ? ui.rowDesc : ui.rowWarn}>{result.text}</div>}
+        </div>
+      )}
+    >
+      <input
+        className={`${common.input} ${common.rowNumber}`}
+        type="number"
+        min={1}
+        step={1}
+        aria-label={title}
+        aria-invalid={!valid}
+        disabled={busy}
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.currentTarget.value);
+          setResult(null);
+        }}
+        onBlur={saveLimit}
+        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+      />
+      <button className={ui.rowBtn} disabled={busy || !valid} onClick={() => void clean()}>
+        {t(busy ? "sync.localBackupCleaning" : "sync.localBackupClean")}
+      </button>
+    </Row>
   );
 }
 

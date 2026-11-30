@@ -52,7 +52,8 @@ import type { Expect, SyncClient } from "./client";
 import { SyncConflictError } from "./client";
 import { entryDir, hashEntryDir, loreRoot, unzipEntry, zipEntry } from "./local";
 import { advanceSnapshot, syncStagingPath } from "./store";
-import { baseName, dirName, joinPath, toPosixPath } from "../paths";
+import { baseName, dirName, toPosixPath } from "../paths";
+import { localBackupsDir } from "./backups";
 
 interface StepFailure {
   path: string;
@@ -191,8 +192,7 @@ export async function runSync(options: RunOptions): Promise<SyncRunResult> {
  * the right outcome: they describe the same pre-pull state.
  */
 async function backupLoreTree(projectPath: string, staging: string): Promise<string> {
-  const { appDataDir } = await import("@tauri-apps/api/path");
-  const root = joinPath(await appDataDir(), "backups");
+  const root = await localBackupsDir();
   await makeDir(root);
 
   const d = new Date();

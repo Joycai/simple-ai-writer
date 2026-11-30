@@ -109,6 +109,7 @@ export const PREF_KEYS = [
   // When this machine last reached that server — the 「上次连通」 clause on the
   // anchor card's offline strip (设计稿 03d 屏 1g). Installation-level like the URL.
   "app:kbLastConnectedAt",
+  "app:kbLocalBackupLimit",
   "manuscript:onboarding-done",
   "ai:activeModelId",
   "ai:activePromptId",
@@ -173,6 +174,7 @@ export const PREF_KEY_PREFIXES = [PRIVACY_CONSENT_PREFIX, PINNED_LORE_PREFIX, LO
  * not another, and a first-run flag whose whole job is to be false once.
  */
 export const MACHINE_LOCAL_PREF_KEYS: readonly string[] = [
+  "app:kbLocalBackupLimit",
   "app:privacyControl",
   "app:mcpBeta",
   "app:mcpServers",
