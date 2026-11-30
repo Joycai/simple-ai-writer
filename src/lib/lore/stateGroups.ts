@@ -16,6 +16,14 @@ export function defaultStateGroup(id: string): LoreStateGroup {
   };
 }
 
+/** Prefer the stable ID. An imported manifest may have several groups with the same label. */
+export function resolveGroupId(group: string | null, definitions: readonly LoreStateGroup[]) {
+  if (!group || definitions.some((definition) => definition.id === group)) return group;
+  const matches = definitions.filter((definition) => definition.name === group);
+  if (matches.length > 1) throw new Error(i18n.t("lore.split.ambiguousGroup", { group }));
+  return matches[0]?.id ?? group;
+}
+
 interface GroupManifest { version: 1 | 2; groups: LoreStateGroup[]; deleted?: string[] }
 
 function parseDefinitions(raw: string): GroupManifest {
@@ -124,9 +132,13 @@ function facetHeader(raw: string) {
 export function facetIdentity(raw: string): { title: string | null; group: string | null } {
   const header = facetHeader(raw);
   if (!header) return { title: null, group: null };
-  const fields = header.fields.filter(({ key }) => key).map(({ line }) => line).join("");
+  // Inspect the YAML spelling before unquoting. A quoted ">" or "|2" is an
+  // ordinary title/id, even though its decoded value resembles a block indicator.
+  const fields = header.fields.filter(({ key }) => key).map(({ line }) =>
+    line.replace(/^([^:]+:[ \t]*)[|>][-+0-9]*[ \t]*(?:#[^\r\n]*)?(\r?\n)$/, "$1$2"),
+  ).join("");
   const { data } = parseFrontmatter(header.opening + fields + "---");
-  const scalar = (value: unknown) => typeof value === "string" && value.trim() && !/^[|>][-+0-9]*$/.test(value.trim())
+  const scalar = (value: unknown) => typeof value === "string" && value.trim()
     ? value.trim() : null;
   return { title: scalar(data.facet), group: scalar(data.stateGroup ?? data.group) };
 }
@@ -249,18 +261,59 @@ export async function saveEditedFacet(
   await publishLoreChanges(dir, files);
 }
 
+/** Copy a facet verbatim. The target owns existing definitions. A new member
+ * and any definition it needs become visible in one compare-and-swap batch. */
+export async function publishCopiedLoreFile(
+  sourceDir: string, targetDir: string, file: string, content: string, groupId: string | null,
+) {
+  const files: LoreFileChange[] = [{ file, expected: null, content }];
+  let definitions: LoreStateGroup[] | undefined;
+  if (groupId) {
+    const [source, target] = await Promise.all([readGroupManifest(sourceDir), readGroupManifest(targetDir)]);
+    if (source.manifest.deleted?.includes(groupId) || target.manifest.deleted?.includes(groupId)) conflict();
+    const definition = source.manifest.groups.find((group) => group.id === groupId) ?? defaultStateGroup(groupId);
+    definitions = target.manifest.groups;
+    const existing = definitions.some((group) => group.id === groupId);
+    if (!existing) {
+      const preset = definition.preset ?? STATE_GROUP_PRESETS.find((id) => id === groupId);
+      if (definitions.some((group) => group.name === definition.name)) {
+        throw new Error(i18n.t("lore.stateGroups.duplicateName"));
+      }
+      if (preset && (target.manifest.deleted?.includes(preset) ||
+        definitions.some((group) => group.id === preset || group.preset === preset))) conflict();
+      definitions.push(definition);
+      // The template identity was retired when this preset was recreated.
+      // A later import of the old ID must stay detached in this entry too.
+      if (preset && preset !== groupId) target.manifest.deleted = [...(target.manifest.deleted ?? []), preset];
+    }
+    files.unshift(manifestChange(target.raw, target.manifest, !existing));
+  }
+  await publishLoreChanges(targetDir, files);
+  return definitions;
+}
+
 /** Split, AI and tool writes may introduce a new group id. A retired id
  * requires an explicit author edit before ordinary writers can use it again. */
 export async function publishFacet(dir: string, file: string, group: string | null, content: string, expected?: string | null) {
   const path = `${dir}/${file}`;
   const original = expected === undefined ? (await fileExists(path) ? await readFile(path) : null) : expected;
   const files: LoreFileChange[] = [{ file, expected: original, content }];
+  let definitions: LoreStateGroup[] | undefined;
   if (group) {
     const { raw, manifest } = await readGroupManifest(dir);
     if (manifest.deleted?.includes(group)) conflict();
-    const found = manifest.groups.some((g) => g.id === group);
-    if (!found) manifest.groups.push(defaultStateGroup(group));
+    definitions = manifest.groups;
+    const id = resolveGroupId(group, definitions)!;
+    const found = definitions.some((g) => g.id === id);
+    if (!found) {
+      const definition = defaultStateGroup(id);
+      if (definitions.some((g) => g.name === definition.name)) throw new Error(i18n.t("lore.stateGroups.duplicateName"));
+      definitions.push(definition);
+    }
+    if (id !== group) files[0].content = setGroupHeader(content, id);
+    group = id;
     files.unshift(manifestChange(raw, manifest, !found));
   }
   await publishLoreChanges(dir, files);
+  return { group, definitions };
 }

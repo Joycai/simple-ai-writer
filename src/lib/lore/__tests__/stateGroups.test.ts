@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authoredGroupId, stateGroupChoices } from "../model";
-import { scanEntity } from "../entity";
+import { scanEntity, serializeFacetFrontmatter } from "../entity";
 import { resolveLorePins } from "../resolvePins";
 import { editStateGroup, saveEditedFacet, publishFacet, STATE_GROUPS_FILE } from "../stateGroups";
 
@@ -128,6 +128,17 @@ describe("state group migration", () => {
     await editStateGroup(await scan("a"), shape, new Set(), true);
     expect(files.get("/a/look.md")).toBe(legacy.replace("group: outfit\r\n", ""));
     expect((await scan("a")).stateGroups).toEqual([]);
+  });
+
+  it("round-trips quoted block-indicator titles and legacy group IDs through a scan", async () => {
+    const raw = serializeFacetFrontmatter({ title: ">", group: "|2", priority: 0, keys: [], mode: "auto" }) + "\nprose";
+    files.set("/a/glyph.md", raw.replace("stateGroup:", "group:"));
+    files.set("/a/block.md", "---\nfacet: > # folded text\n  label\n---\nattachment");
+    const entity = await scan("a");
+    expect(entity.facets).toMatchObject([{ file: "glyph.md", title: ">", group: "|2" }]);
+    expect(entity.stateGroups).toMatchObject([{ id: "|2" }]);
+    expect(files.get("/a/glyph.md")).toBe(raw);
+    expect((await scan("a")).facets).toEqual(entity.facets);
   });
 
   it("ignores nested group fields and block scalar lines on read, migration and membership edits", async () => {

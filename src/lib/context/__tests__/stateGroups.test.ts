@@ -139,6 +139,42 @@ it("clears a cancelled plan and shifts current into before when the new state is
   expect(r.text).toContain("before=洋装 · now=? · will=?");
 });
 
+it.each(["", "Aya身穿校服。"])("records an explicitly ended member despite the previous checkpoint %j", async (opening) => {
+  if (opening) {
+    reply(event("current", "校服", "accepted", "身穿校服"));
+    await run(opening);
+  }
+  const removed = "她脱下红裙";
+  reply(event("end", "红裙", "accepted", removed));
+  const result = await run(opening + removed);
+  expect(result.text).toContain("before=红裙 · now=? · will=?");
+  const saved = cache().pop().value;
+  expect(saved.states[group].before.evidence.quote).toBe(removed);
+  expect(saved.witnessed).toContainEqual(expect.objectContaining({ member: "红裙.md", evidence: saved.states[group].before.evidence }));
+});
+
+it.each([
+  { text: "我看到她脱下红裙。", action: "end", hidden: false },
+  { text: "我猜她脱下了红裙。", action: "reference", hidden: true },
+])("gates an outsider's outfit on witnessing its removal: $text", async ({ text, action, hidden }) => {
+  const { roleplayStateContext } = await import("../../roleplay/facetState");
+  type Opts = Parameters<typeof roleplayStateContext>[0];
+  probe.mockImplementationOnce(async ({ userContent }) => {
+    const { groups } = JSON.parse(String(userContent));
+    return JSON.stringify({ events: [{ group: groups[0].group, action, member: groups[0].members[0].member,
+      from: "", source: "turn", quote: text, purpose: hidden ? "hypothesis" : "continuity" }] });
+  });
+  const result = await roleplayStateContext({
+    projectPath: "/p", sceneNo: 1, agent: { id: timeline, kind: "character", primaryDirPath: null, boundPaths: [] } as unknown as Opts["agent"],
+    prior: [], turnText: text, matchText: text, refDirs: [], loreIndex: { characters: [entity] }, scope: null,
+    conn: { model: { id: "reader", contextSize: 8192 }, provider: { id: "p" } } as AiConn,
+    signal: new AbortController().signal, isCurrent: () => true, maxChars: 2000,
+  });
+  expect(result.stateGroups?.text).toContain(hidden ? "红裙 (hypothesis)" : "before=红裙 · now=?");
+  expect(result.hiddenFacets?.has("/p/aya#红裙.md")).toBe(hidden);
+  expect(result.stateGroups?.facetKeys.has("/p/aya#红裙.md")).toBe(!hidden);
+});
+
 it("refreshes when group membership changes, even if the manuscript and position are identical", async () => {
   const accepted = "Aya穿好洋装。她拿起风衣。";
   reply(event("current", "洋装", "accepted", "穿好洋装"));
@@ -208,13 +244,13 @@ it.each([["current", "洋装"], ["fulfill", "?"]])("uses the explicit previous m
   expect(cache().pop().value.states[group]).toEqual(slots);
 });
 
-it("rereads text covered by checkpoints from before explicit return transitions were handled", async () => {
+it.each([3, 4])("rereads text covered by snapshots using the older v%i transition rules", async (version) => {
   const opening = "Aya把校服换成洋装。次日，她从风衣换回洋装。";
   const first = event("current", "洋装", "accepted", "把校服换成洋装", "continuity", "校服");
   reply(first);
   await run(opening);
   const groups = JSON.parse(String(probe.mock.calls[0][0].userContent)).groups;
-  const oldRoster = await digest(JSON.stringify([3, groups]));
+  const oldRoster = await digest(JSON.stringify([version, groups]));
   raw.prepare("UPDATE narrative_state_snapshots SET roster = ?").run(oldRoster);
 
   reply(first, event("current", "洋装", "accepted", "从风衣换回洋装", "continuity", "风衣"));

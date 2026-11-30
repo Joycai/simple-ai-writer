@@ -321,8 +321,8 @@ export async function saveFacetFile(
   meta: FacetMeta,
   body: string,
   expected?: string | null,
-): Promise<void> {
-  await publishFacet(dirPath, file, meta.group, serializeFacetFrontmatter(meta) + "\n" + body.trimStart(), expected);
+) {
+  return publishFacet(dirPath, file, meta.group, serializeFacetFrontmatter(meta) + "\n" + body.trimStart(), expected);
 }
 
 /**

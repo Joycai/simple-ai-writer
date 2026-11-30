@@ -1126,7 +1126,9 @@ export async function createLoreFacetTool(
     ? null
     : await snapshotFile(ctx.projectPath, `${entity.dirPath}/${file}`);
   const backupPath = snap?.path ?? null;
-  await saveFacetFile(entity.dirPath, file, meta, body, existingRaw);
+  const published = await saveFacetFile(entity.dirPath, file, meta, body, existingRaw);
+  meta.group = published.group;
+  if (published.definitions) entity.stateGroups = published.definitions;
 
   if (!(entity.mdFiles ?? []).includes(file)) (entity.mdFiles ??= []).push(file);
   const snapshot: LoreFacet = { file, ...meta, slot: meta.slot ?? null, charCount: body.length };
@@ -1265,7 +1267,9 @@ export async function updateFacetMetaTool(
   // paraphrasing the prose on its way past.
   const body = parseFrontmatter(raw).content;
   const backupPath = await backupFile(ctx.projectPath, `${entity.dirPath}/${file}`);
-  await saveFacetFile(entity.dirPath, file, next, body, raw);
+  const published = await saveFacetFile(entity.dirPath, file, next, body, raw);
+  next.group = published.group;
+  if (published.definitions) entity.stateGroups = published.definitions;
 
   const at = (entity.facets ?? []).findIndex((f) => f.file === file);
   // `slot` is optional on FacetMeta and definite on LoreFacet — the run's index

@@ -94,7 +94,8 @@ export const stateSystem = [
   "The roster describes possible states, never evidence of a secret identity or what an observer knows. Use only evidence visible in the narrative at this anchor.",
   "current establishes an actual state. For an explicit transition give the immediately preceding member in from; otherwise from is empty.",
   "fulfill establishes that the planned member actually occurred on the intended occasion. Use fulfill even when it equals the current state. A repeated observation is current; mentioning or imagining fulfillment is reference.",
-  "end clears current when the actual state has ended and the new member is unknown. plan sets a concrete intention. cancel withdraws a plan.",
+  "end clears current when the actual state has ended and the new member is unknown. Put the explicitly ended member in member, or leave it empty if unnamed. Leave from empty for end.",
+  "plan sets a concrete intention. cancel withdraws a plan.",
   "Mentioning a memory, comparison, guess, lie, image, hypothetical future or handling an outfit does not establish a state.",
   "A plan coming true requires evidence of enactment. Preserve ambiguity. Only write events supported by a short verbatim quote from the named source. Include enough adjacent words to locate it unambiguously.",
   "instruction may only plan, cancel a plan, or reference for this request. rewrite and following are only reference material, never events at the anchor.",
@@ -131,6 +132,7 @@ function parseEvent(raw: unknown, groups: StateCandidate[], texts: Sources, offs
     throw new Error("Unknown state member");
   }
   if (from !== "" && !memberExists(group, from)) throw new Error("Unknown previous member");
+  if (action === "end" && member && from && member !== from) throw new Error("Conflicting ended members");
   const purpose = purposes.find((item) => item === raw.purpose);
   if (action === "reference" && !purpose) throw new Error("Unknown reference purpose");
   return {
@@ -150,7 +152,8 @@ function applyEvent(result: Judgement, event: Event): void {
   if (action === "plan") slots.will = value;
   if (action === "cancel" && (!member || member === slots.will?.member)) delete slots.will;
   if (action === "current" || action === "fulfill" || action === "end") {
-    for (const file of [event.from, action === "end" ? "" : member]) {
+    const explicitPrevious = event.from || (action === "end" ? member : "");
+    for (const file of [explicitPrevious, action === "end" ? "" : member]) {
       if (!file || result.witnessed.some((w) => w.group === group.key && w.member === file)) continue;
       const observed = group.members.find((candidate) => candidate.file === file)!;
       result.witnessed.push({ group: group.key, meaning: group.description, member: file, observedName: observed.title, evidence });
@@ -158,7 +161,7 @@ function applyEvent(result: Judgement, event: Event): void {
     if (action === "fulfill" && slots.will?.member === member) delete slots.will;
     // An explicit source can establish an intervening state that the last
     // checkpoint never saw, even when the destination matches its current one.
-    const previous = event.from || slots.now?.member;
+    const previous = explicitPrevious || slots.now?.member;
     if (action !== "end" && slots.now?.member === member && previous === member) {
       if (action === "fulfill") slots.now = value;
       return;

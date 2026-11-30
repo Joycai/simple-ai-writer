@@ -3,10 +3,10 @@ import { fileExists, readDir, readFile, makeDir, writeFile } from "../fs/fileio"
 import { parseFrontmatter } from "../fs/markdown";
 import i18n from "../../i18n";
 import { facetFileName, parseFacetMeta, serializeFacetFrontmatter } from "./entity";
-import { RESERVED_ENTITY_FILES, type LoreStateGroup } from "./model";
+import { RESERVED_ENTITY_FILES } from "./model";
 import type { SplitResult } from "./splitter";
 import {
-  defaultStateGroup, manifestChange, publishLoreChanges, readGroupManifest, type LoreFileChange,
+  defaultStateGroup, manifestChange, publishLoreChanges, readGroupManifest, resolveGroupId, type LoreFileChange,
 } from "./stateGroups";
 
 export async function readSplitSource(dir: string) {
@@ -27,14 +27,6 @@ export async function readSplitSource(dir: string) {
 }
 
 type SplitSource = Awaited<ReturnType<typeof readSplitSource>>;
-
-/** IDs win over labels. Older or imported manifests can contain duplicate labels. */
-function resolveSplitGroup(group: string | null, definitions: readonly LoreStateGroup[]) {
-  if (!group || definitions.some((definition) => definition.id === group)) return group;
-  const matches = definitions.filter((definition) => definition.name === group);
-  if (matches.length > 1) throw new Error(i18n.t("lore.split.ambiguousGroup", { group }));
-  return matches[0]?.id ?? group;
-}
 
 function sourceCandidates(source: SplitSource, draft: SplitResult["facets"][number], unclaimed: SplitSource["existingFacets"]) {
   if (draft.sourceFile !== undefined) {
@@ -65,7 +57,7 @@ export function splitDraftsForReview(source: SplitSource, drafts: SplitResult["f
       }
       group = candidates[0].group;
     }
-    group = group && deleted?.includes(group) ? null : resolveSplitGroup(group, groups);
+    group = group && deleted?.includes(group) ? null : resolveGroupId(group, groups);
     const sourceFile = candidates.length === 1 ? candidates[0].file : undefined;
     return { sourceFile, meta: { ...draft.meta, group }, content: draft.content };
   });
@@ -109,7 +101,7 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
     if (draft.meta.group && manifest.deleted?.includes(draft.meta.group)) throw new Error(i18n.t("lore.stateGroups.conflict"));
     const meta = {
       ...draft.meta,
-      group: resolveSplitGroup(draft.meta.group, manifest.groups),
+      group: resolveGroupId(draft.meta.group, manifest.groups),
       title: draft.meta.title.trim() || "未命名特征",
       keys: draft.meta.keys.map((k) => k.trim()).filter(Boolean),
     };

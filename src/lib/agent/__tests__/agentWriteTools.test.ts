@@ -1010,6 +1010,40 @@ describe("create_lore_facet", () => {
   });
 });
 
+describe.each([
+  { tool: "create_lore_facet", args: { title: "Cape", content: "Velvet.", file: "cape.md" } },
+  { tool: "update_facet_meta", args: { file: "armor.md" } },
+] as const)("$tool group identity", ({ tool, args }) => {
+  const dir = PROJECT + "/.ai-writer/lore/characters/ava";
+  const manifestPath = dir + "/state-groups.json";
+  const group = { id: "pose-id", name: "战斗姿态", description: "当前战斗姿态" };
+
+  it("binds a display name to its stable ID on disk and in the running agent", async () => {
+    const manifest = JSON.stringify({ version: 2, groups: [group] });
+    fs.set(manifestPath, manifest);
+    const ctx = makeCtx();
+    const result = await run(tool, { entity: "Ava", ...args, group: group.name }, ctx);
+    expect(result.content).toContain("group=pose-id");
+    expect(fs.get(manifestPath)).toBe(manifest);
+    expect(fs.get(dir + "/" + args.file)).toContain('stateGroup: "pose-id"');
+    const [entity] = ctx.loreIndex.characters;
+    expect(entity.stateGroups).toEqual([group]);
+    expect(entity.facets.find((facet) => facet.file === args.file)?.group).toBe(group.id);
+  });
+
+  it("keeps the facet and group manifest intact when imported labels are ambiguous", async () => {
+    const manifest = JSON.stringify({ version: 2, groups: [group, { ...group, id: "other-id" }] });
+    fs.set(manifestPath, manifest);
+    const original = fs.get(dir + "/" + args.file);
+    const ctx = makeCtx();
+    const result = await run(tool, { entity: "Ava", ...args, group: group.name }, ctx);
+    expect(result.content).toContain("Error");
+    expect(fs.get(manifestPath)).toBe(manifest);
+    expect(fs.get(dir + "/" + args.file)).toBe(original);
+    expect(ctx.loreChanged).toBe(0);
+  });
+});
+
 // ─── update_facet_meta ───────────────────────────────────────────────────────
 
 describe("update_facet_meta", () => {
@@ -1409,6 +1443,62 @@ describe("copy_lore_file", () => {
     expect(kael.mdFiles).toContain("armor.md");
     expect(kael.facets.map((f) => f.title)).toContain("战甲");
     expect(ctx.loreChanged).toBe(1);
+  });
+
+  const copiedGroup = { id: "form-id", name: "魔力形态", description: "仅记录实际变身" };
+  const targetDir = dirOf("characters", "kael");
+  const manifestFile = "state-groups.json";
+  const firstForm = "---\r\nfacet: Young\r\nstateGroup: form-id\r\nvendor: keep\r\n---\r\n\r\nyoung\r\n";
+
+  it("copies a custom group with the first member and keeps the target's edits for later copies", async () => {
+    const ctx = mergeCtx();
+    fs.set(AVA_DIR + "/" + manifestFile, JSON.stringify({ version: 2, groups: [copiedGroup] }));
+    fs.set(AVA_DIR + "/young.md", firstForm);
+    const args = { from_entity: "Ava", file: "young.md", to_entity: "Kael" };
+    expect((await run("copy_lore_file", args, ctx)).content).toContain("Copied young.md");
+    expect(ctx.loreIndex.characters.find((e) => e.name === "Kael")?.stateGroups).toEqual([copiedGroup]);
+    expect(JSON.parse(fs.get(targetDir + "/" + manifestFile)!).groups).toEqual([copiedGroup]);
+    expect(fs.get(targetDir + "/young.md")).toBe(firstForm);
+    const local = { ...copiedGroup, name: "当前形态" };
+    fs.set(targetDir + "/" + manifestFile, JSON.stringify({ version: 2, groups: [local] }));
+    fs.set(AVA_DIR + "/elder.md", firstForm.replace("Young", "Elder"));
+    expect((await run("copy_lore_file", { ...args, file: "elder.md" }, ctx)).content).toContain("Copied elder.md");
+    const refreshed = (await scanLore(PROJECT)).characters.find((e) => e.name === "Kael")!;
+    expect(refreshed.stateGroups).toEqual([local]);
+    expect(refreshed.facets.map((facet) => facet.group)).toEqual([local.id, local.id]);
+  });
+
+  it("keeps the predecessor of a copied recreated preset retired on later scans", async () => {
+    const ctx = mergeCtx();
+    const group = { ...copiedGroup, preset: "appearance" };
+    fs.set(AVA_DIR + "/" + manifestFile, JSON.stringify({ version: 2, groups: [group], deleted: ["appearance"] }));
+    fs.set(AVA_DIR + "/young.md", firstForm);
+    const res = await run("copy_lore_file", { from_entity: "Ava", file: "young.md", to_entity: "Kael" }, ctx);
+    expect(res.content).toContain("Copied young.md");
+    fs.set(targetDir + "/older.md", firstForm.replace("form-id", "appearance"));
+    const target = (await scanLore(PROJECT)).characters.find((e) => e.name === "Kael")!;
+    expect(target.stateGroups).toEqual([group]);
+    expect(target.facets.find((facet) => facet.file === "older.md")?.group).toBeNull();
+  });
+
+  it.each([
+    { destination: [{ ...copiedGroup, id: "other-id" }], deleted: [], sourceDeleted: [] },
+    { destination: [], deleted: [copiedGroup.id], sourceDeleted: [] },
+    { destination: [], deleted: [], sourceDeleted: [copiedGroup.id] },
+    { destination: [{ id: "appearance", name: "Looks", description: "Appearance" }], deleted: [], sourceDeleted: [] },
+    { destination: [], deleted: ["appearance"], sourceDeleted: [] },
+  ])("leaves the whole target intact on a group identity conflict %j", async ({ destination, deleted, sourceDeleted }) => {
+    const ctx = mergeCtx();
+    const sourceGroups = sourceDeleted.length ? [] : [{ ...copiedGroup, preset: "appearance" }];
+    fs.set(AVA_DIR + "/" + manifestFile, JSON.stringify({ version: 2, groups: sourceGroups, deleted: sourceDeleted }));
+    fs.set(AVA_DIR + "/young.md", firstForm);
+    const targetManifest = JSON.stringify({ version: 2, groups: destination, deleted });
+    fs.set(targetDir + "/" + manifestFile, targetManifest);
+    const result = await run("copy_lore_file", { from_entity: "Ava", file: "young.md", to_entity: "Kael" }, ctx);
+    expect(result.content).toMatch(/error/i);
+    expect(fs.get(targetDir + "/" + manifestFile)).toBe(targetManifest);
+    expect(fs.has(targetDir + "/young.md")).toBe(false);
+    expect(ctx.loreChanged).toBe(0);
   });
 
   it("copies a gallery image with its description and slot", async () => {

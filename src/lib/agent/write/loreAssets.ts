@@ -9,7 +9,8 @@
 
 
 import { categoryImageSlots, findFacetSlot, findImageSlot, loreCategoryIds } from "../../profile/active";
-import { addLoreImage, dropLoreImageEntry, normalizeCollections, parseFacetMeta, readEntityFile, saveEntityMetaAndBody, setEntityAvatar, updateLoreImageEntry, writeEntityFile, type CategoryId, type LoreEntity } from "../../lore";
+import { addLoreImage, dropLoreImageEntry, normalizeCollections, parseFacetMeta, readEntityFile, saveEntityMetaAndBody, setEntityAvatar, updateLoreImageEntry, type CategoryId, type LoreEntity } from "../../lore";
+import { publishCopiedLoreFile } from "../../lore/stateGroups";
 import { parseFrontmatter } from "../../fs/markdown";
 import { fileExists, makeDir, readBinaryFile, renamePath } from "../../fs/fileio";
 import { IMAGE_EXT_LIST, isImagePath } from "../../fs/images";
@@ -489,9 +490,10 @@ export async function copyLoreFileTool(
   const gated = gate(toolCallId, ctx, "update", target.name, checkedTarget);
   if ("refusal" in gated) return gated.refusal;
 
-  await writeEntityFile(target.dirPath, checkedTarget, raw);
-  (target.mdFiles ??= []).push(checkedTarget);
   const facet = parseFacetMeta(raw, checkedTarget);
+  const groups = await publishCopiedLoreFile(source.dirPath, target.dirPath, checkedTarget, raw, facet?.group ?? null);
+  if (groups) target.stateGroups = groups;
+  (target.mdFiles ??= []).push(checkedTarget);
   if (facet) (target.facets ??= []).push(facet);
 
   const slotNote =
