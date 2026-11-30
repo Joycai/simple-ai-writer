@@ -156,12 +156,13 @@ function applyEvent(result: Judgement, event: Event): void {
       result.witnessed.push({ group: group.key, meaning: group.description, member: file, observedName: observed.title, evidence });
     }
     if (action === "fulfill" && slots.will?.member === member) delete slots.will;
-    if (action !== "end" && slots.now?.member === member) {
-      // The appointed time arrived without an intervening change of state.
+    // An explicit source can establish an intervening state that the last
+    // checkpoint never saw, even when the destination matches its current one.
+    const previous = event.from || slots.now?.member;
+    if (action !== "end" && slots.now?.member === member && previous === member) {
       if (action === "fulfill") slots.now = value;
       return;
     }
-    const previous = event.from || slots.now?.member;
     if (previous) slots.before = { member: previous, evidence };
     else delete slots.before;
     if (action === "end") delete slots.now;

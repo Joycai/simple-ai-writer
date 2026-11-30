@@ -4,6 +4,7 @@ import type { LoreEntity, LoreIndex } from "../../lore/model";
 import type { AiConn } from "../../ai/conn";
 import { runStructuredTask } from "../../agent/structured";
 import { prepareStateGroups } from "../stateGroups";
+import { digest } from "../embeddingCache";
 
 let raw: DatabaseSync;
 vi.mock("../../project", () => ({ getDb: async () => ({
@@ -186,6 +187,40 @@ it("fulfills an intention on the intended occasion while keeping the immediately
   const result = await run(opening + "晚间她如约穿着洋装赴宴。");
   expect(result.text).toContain("before=校服 · now=洋装 · will=?");
   expect(cache().pop().value.states[group].now.evidence.quote).toBe("晚间她如约穿着洋装赴宴");
+});
+
+it.each([["current", "洋装"], ["fulfill", "?"]])("uses the explicit previous member when %s returns to the last known outfit", async (action, expectedPlan) => {
+  const opening = "Aya把校服换成洋装，说舞会那天也要穿洋装。";
+  reply(event("current", "洋装", "accepted", "把校服换成洋装", "continuity", "校服"),
+    event("plan", "洋装", "accepted", "舞会那天也要穿洋装"));
+  await run(opening);
+  const transition = "从风衣换回洋装";
+  const next = action === "fulfill" ? "舞会那天，她果然从风衣换回洋装。" : "次日，她从风衣换回洋装。";
+  reply(event(action, "洋装", "accepted", transition, "continuity", "风衣"));
+  const updated = await run(opening + next);
+  expect(updated.text).toContain(`before=风衣 · now=洋装 · will=${expectedPlan}`);
+  const slots = cache().pop().value.states[group];
+  expect(slots.before.evidence.quote).toBe(transition);
+  expect(slots.now.evidence.quote).toBe(transition);
+
+  reply(event("current", "洋装", "accepted", "她仍穿着洋装"));
+  await run(opening + next + "她仍穿着洋装。");
+  expect(cache().pop().value.states[group]).toEqual(slots);
+});
+
+it("rereads text covered by checkpoints from before explicit return transitions were handled", async () => {
+  const opening = "Aya把校服换成洋装。次日，她从风衣换回洋装。";
+  const first = event("current", "洋装", "accepted", "把校服换成洋装", "continuity", "校服");
+  reply(first);
+  await run(opening);
+  const groups = JSON.parse(String(probe.mock.calls[0][0].userContent)).groups;
+  const oldRoster = await digest(JSON.stringify([3, groups]));
+  raw.prepare("UPDATE narrative_state_snapshots SET roster = ?").run(oldRoster);
+
+  reply(first, event("current", "洋装", "accepted", "从风衣换回洋装", "continuity", "风衣"));
+  const next = opening + "她推门离开。";
+  expect((await run(next)).text).toContain("before=风衣 · now=洋装");
+  expect(JSON.parse(String(probe.mock.calls[1][0].userContent)).sources.accepted).toBe(next);
 });
 
 it("fulfilling a different current state shifts the previous member, and plans cannot fulfill themselves", async () => {

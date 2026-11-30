@@ -75,6 +75,19 @@ it("reads this character's continued scenes back to the latest fresh boundary", 
   expect(call.turnText).toBe("welcome");
 });
 
+it("replays archived replies with their recorded questions, preserving unanswered and legacy turns", async () => {
+  vi.mocked(listArchives).mockResolvedValue([{ no: 2, path: "/p/mine", discarded: false }]);
+  const turns = [turn(1, "agent", "Legacy"), turn(2, "author", "Q1"), turn(3, "author", "Q2"),
+    turn(4, "author", "Q3"), { ...turn(5, "agent", "A1"), replyTo: 2 },
+    { ...turn(6, "agent", "A3"), replyTo: 4 }];
+  vi.mocked(readFile).mockResolvedValue(renderTranscript(character.id, turns));
+  await roleplayStateContext(options());
+  const { acceptedText } = vi.mocked(prepareStateGroups).mock.calls[0][0];
+  expect(acceptedText.split("\n").slice(0, 6)).toEqual([
+    "agent: Legacy", "author: Q1", "agent: A1", "author: Q2", "author: Q3", "agent: A3",
+  ]);
+});
+
 it("leaves narrator and other characters' sessions outside the character state source", async () => {
   vi.mocked(listArchives).mockResolvedValue([{ no: 2, path: "/old", discarded: true }]);
   const opts = options();

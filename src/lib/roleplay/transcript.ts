@@ -31,6 +31,7 @@ const AUTHOR_TOKEN = "我";
 
 const HEADING_RE = /^##\s*\[(\d+)\]\s*(.+?)\s*$/;
 const FACET_STATES_RE = / <!-- roleplay-facets=(\S+) -->$/;
+const REPLY_TO_RE = / <!-- reply-to=(\d+) -->$/;
 const INITIAL_FACETS_RE = /^<!-- roleplay-transcript v1 agent=\S+ initial-facets=(\S+) -->/;
 
 function transcriptHeader(agentId: string, initialFacetStates?: readonly FacetStateChange[]): string {
@@ -61,7 +62,7 @@ export function renderTurn(turn: SceneTurn): string {
   return renderTranscriptTurn(turn, false);
 }
 
-function renderTranscriptTurn(turn: SceneTurn, includeFacetStates: boolean): string {
+function renderTranscriptTurn(turn: SceneTurn, includeMetadata: boolean): string {
   // 角色轮没有名字时**省略名字字段**，绝不能兜底成 AUTHOR_TOKEN：`## [1] 我 · …`
   // 解析回来是一个作者轮，说话人就这样翻转了。只剩时间戳的标题解析回来 names
   // 为空 → 无名角色轮，round-trip 正确。（无名角色轮真实存在：整篇认不出标题
@@ -69,9 +70,11 @@ function renderTranscriptTurn(turn: SceneTurn, includeFacetStates: boolean): str
   const fields = turn.speaker === "author"
     ? [AUTHOR_TOKEN, ...(turn.speakerName ? [turn.speakerName] : []), formatStamp(turn.at)]
     : [...(turn.speakerName ? [turn.speakerName] : []), formatStamp(turn.at)];
-  const states = includeFacetStates && turn.speaker === "agent" && turn.facetStates?.length
+  const states = includeMetadata && turn.speaker === "agent" && turn.facetStates?.length
     ? ` <!-- roleplay-facets=${encodeURIComponent(JSON.stringify(turn.facetStates))} -->` : "";
-  return `\n## [${turn.index}] ${fields.join(" · ")}${states}\n\n${turn.text.trim()}\n`;
+  const reply = includeMetadata && turn.speaker === "agent" && turn.replyTo !== undefined
+    ? ` <!-- reply-to=${turn.replyTo} -->` : "";
+  return `\n## [${turn.index}] ${fields.join(" · ")}${reply}${states}\n\n${turn.text.trim()}\n`;
 }
 
 function parseFacetStates(encoded: string | undefined): FacetStateChange[] {
@@ -112,7 +115,7 @@ export function parseTranscript(md: string): ParsedTranscript {
   const lines = body.split(/\r?\n/);
 
   const turns: SceneTurn[] = [];
-  let current: { headIndex: number; speaker: "author" | "agent"; name: string; at: number; buf: string[]; facetStates: ReturnType<typeof parseFacetStates> } | null = null;
+  let current: { headIndex: number; replyTo?: number; speaker: "author" | "agent"; name: string; at: number; buf: string[]; facetStates: ReturnType<typeof parseFacetStates> } | null = null;
   let sawHeading = false;
   let renumbered = false;
 
@@ -125,6 +128,7 @@ export function parseTranscript(md: string): ParsedTranscript {
       speakerName: current.name,
       at: current.at,
       text,
+      ...(current.replyTo !== undefined ? { replyTo: current.replyTo } : {}),
       ...(current.facetStates.length ? { facetStates: current.facetStates } : {}),
     });
     if (current.headIndex !== turns.length) renumbered = true;
@@ -142,12 +146,15 @@ export function parseTranscript(md: string): ParsedTranscript {
     sawHeading = true;
     flush();
     const encoded = m[2].match(FACET_STATES_RE)?.[1];
-    const fields = m[2].replace(FACET_STATES_RE, "").split("·").map((f) => f.trim()).filter(Boolean);
+    const heading = m[2].replace(FACET_STATES_RE, "");
+    const replyTo = Number(heading.match(REPLY_TO_RE)?.[1]);
+    const fields = heading.replace(REPLY_TO_RE, "").split("·").map((f) => f.trim()).filter(Boolean);
     const stamp = fields.length ? parseStamp(fields[fields.length - 1]) : null;
     const names = stamp === null ? fields : fields.slice(0, -1);
     const isAuthor = names[0] === AUTHOR_TOKEN;
     current = {
       headIndex: Number(m[1]),
+      ...(!isAuthor && turns[replyTo - 1]?.speaker === "author" ? { replyTo } : {}),
       speaker: isAuthor ? "author" : "agent",
       name: isAuthor ? (names[1] ?? "") : (names[0] ?? ""),
       at: stamp ?? 0,
@@ -167,6 +174,8 @@ export function parseTranscript(md: string): ParsedTranscript {
     };
   }
 
+  // A hand edit may have reassigned these indices to different questions.
+  if (renumbered) for (const turn of turns) delete turn.replyTo;
   return { turns, renumbered, ...initial };
 }
 

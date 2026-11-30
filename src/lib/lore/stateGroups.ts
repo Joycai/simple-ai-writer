@@ -104,30 +104,43 @@ export interface LegacyGroupMember {
   raw: string;
 }
 
-/** The general Markdown reader accepts indented keys. State membership lives
- * at the top level only: nested vendor mappings and block scalar text belong
- * to the author, even when they contain an identically spelled field. */
-export function facetIdentity(raw: string): { title: string | null; group: string | null } {
+/** The first non-comment YAML node establishes the root mapping's indentation.
+ * Keep each line's own ending so editing a root field preserves all unrelated bytes. */
+function facetHeader(raw: string) {
   const end = raw.indexOf("\n---", 4);
-  if (!raw.startsWith("---") || end < 0) return { title: null, group: null };
-  const fields = raw.slice(0, end).split(/\r?\n/).filter((line) => /^(?:facet|stateGroup|group)[ \t]*:/.test(line));
-  const { data } = parseFrontmatter("---\n" + fields.join("\n") + "\n---");
+  if (!raw.startsWith("---") || end < 0) return null;
+  const [opening, ...lines] = raw.slice(0, end + 1).match(/[^\n]*\n/g)!;
+  const firstNode = lines.find((line) => line.trim() && !line.trimStart().startsWith("#"));
+  const indent = firstNode?.match(/^[ \t]*/)?.[0] ?? "";
+  const fields = lines.map((line) => {
+    const key = line.startsWith(indent)
+      ? /^(facet|stateGroup|group)[ \t]*:/.exec(line.slice(indent.length))?.[1]
+      : undefined;
+    return { line, key };
+  });
+  return { opening, fields, indent, rest: raw.slice(end + 1) };
+}
+
+export function facetIdentity(raw: string): { title: string | null; group: string | null } {
+  const header = facetHeader(raw);
+  if (!header) return { title: null, group: null };
+  const fields = header.fields.filter(({ key }) => key).map(({ line }) => line).join("");
+  const { data } = parseFrontmatter(header.opening + fields + "---");
   const scalar = (value: unknown) => typeof value === "string" && value.trim() && !/^[|>][-+0-9]*$/.test(value.trim())
     ? value.trim() : null;
   return { title: scalar(data.facet), group: scalar(data.stateGroup ?? data.group) };
 }
 
-/** Change only the metadata key. All other bytes of the decoded text, including CRLFs, survive. */
+/** New-format membership takes precedence when a hand-edited header has both spellings. */
 export function migrateGroupHeader(raw: string): string {
-  const end = raw.indexOf("\n---", 4);
-  if (!raw.startsWith("---") || end < 0) return raw;
-  const header = raw.slice(0, end);
-  if (!/^group[ \t]*:/m.test(header)) return raw;
-  // A hand-edited file can have both spellings. The new one is authoritative.
-  if (/^stateGroup[ \t]*:/m.test(header)) {
-    return header.replace(/\r?\ngroup[ \t]*:[^\r\n]*/g, "") + raw.slice(end);
-  }
-  return header.replace(/^group([ \t]*:)/gm, "stateGroup$1") + raw.slice(end);
+  const header = facetHeader(raw);
+  if (!header || !header.fields.some(({ key }) => key === "group")) return raw;
+  const hasStateGroup = header.fields.some(({ key }) => key === "stateGroup");
+  const lines = header.fields.map(({ key, line }) => {
+    if (key !== "group") return line;
+    return hasStateGroup ? "" : line.replace(/^([ \t]*)group/, "$1stateGroup");
+  });
+  return header.opening + lines.join("") + header.rest;
 }
 
 /** Definitions are published before member files so interruption always leaves a readable entry. */
@@ -173,14 +186,14 @@ export async function loadStateGroups(
 
 /** Apply a membership edit without rewriting other frontmatter or the author's prose. */
 function setGroupHeader(raw: string, group: string | null): string {
-  const normalized = migrateGroupHeader(raw);
-  const end = normalized.indexOf("\n---", 4);
-  if (!normalized.startsWith("---") || end < 0) throw new Error(i18n.t("lore.stateGroups.conflict"));
-  const eol = normalized.startsWith("---\r\n") ? "\r\n" : "\n";
-  const header = normalized.slice(0, end).replace(/\r$/, "");
-  const rest = normalized.slice(end + 1);
-  const without = header.replace(/\r?\nstateGroup[ \t]*:[^\r\n]*/g, "");
-  return without + (group ? eol + "stateGroup: " + JSON.stringify(group) : "") + eol + rest;
+  const header = facetHeader(raw);
+  if (!header) throw new Error(i18n.t("lore.stateGroups.conflict"));
+  const other = header.fields.filter(({ key }) => key !== "group" && key !== "stateGroup").map(({ line }) => line);
+  if (group) {
+    const eol = header.opening.endsWith("\r\n") ? "\r\n" : "\n";
+    other.push(header.indent + "stateGroup: " + JSON.stringify(group) + eol);
+  }
+  return header.opening + other.join("") + header.rest;
 }
 
 /** One author operation including all membership edits. Re-read entry membership,

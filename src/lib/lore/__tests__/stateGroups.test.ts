@@ -109,6 +109,29 @@ describe("state group migration", () => {
     expect(files.get("/a/plain.md")).toBe(ordinary.replace("\n---\noriginal", '\nstateGroup: "outfit"\n---\noriginal'));
   });
 
+  it.each(["\n", "\r\n"])("migrates and edits a uniformly indented root mapping (%j)", async (eol) => {
+    const raw = [
+      "---", "# Author's note", "", "  vendor:", "    facet: Hidden", "    group: hidden",
+      "  notes: |", "    stateGroup: prose", "  facet: Silk", "  group: outfit",
+      "  mode: always", "  keys: [silk]", "---", "  group: body text", "",
+    ].join(eol);
+    const attachment = ["---", "  notes: |", "    facet: Hidden", "    group: outfit", "---", "Notes."].join(eol);
+    files.set("/a/look.md", raw);
+    files.set("/a/notes.md", attachment);
+    const entry = await scan("a");
+    expect(entry.facets).toMatchObject([{ title: "Silk", group: "outfit", keys: ["silk"], mode: "always" }]);
+    expect(files.get("/a/look.md")).toBe(raw.replace("  group: outfit", "  stateGroup: outfit"));
+    const group = entry.stateGroups![0];
+    await editStateGroup(entry, group, new Set());
+    const detached = raw.replace("  group: outfit" + eol, "");
+    expect(files.get("/a/look.md")).toBe(detached);
+    await editStateGroup(await scan("a"), group, new Set(["look.md"]));
+    expect(files.get("/a/look.md")).toBe(detached.replace(eol + "---" + eol,
+      eol + '  stateGroup: "outfit"' + eol + "---" + eol));
+    expect((await scan("a")).facets).toMatchObject([{ title: "Silk", group: "outfit" }]);
+    expect(files.get("/a/notes.md")).toBe(attachment);
+  });
+
   it("rejects deletion if a second window added a group member, before clearing any old member", async () => {
     files.set("/a/look.md", legacy);
     let first = await scan("a");

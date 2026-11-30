@@ -995,6 +995,12 @@ function resolveFacetSlotArg(
   };
 }
 
+function facetTriggerHint(meta: FacetMeta): string {
+  return meta.mode === "auto" && !meta.group && meta.keys.length === 0
+    ? " NOTE: add keywords to enable automatic keyword matching for this ungrouped facet."
+    : "";
+}
+
 /**
  * create_lore_facet — the only tool that brings a facet into existence.
  *
@@ -1129,14 +1135,13 @@ export async function createLoreFacetTool(
   else (entity.facets ??= []).push(snapshot);
 
   await syncLore(ctx, entity);
-  const inert = meta.mode === "auto" && meta.keys.length === 0;
   return {
     toolCallId,
     content:
       `${existingBody === null ? "Created" : "Promoted the attachment"} ${file} on entity "${entity.name}" as facet "${meta.title}": ` +
       `slot=${meta.slot ?? "none"}, keys=[${meta.keys.join(", ")}], group=${meta.group ?? "none"}, priority=${meta.priority}, mode=${meta.mode}.` +
       (existingBody !== null && !args.content?.trim() ? " Its text was carried through unchanged." : "") +
-      (inert ? " NOTE: with mode=auto and no keys this facet will never be injected — give it trigger words with update_facet_meta." : "") +
+      facetTriggerHint(meta) +
       (backupPath ? ` Previous version backed up to ${backupPath}.` : "") +
       ` Plan step: ${gated.step.detail}. The lore index has been refreshed.`,
     change: await changeAfterWrite({
@@ -1270,14 +1275,13 @@ export async function updateFacetMetaTool(
   else (entity.facets ??= []).push(snapshot);
 
   await syncLore(ctx, entity);
-  const inert = next.mode === "auto" && next.keys.length === 0;
   return {
     toolCallId,
     content:
       `Updated facet metadata of ${file} ("${next.title}") on entity "${entity.name}": ` +
       `slot=${next.slot ?? "none"}, keys=[${next.keys.join(", ")}], group=${next.group ?? "none"}, priority=${next.priority}, mode=${next.mode}. ` +
       `The body was left untouched.` +
-      (inert ? " NOTE: with mode=auto and no keys this facet will never be injected." : "") +
+      facetTriggerHint(next) +
       (backupPath ? ` Previous version backed up to ${backupPath}.` : "") +
       ` Plan step: ${gated.step.detail}.`,
     // Only the frontmatter moved, and that is exactly what the record shows —

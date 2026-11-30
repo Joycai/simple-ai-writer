@@ -170,7 +170,8 @@ export async function prepareStateGroups(args: StateGroupRequest): Promise<State
     relevant.sort((a, b) => a.key.localeCompare(b.key));
     const pruned = relevant.length !== groups.length;
     const roster = relevant.map(describe);
-    const [rosterHash, version] = await Promise.all([digest(JSON.stringify([3, roster])), digest(texts.accepted)]);
+    // v3 could discard an explicit previous member when returning to the last known state.
+    const [rosterHash, version] = await Promise.all([digest(JSON.stringify([4, roster])), digest(texts.accepted)]);
     const requestKey = await digest(JSON.stringify([args.projectPath, args.timeline, rosterHash, version,
       texts.turn, texts.instruction, texts.rewrite, texts.following, args.conn.provider.id, args.conn.model.id, available, pruned]));
     const recent = recentRequests.get(requestKey);

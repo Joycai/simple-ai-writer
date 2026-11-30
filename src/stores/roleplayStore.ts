@@ -410,23 +410,30 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    * 模式同 loreStore 的扫描链：失败不楔死链（存进表里的是 catch 过的），但
    * 错误原样抛给本次调用方。
    */
-  const appendChains: Record<string, Promise<unknown>> = {};
-  const pendingSends = new Map<string, number>();
+  const appendChains: Partial<Record<string, Promise<unknown>>> = {};
+  let pendingSends = new Map<string, { tail: Promise<void> }>();
   const appendTurnChained = (
     agentId: string,
     make: () => Omit<SceneTurn, "index">,
   ): Promise<SceneTurn> => {
-    const prev = appendChains[agentId] ?? Promise.resolve();
+    const { projectPath } = get();
+    if (!projectPath) return Promise.reject(new Error("project closed"));
+    const path = transcriptPath(projectPath, agentId);
+    const lifetime = pendingSends;
+    const active = () => lifetime === pendingSends && !!get().agents[agentId];
+    const prev = appendChains[path] ?? Promise.resolve();
     const run = prev.then(async () => {
-      const { projectPath } = get();
-      if (!projectPath) throw new Error("project closed");
+      if (!active()) throw new Error("scene closed");
       const turns = get().sessions[agentId]?.turns ?? [];
       const turn: SceneTurn = { ...make(), index: turns.length + 1 };
-      await appendTurn(transcriptPath(projectPath, agentId), agentId, turn);
+      await appendTurn(path, agentId, turn);
+      if (!active()) throw new Error("scene closed");
       patchSession(agentId, (s) => ({ ...s, turns: [...s.turns, turn] }));
       return turn;
     });
-    appendChains[agentId] = run.catch(() => {});
+    const settled = run.catch(() => {});
+    appendChains[path] = settled;
+    void settled.then(() => { if (appendChains[path] === settled) delete appendChains[path]; });
     return run;
   };
 
@@ -848,6 +855,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       if (reply) {
         const turn = await appendTurnChained(job.agentId, () => ({
           speaker: "agent",
+          replyTo: job.authorIndex,
           speakerName: agent.name,
           at: Math.floor(Date.now() / 1000),
           text: reply,
@@ -976,6 +984,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       // 换项目才是真的要清干净：先掐断在跑的，否则那些 controller 会连同
       // `aborts` 一起被丢掉，留下几个谁也停不了的运行往旧项目里写。
       if (get().projectPath !== projectPath) {
+        pendingSends = new Map();
         for (const c of Object.values(get().aborts)) c.abort();
         set({ sessions: {}, running: [], compacting: [], queue: [], aborts: {}, activeAgentId: null, unread: {}, stale: {} });
       }
@@ -1009,6 +1018,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     // 项目关掉了。跑着的先掐断——丢掉 aborts 表等于把它们变成谁也停不了的运行。
     reset: () => {
+      pendingSends = new Map();
       for (const c of Object.values(get().aborts)) c.abort();
       set({
         projectPath: null, loaded: false, rosterError: null, order: [], agents: {},
@@ -1148,7 +1158,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         get().running.includes(id) ||
         get().compacting.includes(id) ||
         hasQueuedJob(get().queue, id) ||
-        pendingSends.has(id)
+        pendingSends.has(id) ||
+        appendChains[transcriptPath(projectPath, id)]
       ) return;
 
       const continuing = opts.mode === "continue" && !!opts.recap;
@@ -1355,11 +1366,17 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
       // 打开一个 agent：对话从 transcript 来，wire history 从 session.json 来。
       // 后者读不出就留空——下一次发送会重新播种，作者一个字都不会少。
-      const { turns, initialFacetStates } = await loadTranscript(transcriptPath(projectPath, id));
+      const lifetime = pendingSends;
+      const path = transcriptPath(projectPath, id);
+      // An append already inside the filesystem can finish after reset. Reopen
+      // from its committed bytes before assigning the next transcript index.
+      if (appendChains[path]) await appendChains[path];
+      const { turns, initialFacetStates } = await loadTranscript(path);
       const stored = await loadSession(projectPath, id);
       const doc = await loadMemoryDoc(memoryPath(projectPath, id));
       // 和写记忆时取的是同一个函数，所以「这条是不是本场记的」这个比较两边同口径。
       const sceneNo = await peekNextArchiveNo(projectPath, id);
+      if (lifetime !== pendingSends || !get().agents[id]) return;
       // meta 从 blob 反序列化回来只有 ChatSessionMeta 的字段；两个块的对象身份
       // 由 SerializedSession 单独存下标、在这里重连。**两个都要重连**——漏掉
       // memoryBlock 曾经让四个刷新时刻在重启后全部静默失效（恢复正是其中之一）。
@@ -1403,7 +1420,15 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       // chatCompacting）。composer 的按钮也据此禁用，这里是最后一道门。
       if (get().compacting.includes(agentId)) return;
 
-      pendingSends.set(agentId, (pendingSends.get(agentId) ?? 0) + 1);
+      // Preserve enqueue order even when a later attachment finishes composing first.
+      // Transcript writes and attachment reads can still proceed while waiting.
+      const chain = pendingSends.get(agentId) ?? { tail: Promise.resolve() };
+      const previous = chain.tail;
+      const active = () => pendingSends.get(agentId) === chain;
+      let release!: () => void;
+      const done = new Promise<void>((resolve) => { release = resolve; });
+      chain.tail = done;
+      pendingSends.set(agentId, chain);
       try {
         const persona = agent.authorPersona ?? get().authorPersona;
         const personaName = persona.mode === "lore" && persona.dirPath
@@ -1421,9 +1446,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             text: body,
           }));
         } catch (e) {
-          patchSession(agentId, (s) => ({ ...s, error: String(e) }));
+          if (active()) patchSession(agentId, (s) => ({ ...s, error: String(e) }));
           return;
         }
+        if (!active()) return;
         patchSession(agentId, (s) => ({ ...s, error: null, stopped: false }));
 
         // `@` 引用是**内联**的，不是提名的：作者打了 @西厢 就已经决定助手该看着
@@ -1455,6 +1481,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           allowImages: !!model && canSeeImages(model),
           visionDelegate: visionSubAgentModel(models, subs) !== null,
         });
+        await previous;
+        if (!active() || get().sessions[agentId]?.turns[authorTurn.index - 1] !== authorTurn) return;
         set((st) => ({
           queue: [...st.queue, {
             agentId,
@@ -1468,9 +1496,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         }));
         void pump();
       } finally {
-        const remaining = (pendingSends.get(agentId) ?? 1) - 1;
-        if (remaining) pendingSends.set(agentId, remaining);
-        else pendingSends.delete(agentId);
+        // A failed append still has to pass its predecessor before releasing the next sender.
+        await previous;
+        release();
+        if (active() && chain.tail === done) pendingSends.delete(agentId);
       }
     },
 
@@ -1571,6 +1600,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     },
 
     stop: (agentId) => {
+      pendingSends.delete(agentId);
       const controller = get().aborts[agentId];
       controller?.abort();
       // 中止信号解不开一张正阻塞着的卡片：`onRoundLimit` 等的是一个 Promise，
@@ -1629,7 +1659,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       if (
         running.includes(agentId) ||
         compacting.includes(agentId) ||
-        hasQueuedJob(queue, agentId)
+        hasQueuedJob(queue, agentId) || pendingSends.has(agentId) ||
+        appendChains[transcriptPath(projectPath, agentId)]
       ) return null;
 
       const session = get().sessions[agentId];
@@ -1693,9 +1724,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }
     },
 
-    dequeue: (agentId) => set((st) => ({
-      queue: st.queue.filter((j) => j.agentId !== agentId),
-    })),
+    dequeue: (agentId) => {
+      pendingSends.delete(agentId);
+      set((st) => ({ queue: st.queue.filter((j) => j.agentId !== agentId) }));
+    },
 
     promote: (agentId) => {
       set((st) => {

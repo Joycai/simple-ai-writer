@@ -949,6 +949,7 @@ describe("create_lore_facet", () => {
     const ctx = makeRescanCtx({ loreIndex: await scanLore(PROJECT) });
     const res = await run("create_lore_facet", { entity: "Ava", title: "Cape", slot: "outfit", content: "Velvet." }, ctx);
     expect(res.content).toContain(`group=${id}`);
+    expect(res.content).not.toContain("NOTE:");
     expect((await scanLore(PROJECT)).characters[0].facets.find((f) => f.title === "Cape")?.group).toBe(id);
   });
 
@@ -970,11 +971,11 @@ describe("create_lore_facet", () => {
     expect(scanned.characters[0].facets.map((f) => f.file)).toContain("出征装束.md");
   });
 
-  it("warns when the new facet can never fire", async () => {
+  it("explains keyword matching for a new ungrouped automatic facet without keywords", async () => {
     const res = await run("create_lore_facet", {
       entity: "Ava", title: "杂记", content: "一些无关的话。",
     }, makeCtx());
-    expect(res.content).toContain("will never be injected");
+    expect(res.content).toContain("add keywords");
   });
 
   it("refuses a file that is already a facet, and points at the right tool", async () => {
@@ -1086,9 +1087,15 @@ describe("update_facet_meta", () => {
     expect(fs.get(ARMOR)).not.toContain("slot:");
   });
 
-  it("warns when the new metadata makes the facet unreachable", async () => {
+  it("explains keyword matching when an ungrouped automatic facet loses its last keyword", async () => {
     const res = await run("update_facet_meta", { entity: "Ava", file: "armor.md", keys: [] }, makeCtx());
-    expect(res.content).toContain("will never be injected");
+    expect(res.content).toContain("add keywords");
+  });
+
+  it("allows a state group to select an automatic facet with no keywords", async () => {
+    const res = await run("update_facet_meta", { entity: "Ava", file: "armor.md", keys: [], group: "outfit" }, makeCtx());
+    expect(res.content).toContain("group=outfit");
+    expect(res.content).not.toContain("NOTE:");
   });
 
   it("refuses index.md, non-facet files, unknown files and empty edits", async () => {

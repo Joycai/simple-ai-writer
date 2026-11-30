@@ -10,13 +10,28 @@ import type { FacetStateChange, RoleplayAgent, SceneTurn } from "./model";
 import { listArchives } from "./store";
 import { parseTranscript } from "./transcript";
 
-/** A queued author has already written to the transcript, but their words only
- * become visible when this job reaches them. Replies to earlier jobs can have
- * been appended after this question; keep those before the current question. */
+/** Transcript indices address the append-only file. At an inference boundary
+ * put confirmed replies beside the question the runtime actually answered.
+ * Older or hand-edited transcripts may have no association; keep their order. */
+function conversationOrder(turns: readonly SceneTurn[]) {
+  const replies = new Map<number, SceneTurn[]>();
+  const sequence: SceneTurn[] = [];
+  for (const turn of turns) {
+    const parent = turn.speaker === "agent" && turn.replyTo !== undefined ? replies.get(turn.replyTo) : undefined;
+    if (parent) parent.push(turn);
+    else {
+      sequence.push(turn);
+      if (turn.speaker === "author") replies.set(turn.index, []);
+    }
+  }
+  return sequence.flatMap((turn) => [turn, ...(replies.get(turn.index) ?? [])]);
+}
+
 export function roleplayTurnWindow(turns: readonly SceneTurn[], authorIndex: number) {
   const question = turns.find((turn) => turn.index === authorIndex && turn.speaker === "author");
-  const prior = turns.filter((turn) => turn.speaker === "agent" || turn.index < authorIndex);
-  return { prior, question };
+  const prior = turns.filter((turn) => turn.speaker === "author" ? turn.index < authorIndex
+    : turn.replyTo === undefined || turn.replyTo < authorIndex);
+  return { prior: conversationOrder(prior), question };
 }
 
 /** Old transcripts encode confirmed current/target values as hidden metadata.
@@ -122,7 +137,7 @@ export async function roleplayStateContext(opts: {
         if (archive.discarded) break;
         opts.signal.throwIfAborted();
         const previous = parseTranscript(await readFile(archive.path));
-        scenes.push(narrative(previous.turns, previous.initialFacetStates ?? [], agent, loreIndex));
+        scenes.push(narrative(conversationOrder(previous.turns), previous.initialFacetStates ?? [], agent, loreIndex));
       }
     } catch {
       opts.signal.throwIfAborted();

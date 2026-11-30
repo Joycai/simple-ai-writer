@@ -172,8 +172,8 @@ export async function splitFacetTool(
   if (existing >= 0) sink.facets[existing] = facet;
   else sink.facets.push(facet);
 
-  const note = keys.length === 0
-    ? " Warning: no trigger keys, so this facet would never be injected automatically — resend it with keys."
+  const note = !group && keys.length === 0
+    ? " This draft has no trigger keys for keyword matching."
     : "";
   return commit(
     sink,

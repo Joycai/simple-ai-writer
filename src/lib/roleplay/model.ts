@@ -88,6 +88,8 @@ export interface SceneTurn {
   /** Unix 秒。 */
   at: number;
   text: string;
+  /** Transcript index of the author turn this reply answers (absent in older files). */
+  replyTo?: number;
   /** Changes committed together with the completed reply. */
   facetStates?: FacetStateChange[];
 }

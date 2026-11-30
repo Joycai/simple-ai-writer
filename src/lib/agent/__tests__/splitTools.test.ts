@@ -85,12 +85,13 @@ describe("split_facet", () => {
   });
 
   it("tells the model when a facet has no trigger keys", async () => {
-    // Silently accepting it would produce a facet that never injects — the one
-    // failure the author cannot see on the review card.
     const sink = createSplitSink();
     const res = await splitFacetTool("f1", { ...FACET, keys: [] }, ctxWith(sink));
-    expect(res.content).toContain("no trigger keys");
+    expect(res.content).toContain("no trigger keys for keyword matching");
     expect(sink.facets).toHaveLength(1);
+    const grouped = await splitFacetTool("f2", { ...FACET, keys: [], group: "outfit" }, ctxWith(sink));
+    expect(grouped.content).toContain("replaced");
+    expect(grouped.content).not.toContain("no trigger keys");
   });
 
   it("drops non-string keys and trims the rest", async () => {
