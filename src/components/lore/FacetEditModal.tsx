@@ -35,8 +35,8 @@ import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { MarkdownPreview } from "../common/MarkdownPreview";
 import { ModalShell } from "../common/ModalShell";
 import { Select } from "../common/Select";
-import { defaultStateGroup, saveEditedFacet, STATE_GROUP_PRESETS } from "../../lib/lore/stateGroups";
-import type { LoreStateGroup } from "../../lib/lore/model";
+import { defaultStateGroup, saveEditedFacet } from "../../lib/lore/stateGroups";
+import { authoredGroupId, stateGroupChoices, type LoreStateGroup } from "../../lib/lore/model";
 import { useImeGuard } from "../../lib/ime";
 import { CategorySlotsModal } from "./CategorySlotsModal";
 import { FacetAiAssistantModal } from "./ai/FacetAiAssistantModal";
@@ -93,7 +93,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
   const [groupEdits, setGroupEdits] = useState<Record<string, LoreStateGroup>>({});
   const [definitions] = useState(() => entity.stateGroups ?? []);
   const openedContent = useRef<string | null>(null);
-  const knownIds = [...new Set([...definitions.map((g) => g.id), ...STATE_GROUP_PRESETS, ...(group ? [group] : [])])];
+  const knownIds = [...new Set([...stateGroupChoices(definitions), ...(group ? [group] : [])])];
   const definition = (id: string) => Object.prototype.hasOwnProperty.call(groupEdits, id) ? groupEdits[id]
     : definitions.find((g) => g.id === id) ?? defaultStateGroup(id);
   const activeGroup = group ? definition(group) : null;
@@ -133,7 +133,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
       filled.keys = !!defaults?.keys?.length;
     }
     if (prefilled.group || group.trim() === "") {
-      setGroup(defaults?.group ?? "");
+      setGroup(authoredGroupId(defaults?.group ?? "", definitions));
       filled.group = !!defaults?.group;
     }
     if (prefilled.priority || priority === 0) {
@@ -170,7 +170,7 @@ export function FacetEditModal({ entity, file, initialSlot = null, onClose, onSa
       setSlot(initialSlot);
       if (defaults?.mode) setMode(defaults.mode);
       if (defaults?.keys?.length) setKeys([...defaults.keys]);
-      if (defaults?.group) setGroup(defaults.group);
+      if (defaults?.group) setGroup(authoredGroupId(defaults.group, definitions));
       if (defaults?.priority !== undefined) setPriority(defaults.priority);
       setPrefilled({
         mode: !!defaults?.mode,

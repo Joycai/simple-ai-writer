@@ -1,7 +1,10 @@
+import i18n from "../../i18n";
 import { digest } from "../context/embeddingCache";
-import { facetKey, parsePins } from "../context/loreSelect";
+import { resolveLorePins } from "../lore/resolvePins";
+import { facetKey } from "../context/loreSelect";
 import { prepareStateGroups, type StateGroupRequest } from "../context/stateGroups";
 import { readFile } from "../fs/fileio";
+import { isSamePath } from "../paths";
 import type { LoreIndex } from "../lore/model";
 import type { FacetStateChange, RoleplayAgent, SceneTurn } from "./model";
 import { listArchives } from "./store";
@@ -20,12 +23,14 @@ export function roleplayTurnWindow(turns: readonly SceneTurn[], authorIndex: num
  * Translate those at their original turn, using only this character's own
  * real members. Rewinding the transcript also removes the associated evidence. */
 function legacyEvidence(rows: readonly FacetStateChange[], agent: RoleplayAgent, index: LoreIndex): string[] {
-  const entity = Object.values(index).flat().find((e) => e.dirPath === agent.primaryDirPath);
+  const entity = Object.values(index).flat().find((e) => isSamePath(e.dirPath, agent.primaryDirPath));
   if (!entity) return [];
+  const member = (file: string | null) => file === null ? undefined : entity.facets.find((f) =>
+    isSamePath(entity.dirPath + "/" + f.file, entity.dirPath + "/" + file));
   return rows.flatMap((row) => {
-    if (row.entity !== entity.dirPath) return [];
-    const now = entity.facets.find((f) => f.file === row.current);
-    const will = entity.facets.find((f) => f.file === row.target);
+    if (!isSamePath(row.entity, entity.dirPath)) return [];
+    const now = member(row.current);
+    const will = member(row.target);
     const group = entity.stateGroups?.find((g) => g.id === (now?.group ?? will?.group)
       || g.id === row.group || g.name === row.group);
     return group ? [`${entity.name} / ${group.name} · current: ${now?.title ?? "unknown"} · planned: ${will?.title ?? "none"}`] : [];
@@ -48,31 +53,56 @@ export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, 
   const visible: LoreIndex = {};
   const hidden = new Set<string>();
   const realKeys = new Map<string, string>();
+  const memberLabels = new Map<string, string>();
+  const unidentifiedDirs = new Set<string>();
+  const entries = Object.values(index).flat();
+  const primaryDir = entries.find((entry) => isSamePath(entry.dirPath, agent.primaryDirPath))?.dirPath;
+  const bindings = [...resolveLorePins(agent.boundPaths, entries).values()];
+  const boundDirs = new Set(bindings.map(({ entity }) => entity.dirPath));
+  const boundCores = new Set(bindings.filter(({ facetFile }) => facetFile === null).map(({ entity }) => entity.dirPath));
+  const boundFacets = new Set(bindings.flatMap(({ entity, facetFile }) =>
+    facetFile ? [facetKey(entity.dirPath, facetFile)] : []));
   const lower = mentioned.toLowerCase();
+  const mentionedName = (word: string) => !!word.trim() && lower.includes(word.toLowerCase());
   for (const [category, entries] of Object.entries(index)) {
     visible[category] = await Promise.all(entries.map(async (entry) => {
-      if (entry.dirPath === agent.primaryDirPath || !entry.stateGroups?.length) return entry;
+      if (entry.dirPath === primaryDir || !entry.stateGroups?.length) return entry;
+      if (!mentionedName(entry.name) && !boundCores.has(entry.dirPath)) unidentifiedDirs.add(entry.dirPath);
       const projected = await Promise.all(entry.facets.map(async (facet) => {
         if (!facet.group) return facet;
         const key = facetKey(entry.dirPath, facet.file);
-        if (agent.boundPaths.includes(key)) return facet;
+        if (boundFacets.has(key)) {
+          memberLabels.set(key, facet.title);
+          return facet;
+        }
         hidden.add(key);
-        const mentionedNames = [...new Set([facet.title, ...facet.keys])]
-          .filter((word) => word.trim() && lower.includes(word.toLowerCase()));
+        const mentionedNames = [...new Set([facet.title, ...facet.keys])].filter(mentionedName);
         const [title, ...keys] = mentionedNames;
         if (!title) return null;
-        // The filename itself can be a spoiler. Its entry-scoped SHA-256
-        // identity survives insertions and reordering; no roster offset or
-        // other member's metadata participates in the digest.
         const id = await digest(JSON.stringify([entry.category, entry.id, facet.file]));
         const file = `candidate/${id}`;
         realKeys.set(facetKey(entry.dirPath, file), key);
+        memberLabels.set(key, title);
         return { ...facet, file, title, keys, summary: undefined };
       }));
-      return { ...entry, facets: projected.filter((facet) => facet !== null) };
+      const facets = projected.filter((facet) => facet !== null);
+      const needed = new Set(facets.map((facet) => facet.group));
+      // Entry, category and group IDs can all be author-written spoilers. Hash
+      // the meaning too so an edited definition invalidates old observations.
+      const groupIds = new Map(await Promise.all(entry.stateGroups.filter((group) => needed.has(group.id)).map(async (group) => {
+        const id = await digest(JSON.stringify([entry.category, entry.id, group.id, group.description]));
+        return [group.id, id] as const;
+      })));
+      const stateGroups = [...groupIds.values()].map((id) => ({
+        id, name: i18n.t("narrativeState.perception"), description: "",
+      }));
+      const [name = "", ...aliases] = [entry.name, ...entry.aliases].filter((word) =>
+        mentionedName(word) || (word === entry.name && boundDirs.has(entry.dirPath)));
+      return { ...entry, category: "observed", id: "", name, aliases, stateGroups,
+        facets: facets.map((facet) => ({ ...facet, group: groupIds.get(facet.group ?? "") ?? null })) };
     }));
   }
-  return { visible, hidden, realKeys };
+  return { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir };
 }
 
 export async function roleplayStateContext(opts: {
@@ -100,14 +130,15 @@ export async function roleplayStateContext(opts: {
     }
   }
   const acceptedText = scenes.reverse().filter(Boolean).join("\n\n");
-  const { visible, hidden, realKeys } = await visibleStateIndex(agent, loreIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
+  const { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir } = await visibleStateIndex(agent, loreIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
+  for (const dir of opts.refDirs) unidentifiedDirs.delete(dir);
   const state = await prepareStateGroups({
     projectPath, timeline: `roleplay:${agent.id}:${sceneNo}`, acceptedText, turnText: opts.turnText,
     // Quoted/referenced material can select details but cannot enact a change.
     rewriteText: opts.matchText !== opts.turnText ? opts.matchText : undefined,
     loreIndex: visible, scope: opts.scope, explicitDirs: [
-      ...opts.refDirs, ...parsePins(agent.boundPaths).map((pin) => pin.dirPath),
-      ...(agent.primaryDirPath ? [agent.primaryDirPath] : []),
+      ...opts.refDirs, ...boundDirs,
+      ...(primaryDir ? [primaryDir] : []),
     ],
     conn: opts.conn, signal: opts.signal, maxChars: opts.maxChars, isCurrent: opts.isCurrent,
   });
@@ -116,5 +147,5 @@ export async function roleplayStateContext(opts: {
     if (state.enactedFacetKeys.has(key)) hidden.delete(realKey(key));
   }
   const facetKeys = new Set([...state.facetKeys].map(realKey).filter((key) => !hidden.has(key)));
-  return { stateGroups: { ...state, facetKeys, degraded: state.degraded || incomplete }, hiddenFacets: hidden };
+  return { stateGroups: { ...state, facetKeys, memberLabels, unidentifiedDirs, degraded: state.degraded || incomplete }, hiddenFacets: hidden };
 }

@@ -35,6 +35,9 @@ const MAX_CONTEXT_CHARS = RECENT_WINDOW_MIN_CHARS;
 interface NarrativeStateContext {
   text: string;
   facetKeys: ReadonlySet<string>;
+  /** Only these visible member labels may accompany an outsider observation. */
+  memberLabels?: ReadonlyMap<string, string>;
+  unidentifiedDirs?: ReadonlySet<string>;
   degraded: boolean;
   omitted: boolean;
 }
@@ -53,7 +56,7 @@ export async function selectWithNarrativeState(
   budget ??= DEFAULT_LORE_BUDGET_CHARS;
   const stateCost = state.text.length ? state.text.length + 2 : 0;
   const { text, report } = await selectLore(matchTarget, loreIndex, pins, Math.max(0, budget - stateCost), {
-    ...opts, stateFacets: state?.facetKeys,
+    ...opts, stateFacets: state.facetKeys, stateMemberLabels: state.memberLabels, unidentifiedDirs: state.unidentifiedDirs,
   });
   if (!state.text && !state.degraded && !state.omitted) return { text, report };
   const combined = [state.text, text].filter(Boolean).join("\n\n");

@@ -69,6 +69,7 @@ function render(groups: StateCandidate[], result: Judgement, maxChars: number, d
   const enactedFacetKeys = new Set<string>();
   const lines: string[] = [];
   const reasons: string[] = [];
+  const heading = (group: StateCandidate) => [group.entity, group.name].filter(Boolean).join(" / ");
   const addMember = (group: StateCandidate, file: string) => {
     const member = group.members.find((candidate) => candidate.file === file)!;
     if (member.mode !== "manual") facetKeys.add(facetKey(group.dirPath, file));
@@ -82,10 +83,10 @@ function render(groups: StateCandidate[], result: Judgement, maxChars: number, d
       const slotLabel = i18n.t(`narrativeState.${slot}`);
       if (!value) return slotLabel + "=?";
       const label = addMember(group, value.member);
-      reasons.push(`${group.entity} / ${group.name} · ${slotLabel} (${i18n.t(`narrativeState.${value.evidence.source}`)}@${value.evidence.at}) «${value.evidence.quote}»`);
+      reasons.push(`${heading(group)} · ${slotLabel} (${i18n.t(`narrativeState.${value.evidence.source}`)}@${value.evidence.at}) «${value.evidence.quote}»`);
       return slotLabel + "=" + label;
     });
-    lines.push(`${group.entity} / ${group.name} · ${values.join(" · ")}`);
+    lines.push(`${heading(group)} · ${values.join(" · ")}`);
   }
   for (const observation of result.witnessed) {
     const group = groups.find((candidate) => candidate.key === observation.group);
@@ -94,7 +95,7 @@ function render(groups: StateCandidate[], result: Judgement, maxChars: number, d
   for (const ref of result.references) {
     const group = groups.find((candidate) => candidate.key === ref.group)!;
     const label = addMember(group, ref.member);
-    lines.push(`${group.entity} / ${group.name} · ${label} (${i18n.t(`narrativeState.${ref.purpose}`)}) · «${ref.evidence.quote}»`);
+    lines.push(`${heading(group)} · ${label} (${i18n.t(`narrativeState.${ref.purpose}`)}) · «${ref.evidence.quote}»`);
   }
   let text = "";
   let omitted = false;

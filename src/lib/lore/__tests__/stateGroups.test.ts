@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { authoredGroupId, stateGroupChoices } from "../model";
 import { scanEntity } from "../entity";
 import { editStateGroup, saveEditedFacet, publishFacet, STATE_GROUPS_FILE } from "../stateGroups";
 
@@ -140,6 +141,49 @@ describe("state group migration", () => {
     expect(recreated.stateGroups).toHaveLength(1);
     expect(recreated.stateGroups![0].id).not.toBe(group.id);
     expect(recreated.facets.find((f) => f.file === "imported.md")?.group).toBeNull();
+  });
+
+  it("routes new default and picker choices to the recreated preset across a rename and another deletion", async () => {
+    files.set("/a/look.md", legacy);
+    const first = await scan("a");
+    const old = first.stateGroups![0];
+    await editStateGroup(first, old, new Set(), true);
+    const newFile = "---\nfacet: Coat\nstateGroup: outfit\n---\nWool";
+    // Recreate through the facet editor, then use the group manager to rename it.
+    await saveEditedFacet("/a", "coat.md", null, newFile, old);
+    const recreated = await scan("a");
+    const replacement = recreated.stateGroups![0];
+    expect(replacement).toMatchObject({ preset: "outfit" });
+    expect(replacement.id).not.toBe("outfit");
+    await editStateGroup(recreated, { ...replacement, name: "Gala", description: "Dress code" }, new Set(["coat.md"]));
+    const groups = (await scan("a")).stateGroups!;
+    expect(stateGroupChoices(groups)).toEqual([replacement.id, "appearance"]);
+    const current = groups.find((g) => g.id === authoredGroupId("outfit", groups))!;
+    const extra = newFile.replace("outfit", current.id);
+    await saveEditedFacet("/a", "extra.md", null, extra, current, current);
+    expect((await scan("a")).facets.find((f) => f.file === "extra.md")?.group).toBe(current.id);
+    await editStateGroup(await scan("a"), current, new Set(), true);
+    await editStateGroup(await scan("a"), old, new Set());
+    const [next] = (await scan("a")).stateGroups!;
+    expect(next.id).not.toBe(current.id);
+    expect(authoredGroupId("outfit", [next])).toBe(next.id);
+    files.set("/a/import.md", extra);
+    expect((await scan("a")).facets.find((f) => f.file === "import.md")?.group).toBeNull();
+  });
+
+  it("upgrades a recognizable old recreated preset once, preserving its name and stale imports", async () => {
+    const id = crypto.randomUUID();
+    const old = { id, name: "Outfit", description: "My rules" };
+    const path = "/a/" + STATE_GROUPS_FILE;
+    files.set(path, JSON.stringify({ version: 1, groups: [old], deleted: ["outfit"] }));
+    files.set("/a/look.md", legacy);
+    const scanned = await scan("a");
+    expect(scanned.stateGroups).toEqual([{ ...old, preset: "outfit" }]);
+    expect(scanned.facets[0].group).toBeNull();
+    expect(JSON.parse(files.get(path)!)).toMatchObject({ version: 2, groups: scanned.stateGroups });
+    // A custom definition created under v2 cannot be adopted by its label.
+    files.set(path, JSON.stringify({ version: 2, groups: [old], deleted: ["outfit"] }));
+    expect((await scan("a")).stateGroups).toEqual([old]);
   });
 
   it("can retry a rejected batch without losing or partially applying its edits", async () => {

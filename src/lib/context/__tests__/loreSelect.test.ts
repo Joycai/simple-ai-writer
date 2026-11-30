@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   selectLore,
-  parsePins,
   galleryNotice,
   rankAutoMatches,
   DEFAULT_LORE_BUDGET_CHARS,
@@ -312,12 +311,23 @@ describe("selectLore — gallery notice", () => {
   });
 });
 
-describe("parsePins", () => {
-  it("parses bare dirPaths and dirPath#facet forms", () => {
-    expect(parsePins(["/a/b", "/a/b#outfit.md"])).toEqual([
-      { dirPath: "/a/b", facetFile: null },
-      { dirPath: "/a/b", facetFile: "outfit.md" },
-    ]);
+describe("indexed pin paths", () => {
+  it.each([
+    ["drive", "D:/Draft#1/Characters/Aria#2", String.raw`d:\DRAFT#1\characters\ARIA#2`, "LOOK#1.MD"],
+    ["UNC", "//Server/Books#1/Aria#2", String.raw`\\server\BOOKS#1\aria#2`, "LOOK#1.MD"],
+    ["POSIX", String.raw`/Draft#1/Aria\Book#2`, String.raw`/Draft#1/Aria\Book#2`, "Look#1.md"],
+  ])("injects the scoped-out core or exact facet on %s", async (_kind, dir, pin, file) => {
+    const index = { characters: [entity({ dirPath: dir, name: "A", collections: ["Elsewhere"],
+      facets: [facet({ file: "Look#1.md", title: "Look", mode: "manual" })] })] };
+    files.set(dir + "/index.md", "Pinned core.");
+    files.set(dir + "/Look#1.md", "Pinned member.");
+    const get = (raw: string) => selectLore("", index, [raw], 500, { scope: ["Here"] });
+    const core = await get(pin);
+    expect(core.text).toContain("Pinned core.");
+    expect(core.text).not.toContain("Pinned member.");
+    expect((await get(pin + "#" + file)).text).toContain("Pinned member.");
+    expect((await get(pin + "#deleted.md")).text).toBe("");
+    if (_kind === "POSIX") expect((await get(pin.toLowerCase())).text).toBe("");
   });
 });
 

@@ -172,6 +172,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
         // Resolves the category's facet slots into a checklist for the prompt and
         // into `split_facet`'s validation (lib/lore/slots).
         category: entity.category,
+        stateGroups: entity.stateGroups,
         indexBody,
         existingFacets,
         instruction,

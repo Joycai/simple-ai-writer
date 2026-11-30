@@ -2,10 +2,9 @@ import i18n from "../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { parseFrontmatter } from "../fs/markdown";
 import { fileExists, readDir, readFile } from "../fs/fileio";
-import { RESERVED_ENTITY_FILES, type LoreEntity, type LoreStateGroup } from "./model";
+import { RESERVED_ENTITY_FILES, STATE_GROUP_PRESETS, type StateGroupPreset, type LoreEntity, type LoreStateGroup } from "./model";
 
 export const STATE_GROUPS_FILE = "state-groups.json";
-export const STATE_GROUP_PRESETS = ["outfit", "appearance"] as const;
 
 /** An old group name is already unique inside its entry and remains a stable id after renaming. */
 export function defaultStateGroup(id: string): LoreStateGroup {
@@ -17,11 +16,11 @@ export function defaultStateGroup(id: string): LoreStateGroup {
   };
 }
 
-interface GroupManifest { version: 1; groups: LoreStateGroup[]; deleted?: string[] }
+interface GroupManifest { version: 1 | 2; groups: LoreStateGroup[]; deleted?: string[] }
 
 function parseDefinitions(raw: string): GroupManifest {
   const data = JSON.parse(raw);
-  if (data?.version !== 1 || !Array.isArray(data.groups) || !data.groups.every(
+  if ((data?.version !== 1 && data?.version !== 2) || !Array.isArray(data.groups) || !data.groups.every(
     (g: LoreStateGroup | null) => g && typeof g.id === "string" && g.id.trim() &&
       typeof g.name === "string" && g.name.trim() && typeof g.description === "string",
   ) || new Set(data.groups.map((g: LoreStateGroup) => g.id)).size !== data.groups.length) {
@@ -30,7 +29,30 @@ function parseDefinitions(raw: string): GroupManifest {
   if (data.deleted !== undefined && (!Array.isArray(data.deleted) || data.deleted.some((id: unknown) => typeof id !== "string"))) {
     throw new Error(i18n.t("lore.stateGroups.invalidFile"));
   }
-  return data;
+  const manifest: GroupManifest = data;
+  const claimed = new Set<StateGroupPreset>();
+  for (const group of manifest.groups) {
+    const preset = group.preset ?? STATE_GROUP_PRESETS.find((id) => id === group.id);
+    if (preset === undefined) continue;
+    if (!STATE_GROUP_PRESETS.includes(preset) || claimed.has(preset)) throw new Error(i18n.t("lore.stateGroups.invalidFile"));
+    claimed.add(preset);
+  }
+  if (manifest.version === 2) return manifest;
+  // Early v1 manifests only kept the new UUID after recreation. Recover an
+  // unambiguous template in either supported language, even after a rename.
+  const missing = STATE_GROUP_PRESETS.filter((id) => !claimed.has(id) && manifest.deleted?.includes(id));
+  const matches = manifest.groups.flatMap((group) => {
+    if (group.preset || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(group.id)) return [];
+    return missing.filter((preset) => ["en", "zh-CN"].some((lng) =>
+      group.name === i18n.t(`lore.stateGroups.${preset}Name`, { lng }) ||
+      group.description === i18n.t(`lore.stateGroups.${preset}Description`, { lng }),
+    )).map((preset) => ({ group, preset }));
+  });
+  for (const match of matches) {
+    if (matches.some((other) => other !== match && (other.preset === match.preset || other.group === match.group))) continue;
+    match.group.preset = match.preset;
+  }
+  return manifest;
 }
 
 interface FileChange { file: string; expected: string | null; content: string | null }
@@ -38,18 +60,25 @@ interface FileChange { file: string; expected: string | null; content: string | 
 async function manifestAt(dir: string) {
   const path = `${dir}/${STATE_GROUPS_FILE}`;
   const raw = await fileExists(path) ? await readFile(path) : null;
-  const manifest: GroupManifest = raw === null ? { version: 1, groups: [] } : parseDefinitions(raw);
+  const manifest: GroupManifest = raw === null ? { version: 2, groups: [] } : parseDefinitions(raw);
   return { raw, manifest };
 }
 
 function manifestChange(raw: string | null, manifest: GroupManifest, dirty: boolean): FileChange {
-  return { file: STATE_GROUPS_FILE, expected: raw, content: dirty ? JSON.stringify(manifest, null, 2) + "\n" : null };
+  const content = dirty || manifest.version === 1 ? JSON.stringify({ ...manifest, version: 2 }, null, 2) + "\n" : null;
+  return { file: STATE_GROUPS_FILE, expected: raw, content };
 }
 
 function conflict(): never { throw new Error(i18n.t("lore.stateGroups.conflict")); }
 
 async function publish(dir: string, files: FileChange[], roster: string[] | null = null) {
   if (!await invoke<boolean>("fs_publish_lore_batch", { dir, files, roster })) conflict();
+}
+
+function recreateGroup(group: LoreStateGroup, manifest: GroupManifest): LoreStateGroup {
+  const preset = STATE_GROUP_PRESETS.find((id) => id === group.id);
+  if (preset && manifest.groups.some((g) => g.preset === preset)) conflict();
+  return { ...group, id: crypto.randomUUID(), ...(preset && { preset }) };
 }
 
 function updateGroup(manifest: GroupManifest, group: LoreStateGroup, original?: LoreStateGroup, deleting = false) {
@@ -115,10 +144,10 @@ export async function loadStateGroups(
   };
   try {
     const raw = hasManifest ? await readFile(`${dir}/${STATE_GROUPS_FILE}`) : null;
-    const manifest: GroupManifest = raw === null ? { version: 1, groups: [] } : parseDefinitions(raw);
+    const manifest: GroupManifest = raw === null ? { version: 2, groups: [] } : parseDefinitions(raw);
     groups = manifest.groups;
     retired = manifest.deleted ?? [];
-    if (merge()) {
+    if (merge() || manifest.version === 1) {
       if (!await invoke<boolean>("fs_publish_lore_text", { path: `${dir}/${STATE_GROUPS_FILE}`,
         expected: raw, content: manifestChange(raw, manifest, true).content })) {
         // A newer manifest can have renamed or retired one of these groups.
@@ -165,7 +194,7 @@ export async function editStateGroup(
   const retired = manifest.deleted ?? [];
   // Reusing a preset creates a new state identity. Old files/checkpoints
   // mentioning the retired id must stay detached even after the preset returns.
-  if (!original && retired.includes(group.id)) group = { ...group, id: crypto.randomUUID() };
+  if (!original && retired.includes(group.id)) group = recreateGroup(group, manifest);
   const dirty = updateGroup(manifest, group, original, deleting);
   const before = new Map(initial.facets.map((facet) => [facet.file, facet.group]));
   const roster = (await readDir(dir)).filter((entry) => !entry.isDirectory && entry.name.endsWith(".md") &&
@@ -198,7 +227,7 @@ export async function saveEditedFacet(
   if (group) {
     const { raw, manifest } = await manifestAt(dir);
     if (!original && manifest.deleted?.includes(group.id)) {
-      group = { ...group, id: crypto.randomUUID() };
+      group = recreateGroup(group, manifest);
       files[0].content = setGroupHeader(content, group.id);
     }
     const dirty = updateGroup(manifest, group, original);

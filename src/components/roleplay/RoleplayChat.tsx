@@ -13,6 +13,8 @@
  * 让位给原生文本，否则作者会对着一片透明打字。
  */
 
+import { resolveLorePins } from "../../lib/lore/resolvePins";
+import { baseName } from "../../lib/paths";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
@@ -825,27 +827,17 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
   };
 
   const boundEntries = useMemo(() => {
-    const byDir = new Map<string, { name: string; facets: { file: string; title: string }[] }>();
-    for (const entities of Object.values(loreIndex)) {
-      for (const e of entities) {
-        byDir.set(e.dirPath, {
-          name: e.name,
-          facets: (e.facets ?? []).map((f) => ({ file: f.file, title: f.title })),
-        });
-      }
-    }
+    const pins = resolveLorePins(agent.boundPaths, Object.values(loreIndex).flat());
     return agent.boundPaths.map((raw) => {
-      const hash = raw.lastIndexOf("#");
-      const dir = byDir.has(raw) || hash < 0 ? raw : raw.slice(0, hash);
-      const facetFile = byDir.has(raw) || hash < 0 ? null : raw.slice(hash + 1);
-      const entity = byDir.get(dir);
-      const facet = facetFile ? entity?.facets.find((f) => f.file === facetFile) : null;
-      const gone = !entity || (facetFile !== null && !facet);
+      const pin = pins.get(raw);
+      const entity = pin?.entity;
+      const facet = entity?.facets?.find((f) => f.file === pin?.facetFile);
+      const gone = !pin;
       return {
         raw,
         label: entity
           ? `${entity.name}${facet ? ` · ${facet.title}` : ""}`
-          : dir.split(/[/\\]/).pop() ?? raw,
+          : baseName(raw),
         gone,
       };
     });

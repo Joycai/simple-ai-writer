@@ -31,6 +31,7 @@
  * refreshes on the next rescan.
  */
 
+import { resolveLorePins } from "../lore/resolvePins";
 import type { DocumentRetrievalReport } from "./documentRetrieval";
 import { retrieveSemantic, type SemanticRequest, type SemanticReport } from "./semanticLore";
 import i18n from "../../i18n";
@@ -104,17 +105,6 @@ export interface LorePin {
  */
 export function facetKey(dirPath: string, file: string): string {
   return `${dirPath}#${file}`;
-}
-
-/** Parse persisted pin strings (backwards compatible with bare dirPaths). */
-export function parsePins(paths: string[]): LorePin[] {
-  return paths.map((p) => {
-    const hash = p.lastIndexOf("#");
-    if (hash > 0 && hash < p.length - 1) {
-      return { dirPath: p.slice(0, hash), facetFile: p.slice(hash + 1) };
-    }
-    return { dirPath: p, facetFile: null };
-  });
 }
 
 // ─── Activation report ────────────────────────────────────────────────────────
@@ -389,6 +379,8 @@ interface Selected {
    * string comparison there reads as a display concern.
    */
   refOnly: boolean;
+  /** This role saw a member but did not identify the owning entry. */
+  memberOnly: boolean;
   /** Summary + gallery + core are already in context; only facets may be added. */
   coreResident: boolean;
   /** Whether `## Name` has been charged against the budget yet. */
@@ -445,6 +437,9 @@ export async function selectLore(
     /** Managed by the caller as live state, including explicit pins. */
     skipFacets?: ReadonlySet<string>;
     stateFacets?: ReadonlySet<string>;
+    stateMemberLabels?: ReadonlyMap<string, string>;
+    /** A public alias or an observed detail cannot identify the underlying dossier. */
+    unidentifiedDirs?: ReadonlySet<string>;
     scope?: LoreScope;
     semantic?: SemanticRequest;
   },
@@ -473,19 +468,9 @@ export async function selectLore(
       pinnedDirs.push(dirPath);
     }
   };
-  for (const raw of pinPaths) {
-    if (byDir.has(raw)) {
-      registerDir(raw);
-      continue;
-    }
-    const [pin] = parsePins([raw]);
-    if (!pin.facetFile) continue; // bare pin to a deleted entity — stale
-    const entity = byDir.get(pin.dirPath);
-    if (!entity || !(entity.facets ?? []).some((f) => f.file === pin.facetFile)) {
-      continue; // facet pin whose entity or facet is gone — stale
-    }
-    registerDir(pin.dirPath);
-    pinnedFacetsByDir.get(pin.dirPath)!.add(pin.facetFile);
+  for (const { entity, facetFile } of resolveLorePins(pinPaths, byDir.values()).values()) {
+    registerDir(entity.dirPath);
+    if (facetFile) pinnedFacetsByDir.get(entity.dirPath)!.add(facetFile);
   }
 
   // Auto-match entities by name/alias substring (CJK-friendly). Collect every
@@ -497,6 +482,7 @@ export async function selectLore(
   // instead of just listing the entity: an entry answers to its name *and* every
   // alias, so "it matched" leaves the author guessing which spelling their
   // sentence hit — and that guess is exactly what they are trying to tune.
+  const memberOnlyDirs = new Set<string>();
   const allMatches: { dirPath: string; terms: string[] }[] = [];
   for (const entities of Object.values(loreIndex)) {
     for (const entity of entities ?? []) {
@@ -505,8 +491,13 @@ export async function selectLore(
       if (!inScope(entity, opts?.scope ?? null)) continue;  // outside 取材范围
       const terms = [entity.name, ...(entity.aliases ?? [])];
       const hit = terms.filter((t) => t && lower.includes(t.toLowerCase()));
-      const stateHit = opts?.stateFacets && entity.facets?.some((f) =>
+      const stateHit = opts?.stateFacets && entity.facets?.find((f) =>
         f.group && f.mode !== "manual" && opts.stateFacets!.has(facetKey(entity.dirPath, f.file)));
+      const unidentified = opts?.unidentifiedDirs?.has(entity.dirPath);
+      if (unidentified && !stateHit) continue;
+      if (unidentified || (!hit.length && stateHit && opts?.stateMemberLabels?.has(facetKey(entity.dirPath, stateHit.file)))) {
+        memberOnlyDirs.add(entity.dirPath);
+      }
       if (hit.length > 0 || stateHit) allMatches.push({ dirPath: entity.dirPath, terms: hit });
     }
   }
@@ -527,6 +518,7 @@ export async function selectLore(
       entity,
       reason,
       refOnly: reason === "ref",
+      memberOnly: memberOnlyDirs.has(dir),
       coreResident,
       headerCharged: false,
       pinnedFacets: pinnedFacetsByDir.get(dir) ?? new Set(),
@@ -577,6 +569,7 @@ export async function selectLore(
     // Snapshot the sources first: `selected` is appended to below, and iterating
     // it live is exactly how one hop turns into transitive closure.
     for (const source of selected.slice()) {
+      if (source.memberOnly) continue;
       let taken = 0;
       for (const target of source.entity.refs ?? []) {
         const cited = resolveCitation(target, loreIndex);
@@ -584,7 +577,7 @@ export async function selectLore(
         // data-missing); silently skipping here keeps a typo from costing a
         // slot in the cap.
         if (!cited) continue;
-        if (inSelection.has(cited.dirPath)) continue;
+        if (inSelection.has(cited.dirPath) || opts?.unidentifiedDirs?.has(cited.dirPath)) continue;
         // Already in the conversation on a layer that persists: adding it would
         // be a duplicate, and it is not a drop worth reporting either — the
         // model has the entry.
@@ -612,7 +605,7 @@ export async function selectLore(
   // default budget between them. Its header is charged in the fill loop below,
   // on the first facet that actually survives.
   for (const s of selected) {
-    if (s.coreResident) continue;
+    if (s.coreResident || s.memberOnly) continue;
     // Citations are not part of the floor. The floor exists so an entity the
     // text *named* never ends up contributing nothing at all; an entry nobody
     // named contributing nothing is a correct outcome, not a failure — and
@@ -643,7 +636,7 @@ export async function selectLore(
     // The notice rides with the core: it is entity-level metadata, and a
     // core-resident entity was given it when the core went in. Repeating it
     // would spend the gallery share on a line the model already has.
-    if (s.coreResident) continue;
+    if (s.coreResident || s.memberOnly) continue;
     if (s.refOnly) continue; // same pass as their summaries, last
     const { text, count } = galleryNotice(s.entity);
     if (count === 0) continue;
@@ -661,7 +654,7 @@ export async function selectLore(
   // ── L1: cores, paragraph-boundary truncated to fit the remaining budget.
   // Skipped entirely for a core-resident entity — that is what `coreDone` is.
   for (const s of selected) {
-    if (s.coreResident) continue;
+    if (s.coreResident || s.memberOnly) continue;
     if (s.refOnly) continue; // cited, not named — a pointer, not a retelling
     const body = await readEntityBody(s.entity.dirPath);
     if (!body) continue;
@@ -706,6 +699,7 @@ export async function selectLore(
     for (const facet of s.entity.facets ?? []) {
       const key = facetKey(s.entity.dirPath, facet.file);
       if (opts?.skipFacets?.has(key)) continue;
+      if (s.memberOnly && !opts?.stateFacets?.has(key)) continue;
       const pinned = s.pinnedFacets.has(facet.file);
       if (!pinned && residentFacets?.has(key)) {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "resident" });
@@ -736,10 +730,11 @@ export async function selectLore(
   for (const c of candidates) {
     const content = await readFacetBody(c.sel.entity.dirPath, c.facet.file);
     if (!content) continue;
-    const block = `### ${c.facet.title}\n${content}`;
+    const title = opts?.stateMemberLabels?.get(facetKey(c.sel.entity.dirPath, c.facet.file)) ?? c.facet.title;
+    const block = `### ${title}\n${content}`;
     // The header a core-resident entity did not pay for in L0 — charged here,
     // once, on the first of its facets that actually fits.
-    const header = c.sel.headerCharged ? 0 : headerCost(c.sel.entity);
+    const header = c.sel.headerCharged || c.sel.memberOnly ? 0 : headerCost(c.sel.entity);
     if (!fits(block.length + 2 + header)) {
       c.sel.report.droppedFacets.push({
         file: c.facet.file, title: c.facet.title, reason: "budget",
@@ -804,14 +799,17 @@ export async function selectLore(
   // index.md, no facets) are omitted from the text but stay in the report.
   const blocks: string[] = [];
   for (const s of selected) {
-    const parts = [`## ${s.entity.name}`];
+    const parts: string[] = [];
     if (s.summaryLine) parts.push(s.summaryLine);
     // Above the core rather than under the last facet: the notice is about the
     // entity, and a trailing line reads as part of whatever block precedes it.
     if (s.galleryLine) parts.push(s.galleryLine);
     if (s.coreText) parts.push(s.coreText);
     for (const fb of s.facetBlocks) parts.push(fb.text);
-    if (parts.length > 1) blocks.push(parts.join("\n"));
+    if (parts.length) {
+      if (!s.memberOnly) parts.unshift(`## ${s.entity.name}`);
+      blocks.push(parts.join("\n"));
+    }
   }
 
   // Semantic additions run last: even their summaries must fit the remainder.
@@ -819,7 +817,7 @@ export async function selectLore(
   let semantic: SemanticReport | undefined;
   if (opts?.semantic) {
     const exclude = new Set([...byDir.keys()].filter((dir) =>
-      selected.some((s) => s.entity.dirPath === dir) || opts.excludeDirs?.has(dir) || coreDone?.has(dir)));
+      selected.some((s) => s.entity.dirPath === dir) || opts.excludeDirs?.has(dir) || opts.unidentifiedDirs?.has(dir) || coreDone?.has(dir)));
     const result = await retrieveSemantic(matchTarget, loreIndex, opts.scope, exclude, opts.semantic);
     semantic = result.report;
     for (const { entity, score } of result.matches) {

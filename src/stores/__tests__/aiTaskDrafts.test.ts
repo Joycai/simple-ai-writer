@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   /** The author's requested draft count, as appStore would report it. */
   draftCount: 1,
   stateGroups: false,
+  pinDir: "/proj/lore/Aria",
   manuscript: "document body",
   prepareStates: vi.fn(async (_opts: unknown) => ({ text: "now: gown", facetKeys: new Set(), degraded: false, omitted: false })),
   /** Every streamCompletion call, in fire order. */
@@ -129,7 +130,7 @@ vi.mock("../openDocument", () => ({
   getWritingFocus: () => ({ text: h.manuscript, filePath: "/proj/writing/a.md", settled: true }),
 }));
 vi.mock("../loreStore", () => ({
-  useLoreStore: { getState: () => ({ index: h.stateGroups ? { people: [{ stateGroups: [{ id: "outfit" }] }] } : {} }) },
+  useLoreStore: { getState: () => ({ scope: ["elsewhere"], index: h.stateGroups ? { people: [{ dirPath: h.pinDir, stateGroups: [{ id: "outfit" }], facets: [{ file: "Look#1.md" }] }] } : {} }) },
 }));
 vi.mock("../projectStore", () => ({
   useProjectStore: {
@@ -201,6 +202,7 @@ beforeEach(() => {
   });
   h.draftCount = 1;
   h.stateGroups = false;
+  h.pinDir = "/proj/lore/Aria";
   h.manuscript = "document body";
   useAiTaskStore.setState({
     drafts: [], activeDraftId: null, error: null, isRunning: false,
@@ -574,6 +576,22 @@ describe("state preflight at the actual writing position", () => {
         { appendAnchor: text.length, stateBridgeChapter: null });
       expect(h.prepareStates).toHaveBeenLastCalledWith(expect.objectContaining({ acceptedText: text }));
     }
+  });
+
+  it.each([
+    ["continue", "D:/Book#1/Aria#2", String.raw`d:\Book#1\ARIA#2`],
+    ["rewrite", "//Host/Book#1/Aria#2", String.raw`\\host\Book#1\aria#2#LOOK#1.MD`],
+  ])("carries a Windows pin outside the collection into %s state preflight", async (task, dir, pin) => {
+    h.stateGroups = true;
+    h.pinDir = dir;
+    useAiTaskStore.getState().setSelection("document", { from: 0, to: 8 });
+    await useAiTaskStore.getState().runTask(task, undefined, undefined, {
+      manualLorePaths: [pin, dir + "#deleted.md"], stateBridgeChapter: null,
+    });
+    expect(h.prepareStates).toHaveBeenCalledWith(expect.objectContaining({
+      explicitDirs: [dir], scope: ["elsewhere"],
+    }));
+    expect(h.streams.length + h.runAgent.mock.calls.length).toBeGreaterThan(0);
   });
 
   it("starts a standalone opening before the first character and skips general questions", async () => {

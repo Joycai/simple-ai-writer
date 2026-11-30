@@ -329,7 +329,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
           group: null,
           priority: 0,
           mode: draftMode,
-        }, entity.category), body);
+        }, entity.category, entity.stateGroups), body);
         await refreshEntity(projectPath, entity);
         requestClose();
         return;

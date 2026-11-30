@@ -24,7 +24,7 @@ import { pickConnOptions, type ConnOptions } from "../ai/conn";
 import { loadWorkspaceInstructions } from "../context/workspaceInstructions";
 import type { StreamMessage } from "../ai/types";
 import { categoryFacetSlots } from "../profile/active";
-import type { CategoryId, FacetMeta } from "./model";
+import { authoredGroupId, type CategoryId, type FacetMeta, type LoreStateGroup } from "./model";
 import { withSlotDefaults } from "./slots";
 
 interface SplitFacetDraft {
@@ -50,7 +50,7 @@ export interface SplitResult {
  * to let a slot's default raise it above the "auto" this always produces (see
  * `withSlotDefaults`).
  */
-function toDraft(f: SplitSink["facets"][number], category: CategoryId): SplitFacetDraft {
+function toDraft(f: SplitSink["facets"][number], category: CategoryId, groups?: readonly LoreStateGroup[]): SplitFacetDraft {
   return {
     meta: withSlotDefaults(
       {
@@ -61,7 +61,7 @@ function toDraft(f: SplitSink["facets"][number], category: CategoryId): SplitFac
         priority: f.priority,
         mode: "auto" as const,
       },
-      category,
+      category, groups,
     ),
     content: f.content,
   };
@@ -76,6 +76,7 @@ export async function splitLore(opts: ConnOptions & {
    * means no schema, which means no checklist and no `slot` on any draft.
    */
   category?: CategoryId;
+  stateGroups?: readonly LoreStateGroup[];
   /** index.md body (frontmatter stripped). */
   indexBody: string;
   /**
@@ -123,7 +124,7 @@ export async function splitLore(opts: ConnOptions & {
         ...slots.map((s) => {
           const labels = s.labelZh === s.labelEn ? s.labelZh : `${s.labelZh} / ${s.labelEn}`;
           const hint = s.hintZh || s.hintEn ? ` — ${[s.hintZh, s.hintEn].filter(Boolean).join(" / ")}` : "";
-          const group = s.defaults?.group ? ` — state group "${s.defaults.group}"` : "";
+          const group = s.defaults?.group ? ` — state group "${authoredGroupId(s.defaults.group, opts.stateGroups)}"` : "";
           return `- ${s.id} (${labels})${s.expected ? " [expected]" : ""}${hint}${group}`;
         }),
       ].join("\n")
@@ -139,7 +140,7 @@ export async function splitLore(opts: ConnOptions & {
   ].filter(Boolean).join("\n");
 
   const sink = createSplitSink(
-    (s) => opts.onPartial?.({ core: s.core, facets: s.facets.map((f) => toDraft(f, category)) }),
+    (s) => opts.onPartial?.({ core: s.core, facets: s.facets.map((f) => toDraft(f, category, opts.stateGroups)) }),
     slots,
   );
   const empty = () => sink.core === undefined && sink.facets.length === 0;
@@ -173,7 +174,7 @@ export async function splitLore(opts: ConnOptions & {
     // Two ways to get here, and they want different handling. A model that
     // ignored the tools and printed the old one-object JSON is fine — take it.
     try {
-      return parseSplitResponse(fullText);
+      return parseSplitResponse(fullText, category, opts.stateGroups);
     } catch {
       // The other way is a run that ended on its opening pleasantry: a text
       // round with no tool call ends a force-text run, so "好的，我来拆分：" and
@@ -186,7 +187,7 @@ export async function splitLore(opts: ConnOptions & {
     }
     if (empty()) {
       try {
-        return parseSplitResponse(fullText);
+        return parseSplitResponse(fullText, category, opts.stateGroups);
       } catch {
         // Not "invalid JSON" — nothing here asked for JSON. Saying so matters:
         // the author's next move is to retry or switch models, not to wonder
@@ -201,13 +202,13 @@ export async function splitLore(opts: ConnOptions & {
 
   return {
     core: (sink.core ?? "").trim(),
-    facets: sink.facets.map((f) => toDraft(f, category)).filter((f) => f.content.length > 0),
+    facets: sink.facets.map((f) => toDraft(f, category, opts.stateGroups)).filter((f) => f.content.length > 0),
     notes: fullText.trim(),
   };
 }
 
 /** Extract + validate a whole-object JSON response (fence-tolerant, defaults applied). */
-export function parseSplitResponse(fullText: string): SplitResult {
+export function parseSplitResponse(fullText: string, category = "", groups?: readonly LoreStateGroup[]): SplitResult {
   const trimmed = fullText.trim();
   let jsonStr: string | undefined;
   const fenceMatch = trimmed.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
@@ -237,11 +238,9 @@ export function parseSplitResponse(fullText: string): SplitResult {
   const facets: SplitFacetDraft[] = rawFacets
     .filter((f): f is Record<string, unknown> => typeof f === "object" && f !== null)
     .map((f) => ({
-      meta: {
+      meta: withSlotDefaults({
         title: typeof f.title === "string" && f.title.trim() ? f.title.trim() : "未命名特征",
-        // Unvalidated here, unlike the tool path: this fallback has no category
-        // to check against. An id nothing declares reads as unclassified, which
-        // is the same thing a hand-written frontmatter slot does.
+        // Unknown slot ids remain unclassified, like hand-written frontmatter.
         slot: typeof f.slot === "string" && f.slot.trim() ? f.slot.trim() : null,
         keys: Array.isArray(f.keys)
           ? f.keys.filter((k): k is string => typeof k === "string").map((k) => k.trim()).filter(Boolean)
@@ -249,7 +248,7 @@ export function parseSplitResponse(fullText: string): SplitResult {
         group: typeof f.group === "string" && f.group.trim() ? f.group.trim() : null,
         priority: typeof f.priority === "number" && Number.isFinite(f.priority) ? f.priority : 0,
         mode: "auto" as const,
-      },
+      }, category, groups),
       content: typeof f.content === "string" ? f.content.trim() : "",
     }))
     .filter((f) => f.content.length > 0);

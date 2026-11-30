@@ -216,10 +216,11 @@ it("remembers an outsider's witnessed outfits after history folding and reload, 
     signal: new AbortController().signal, isCurrent: () => true, maxChars: 2000,
   };
   probe.mockImplementationOnce(async ({ userContent }) => {
-    const members = JSON.parse(String(userContent)).groups[0].members as { name: string; member: string }[];
+    const candidate = JSON.parse(String(userContent)).groups[0];
+    const members = candidate.members as { name: string; member: string }[];
     const file = (name: string) => members.find((m) => m.name === name)!.member;
     const evt = (action: string, name: string, source: string, quote: string, from = "", purpose = "continuity") =>
-      ({ group, action, member: file(name), from: from ? file(from) : "", source, quote, purpose });
+      ({ group: candidate.group, action, member: file(name), from: from ? file(from) : "", source, quote, purpose });
     return JSON.stringify({ events: [
       evt("current", "洋装", "accepted", "我看见小绫从校服换成洋装", "校服"),
       evt("current", "风衣", "accepted", "我看见她换上风衣"),
@@ -244,7 +245,7 @@ it("remembers an outsider's witnessed outfits after history folding and reload, 
     expect(req.sources.accepted).toBe("");
     const events = (req.groups[0].members as { name: string; member: string }[])
       .filter((m) => req.sources.turn.includes(m.name)).map((m) => ({
-        group, action: "reference", member: m.member, from: "", source: "turn",
+        group: req.groups[0].group, action: "reference", member: m.member, from: "", source: "turn",
         quote: m.name, purpose: "recall",
       }));
     return JSON.stringify({ events });
@@ -346,7 +347,7 @@ it("replays a role's verified early sighting after prepending a facet and reorde
     const sighting = sources.accepted.includes(first);
     if (sighting) originalId = id;
     else expect(id).toBe(originalId);
-    return JSON.stringify({ events: [{ group, action: sighting ? "current" : "reference", member: id,
+    return JSON.stringify({ events: [{ group: groups[0].group, action: sighting ? "current" : "reference", member: id,
       from: "", source: sighting ? "accepted" : "turn", quote: sighting ? first : "想起校服", purpose: sighting ? "continuity" : "recall" }] });
   });
   const read = (facets: typeof entity.facets, accepted: string, turnText: string) => roleplayStateContext({ ...opts,

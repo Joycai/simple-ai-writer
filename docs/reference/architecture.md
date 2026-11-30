@@ -470,7 +470,7 @@ An entity is a folder; any sibling `.md` with a `facet` frontmatter field (title
 
 An entry owns its state-group definitions and member files. The narrative position determines the previous, current and intended values. A mention can select another member for comparison or recollection while preserving the current value. The writing and roleplay paths prepare these decisions before generation. [State groups and narrative memory](../feature/lore/state-groups.md)
 
-Pins come from `AiPanel` as `dirPath` (whole entity) or `dirPath#file` (single facet; implies its entity). Facet/core content is re-read from disk each call so hand edits are never stale. AI-assisted splitting of an oversized `index.md` into facets lives in `src/lib/lore/splitter.ts` + `LoreSplitModal` (backs up to `.ai-writer/backups/` before applying). See `docs/feature/lore/lore-facet-plan.md` for the full design.
+Pins come from `AiPanel` as `dirPath` (whole entity) or `dirPath#file` (single facet; implies its entity). Writing preflight, retrieval and roleplay bindings resolve these strings against the same live index. A complete directory match takes precedence because both directories and facet filenames may contain a literal `#`. Drive-letter and UNC paths use Windows separator and case rules, while POSIX paths retain case and literal backslashes. Facet/core content is re-read from disk each call so hand edits are never stale. AI-assisted splitting of an oversized `index.md` into facets lives in `src/lib/lore/splitter.ts` + `LoreSplitModal` (backs up to `.ai-writer/backups/` before applying). See `docs/feature/lore/lore-facet-plan.md` for the full design.
 
 #### 配图在注入里：一行字，不是图（`galleryNotice`）
 

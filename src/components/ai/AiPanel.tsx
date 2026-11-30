@@ -71,7 +71,7 @@ import {
 import { clearTarget } from "../../lib/editor/aiTarget";
 import { flashInserted } from "../../lib/editor/insertFlash";
 import {
-  parsePins, MAX_AUTO_LORE_ENTITIES, MAX_REFS_PER_ENTITY, MAX_REF_ENTITIES,
+  MAX_AUTO_LORE_ENTITIES, MAX_REFS_PER_ENTITY, MAX_REF_ENTITIES,
   type LoreActivationReport,
 } from "../../lib/context/loreSelect";
 import {
@@ -103,6 +103,7 @@ import { MOD_KEY } from "../../lib/platform";
 import { panelFade, springPanel, useMotionPreset } from "../../lib/motion";
 import { Select } from "../common/Select";
 import styles from "./AiPanel.module.css";
+import { resolveLorePins } from "../../lib/lore/resolvePins";
 import { baseName, isSamePath } from "../../lib/paths";
 import { providerFor } from "../../lib/ai/routes";
 
@@ -1415,8 +1416,8 @@ export function AiPanel() {
   );
   const toggleLorePath = (dirPath: string) => {
     setSelectedLorePaths((prev) => {
-      const next = prev.includes(dirPath)
-        ? prev.filter((p) => p !== dirPath)
+      const next = prev.some((p) => isSamePath(p, dirPath))
+        ? prev.filter((p) => !isSamePath(p, dirPath))
         : [...prev, dirPath];
       savePinnedLore(projectPath, next);
       return next;
@@ -1427,15 +1428,9 @@ export function AiPanel() {
   // a deleted lore entry can leave a stale path in storage, harmless but
   // shouldn't inflate the badge (it is also ignored downstream when assembling
   // context). Facet pins use the "dirPath#file" form (see loreSelect).
-  const pinnedCount = selectedLorePaths.filter((p) => {
-    // Whole string matching an entity dirPath = entity pin, even if the path
-    // itself contains '#' — mirror loreSelect's index-aware resolution.
-    if (allLoreEntities.some((e) => e.dirPath === p)) return true;
-    const [pin] = parsePins([p]);
-    if (!pin.facetFile) return false;
-    const entity = allLoreEntities.find((e) => e.dirPath === pin.dirPath);
-    return !!entity && (entity.facets ?? []).some((f) => f.file === pin.facetFile);
-  }).length;
+  const livePins = Array.from(resolveLorePins(selectedLorePaths, allLoreEntities).values(), ({ entity, facetFile }) =>
+    facetFile ? entity.dirPath + "#" + facetFile : entity.dirPath);
+  const pinnedCount = livePins.length;
 
   /** 提高预算 → step the lore budget up to the next preset tier. */
   const raiseLoreBudget = () => {
@@ -1872,7 +1867,7 @@ export function AiPanel() {
                   entities={allLoreEntities}
                   search={loreSearch}
                   setSearch={setLoreSearch}
-                  selectedPaths={selectedLorePaths}
+                  selectedPaths={livePins}
                   toggle={toggleLorePath}
                   charsPerToken={charsPerToken}
                 />

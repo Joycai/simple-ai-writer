@@ -1107,7 +1107,7 @@ export async function createLoreFacetTool(
   // decision it actually made survives (see withSlotDefaults).
   const meta: FacetMeta = withSlotDefaults(
     { title, slot, keys, group: args.group?.trim() || null, priority, mode },
-    entity.category,
+    entity.category, entity.stateGroups,
   );
 
   // Gated as "update" on the entity — the entity itself already exists — and a

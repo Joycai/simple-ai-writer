@@ -941,6 +941,17 @@ describe("create_lore_facet", () => {
     expect(backupsOf()).toHaveLength(0); // nothing existed to back up
   });
 
+  it("creates an outfit facet in the current identity of a renamed recreated preset", async () => {
+    const id = crypto.randomUUID();
+    fs.set(`${DIR}/state-groups.json`, JSON.stringify({
+      version: 2, groups: [{ id, preset: "outfit", name: "Gala", description: "Court dress" }], deleted: ["outfit"],
+    }));
+    const ctx = makeRescanCtx({ loreIndex: await scanLore(PROJECT) });
+    const res = await run("create_lore_facet", { entity: "Ava", title: "Cape", slot: "outfit", content: "Velvet." }, ctx);
+    expect(res.content).toContain(`group=${id}`);
+    expect((await scanLore(PROJECT)).characters[0].facets.find((f) => f.title === "Cape")?.group).toBe(id);
+  });
+
   it("promotes an existing attachment, keeping its text byte-for-byte", async () => {
     const ctx = makeRescanCtx();
     fs.set(`${DIR}/出征装束.md`, "出征时换上银色轻甲。\n");

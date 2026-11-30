@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LoreEntity, LoreStateGroup } from "../../lib/lore/model";
-import { defaultStateGroup, editStateGroup, STATE_GROUP_PRESETS } from "../../lib/lore/stateGroups";
+import { stateGroupChoices, type LoreEntity, type LoreStateGroup } from "../../lib/lore/model";
+import { defaultStateGroup, editStateGroup } from "../../lib/lore/stateGroups";
 import { ModalShell } from "../common/ModalShell";
 import { Select } from "../common/Select";
 import styles from "./CategorySlotsModal.module.css";
@@ -28,7 +28,7 @@ export function StateGroupModal({ entity, onClose, refresh }: {
   const baseline = choice(group.id);
   const dirty = group.name !== baseline.name || group.description !== baseline.description ||
     initial.facets.some((f) => selected.has(f.file) !== (f.group === group.id));
-  const ids = [...new Set([...definitions.map((g) => g.id), ...STATE_GROUP_PRESETS, newId])];
+  const ids = [...stateGroupChoices(definitions), newId];
 
   const apply = async (deleting: boolean) => {
     setBusy(true);

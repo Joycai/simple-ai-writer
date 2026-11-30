@@ -34,7 +34,8 @@ import {
 import { estimateTextTokens } from "../ai/tokenEstimate";
 import type { MessageContent, StreamMessage } from "../ai/types";
 import { selectWithNarrativeState, type TaskExtras } from "../context/rag";
-import { parsePins, type LoreActivationReport } from "../context/loreSelect";
+import { resolveLorePins } from "../lore/resolvePins";
+import type { LoreActivationReport } from "../context/loreSelect";
 import { readEntityFile } from "../lore/entity";
 import type { LoreEntity, LoreIndex } from "../lore/model";
 import type { LoreScope } from "../lore/collections";
@@ -125,7 +126,7 @@ export async function buildBoundContent(
   loreIndex: LoreIndex,
   boundPaths: string[],
 ): Promise<BoundContent> {
-  const byDir = indexByDir(loreIndex);
+  const pins = resolveLorePins(boundPaths, Object.values(loreIndex).flat());
   const parts: string[] = [];
   const entities: LoreEntity[] = [];
   const stalePaths: string[] = [];
@@ -135,13 +136,9 @@ export async function buildBoundContent(
   let used = 0;
 
   for (const raw of boundPaths) {
-    const [pin] = parsePins([raw]);
-    const entity = byDir.get(pin.dirPath);
-    if (!entity) { stalePaths.push(raw); continue; }
-    if (pin.facetFile && !(entity.facets ?? []).some((f) => f.file === pin.facetFile)) {
-      stalePaths.push(raw);
-      continue;
-    }
+    const pin = pins.get(raw);
+    if (!pin) { stalePaths.push(raw); continue; }
+    const { entity } = pin;
 
     const file = pin.facetFile ?? "index.md";
     let body: string;
@@ -278,9 +275,8 @@ export function residentCoreDirs(
   const byDir = indexByDir(loreIndex);
   const out = new Set<string>();
   if (agent.primaryDirPath && byDir.has(agent.primaryDirPath)) out.add(agent.primaryDirPath);
-  for (const raw of agent.boundPaths) {
-    // `byDir` 命中就是裸 pin——即使路径里带 `#`（和 selectLore 的 pin 解析同一条规则）。
-    if (byDir.has(raw)) out.add(raw);
+  for (const { entity, facetFile } of resolveLorePins(agent.boundPaths, byDir.values()).values()) {
+    if (!facetFile) out.add(entity.dirPath);
   }
   return out;
 }

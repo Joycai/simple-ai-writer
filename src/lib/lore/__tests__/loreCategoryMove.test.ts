@@ -144,20 +144,34 @@ describe("repointPins", () => {
   const from = "/proj/.ai-writer/lore/characters/ava";
   const to = "/proj/.ai-writer/lore/factions/ava";
 
+  function entry(dirPath: string, file?: string): LoreEntity {
+    const facets = file ? [{ file, title: file, mode: "manual" as const, charCount: 1, keys: [], priority: 0,
+      slot: null, group: null }] : [];
+    return { ...entity("Ava", "characters"), dirPath, facets };
+  }
+
   it("条目级置顶跟着搬", () => {
-    expect(repointPins([from], [{ from, to }])).toEqual([to]);
+    expect(repointPins([from], [{ from, to }], [entry(from)])).toEqual([to]);
   });
 
   it("特征级置顶保留 # 后缀", () => {
-    expect(repointPins([`${from}#外袍`], [{ from, to }])).toEqual([`${to}#外袍`]);
+    expect(repointPins([`${from}#外袍`], [{ from, to }], [entry(from, "外袍")])).toEqual([`${to}#外袍`]);
   });
 
   it("没搬的置顶原样不动", () => {
     const other = "/proj/.ai-writer/lore/world/雪原";
-    expect(repointPins([other, from], [{ from, to }])).toEqual([other, to]);
+    expect(repointPins([other, from], [{ from, to }], [entry(from), entry(other)])).toEqual([other, to]);
+  });
+
+  it("repoints Windows paths and hash-bearing facets without moving neighboring bare pins", () => {
+    const from = "D:/Book#1/Aria#2";
+    const raw = String.raw`d:\Book#1\ARIA#2`;
+    const untouched = from + "#Other";
+    expect(repointPins([raw, raw + "#Look#One.md", untouched], [{ from, to }], [entry(from, "Look#One.md"), entry(untouched)]))
+      .toEqual([to, to + "#Look#One.md", untouched]);
   });
 
   it("没有搬家时原样返回", () => {
-    expect(repointPins([from], [])).toEqual([from]);
+    expect(repointPins([from], [], [entry(from)])).toEqual([from]);
   });
 });

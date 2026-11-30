@@ -30,7 +30,8 @@ import { useMemoryStore } from "./memoryStore";
 import { prepareStateGroups } from "../lib/context/stateGroups";
 import { acceptedWritingPrefix } from "../lib/context/writingStateSource";
 import { panelDocumentOf, useComposerStore } from "./composerStore";
-import { parsePins, type LoreActivationReport } from "../lib/context/loreSelect";
+import { resolveLorePins } from "../lib/lore/resolvePins";
+import type { LoreActivationReport } from "../lib/context/loreSelect";
 import type { StreamMessage } from "../lib/ai/types";
 import { useAgentStore } from "./agentStore";
 import { useAiStore } from "./aiStore";
@@ -637,11 +638,12 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           const accepted = await acceptedWritingPrefix(projectPath, useProjectStore.getState().fileTree,
             activeFilePath, documentText.slice(0, at), docs.priorContext ? bridge : null,
             (path) => panelDocumentOf(useComposerStore.getState(), path), controller.signal);
+          const pins = resolveLorePins(extras?.manualLorePaths ?? [], Object.values(loreIndex).flat());
           const state = await prepareStateGroups({
             projectPath, timeline: `document:${documentFile}`, acceptedText: accepted.text,
             instruction: authorIntent, rewriteText: range ? selection : undefined,
             followingText: range ? documentText.slice(range.to, range.to + plan.recentWindowChars) : undefined,
-            loreIndex, scope: loreScope, explicitDirs: parsePins(extras?.manualLorePaths ?? []).map((pin) => pin.dirPath),
+            loreIndex, scope: loreScope, explicitDirs: Array.from(pins.values(), (pin) => pin.entity.dirPath),
             conn: aiConn, signal: controller.signal, maxChars: loreBudgetChars,
             isCurrent: () => {
               const current = getWritingFocus();

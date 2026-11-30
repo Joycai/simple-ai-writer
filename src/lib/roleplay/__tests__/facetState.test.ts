@@ -44,6 +44,20 @@ it("filters other people's unseen forms from the reader and from automatic facet
   expect(hidden).toEqual(new Set(["/guest#elder.md", "/guest#girl.md"]));
 });
 
+it("keeps the character's own Windows entry visible and restores its legacy state", async () => {
+  const self = { ...entity("hero"), dirPath: "D:/Draft#1/People/Hero" };
+  const result = await roleplayStateContext({
+    ...options(), agent: { ...character, primaryDirPath: String.raw`d:\DRAFT#1\people\HERO` },
+    sceneNo: 1, loreIndex: { people: [self] }, scope: ["Elsewhere"],
+    initial: [{ entity: "D:/Draft#1/People/HERO", group: "form", current: "GIRL.md", target: null }],
+  });
+  const [call] = vi.mocked(prepareStateGroups).mock.calls[0];
+  expect(call.loreIndex.people?.[0]).toBe(self);
+  expect(call.explicitDirs).toContain(self.dirPath);
+  expect(call.acceptedText).toContain("current: girl");
+  expect(result.hiddenFacets?.size).toBe(0);
+});
+
 it("reads this character's continued scenes back to the latest fresh boundary", async () => {
   vi.mocked(listArchives).mockResolvedValue([
     { no: 2, path: "/p/mine", discarded: false }, { no: 1, path: "/p/discarded", discarded: true },
