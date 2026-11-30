@@ -142,7 +142,7 @@ Facts first, then our choices. [`README.md`](api/README.md) is the entry point.
 | Doc | Status | What it settles |
 |---|---|---|
 | [state-groups.md](feature/lore/state-groups.md) | `shipped` | 条目状态组替换互斥组，约定三个时间槽、按叙事位置取材、续写 / 重写 / 扮演接入与启动迁移 |
-| [lore-avatar-generation.md](feature/lore/lore-avatar-generation.md) | `partial` | 条目头像生成：本条目取材、按批选图、关闭后继续与确认写入 |
+| [lore-avatar-generation.md](feature/lore/lore-avatar-generation.md) | `partial` | 条目头像和配图共用对话框、取材与改图、独立草稿和确认写入 |
 | [lore-facet-plan.md](feature/lore/lore-facet-plan.md) | `shipped` | Facets: sub-entity granularity so injection isn't all-or-nothing |
 | [lore-entry-type-plan.md](feature/lore/lore-entry-type-plan.md) | `partial` | Entry types as a category schema. Phases 1–4 built; `subtypes` deliberately dropped (§6) |
 | [lore-collection-plan.md](feature/lore/lore-collection-plan.md) | `shipped` | Collections: the second axis (which body of work an entry belongs to) + the 取材范围 fence |

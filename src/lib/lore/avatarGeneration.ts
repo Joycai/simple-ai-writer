@@ -6,23 +6,24 @@ import { effectiveImageRoute } from "../ai/imageRoute";
 import { providerFor } from "../ai/routes";
 import { analyzeComfyWorkflow, parseComfyWorkflow } from "../comfy/workflow";
 import { distributionAllows } from "../distribution";
-import { dataUrlToBytes, MAX_IMAGE_BYTES, readImageBytes } from "../fs/images";
+import { MAX_IMAGE_BYTES, readImageBytes } from "../fs/images";
 import { imageRequestParams, inputImageSize, recordImageUsage } from "../image";
 import { imageForModel } from "../image/normalize";
 import { loadApiKey } from "../keyStore";
 import {
-  avatarAddress, avatarDraftChanged, clearAvatarDraft, findAvatarCandidate, readAvatarDraft, readAvatarSettings, setAvatarBatchRunning,
-  subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, writeAvatarBatch, writeAvatarCandidate, writeAvatarSettings,
-  type AvatarBatch, type AvatarBatchRecord, type AvatarDraftSettings, type LoreAvatarDraft,
+  avatarAddress, avatarDraftChanged, clearAvatarDraft, findAvatarCandidate, readAvatarDraft, readAvatarSettings,
+  subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, withLoreImageDestination, writeAvatarSettings,
+  type AvatarAddress, type AvatarBatch, type AvatarBatchRecord, type AvatarDraftSettings, type LoreAvatarDraft,
 } from "./avatarDraft";
 import { avatarPrompt, readAvatarSources, requireAvatarEntry, type LoreAvatarTarget } from "./avatarSources";
-import { AVATAR_EXTS, setEntityAvatar } from "./gallery";
+import { setEntityAvatar } from "./gallery";
+import { writeLoreImageBatch } from "./loreImageBatch";
 
 export type { AvatarBatch, AvatarCandidate, AvatarCount, AvatarDraftSettings, LoreAvatarDraft } from "./avatarDraft";
 export type { LoreAvatarSources, LoreAvatarTarget } from "./avatarSources";
 export { AvatarInstructionTooLong } from "./avatarSources";
 
-interface LoreAvatarModelSettings {
+export interface LoreAvatarModelSettings {
   models: readonly Model[];
   providers: readonly Provider[];
   preferredModelId?: string | null;
@@ -30,7 +31,7 @@ interface LoreAvatarModelSettings {
 
 type ReferenceStatus = "supported" | "text-only" | "unknown";
 
-function configuredModels(settings: LoreAvatarModelSettings) {
+export function configuredLoreImageModels(settings: LoreAvatarModelSettings, purpose: AvatarAddress["purpose"]) {
   return settings.models.flatMap(stored => {
     if (stored.type !== "image" || !stored.enabled) return [];
     const model = withImageFamily(stored);
@@ -38,13 +39,14 @@ function configuredModels(settings: LoreAvatarModelSettings) {
     if (!provider) return [];
     const route = effectiveImageRoute(provider.apiStandard, model.caps);
     // This proxy returns a grid and has no single-image selection route.
-    if (route === "midjourney") return [];
+    if (route === "midjourney" && purpose === "avatar") return [];
     if (route === "comfyui" && !distributionAllows("comfyui")) return [];
     const workflow = route === "comfyui" ? parseComfyWorkflow(model.caps?.comfy?.workflow ?? "") : undefined;
     const comfySlots = workflow && "graph" in workflow ? analyzeComfyWorkflow(workflow.graph).loadImageNodes.length : undefined;
     // MiniMax's adapter accepts one character image. When a configured model
     // declares support without a limit, send just one until the limit is known.
-    const referenceStatus: ReferenceStatus = comfySlots !== undefined ? (comfySlots > 0 ? "supported" : "text-only")
+    const referenceStatus: ReferenceStatus = route === "midjourney" ? "text-only"
+      : comfySlots !== undefined ? (comfySlots > 0 ? "supported" : "text-only")
       : model.caps?.edit === true ? "supported"
       : model.caps?.edit === false ? "text-only" : "unknown";
     const referenceLimit = referenceStatus === "supported" ? (route === "minimax" ? 1 : comfySlots ?? model.caps?.maxRefs ?? 1) : 0;
@@ -52,20 +54,20 @@ function configuredModels(settings: LoreAvatarModelSettings) {
   }).sort((a, b) => Number(b.model.id === settings.preferredModelId) - Number(a.model.id === settings.preferredModelId));
 }
 
-function avatarModel(settings: LoreAvatarModelSettings, modelId: string | null) {
-  const models = configuredModels(settings);
+export function configuredLoreImageModel(settings: LoreAvatarModelSettings, modelId: string | null, purpose: AvatarAddress["purpose"]) {
+  const models = configuredLoreImageModels(settings, purpose);
   return modelId === null ? models[0] : models.find(configured => configured.model.id === modelId);
 }
 
 export function listLoreAvatarModels(settings: LoreAvatarModelSettings) {
-  return configuredModels(settings).map(({ model, referenceStatus, referenceLimit }) => ({
+  return configuredLoreImageModels(settings, "avatar").map(({ model, referenceStatus, referenceLimit }) => ({
     id: model.id, name: model.name, referenceStatus, referenceLimit,
   }));
 }
 
 export async function previewLoreAvatarSources(target: LoreAvatarTarget, modelId: string | null, settings: LoreAvatarModelSettings) {
   const sources = await readAvatarSources(avatarAddress(target));
-  const configured = avatarModel(settings, modelId);
+  const configured = configuredLoreImageModel(settings, modelId, "avatar");
   return {
     sources,
     references: sources.images.slice(0, configured?.referenceLimit ?? 0),
@@ -123,7 +125,7 @@ export async function generateLoreAvatarBatch(
     });
     avatarDraftChanged(address);
 
-    const configured = avatarModel(settings, draft.modelId);
+    const configured = configuredLoreImageModel(settings, draft.modelId, "avatar");
     if (!configured) throw new Error("No configured avatar image model was selected");
     const { model, provider, route, referenceLimit, comfySlots } = configured;
     const sources = await readAvatarSources(address);
@@ -164,50 +166,16 @@ export async function generateLoreAvatarBatch(
     // Ark's normal candidate mode also fans out, so do it here to settle each
     // request separately and save each arrival before starting the next.
     const single = route === "chat" || route === "responses" || route === "gemini" || route === "ark" || route === "comfyui";
-    const perRequest = single ? 1 : record.requested;
-    let written = 0;
-    setAvatarBatchRunning(address, record.id, true);
-    try {
-      await writeAvatarBatch(address, record);
-      avatarDraftChanged(address);
-      for (let offset = 0; offset < record.requested; offset += perRequest) {
-        let result: ImageResult;
-        try {
-          result = await generateImage(conn, {
-            prompt, n: perRequest, ...params,
-            ...(images.length ? { images, referenceOnly: true } : {}),
-            onSettled: settle,
-          });
-        } catch {
-          record.issue ??= "request";
-          continue;
-        }
-        for (const generated of result.images.slice(0, perRequest)) {
-          const { bytes, ext } = dataUrlToBytes(generated.dataUrl);
-          if (generated.layer || !AVATAR_EXTS.some(supported => supported === ext)) {
-            record.issue ??= "output";
-            continue;
-          }
-          try {
-            await writeAvatarCandidate(address, record.id, `${written + 1}.${ext}`, bytes);
-          } catch (error) {
-            record.issue = "storage";
-            record.status = written ? "partial" : "failed";
-            await writeAvatarBatch(address, record).catch(() => {});
-            throw error;
-          }
-          written++;
-        }
-        avatarDraftChanged(address);
-      }
-      record.status = written === record.requested ? "complete" : written ? "partial" : "failed";
-      if (written < record.requested) record.issue ??= "output";
-      await writeAvatarBatch(address, record);
-      const snapshot = await withAvatarDraftWrite(address, () => readAvatarDraft(address));
-      return snapshot.batches.find(batch => batch.id === record.id)!;
-    } finally {
-      setAvatarBatchRunning(address, record.id, false);
-    }
+    await writeLoreImageBatch(address, record, {
+      perRequest: single ? 1 : record.requested,
+      request: (n) => generateImage(conn, {
+        prompt, n, ...params,
+        ...(images.length ? { images, referenceOnly: true } : {}),
+        onSettled: settle,
+      }),
+    });
+    const snapshot = await withAvatarDraftWrite(address, () => readAvatarDraft(address));
+    return snapshot.batches.find(batch => batch.id === record.id)!;
   });
 }
 
@@ -219,7 +187,7 @@ export async function applyLoreAvatarCandidate(target: LoreAvatarTarget, candida
     if (!candidate) throw new Error("The selected avatar candidate no longer exists");
     await requireAvatarEntry(address);
     const { bytes, ext } = await readImageBytes(candidate.path, address.projectPath);
-    await setEntityAvatar(address.entryDir, bytes, ext);
+    await withLoreImageDestination(address, () => setEntityAvatar(address.entryDir, bytes, ext));
     await clearAvatarDraft(address);
   }));
 }

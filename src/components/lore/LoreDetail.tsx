@@ -67,8 +67,7 @@ import { FacetEditModal } from "./FacetEditModal";
 import { LoreSplitModal } from "./LoreSplitModal";
 import { EntityAiHubModal } from "./ai/EntityAiHubModal";
 import { LoreReadView } from "./LoreReadView";
-import { LoreImageGenModal } from "./ai/LoreImageGenModal";
-import { LoreAvatarModal } from "./ai/LoreAvatarModal";
+import { LoreImageGenerationModal } from "./ai/LoreAvatarModal";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { categoryColor } from "./catColor";
 import { Select } from "../common/Select";
@@ -175,11 +174,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const subAgents = useAiStore((s) => s.subAgents);
   const activeModel = models.find((m) => m.id === activeModelId);
   const visionReady = chainCanSeeImages(activeModel, subAgents, models);
-  // AI image generation needs a model of its own — the active text model can't
-  // stand in for it, so the entry point stays disabled until one is configured.
-  const imageGenReady = models.some((m) => m.type === "image");
-  const [showImageGen, setShowImageGen] = useState(false);
-  const [showAvatarGen, setShowAvatarGen] = useState(false);
+  const [imagePurpose, setImagePurpose] = useState<"avatar" | "gallery" | null>(null);
 
   // Lightbox state: which gallery image to show at full size (index into
   // entity.images), or null when the lightbox is closed.
@@ -229,7 +224,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // 或焦点在输入框里时不生效——一个字母键必须让位于正在打字的人。
   const anyOverlayOpen =
     showAiHub || showImprove || showMetaImprove || showDictNormalize ||
-    facetModal !== null || showSplit || showImageGen || showAvatarGen || moreMenu !== null ||
+    facetModal !== null || showSplit || imagePurpose !== null || moreMenu !== null ||
     assignAnchor !== null || previewIndex !== null;
   useEffect(() => {
     if (editing || anyOverlayOpen) return;
@@ -870,7 +865,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       {showAiHub && (
         <EntityAiHubModal
           entityName={entity.name}
-          imageGenReady={imageGenReady}
+          imageGenAvailable={Boolean(projectPath) && !busy}
           dictEntry={entity.dict === true}
           dictStats={entity.dict === true
             ? { parsed: parseDictBody(content).length, lines: content.split("\n").filter((l) => l.trim()).length }
@@ -880,7 +875,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             setShowAiHub(false);
             if (task === "meta") setShowMetaImprove(true);
             else if (task === "improve") setShowImprove(true);
-            else if (task === "image") setShowImageGen(true);
+            else if (task === "image") setImagePurpose("gallery");
             else if (task === "dict") setShowDictNormalize(true);
             else setShowSplit(true);
           }}
@@ -922,25 +917,18 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
         />
       )}
 
-      {showImageGen && (
-        <LoreImageGenModal
-          entity={entity}
-          onClose={() => setShowImageGen(false)}
-          onSaved={() => { void refresh(); }}
-        />
-      )}
-
-      {showAvatarGen && projectPath && (
-        <LoreAvatarModal
-          key={entity.dirPath}
+      {imagePurpose && projectPath && (
+        <LoreImageGenerationModal
+          key={`${projectPath}:${entity.dirPath}:${imagePurpose}`}
+          mode={imagePurpose}
           projectPath={projectPath}
-          entryDir={entity.dirPath}
-          entryName={entity.name}
-          categoryLabel={cat ? categoryLabel(cat, isZh) : entity.category}
-          onClose={() => setShowAvatarGen(false)}
-          onApplied={() => {
-            void refresh().then(() => setAvatarVersion((version) => version + 1))
-              .catch((cause) => console.warn("[LoreDetail] avatar refresh failed", cause));
+          entity={entity}
+          onClose={() => setImagePurpose(null)}
+          onSaved={({ avatarChanged }) => {
+            if (useProjectStore.getState().projectPath !== projectPath) return;
+            void refresh().then(() => {
+              if (avatarChanged) setAvatarVersion((version) => version + 1);
+            }).catch((cause) => console.warn("[LoreDetail] image refresh failed", cause));
           }}
         />
       )}
@@ -1286,7 +1274,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                 <button
                   type="button"
                   className={styles.avatarAction}
-                  onClick={() => setShowAvatarGen(true)}
+                  onClick={() => setImagePurpose("avatar")}
                   disabled={busy || !projectPath}
                   title={t("lore.avatarGen.title")}
                   aria-label={t("lore.avatarGen.title")}
@@ -1623,12 +1611,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             <span className={styles.galleryCount}>{entity.images.length}</span>
             <span className={styles.spacer} />
             <button
+              type="button"
               className={styles.iconBtn}
-              onClick={() => setShowImageGen(true)}
-              disabled={busy || !imageGenReady}
-              title={imageGenReady
-                ? t("lore.detail.aiGenImage")
-                : t("lore.detail.aiGenImageNeedModel")}
+              onClick={() => setImagePurpose("gallery")}
+              disabled={busy || !projectPath}
+              title={t("lore.detail.aiGenImage")}
+              aria-label={t("lore.detail.aiGenImage")}
             >
               <Sparkles size={13} strokeWidth={1.8} />
             </button>
@@ -1711,7 +1699,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           y={moreMenu.y}
           items={([
             { kind: "item", icon: <Sparkles size={13} />, label: t("lore.avatarGen.title"),
-              disabled: busy || !projectPath, action: () => setShowAvatarGen(true) },
+              disabled: busy || !projectPath, action: () => setImagePurpose("avatar") },
             { kind: "divider" },
             ...presentationItems(entity, busy || editing),
             { kind: "divider" },

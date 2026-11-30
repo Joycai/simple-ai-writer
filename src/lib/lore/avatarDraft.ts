@@ -1,6 +1,7 @@
 import { projectFileLock, readDir, readFile, removeDir, removeFile, renamePath, statPath, writeBinaryFile, writeFile } from "../fs/fileio";
 import { normalizePathSegments, pathKey, projectRelative, toPosixPath } from "../paths";
 import type { LoreAvatarTarget } from "./avatarSources";
+import type { GeneratedImage } from "../ai/image";
 
 export type AvatarCount = 1 | 2 | 3 | 4;
 export interface AvatarDraftSettings {
@@ -13,6 +14,7 @@ export interface AvatarDraftSettings {
 export interface AvatarCandidate {
   id: string;
   path: string;
+  layer?: string;
 }
 
 type BatchStatus = "running" | "complete" | "partial" | "failed";
@@ -25,6 +27,7 @@ export interface AvatarBatchRecord {
   referenceFiles: string[];
   status: BatchStatus;
   issue?: "request" | "output" | "storage";
+  layers?: Record<string, NonNullable<GeneratedImage["layer"]>>;
 }
 export interface AvatarBatch extends Omit<AvatarBatchRecord, "status"> {
   status: BatchStatus | "interrupted";
@@ -37,13 +40,14 @@ export interface LoreAvatarDraft {
   busy: boolean;
 }
 
-interface AvatarAddress extends LoreAvatarTarget {
+export interface AvatarAddress extends LoreAvatarTarget {
+  purpose: "avatar" | "gallery";
   key: string;
   draftDir: string;
   locksDir: string;
 }
 
-export function avatarAddress(target: LoreAvatarTarget): AvatarAddress {
+export function avatarAddress(target: LoreAvatarTarget, purpose: AvatarAddress["purpose"] = "avatar"): AvatarAddress {
   const root = normalizePathSegments(target.projectPath);
   const projectPath = /^[a-z]:$/i.test(root) ? `${root}/` : root;
   const metadata = `${projectPath.replace(/\/$/, "")}/.ai-writer`;
@@ -52,8 +56,9 @@ export function avatarAddress(target: LoreAvatarTarget): AvatarAddress {
     throw new Error("Invalid knowledge-base entry path");
   }
   const entryDir = `${metadata}/lore/${relative}`;
-  const draftDir = `${metadata}/tmp/lore-avatar/${relative}`;
-  return { projectPath, entryDir, draftDir, locksDir: `${metadata}/tmp/lore-avatar-locks/${relative}`, key: pathKey(draftDir) };
+  const dirName = purpose === "avatar" ? "lore-avatar" : "lore-gallery";
+  const draftDir = `${metadata}/tmp/${dirName}/${relative}`;
+  return { projectPath, entryDir, purpose, draftDir, locksDir: `${metadata}/tmp/${dirName}-locks/${relative}`, key: pathKey(draftDir) };
 }
 
 const defaultAvatarSettings = (): AvatarDraftSettings => ({
@@ -62,6 +67,9 @@ const defaultAvatarSettings = (): AvatarDraftSettings => ({
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const CANDIDATE_FILE = /^[1-4]\.(?:png|jpe?g|webp)$/;
+const GALLERY_CANDIDATE_FILE = /^[1-9]\d{0,2}\.(?:png|jpe?g|webp|gif)$/;
+const validCandidateFile = (address: AvatarAddress, file: string) =>
+  (address.purpose === "gallery" ? GALLERY_CANDIDATE_FILE : CANDIDATE_FILE).test(file);
 const locks = new Map<string, Promise<unknown>>();
 const busy = new Set<string>();
 const running = new Set<string>();
@@ -102,6 +110,11 @@ async function withFileLock<T>(address: AvatarAddress, suffix: string, wait: boo
 
 export function withAvatarDraftWrite<T>(address: AvatarAddress, action: () => Promise<T>): Promise<T> {
   return withAvatarDraftLock(address, () => withFileLock(address, "draft", true, action));
+}
+
+/** Both destinations can write avatar.<ext>; serialize those writes across both draft modes. */
+export function withLoreImageDestination<T>(target: LoreAvatarTarget, action: () => Promise<T>): Promise<T> {
+  return withFileLock(avatarAddress(target), "destination", true, action);
 }
 
 /** Acquire synchronously, before validation or keychain/network work can yield. */
@@ -156,7 +169,7 @@ export function writeAvatarBatch(address: AvatarAddress, record: AvatarBatchReco
 export function writeAvatarCandidate(
   address: AvatarAddress, batchId: string, file: string, bytes: Uint8Array,
 ): Promise<void> {
-  if (!CANDIDATE_FILE.test(file)) throw new Error("Invalid avatar candidate filename");
+  if (!validCandidateFile(address, file)) throw new Error("Invalid image candidate filename");
   return writeAtomic(address, `${batchDir(address, batchId)}/${file}`, path => writeBinaryFile(path, bytes));
 }
 
@@ -164,11 +177,19 @@ export async function readAvatarSettings(address: AvatarAddress): Promise<Avatar
   return await readJson<AvatarDraftSettings>(address, `${address.draftDir}/settings.json`) ?? defaultAvatarSettings();
 }
 
+export async function readGallerySettings<T extends AvatarDraftSettings>(address: AvatarAddress, defaults: T): Promise<T> {
+  return { ...defaults, ...await readJson<Partial<T>>(address, `${address.draftDir}/settings.json`) };
+}
+
+export function readAvatarBatch<T extends AvatarBatchRecord>(address: AvatarAddress, id: string): Promise<T | undefined> {
+  return readJson<T>(address, `${batchDir(address, id)}/batch.json`);
+}
+
 export async function findAvatarCandidate(address: AvatarAddress, id: string | null): Promise<AvatarCandidate | null> {
   if (!id) return null;
   const parts = id.split("/");
   const [batchId, file] = parts;
-  if (parts.length !== 2 || !UUID.test(batchId) || !CANDIDATE_FILE.test(file)) return null;
+  if (parts.length !== 2 || !UUID.test(batchId) || !validCandidateFile(address, file)) return null;
   const dir = batchDir(address, batchId);
   const record = await readJson<AvatarBatchRecord>(address, `${dir}/batch.json`);
   if (record?.id !== batchId) return null;
@@ -187,10 +208,13 @@ export async function readAvatarDraft(address: AvatarAddress): Promise<LoreAvata
       if (!dir.isDirectory || !UUID.test(dir.name)) continue;
       const record = await readJson<AvatarBatchRecord>(address, `${dir.path}/batch.json`);
       if (!record || record.id !== dir.name) continue;
-      const candidateFiles = (await readDir(dir.path)).filter(file => !file.isDirectory && CANDIDATE_FILE.test(file.name));
+      const candidateFiles = (await readDir(dir.path)).filter(file => !file.isDirectory && validCandidateFile(address, file.name))
+        .sort((a, b) => parseInt(a.name, 10) - parseInt(b.name, 10));
       const checked = await Promise.all(candidateFiles.map(async file => {
         const info = await statPath(file.path, address.projectPath).catch(() => null);
-        return info && !info.isDir ? { id: `${record.id}/${file.name}`, path: file.path } : null;
+        const layer = record.layers?.[file.name];
+        return info && !info.isDir ? { id: `${record.id}/${file.name}`, path: file.path,
+          ...(layer ? { layer: layer.name || layer.description || file.name } : {}) } : null;
       }));
       const candidates = checked.filter(item => item !== null);
       const status = record.status === "running" && !remoteActive && !running.has(batchDir(address, record.id)) ? "interrupted" : record.status;

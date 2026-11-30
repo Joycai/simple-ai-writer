@@ -17,6 +17,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         studio: fileURLToPath(new URL("./index.html", import.meta.url)),
+        loreImageGeneration: fileURLToPath(new URL("./lore-image-generation.html", import.meta.url)),
         loreAvatar: fileURLToPath(new URL("./lore-avatar.html", import.meta.url)),
       },
     },

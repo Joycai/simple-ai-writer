@@ -72,22 +72,28 @@
   flex: 1;
   min-height: 0;
 }
-.controls, .results {
+.controls, .results, .controlFields {
   min-width: 0;
   min-height: 0;
+}
+.controlFields, .results {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border-strong) transparent;
 }
 .controls {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-6);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   border-right: 1px solid var(--color-border);
   background: var(--color-bg-base);
 }
-.controls > * { flex-shrink: 0; }
+.controlFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+.controlFields > * { flex-shrink: 0; }
 .field { display: grid; gap: var(--space-2); }
 .label, .resultsHeader h3 {
   margin: 0;
@@ -109,7 +115,8 @@
 .modelSelect.modelSelect { min-height: 42px; }
 .field textarea { min-height: 105px; resize: vertical; line-height: 1.55; }
 .field textarea::placeholder, .labelRow small { color: var(--color-text-muted); }
-.labelRow { display: flex; align-items: baseline; gap: var(--space-2); }
+.labelRow { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
+.buildPrompt { margin-inline-start: auto; }
 .labelRow small { font-size: var(--font-size-xs); }
 .characterCount { margin-left: auto; }
 .characterCount, .sourceCount, .resultsHeader > span, .batchHead { font-family: var(--font-mono); }
@@ -118,7 +125,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-card);
 }
-.sources summary {
+.sources > summary {
   display: flex;
   min-height: 39px;
   align-items: center;
@@ -130,11 +137,11 @@
   font-weight: 600;
   cursor: pointer;
 }
-.sources summary::-webkit-details-marker { display: none; }
-.sources summary:hover { background: var(--color-bg-hover); }
-.sources summary svg { flex: none; color: var(--color-text-muted); }
-.sources summary > span:first-of-type { flex-shrink: 0; }
-.sources[open] summary svg { transform: rotate(90deg); }
+.sources > summary::-webkit-details-marker { display: none; }
+.sources > summary:hover { background: var(--color-bg-hover); }
+.sources > summary svg { flex: none; color: var(--color-text-muted); }
+.sources > summary > span:first-of-type { flex-shrink: 0; }
+.sources[open] > summary svg { transform: rotate(90deg); }
 .sourceCount {
   margin-inline-start: auto;
   color: var(--color-text-muted);
@@ -153,6 +160,33 @@
   font-size: var(--font-size-sm);
 }
 .sourceContent p { margin: 0; }
+.promptContent, .outputFields { max-height: none; overflow: visible; }
+.outputGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: var(--space-3); }
+.sourceFieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.sourceFieldset legend { font-weight: 600; }
+.sourceFieldset .chips button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-text);
+}
+.references > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+  list-style: none;
+}
+.references > summary::-webkit-details-marker { display: none; }
+.references[open] > summary svg { transform: rotate(90deg); }
+.references ul { margin-top: var(--space-2); }
+.references label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.references input { accent-color: var(--color-accent); }
 .sourceList { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .sourceList li {
   display: flex;
@@ -217,7 +251,12 @@
 .segmented input:focus-visible + span { box-shadow: var(--shadow-focus); }
 .segmented input:disabled + span { cursor: default; opacity: 0.65; }
 
-.generateArea { margin-top: auto; padding-top: var(--space-3); }
+.generateArea {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
 .generate, .later, .apply {
   display: inline-flex;
   align-items: center;
@@ -361,6 +400,39 @@
 .message { display: flex; align-items: baseline; gap: var(--space-2); }
 .spinner { flex-shrink: 0; animation: spin 800ms linear infinite; }
 
+.selection {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+}
+.editRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.editRow > input, .editRow > button:first-child { flex: 1 1 140px; min-width: 0; }
+.origin {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.origin img {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--color-border);
+  object-fit: cover;
+}
+.origin p { margin: 0; color: var(--color-text-secondary); }
+.selection > .field { margin-top: var(--space-1); }
+
 .footer {
   display: flex;
   justify-content: space-between;
@@ -385,7 +457,7 @@
   border: 1px solid var(--color-border);
   object-fit: cover;
 }
-.footerActions { flex-shrink: 0; }
+.footerActions { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 
 @container (max-width: 490px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -393,7 +465,8 @@
 
 @media (min-width: 671px) and (max-height: 780px) {
   .header { padding-block: var(--space-4); }
-  .controls { gap: var(--space-3); padding: var(--space-4); }
+  .controlFields { gap: var(--space-3); padding: var(--space-4); }
+  .generateArea { padding-inline: var(--space-4); }
   .field textarea { min-height: 80px; height: 80px; }
 }
 
@@ -402,8 +475,9 @@
   .panel { height: calc(100dvh - 2 * var(--space-2)); }
   .header, .footer { padding: var(--space-3) var(--space-4); }
   .body { display: block; overflow: auto; }
-  .controls, .results { padding: var(--space-4); overflow: visible; }
-  .controls { border-right: 0; border-bottom: 1px solid var(--color-border); }
+  .controlFields, .results { padding: var(--space-4); overflow: visible; }
+  .controls { display: block; border-right: 0; border-bottom: 1px solid var(--color-border); }
+  .generateArea { padding-inline: var(--space-4); }
   .footer { flex-wrap: wrap; }
   .footerActions { margin-left: auto; }
 }

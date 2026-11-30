@@ -17,8 +17,8 @@ type EntityAiTask = "meta" | "improve" | "image" | "split" | "dict";
 
 interface Props {
   entityName: string;
-  /** Whether an image model is configured — gates the 生成配图 cell. */
-  imageGenReady?: boolean;
+  /** Whether the entry can open or resume a project-local image draft. */
+  imageGenAvailable: boolean;
   /** This entry is a 翻译词典 (LoreEntity.dict) — shows the 词典标准化 cell. */
   dictEntry?: boolean;
   /** 词典条目正文今天能解析出几条 / 一共几行——第五格右侧那两个数（设计稿 03f 屏 1g）。 */
@@ -27,12 +27,12 @@ interface Props {
   onClose: () => void;
 }
 
-export function EntityAiHubModal({ entityName, imageGenReady = false, dictEntry = false, dictStats, onPick, onClose }: Props) {
+export function EntityAiHubModal({ entityName, imageGenAvailable, dictEntry = false, dictStats, onPick, onClose }: Props) {
   const { t } = useTranslation();
   const shellCloseRef = useRef<(() => void) | null>(null);
   const requestClose = () => (shellCloseRef.current ?? onClose)();
 
-  const cells: { task: EntityAiTask; name: string; desc: string; disabled?: boolean; title?: string }[] = [
+  const cells: { task: EntityAiTask; name: string; desc: string; disabled?: boolean }[] = [
     {
       task: "improve",
       name: t("lore.aiHub.improveName", { defaultValue: "更新条目" }),
@@ -47,8 +47,7 @@ export function EntityAiHubModal({ entityName, imageGenReady = false, dictEntry 
       task: "image",
       name: t("lore.aiHub.imageName", { defaultValue: "生成配图" }),
       desc: t("lore.aiHub.imageDesc", { defaultValue: "按正文描述出图 · 存入条目图库" }),
-      disabled: !imageGenReady,
-      title: imageGenReady ? undefined : t("lore.detail.aiGenImageNeedModel", { defaultValue: "需要图片模型 — 请在设置中添加「图片生成」类型的模型" }),
+      disabled: !imageGenAvailable,
     },
     {
       task: "split",
@@ -78,7 +77,6 @@ export function EntityAiHubModal({ entityName, imageGenReady = false, dictEntry 
               className={hub.cell}
               onClick={() => onPick(c.task)}
               disabled={c.disabled}
-              title={c.title}
             >
               <div className={hub.name}>{c.name}</div>
               <div className={hub.desc}>{c.desc}</div>

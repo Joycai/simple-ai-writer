@@ -16,7 +16,7 @@
 import type { ReactNode } from "react";
 
 /** One kept image, on its way to wherever the target files it. */
-export interface SaveInput {
+interface SaveInput {
   bytes: Uint8Array;
   /** File extension without the dot, derived from the image's mime type. */
   ext: string;

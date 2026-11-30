@@ -114,15 +114,15 @@ let recordQueue: Promise<void> = Promise.resolve();
  * fail a save that already landed on disk), so awaiting costs nothing but the
  * ordering guarantee it buys.
  */
-export async function recordGeneration(projectPath: string, record: ImageRecord): Promise<void> {
+export async function recordGeneration(projectPath: string, record: ImageRecord, options?: { oncePerPath?: boolean }): Promise<void> {
   if (!projectPath) return;
-  const run = recordQueue.then(() => appendRecord(projectPath, record));
+  const run = recordQueue.then(() => appendRecord(projectPath, record, options?.oncePerPath));
   // The chain must survive a failed link, or one error wedges every later append.
   recordQueue = run.catch(() => {});
   return recordQueue;
 }
 
-async function appendRecord(projectPath: string, record: ImageRecord): Promise<void> {
+async function appendRecord(projectPath: string, record: ImageRecord, oncePerPath?: boolean): Promise<void> {
   try {
     const path = `${projectPath}/${RECORD_FILE}`;
     let list: ImageRecord[] = [];
@@ -134,6 +134,7 @@ async function appendRecord(projectPath: string, record: ImageRecord): Promise<v
         // A corrupt log is not worth losing the image over — start a new one.
       }
     }
+    if (oncePerPath && list.some(previous => previous.path === record.path)) return;
     list.push(record);
     // Written beside the target and renamed over it: `writeFile` truncates
     // first, so a crash mid-write would leave the whole generation history
