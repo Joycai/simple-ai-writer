@@ -12,7 +12,7 @@ import ui from "../settingsUi.module.css";
 import common from "../settingsCommon.module.css";
 import sp from "./syncPane.module.css";
 import { baseName } from "../../../lib/paths";
-import { cleanLocalBackups, readBackupLimit, writeBackupLimit } from "../../../lib/sync/backups";
+import { cleanLocalBackups, readBackupLimit, readBackupLimitConfirmed, writeBackupLimit } from "../../../lib/sync/backups";
 
 /**
  * 同步与备份 —— 设计稿 03d「同步在场感」的设置页半边。三个决定:
@@ -406,6 +406,7 @@ export function SyncPane() {
 function LocalBackupRow() {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(() => String(readBackupLimit()));
+  const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const limit = Number(draft);
@@ -413,7 +414,9 @@ function LocalBackupRow() {
   const title = t("sync.localBackupLimit");
 
   const saveLimit = () => {
-    if (valid) writeBackupLimit(limit);
+    if (!valid || !edited) return;
+    writeBackupLimit(limit);
+    setEdited(false);
   };
 
   const clean = async () => {
@@ -422,6 +425,12 @@ function LocalBackupRow() {
     setBusy(true);
     setResult(null);
     try {
+      const savedLimit = await readBackupLimitConfirmed();
+      if (savedLimit !== limit) {
+        setDraft(String(savedLimit));
+        setResult({ ok: true, text: t("sync.localBackupLimitChanged") });
+        return;
+      }
       const count = await cleanLocalBackups(limit);
       setResult({
         ok: true,
@@ -457,6 +466,7 @@ function LocalBackupRow() {
         value={draft}
         onChange={(event) => {
           setDraft(event.currentTarget.value);
+          setEdited(true);
           setResult(null);
         }}
         onBlur={saveLimit}

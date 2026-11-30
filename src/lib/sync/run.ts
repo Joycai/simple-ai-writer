@@ -53,7 +53,7 @@ import { SyncConflictError } from "./client";
 import { entryDir, hashEntryDir, loreRoot, unzipEntry, zipEntry } from "./local";
 import { advanceSnapshot, syncStagingPath } from "./store";
 import { baseName, dirName, toPosixPath } from "../paths";
-import { localBackupsDir } from "./backups";
+import { newBackupPath } from "./backups";
 
 interface StepFailure {
   path: string;
@@ -98,7 +98,7 @@ interface RunOptions {
 export async function runSync(options: RunOptions): Promise<SyncRunResult> {
   const { projectPath, binding, plan, onProgress } = options;
   const steps = actionableSteps(plan);
-  if (plan.schema) await validateSchemaPreview(options);
+  const currentSchema = plan.schema ? await validateSchemaPreview(options) : null;
 
   const staging = syncStagingPath(projectPath);
   // A previous run that was killed mid-flight leaves its scratch behind; the
@@ -107,7 +107,11 @@ export async function runSync(options: RunOptions): Promise<SyncRunResult> {
   await removeDir(staging).catch(() => {});
   await makeDir(staging);
 
-  const backupPath = plan.direction === "pull" ? await backupLoreTree(projectPath, staging) : null;
+  const backsUpSchema = currentSchema && steps.some((step) => step.path === SCHEMA_PATH);
+  const profile = backsUpSchema
+    ? currentSchema.raw ?? JSON.stringify({ version: 3, enabled: ["novel"] })
+    : null;
+  const backupPath = plan.direction === "pull" ? await backupLoreTree(projectPath, staging, profile) : null;
 
   const succeeded: string[] = [];
   const failures: StepFailure[] = [];
@@ -131,7 +135,7 @@ export async function runSync(options: RunOptions): Promise<SyncRunResult> {
     onProgress?.(index, steps.length, step.path);
     try {
       if (step.path === SCHEMA_PATH) {
-        await runSchema(options, backupPath);
+        await runSchema(options);
         succeeded.push(step.path);
         continue;
       }
@@ -186,26 +190,28 @@ export async function runSync(options: RunOptions): Promise<SyncRunResult> {
  * Throws rather than degrading: a pull whose safety net is missing is exactly
  * the run that should not start.
  *
- * Named for the project and the minute so a listing reads as a history rather
- * than a pile of hashes. Seconds are left out — two pulls of the same project
- * inside one minute would collide, and the second one overwriting the first is
- * the right outcome: they describe the same pre-pull state.
+ * The project and minute make a listing readable. A unique suffix prevents a
+ * concurrent cleanup from targeting a new archive at a previously listed path.
  */
-async function backupLoreTree(projectPath: string, staging: string): Promise<string> {
-  const root = await localBackupsDir();
-  await makeDir(root);
-
+async function backupLoreTree(projectPath: string, staging: string, profile: string | null): Promise<string> {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
   const project = baseName(projectPath) || "project";
-  const dest = `${root}/${stamp}-${project}.zip`;
+  const dest = await newBackupPath(stamp, project);
 
   // Written via the staging directory first so a failure part-way leaves no
   // truncated archive sitting among the backups looking like a usable one.
   const tmp = `${staging}/lore-backup.zip`;
   await zipEntry(loreRoot(projectPath), tmp);
-  await renamePath(tmp, dest);
+  const sidecar = `${dest}.profile.json`;
+  try {
+    if (profile !== null) await writeFile(sidecar, profile);
+    await renamePath(tmp, dest);
+  } catch (error) {
+    if (profile !== null) await removeFile(sidecar).catch(() => {});
+    throw error;
+  }
   return dest;
 }
 
@@ -318,16 +324,15 @@ function short(hash: string | null | undefined): string {
   return hash ? `${hash.slice(0, 8)}…` : "nothing";
 }
 
-async function runSchema({ projectPath, binding, client, plan }: RunOptions, backupPath: string | null): Promise<void> {
+async function runSchema({ projectPath, binding, client, plan }: RunOptions): Promise<void> {
   const schema = plan.schema;
   if (!schema) throw new Error('Missing schema preview');
-  const current = await validateSchemaPreview({ projectPath, binding, client, plan });
+  await validateSchemaPreview({ projectPath, binding, client, plan });
   const merged = schemaMerge(plan).schema;
   if (plan.direction === 'push') {
     if (!client.putSchema) throw new Error('Server does not support category definitions');
     await client.putSchema(binding.kbId, merged, schema.remoteHash ? { kind: 'hash', hash: schema.remoteHash } : { kind: 'absent' });
   } else {
-    if (backupPath) await writeFile(`${backupPath}.profile.json`, current.raw ?? JSON.stringify({ version: 3, enabled: ["novel"] }));
     await applyLoreSchema(projectPath, schema.local, merged);
   }
 }

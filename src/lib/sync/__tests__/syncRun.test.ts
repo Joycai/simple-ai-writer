@@ -72,6 +72,22 @@ beforeEach(() => {
 });
 
 describe("runSync — snapshot bookkeeping", () => {
+  it("publishes each pull to a unique backup path even in the same minute", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 0, 1, 12, 30));
+    try {
+      const plan = planSync({ local: {}, remote: {}, snapshot: {}, direction: "pull" });
+      const options = { projectPath: "/p", binding: binding({}), client, plan };
+      const first = await runSync(options);
+      const second = await runSync(options);
+
+      expect(first.backupPath).toMatch(/^\/app-data\/backups\/2026-01-01-1230-p-/);
+      expect(second.backupPath).not.toBe(first.backupPath);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("records entries that were already identical on both sides", async () => {
     // Nothing is transferred for `a/same`, but it IS in sync. Leaving it out of
     // the snapshot is what would make a later one-sided edit read as "both
