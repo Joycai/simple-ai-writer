@@ -133,7 +133,7 @@ export interface ConnOptions {
    * the request is built and travels as `extraBody`.
    */
   structuredOutput?: StructuredOutputMode;
-  /** Responses-family `text.verbosity`; absent sends nothing. */
+  /** Answer detail on a supported route; absent uses the endpoint default. */
   textVerbosity?: TextVerbosity;
   /** DashScope `vl_high_resolution_images` on the Chat Completions wire; absent sends nothing. */
   vlHighResolution?: boolean;

@@ -16,8 +16,8 @@ export interface ModelPreset {
   imageThinking?: readonly ImageThinkingLevel[];
 }
 
-const gpt = (id: string): ModelPreset =>
-  ({ id, vendor: "OpenAI", type: "multimodal", contextSize: 1_050_000, maxOutput: 128_000 });
+const gpt = (id: string, aliases?: readonly string[]): ModelPreset =>
+  ({ id, vendor: "OpenAI", type: "multimodal", contextSize: 1_050_000, maxOutput: 128_000, ...(aliases ? { aliases } : {}) });
 const gptImage = (id: string, ...aliases: string[]): ModelPreset =>
   ({ id, vendor: "OpenAI", type: "image", aliases, imageThinking: id.startsWith("gpt-image-2.6-") ? GPT_IMAGE_COMPLEXITY : undefined });
 const claude = (id: string): ModelPreset =>
@@ -35,6 +35,7 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
   gpt("gpt-6.2-astra"), gpt("gpt-6.2-sol"),
   gpt("gpt-6.1-sol"), gpt("gpt-6.1-terra"),
   gpt("gpt-6-astra"), gpt("gpt-6-sol"), gpt("gpt-6-luna"),
+  gpt("gpt-5.6-sol", ["gpt-5.6"]), gpt("gpt-5.6-terra"), gpt("gpt-5.6-luna"),
   gptImage("gpt-image-2.6-sunburst"), gptImage("gpt-image-2.6-flare"),
   gptImage("gpt-image-2.5-sunburst", "gpt-image-2.5-sunburst-2026-09-08"),
   gptImage("gpt-image-2.5-flare", "gpt-image-2.5-flare-2026-09-08"),

@@ -79,6 +79,7 @@ interface SummarySpelling {
   /** The wire requires `max_tokens` on every request, so it is always sent. */
   maxTokens?: true;
   serverTools: (ids: readonly ServerToolId[]) => WireItem[];
+  verbosity?: "verbosity" | "text.verbosity";
   /** The field a structured task's JSON tier goes out in. */
   structured: (mode: Exclude<StructuredOutputMode, "off">) => WireItem;
 }
@@ -88,10 +89,12 @@ const toolsItem = (names: readonly string[]): WireItem[] => (names.length ? [{ k
 /** 五条线五种拼法。A `Record` so a new family does not compile until it says how. */
 const SPELLING: Record<ProtocolFamily, SummarySpelling> = {
   openai: {
+    verbosity: "verbosity",
     serverTools: (ids) => flatten(openaiServerToolsBody(ids)),
     structured: (mode) => ({ key: "response_format", value: mode, scope: "structured" }),
   },
   responses: {
+    verbosity: "text.verbosity",
     serverTools: toolsItem,
     structured: (mode) => ({ key: "text.format", value: mode, scope: "structured" }),
   },
@@ -142,8 +145,7 @@ function spellSummary(plan: RequestPlan, budgetDeclared: boolean): WireItem[] {
   if (plan.temperature !== undefined) out.push({ key: "temperature", value: String(plan.temperature) });
   out.push(...spelling.serverTools(plan.serverTools));
   if (plan.structured !== "off") out.push(spelling.structured(plan.structured));
-  // Sent on every request, beside (not instead of) a structured task's text.format.
-  if (plan.textVerbosity) out.push({ key: "text.verbosity", value: plan.textVerbosity });
+  if (plan.textVerbosity && spelling.verbosity) out.push({ key: spelling.verbosity, value: plan.textVerbosity });
   if (plan.vlHighResolution) out.push({ key: "vl_high_resolution_images", value: "true" });
   return out;
 }

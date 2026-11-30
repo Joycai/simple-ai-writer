@@ -340,19 +340,19 @@ const LOCAL: PlatformCells = {
 };
 
 const GPT_56 = /^gpt-5\.6(?:-(?:sol|terra|luna))?(?:-\d{4}-\d{2}-\d{2})?$/;
-const GPT_6_SOL_LUNA = /^gpt-6-(?:sol|luna)(?:-\d{4}-\d{2}-\d{2})?$/;
-const GPT_RESPONSES_TOOLS = /^gpt-6(?:-astra|\.1-(?:sol|terra)|\.2-(?:astra|sol))(?:-\d{4}-\d{2}-\d{2})?$/;
-const GPT_NO_SAMPLING = /^gpt-6(?:-astra|\.1-sol|\.2-(?:astra|sol))(?:-\d{4}-\d{2}-\d{2})?$/;
-const OPENAI_GPT_MODELS: readonly PlatformModelRow[] = [GPT_56, GPT_6_SOL_LUNA, GPT_RESPONSES_TOOLS].map(
+const GPT_6_CHAT_FUNCTIONS_WITH_OFF = /^gpt-6(?:-(?:sol|luna)|\.1-terra)(?:-\d{4}-\d{2}-\d{2})?$/;
+const GPT_6_REQUIRES_REASONING = /^gpt-6(?:-astra|\.1-sol|\.2-(?:astra|sol))(?:-\d{4}-\d{2}-\d{2})?$/;
+const OPENAI_GPT_PATTERNS = [GPT_56, GPT_6_CHAT_FUNCTIONS_WITH_OFF, GPT_6_REQUIRES_REASONING];
+const OPENAI_GPT_MODELS: readonly PlatformModelRow[] = OPENAI_GPT_PATTERNS.map(
   (match) => ({
     match,
-    set: { effortMinimal: false, ...(match !== GPT_56 ? { samplingWithReasoning: false } : {}) },
+    set: { effortMinimal: false, samplingWithReasoning: false },
     prefill: MULTIMODAL_PDF,
   }),
 );
 
 // Model pages and migration guides, docs/api/reasoning-plan.md §0.1.
-const OPENAI_GPT_NO_TEMPERATURE = refuses("temperature", [GPT_NO_SAMPLING]);
+const OPENAI_GPT_NO_TEMPERATURE = refuses("temperature", [GPT_6_REQUIRES_REASONING]);
 
 /**
  * The platforms' side — documented rules and measurements. Where each entry comes
@@ -369,17 +369,17 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
       openai: {
         web_search: false,
         models: [
-          ...refuses("functionCalling", [GPT_RESPONSES_TOOLS]),
-          ...refuses("effortWithTools", [/^gpt-5\.[4-9](?:[.-]|$)/, GPT_6_SOL_LUNA]),
+          // Direct Chat rejects max for all these models (landscape.md §7, sample 27).
+          ...refuses("effortMax", OPENAI_GPT_PATTERNS),
+          ...runs("textVerbosity", OPENAI_GPT_PATTERNS),
+          ...refuses("functionCalling", [GPT_6_REQUIRES_REASONING]),
+          ...refuses("effortWithTools", [/^gpt-5\.[4-9](?:[.-]|$)/, GPT_6_CHAT_FUNCTIONS_WITH_OFF]),
           ...OPENAI_GPT_NO_TEMPERATURE,
         ],
       },
-      // `temperature`: gpt-5.6-sol's Responses refuses it outright (`Unsupported
-      // parameter: 'temperature' is not supported with this model.`) — the same
-      // OpenAI body OrcaRouter hands back verbatim (GPT 全家补测).
       responses: {
         web_search: true,
-        models: [...OPENAI_GPT_NO_TEMPERATURE, ...refuses("temperature", [/^gpt-5\.6-sol$/])],
+        models: OPENAI_GPT_NO_TEMPERATURE,
       },
     },
   },

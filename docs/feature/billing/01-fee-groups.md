@@ -541,10 +541,11 @@ is included.
 ### Review corrections: completeness and themed controls
 
 `usage_known` stores independent input/cache/output presence bits (1/2/4). Missing cache
-no longer hides a reported output zero. Uncached input is summed only from rows with both
-input and cache known: subtracting incomplete aggregate cache from total input would
-incorrectly label an upper bound as known usage. Cache hit rate requires input and cache,
-not output. Old fully complete rows imply all bits; ambiguous old rows remain unknown.
+no longer hides a reported output zero. The detail table displays and sorts by total input,
+matching the summary card, so a missing cache breakdown still leaves reported input
+visible. Cached input is a subset of total input. Cache hit rate requires complete input and
+cache evidence across the group. Old fully complete rows imply all bits; ambiguous old rows
+remain unknown.
 Pending receipts from the earlier layout acquire a NULL mask during parsing, preserving
 snapshots without inventing per-field evidence.
 
@@ -594,7 +595,8 @@ Ark 的像素折算 token 不参与 token 计费。取消和下载失败通过�
 
 新建计费组时可从内置目录把官方单价复制到草稿，保存后按普通计费组编辑、绑定和备份。
 这一步让作者确认所用渠道的价格，目录更新也不会改写已保存的计费组。
-模型参数和计费组共用正式模型 ID，输入长度区间和促销有效期写在组名中。计费组使用固定
+模型参数和计费组共用正式模型 ID，输入长度区间和促销有效期写在组名中。GPT-5.6 Sol 保留
+上市标准价和截至 2026-11-30 的促销草稿，两种价格各有 272K 上下文分档。计费组使用固定
 单价，记录时沿用所绑定的组。正式标准价、促销截止日期和长输入区间各有可选草稿，
 由作者选用和重新绑定。千问采用百炼新加坡国际部署的 USD 标准价和隐式缓存价。
 

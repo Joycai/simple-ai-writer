@@ -61,7 +61,7 @@ describe("planRequest", () => {
     temperature: 0.3, topP: 0.8,
   } satisfies Partial<StreamOptions>;
 
-  it.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"])(
+  it.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra"])(
     "%s requires Responses for functions and still supports Chat Completions without tools",
     async (modelId) => {
       const chat = { ...officialGpt, modelId, standard: "openai" as const, tools: [TOOL] };
@@ -84,15 +84,40 @@ describe("planRequest", () => {
     },
   );
 
-  it("sends reasoning none with GPT-6 Luna Chat tools even when the saved control is disabled", async () => {
-    const opts: StreamOptions = {
-      ...officialGpt, standard: "openai", modelId: "gpt-6-luna", thinkingCategory: "off",
-      tools: [TOOL],
-    };
-    const body = JSON.parse(await bodyOf("openai", opts));
-    expect(body).toMatchObject({ reasoning_effort: "none", temperature: 0.3, top_p: 0.8 });
-    expect(body.tools).toHaveLength(1);
-  });
+  it.each(["gpt-6-luna", "gpt-6.1-terra"])(
+    "sends reasoning none with %s Chat tools even when the saved control is disabled",
+    async (modelId) => {
+      const opts: StreamOptions = {
+        ...officialGpt, standard: "openai", modelId, thinkingCategory: "off", tools: [TOOL],
+      };
+      const body = JSON.parse(await bodyOf("openai", opts));
+      expect(body).toMatchObject({ reasoning_effort: "none", temperature: 0.3, top_p: 0.8 });
+      expect(body.tools).toHaveLength(1);
+    },
+  );
+
+  it.each(["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])(
+    "sends sampling for %s direct Responses only with reasoning off",
+    async (modelId) => {
+      const opts = { ...officialGpt, modelId, standard: "openai_responses" as const };
+      const off = JSON.parse(await bodyOf("responses", { ...opts, reasoningEffort: "off" }));
+      expect(off).toMatchObject({ reasoning: { effort: "none" }, temperature: 0.3, top_p: 0.8 });
+      for (const reasoningEffort of [undefined, "low"] as const) {
+        const thinking = JSON.parse(await bodyOf("responses", { ...opts, reasoningEffort }));
+        expect(thinking).not.toHaveProperty("temperature");
+        expect(thinking).not.toHaveProperty("top_p");
+      }
+    },
+  );
+
+  it.each(["gpt-5.6", "gpt-5.6-luna", "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"])(
+    "maps saved max for %s to xhigh on direct Chat and keeps max on Responses",
+    (modelId) => {
+      const opts = { ...officialGpt, modelId, reasoningEffort: "max" as const };
+      expect(planRequest({ ...opts, standard: "openai" }).thinking.effort).toBe("xhigh");
+      expect(planRequest({ ...opts, standard: "openai_responses" }).thinking.effort).toBe("max");
+    },
+  );
 
   it("uses GPT-6.2 limits and coerces saved Off or Minimal on direct Responses", async () => {
     const opts: StreamOptions = { ...officialGpt, standard: "openai_responses", modelId: "gpt-6.2-sol" };

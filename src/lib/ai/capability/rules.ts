@@ -126,7 +126,7 @@ export const CAPABILITY_RULES: Record<CapabilityId, CapabilityRule> = {
   },
   // Controls temperature and top_p together where the route requires reasoning off.
   samplingWithReasoning: { families: ["openai", "responses"], origin: "native" },
-  // `text.verbosity` exists on the Responses family only.
+  // Responses defaults to support; Chat needs a positive platform/model cell.
   textVerbosity: { families: ["responses"], origin: "native" },
   // The system prompt as the top-level `instructions` field. Where the wire
   // does not take it, the adapter sends the same text as a leading `developer`

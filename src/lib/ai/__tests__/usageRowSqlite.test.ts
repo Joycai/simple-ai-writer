@@ -183,15 +183,15 @@ it("does not resurrect cleared usage when another window's INSERT was already in
   expect(global.raw.prepare("SELECT request_id FROM token_usage").all()).toEqual([{ request_id: "new-request" }]);
 });
 
-it("keeps per-field zeros and sums fresh input only when input and cache are both known", async () => {
+it("keeps reported input and output when cache usage is missing", async () => {
   const { global } = await ledgers();
   await recordUsage(null, { model: { id: "m" }, task: "partial", promptTokens: 100, completionTokens: 0, reportedCost: null });
   const row = () => global.raw.prepare(`SELECT ${ROLLUP_SELECT} FROM token_usage`).get();
   expect(row()).toMatchObject({ incomplete_input: 0, incomplete_cache: 1, incomplete_output: 0,
-    incomplete_fresh: 1, fresh_tokens: 0, completion_tokens: 0 });
+    prompt_tokens: 100, completion_tokens: 0 });
   await recordUsage(null, { model: { id: "m" }, task: "known", promptTokens: 50, cachedTokens: 20, completionTokens: 0, reportedCost: null });
   expect(row()).toMatchObject({ incomplete_input: 0, incomplete_cache: 1, incomplete_output: 0,
-    incomplete_fresh: 1, fresh_tokens: 30, completion_tokens: 0 });
+    prompt_tokens: 150, cached_tokens: 20, completion_tokens: 0 });
 });
 
 it("retains deletion markers per ledger and rolls them back with a failed clear", async () => {
@@ -251,12 +251,12 @@ it("rolls up retrieval token and search-unit usage in both ledgers, including ol
       `SELECT ${ROLLUP_SELECT} FROM token_usage WHERE model_id = ? AND task = ?`,
     ).get(modelId, task);
     expect(row("embedding", "kb-embedding")).toMatchObject({
-      prompt_tokens: 300, fresh_tokens: 300, cached_tokens: 0, completion_tokens: 0,
-      incomplete_fresh: 0, incomplete_usage: 0, incomplete_cost: 0, cost_usd: 0.0006,
+      prompt_tokens: 300, cached_tokens: 0, completion_tokens: 0,
+      incomplete_input: 0, incomplete_usage: 0, incomplete_cost: 0, cost_usd: 0.0006,
     });
     expect(row("embedding", "document-embedding")).toMatchObject({ prompt_tokens: 0, incomplete_input: 0 });
     expect(row("legacy", "document-rerank")).toMatchObject({
-      fresh_tokens: 120, incomplete_fresh: 0, incomplete_usage: 0, cost_usd: 0.01, incomplete_cost: 1,
+      prompt_tokens: 120, incomplete_cache: 0, incomplete_usage: 0, cost_usd: 0.01, incomplete_cost: 1,
     });
     expect(row("missing", "kb-embedding")).toMatchObject({
       incomplete_input: 1, incomplete_cache: 0, incomplete_output: 0, incomplete_usage: 1,
@@ -264,6 +264,6 @@ it("rolls up retrieval token and search-unit usage in both ledgers, including ol
     expect(row("reranker", "kb-rerank")).toMatchObject({
       search_units: 2, search_unit_reports: 2, incomplete_input: 2, incomplete_cost: 0, cost_usd: 0.2,
     });
-    expect(row("chat", "chat")).toMatchObject({ fresh_tokens: 0, incomplete_fresh: 1, incomplete_usage: 1 });
+    expect(row("chat", "chat")).toMatchObject({ prompt_tokens: 120, incomplete_cache: 1, incomplete_usage: 1 });
   }
 });

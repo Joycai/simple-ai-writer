@@ -616,7 +616,7 @@ export interface StreamOptions extends Pick<ConnOptions, "retrieval"> {
    * it — the shaping arrives at the adapter as `extraBody`.
    */
   structuredOutput?: StructuredOutputMode;
-  /** Responses family: `text.verbosity`, merged beside any `text.format`. */
+  /** Answer detail on a supported route; absent uses the endpoint default. */
   textVerbosity?: TextVerbosity;
   /** Chat Completions (DashScope): `vl_high_resolution_images: true`. */
   vlHighResolution?: boolean;

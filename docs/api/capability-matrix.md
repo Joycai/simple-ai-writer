@@ -206,7 +206,7 @@
 
 | 平台 | Chat | Resp | Gemini | Anth | DashScope |
 | --- | --- | --- | --- | --- | --- |
-| openai | ✓ protocol | ✓ protocol |  |  |  |
+| openai | ✓ 按模型 protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |

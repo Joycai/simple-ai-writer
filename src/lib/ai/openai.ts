@@ -73,6 +73,7 @@ export function chatParams(opts: StreamOptions, plan: RequestPlan): Record<strin
     // Sakura translation engine sets them — so a request that doesn't ask for
     // them is byte-identical to one from before they existed.
     ...(plan.topP !== undefined ? { top_p: plan.topP } : {}),
+    ...(plan.textVerbosity ? { verbosity: plan.textVerbosity } : {}),
     ...(opts.frequencyPenalty !== undefined ? { frequency_penalty: opts.frequencyPenalty } : {}),
     // A task's per-request cap (StreamOptions.maxTokens), never the model's
     // maxOutput — see the field for why the two are kept apart.
