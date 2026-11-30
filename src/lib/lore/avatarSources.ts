@@ -26,6 +26,7 @@ interface SourceImage {
 
 export interface LoreAvatarSources {
   name: string;
+  summary: string;
   texts: SourceText[];
   images: SourceImage[];
 }
@@ -59,7 +60,7 @@ export async function requireAvatarEntry(target: LoreAvatarTarget): Promise<void
 }
 
 /** Only files belonging to this entry are opened. Source links are never expanded. */
-export async function readAvatarSources(target: LoreAvatarTarget): Promise<LoreAvatarSources> {
+export async function readAvatarSources(target: LoreAvatarTarget, facetFiles?: readonly string[]): Promise<LoreAvatarSources> {
   await requireAvatarEntry(target);
   const { entryDir, projectPath } = target;
   const files = (await readDir(entryDir)).filter(entry => !entry.isDirectory);
@@ -77,6 +78,7 @@ export async function readAvatarSources(target: LoreAvatarTarget): Promise<LoreA
   for (const file of files) {
     const key = file.name.toLowerCase();
     if (!key.endsWith(".md") || RESERVED_ENTITY_FILES.includes(key)) continue;
+    if (facetFiles && !facetFiles.includes(file.name)) continue;
     // A linked attachment is skipped before reading it. A real file that
     // changed or failed to read is surfaced rather than sending a stale brief.
     const info = await statPath(file.path, projectPath).catch(() => null);
@@ -109,12 +111,12 @@ export async function readAvatarSources(target: LoreAvatarTarget): Promise<LoreA
     const info = await statPath(path, projectPath).catch(() => null);
     if (info && !info.isDir) images.set(key, { ...candidate, file, path });
   }
-  return { name, texts, images: [...images.values()] };
+  return { name, summary, texts, images: [...images.values()] };
 }
 
 export class AvatarInstructionTooLong extends Error {}
 
-function withoutResourceUrls(text: string): string {
+export function withoutResourceUrls(text: string): string {
   // Some image routes interpret URLs in the prompt as input images themselves.
   return text.replace(/\b(?:https?:\/\/|ftp:\/\/|file:\/\/|data:image\/)[^\s<>"')\]]+/gi, "");
 }

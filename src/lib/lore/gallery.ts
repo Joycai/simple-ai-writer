@@ -3,8 +3,10 @@
  * replacement. Text descriptions keep galleries useful for text-only models.
  */
 
-import { fileExists, readDir, readFile, removeFile, renamePath, writeBinaryFile, writeFile } from "../fs/fileio";
+import { fileExists, readDir, readFile, removeFile, renamePath, statPath, writeBinaryFile, writeFile } from "../fs/fileio";
 import { safeAssetName } from "../image/assets";
+import { normalizePathSegments } from "../paths";
+import { withLoreImageDestination } from "./avatarDraft";
 
 /** One images.md entry: the file, its description, and its image slot. */
 interface ImageEntry {
@@ -87,14 +89,31 @@ export function serializeImagesMd(
  */
 async function writeImagesMd(
   dirPath: string,
-  images: { file: string; desc: string; slot?: string | null }[],
+  images: ImageEntry[],
 ): Promise<void> {
   const path = `${dirPath}/images.md`;
   if (!images.length) {
     if (await fileExists(path)) await removeFile(path);
     return;
   }
-  await writeFile(path, serializeImagesMd(images));
+  const temporary = `${dirPath}/.images-${crypto.randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, serializeImagesMd(images));
+    await renamePath(temporary, path);
+  } catch (error) {
+    await removeFile(temporary).catch(() => {});
+    throw error;
+  }
+}
+
+// Legacy callers pass an entry directory. Use the same destination lock as
+// generation so automatic captions and manual gallery changes cannot race.
+function withGalleryWrite<T>(dirPath: string, action: () => Promise<T>): Promise<T> {
+  const match = /^(.*)\/\.ai-writer\/lore\/[^/]+\/[^/]+$/.exec(normalizePathSegments(dirPath));
+  if (!match) return action();
+  const root = match[1];
+  const projectPath = !root || /^[a-z]:$/i.test(root) ? `${root}/` : root;
+  return withLoreImageDestination({ projectPath, entryDir: dirPath }, action);
 }
 
 async function readImagesMdAsList(dirPath: string): Promise<ImageEntry[]> {
@@ -138,12 +157,59 @@ export async function addLoreImage(
   desc = "",
   slot: string | null = null,
 ): Promise<string> {
-  const filename = await uniqueImageName(dirPath, requestedName);
-  await writeBinaryFile(`${dirPath}/${filename}`, bytes);
-  const existing = await readImagesMdAsList(dirPath);
-  existing.push({ file: filename, desc, slot });
-  await writeImagesMd(dirPath, existing);
-  return filename;
+  return withGalleryWrite(dirPath, async () => {
+    const filename = await uniqueImageName(dirPath, requestedName);
+    await writeBinaryFile(`${dirPath}/${filename}`, bytes);
+    const existing = await readImagesMdAsList(dirPath);
+    existing.push({ file: filename, desc, slot });
+    await writeImagesMd(dirPath, existing);
+    return filename;
+  });
+}
+
+/** Scoped index reads let a generated candidate recover a previous interrupted save. */
+export async function readGeneratedGallery(dirPath: string, projectPath: string): Promise<ImageEntry[]> {
+  const path = `${dirPath}/images.md`;
+  return await statPath(path, projectPath) ? parseImagesMd(await readFile(path, projectPath)) : [];
+}
+
+/** The caller holds the destination lock and supplies an immutable candidate filename. */
+export async function addGeneratedLoreImage(
+  dirPath: string, projectPath: string, filename: string, bytes: Uint8Array, desc: string,
+): Promise<boolean> {
+  if (safeAssetName(filename, "image") !== filename) throw new Error("Invalid generated gallery filename");
+  const existing = await readGeneratedGallery(dirPath, projectPath);
+  const alreadyListed = existing.some(entry => entry.file === filename);
+  const destination = `${dirPath}/${filename}`;
+  // Check the target even after an interrupted attempt. Do not follow a link
+  // swapped in before retry, or rewrite bytes already present from this run.
+  const info = await statPath(destination, projectPath);
+  if (info?.isDir) throw new Error("The generated gallery filename is occupied by a folder");
+  if (!info) {
+    const temporary = `${dirPath}/.image-${crypto.randomUUID()}.tmp`;
+    try {
+      await writeBinaryFile(temporary, bytes);
+      await renamePath(temporary, destination);
+    } catch (error) {
+      await removeFile(temporary).catch(() => {});
+      throw error;
+    }
+  }
+  if (alreadyListed) return false;
+  await writeImagesMd(dirPath, [...existing, { file: filename, desc, slot: null }]);
+  return true;
+}
+
+/** A late auto-description must not overwrite a hand-edited gallery entry. */
+export async function fillGeneratedLoreDescription(
+  dirPath: string, projectPath: string, file: string, expected: string, desc: string,
+): Promise<boolean> {
+  const images = await readGeneratedGallery(dirPath, projectPath);
+  const entry = images.find(image => image.file === file);
+  if (!entry || entry.desc !== expected || !desc.trim()) return false;
+  entry.desc = desc;
+  await writeImagesMd(dirPath, images);
+  return true;
 }
 
 /**
@@ -159,17 +225,19 @@ export async function updateLoreImageEntry(
   file: string,
   patch: { desc?: string; slot?: string | null },
 ): Promise<ImageEntry | null> {
-  const existing = await readImagesMdAsList(dirPath);
-  const idx = existing.findIndex((i) => i.file === file);
-  if (idx === -1) return null;
-  const next: ImageEntry = {
-    ...existing[idx],
-    ...("desc" in patch && patch.desc !== undefined ? { desc: patch.desc } : {}),
-    ...("slot" in patch && patch.slot !== undefined ? { slot: patch.slot } : {}),
-  };
-  existing[idx] = next;
-  await writeImagesMd(dirPath, existing);
-  return next;
+  return withGalleryWrite(dirPath, async () => {
+    const existing = await readImagesMdAsList(dirPath);
+    const idx = existing.findIndex((i) => i.file === file);
+    if (idx === -1) return null;
+    const next: ImageEntry = {
+      ...existing[idx],
+      ...("desc" in patch && patch.desc !== undefined ? { desc: patch.desc } : {}),
+      ...("slot" in patch && patch.slot !== undefined ? { slot: patch.slot } : {}),
+    };
+    existing[idx] = next;
+    await writeImagesMd(dirPath, existing);
+    return next;
+  });
 }
 
 /** Update one image's description. No-op if the file is not listed in images.md. */
@@ -199,11 +267,13 @@ export async function updateLoreImageSlot(
  * agent's delete tool moves it into backups, `removeLoreImage` erases it.
  */
 export async function dropLoreImageEntry(dirPath: string, file: string): Promise<boolean> {
-  const existing = await readImagesMdAsList(dirPath);
-  const next = existing.filter((i) => i.file !== file);
-  if (next.length === existing.length) return false;
-  await writeImagesMd(dirPath, next);
-  return true;
+  return withGalleryWrite(dirPath, async () => {
+    const existing = await readImagesMdAsList(dirPath);
+    const next = existing.filter((i) => i.file !== file);
+    if (next.length === existing.length) return false;
+    await writeImagesMd(dirPath, next);
+    return true;
+  });
 }
 
 /**
@@ -211,10 +281,12 @@ export async function dropLoreImageEntry(dirPath: string, file: string): Promise
  * Both steps are best-effort — orphan entries or orphan files won't crash.
  */
 export async function removeLoreImage(dirPath: string, file: string): Promise<void> {
-  const existing = await readImagesMdAsList(dirPath);
-  const next = existing.filter((i) => i.file !== file);
-  await writeImagesMd(dirPath, next);
-  try { await removeFile(`${dirPath}/${file}`); } catch { /* file may already be gone */ }
+  await withGalleryWrite(dirPath, async () => {
+    const existing = await readImagesMdAsList(dirPath);
+    const next = existing.filter((i) => i.file !== file);
+    await writeImagesMd(dirPath, next);
+    try { await removeFile(`${dirPath}/${file}`); } catch { /* file may already be gone */ }
+  });
 }
 
 // ─── Avatar mutation ─────────────────────────────────────────────────────────

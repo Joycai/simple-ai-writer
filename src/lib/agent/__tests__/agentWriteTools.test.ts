@@ -33,6 +33,7 @@ vi.mock("../../fs/fileio", () => ({
     void fs.set(p, new TextDecoder().decode(data))),
   makeDir: vi.fn(async () => {}),
   fileExists: vi.fn(async (p: string) => fs.has(p)),
+  projectFileLock: vi.fn(async () => true),
   removeDir: vi.fn(async () => {}),
   removeFile: vi.fn(async (p: string) => void fs.delete(p)),
   // Handles both files and directories — the lore move/delete tools rename

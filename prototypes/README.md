@@ -21,6 +21,14 @@ all edits. No network requests, disk caches or real credentials are used.
 JSON import supports preview and adding uniquely named services; conflict-update
 selection is deferred to the next prototype iteration.
 
+## Entry image generation review
+
+Open `/#lore-image-generation` or `/lore-image-generation.html`. The demo opens
+the gallery workflow with sample candidates. Close it to try the avatar entry
+and reopen either draft. Add `?mode=avatar`, `?state=empty`, `?state=error`, or
+`?theme=dark` to the HTML route for alternate review states. All model calls,
+candidate edits, gallery writes, and draft recovery are simulated in memory.
+
 ## Entry avatar generation
 
 Open `/#lore-avatar` or `/lore-avatar.html`. The demo starts with a sample
