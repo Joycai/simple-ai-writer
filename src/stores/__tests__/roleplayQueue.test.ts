@@ -5,14 +5,24 @@ import * as fileio from "../../lib/fs/fileio";
 import * as chatRefs from "../../lib/agent/chatRefs";
 import { runAgent } from "../../lib/agent/runtime";
 import { runStructuredTask } from "../../lib/agent/structured";
-import { loadTranscript } from "../../lib/roleplay/transcript";
-import { rosterPath, transcriptPath } from "../../lib/roleplay/store";
+import { appendTurn, loadTranscript } from "../../lib/roleplay/transcript";
+import { listArchives, rosterPath, transcriptPath } from "../../lib/roleplay/store";
 import { useRoleplayStore } from "../roleplayStore";
 
 const files = new Map<string, string>();
+const dirs = new Set<string>();
 vi.mock("../../lib/fs/fileio", () => ({
-  makeDir: async () => {}, readDir: async () => [],
-  fileExists: async (path: string) => files.has(path),
+  makeDir: async (path: string) => { dirs.add(path); },
+  readDir: async (dir: string) => [...files.keys()].filter((path) =>
+    path.startsWith(dir + "/") && !path.slice(dir.length + 1).includes("/"),
+  ).map((path) => ({ path, name: path.slice(dir.length + 1), isDirectory: false })),
+  fileExists: async (path: string) => files.has(path) || dirs.has(path),
+  renamePath: async (from: string, to: string) => {
+    if (!files.has(from)) throw new Error("missing " + from);
+    files.set(to, files.get(from)!);
+    files.delete(from);
+  },
+  removeFile: async (path: string) => { files.delete(path); },
   readFile: async (path: string) => files.get(path) ?? "",
   writeFile: async (path: string, text: string) => { files.set(path, text); },
   appendFile: async (path: string, text: string) => { files.set(path, (files.get(path) ?? "") + text); },
@@ -50,6 +60,7 @@ const agent: RoleplayAgent = { id: "rp-queue", kind: "character", name: hero.nam
 beforeEach(() => {
   useRoleplayStore.getState().reset();
   files.clear();
+  dirs.clear();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -198,3 +209,61 @@ it("recovers an author append still on disk during reset before numbering the re
     await old;
   }
 });
+
+
+it.each(["continue", "fresh", "reopen fresh"] as const)(
+  "separates scene memory from accepted outfit evidence after %s", async (mode) => {
+    const { id } = agent;
+    const state = useRoleplayStore.getState();
+    const observed = "我换上了红裙。";
+    const recap = { title: "红裙的来历", body: "我们聊过红裙的来历。", keys: [] };
+    files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+    await appendTurn(transcriptPath("/p", id), id, {
+      index: 1, speaker: "agent", speakerName: hero.name, at: 0, text: observed,
+    });
+    await state.load("/p");
+    await state.select(id);
+    await state.newSession(id, { mode: "continue", recap });
+    expect(files.has(transcriptPath("/p", id))).toBe(false);
+    if (mode !== "continue") {
+      await state.newSession(id, { mode: "fresh" });
+      expect(useRoleplayStore.getState().sessions[id].sceneNo).toBe(3);
+    }
+    if (mode === "reopen fresh") {
+      state.reset();
+      await state.load("/p");
+      await state.select(id);
+    }
+    const continued = mode === "continue";
+    expect(useRoleplayStore.getState().sessions[id].sceneNo).toBe(continued ? 2 : 3);
+    expect((await listArchives("/p", id)).map((scene) => scene.discarded))
+      .toEqual(continued ? [false] : [true, false]);
+    const accepted: string[] = [];
+    vi.mocked(runStructuredTask).mockImplementation(async ({ userContent }) => {
+      const { sources, groups } = JSON.parse(String(userContent));
+      accepted.push(sources.accepted);
+      return JSON.stringify({ events: sources.accepted.includes(observed) ? [{
+        source: "accepted", quote: observed, action: "current", member: "红裙.md",
+        from: "", purpose: "continuity", group: groups[0].group,
+      }] : [] });
+    });
+    const formal: string[] = [];
+    vi.mocked(runAgent).mockImplementation(async ({ messages, onOutputText }) => {
+      formal.push(messages.map((m) => String(m.content)).join("\n"));
+      onOutputText?.("走吧。");
+      messages.push({ role: "assistant", content: "走吧。" });
+      return { rounds: 1, inputTokens: 1, outputTokens: 1, cachedTokens: 0, reportedCost: null, outcome: "completed" };
+    });
+    await state.send(id, "接下来去哪？ " + mode);
+    await vi.waitFor(() => {
+      expect(useRoleplayStore.getState().sessions[id].error).toBeNull();
+      expect(formal).toHaveLength(1);
+      expect(useRoleplayStore.getState().running).toEqual([]);
+    });
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0].includes(observed)).toBe(continued);
+    expect(useRoleplayStore.getState().sessions[id].memory).toContainEqual(expect.objectContaining(recap));
+    expect(formal[0]).toContain(recap.title);
+    expect(formal[0].includes("narrativeState.now=红裙")).toBe(continued);
+  },
+);

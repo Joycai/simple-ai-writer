@@ -329,12 +329,14 @@ export async function saveFacetFile(
  * must know the name *before* the write exists — the agent's create_lore_facet
  * gates on the approved plan, and a plan step may name the file it authorises.
  */
-export async function facetFileName(dirPath: string, title: string): Promise<string> {
+export async function facetFileName(dirPath: string, title: string,
+  occupied: (file: string) => boolean | Promise<boolean> = (file) => fileExists(`${dirPath}/${file}`),
+): Promise<string> {
   // '#' is stripped because facet pins are stored as "dirPath#file" strings.
   let base = slugifyEntityId(title).replace(/#/g, "");
   if (!base || RESERVED_ENTITY_FILES.includes(`${base}.md`)) base = `facet-${base}`;
   let file = `${base}.md`;
-  for (let i = 2; await fileExists(`${dirPath}/${file}`); i++) {
+  for (let i = 2; await occupied(file); i++) {
     file = `${base}-${i}.md`;
   }
   return file;

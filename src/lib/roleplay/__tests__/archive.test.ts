@@ -44,7 +44,7 @@ vi.mock("../../fs/fileio", () => ({
 }));
 
 import {
-  archiveSession, listArchives, peekNextArchiveNo, summaryPath, transcriptPath,
+  archiveSession, listArchives, memoryPath, peekNextArchiveNo, summaryPath, transcriptPath,
 } from "../store";
 import { appendTurn, loadTranscript, parseTranscript } from "../transcript";
 import type { FacetStateChange } from "../model";
@@ -112,6 +112,29 @@ describe("archiveSession", () => {
     });
     expect(await loadTranscript(transcriptPath(ROOT, AGENT))).toEqual({ turns: [], renumbered: false });
     expect(files.has(`${ARCHIVE}/transcript-02.discarded.md`)).toBe(true);
+  });
+
+  it("can retry discarding an empty continued scene without losing memory or summary", async () => {
+    const discard = { clearMemory: true, discard: true };
+    expect(await archiveSession(ROOT, AGENT, discard)).toBeNull();
+    startScene("上一场");
+    await archiveSession(ROOT, AGENT, { clearMemory: false });
+    const summary = summaryPath(ROOT, AGENT);
+    const memory = memoryPath(ROOT, AGENT);
+    files.set(summary, "承接的前情");
+    files.set(memory, "长期记忆");
+    failingSource = `${ARCHIVE}/.next-transcript-02.md`;
+    await expect(archiveSession(ROOT, AGENT, discard)).rejects.toThrow("rename failed");
+    expect(files.get(summary)).toBe("承接的前情");
+    expect(files.get(memory)).toBe("长期记忆");
+    expect(files.has(failingSource)).toBe(false);
+    expect(await peekNextArchiveNo(ROOT, AGENT)).toBe(2);
+    failingSource = null;
+    expect(await archiveSession(ROOT, AGENT, discard)).toBe(2);
+    expect(files.get(`${ARCHIVE}/summary-02.md`)).toBe("承接的前情");
+    expect(files.get(`${ARCHIVE}/memory-02.md`)).toBe("长期记忆");
+    expect(await archiveSession(ROOT, AGENT, discard)).toBeNull();
+    expect(await peekNextArchiveNo(ROOT, AGENT)).toBe(3);
   });
 
   it("restores the previous scene if installing the new baseline fails", async () => {

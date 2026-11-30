@@ -45,8 +45,7 @@ export interface SplitResult {
  *
  * Slot defaults are materialised **here**, before the author sees the draft, so
  * the review list shows the injection mode that will actually be written — and
- * so the write path stays a plain `createFacetFile` with no schema lookups in
- * it. `mode` is not a field `split_facet` exposes, which is what makes it safe
+ * so publishing the approved split needs no schema lookups. `mode` is not a field `split_facet` exposes, which is what makes it safe
  * to let a slot's default raise it above the "auto" this always produces (see
  * `withSlotDefaults`).
  */

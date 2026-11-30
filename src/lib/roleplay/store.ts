@@ -388,7 +388,7 @@ export async function peekNextArchiveNo(projectPath: string, agentId: string): P
  * transcript 带这个后缀，`summary-NN.md` / `memory-NN.md` 是它的附属品，由
  * `listArchives` 按场号带出 `discarded` 供调用方判断。
  *
- * @returns 这一场被存成了第几号，没有任何东西可封存时返回 null。
+ * @returns 封存的对话场号。只有记忆文件被移动时，场号保持原值，返回 null。
  */
 export async function archiveSession(
   projectPath: string, agentId: string, opts: {
@@ -401,7 +401,11 @@ export async function archiveSession(
   const hasTranscript = await fileExists(transcript);
   const memory = memoryPath(projectPath, agentId);
   const hasMemory = opts.clearMemory && (await fileExists(memory));
-  if (!hasTranscript && !hasMemory) {
+  // The first turn creates transcript.md. Starting fresh in an empty continued
+  // scene still has to cut off its retained ancestry, including after reopen.
+  const emptyBoundary = !hasTranscript && opts.discard &&
+    (await listArchives(projectPath, agentId))[0]?.discarded === false;
+  if (!hasTranscript && !hasMemory && !emptyBoundary) {
     // 没有对话也没有要清的记忆——但 session.json 仍可能挂着一段坏掉的历史。
     await dropIfPresent(sessionPath(projectPath, agentId));
     return null;
@@ -418,11 +422,11 @@ export async function archiveSession(
   if (hasMemory) moves.push([memory, `${dir}/memory-${no}.md`]);
   if (hasTranscript) moves.push([transcript, `${dir}/transcript-${no}${suffix}.md`]);
 
-  const next = hasTranscript && !opts.discard && opts.initialFacetStates?.length
-    ? `${dir}/.next-transcript-${no}.md` : null;
+  const continueBaseline = hasTranscript && !opts.discard && opts.initialFacetStates?.length;
+  const staged = emptyBoundary || continueBaseline ? `${dir}/.next-transcript-${no}.md` : null;
   const moved: [string, string][] = [];
   try {
-    if (next) await writeFile(next, renderTranscript(agentId, [], opts.initialFacetStates));
+    if (staged) await writeFile(staged, renderTranscript(agentId, [], continueBaseline ? opts.initialFacetStates : undefined));
     const cache = sessionPath(projectPath, agentId);
     if (await fileExists(cache)) await removeFile(cache);
     // Commit the new transcript after all of the previous scene's files moved.
@@ -430,7 +434,7 @@ export async function archiveSession(
       await renamePath(...move);
       moved.push(move);
     }
-    if (next) await renamePath(next, transcript);
+    if (staged) await renamePath(staged, emptyBoundary ? `${dir}/transcript-${no}.discarded.md` : transcript);
   } catch (error) {
     for (const [source, destination] of moved.reverse()) {
       await renamePath(destination, source).catch((rollbackError: unknown) =>
@@ -438,10 +442,10 @@ export async function archiveSession(
     }
     throw error;
   } finally {
-    if (next) await dropIfPresent(next);
+    if (staged) await dropIfPresent(staged);
   }
 
-  return Number(no);
+  return hasTranscript || emptyBoundary ? Number(no) : null;
 }
 
 async function dropIfPresent(path: string): Promise<void> {
@@ -467,7 +471,7 @@ export interface ArchivedScene {
  * 列出封存过的场次，新的在前。
  *
  * 只认 `transcript-NN.md`——`summary-NN.md` / `memory-NN.md` 是它的附属品，
- * 没有对话的一场不该在列表里冒出来。
+ * 接续后未发言就另起的空场也有作废归档，供读者识别场次边界。
  */
 export async function listArchives(
   projectPath: string, agentId: string,

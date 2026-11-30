@@ -1253,7 +1253,6 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           await saveMemoryDoc(path, id, next);
         }
 
-        const hadTranscript = await fileExists(transcriptPath(projectPath, id));
         const archived = await archiveSession(projectPath, id, {
           clearMemory: opts.clearMemory === true,
           discard: discarding,
@@ -1269,7 +1268,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         // Reset the wire session after the archive is committed. The returned
         // archive number and the memory document already reflect the disk writes.
         // Archiving only memory does not create a numbered scene transcript.
-        const nextSceneNo = hadTranscript && archived !== null ? archived + 1 : sceneNo;
+        const nextSceneNo = archived !== null ? archived + 1 : sceneNo;
         set((st) => ({
           sessions: {
             ...st.sessions,

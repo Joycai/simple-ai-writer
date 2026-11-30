@@ -55,23 +55,23 @@ function parseDefinitions(raw: string): GroupManifest {
   return manifest;
 }
 
-interface FileChange { file: string; expected: string | null; content: string | null }
+export interface LoreFileChange { file: string; expected: string | null; content: string | null; remove?: boolean }
 
-async function manifestAt(dir: string) {
+export async function readGroupManifest(dir: string) {
   const path = `${dir}/${STATE_GROUPS_FILE}`;
   const raw = await fileExists(path) ? await readFile(path) : null;
   const manifest: GroupManifest = raw === null ? { version: 2, groups: [] } : parseDefinitions(raw);
   return { raw, manifest };
 }
 
-function manifestChange(raw: string | null, manifest: GroupManifest, dirty: boolean): FileChange {
+export function manifestChange(raw: string | null, manifest: GroupManifest, dirty: boolean): LoreFileChange {
   const content = dirty || manifest.version === 1 ? JSON.stringify({ ...manifest, version: 2 }, null, 2) + "\n" : null;
   return { file: STATE_GROUPS_FILE, expected: raw, content };
 }
 
 function conflict(): never { throw new Error(i18n.t("lore.stateGroups.conflict")); }
 
-async function publish(dir: string, files: FileChange[], roster: string[] | null = null) {
+export async function publishLoreChanges(dir: string, files: LoreFileChange[], roster: string[] | null = null) {
   if (!await invoke<boolean>("fs_publish_lore_batch", { dir, files, roster })) conflict();
 }
 
@@ -164,7 +164,7 @@ export async function loadStateGroups(
       if (!await invoke<boolean>("fs_publish_lore_text", { path: `${dir}/${STATE_GROUPS_FILE}`,
         expected: raw, content: manifestChange(raw, manifest, true).content })) {
         // A newer manifest can have renamed or retired one of these groups.
-        const fresh = await manifestAt(dir);
+        const fresh = await readGroupManifest(dir);
         groups = fresh.manifest.groups;
         retired = fresh.manifest.deleted ?? [];
         merge();
@@ -202,7 +202,7 @@ export async function editStateGroup(
   initial: LoreEntity, group: LoreStateGroup, selected: ReadonlySet<string>, deleting = false,
 ) {
   const dir = initial.dirPath;
-  const { raw, manifest } = await manifestAt(dir);
+  const { raw, manifest } = await readGroupManifest(dir);
   const original = initial.stateGroups?.find((g) => g.id === group.id);
   const retired = manifest.deleted ?? [];
   // Reusing a preset creates a new state identity. Old files/checkpoints
@@ -212,7 +212,7 @@ export async function editStateGroup(
   const before = new Map(initial.facets.map((facet) => [facet.file, facet.group]));
   const roster = (await readDir(dir)).filter((entry) => !entry.isDirectory && entry.name.endsWith(".md") &&
     !RESERVED_ENTITY_FILES.includes(entry.name)).map((entry) => entry.name);
-  const files: FileChange[] = [];
+  const files: LoreFileChange[] = [];
   for (const file of roster) {
     const expected = await readFile(`${dir}/${file}`);
     const identity = facetIdentity(expected);
@@ -228,7 +228,7 @@ export async function editStateGroup(
   }
   if (before.size) conflict();
   const definition = manifestChange(raw, manifest, dirty);
-  await publish(dir, deleting ? [...files, definition] : [definition, ...files], roster);
+  await publishLoreChanges(dir, deleting ? [...files, definition] : [definition, ...files], roster);
 }
 
 /** The facet editor commits its definition and its opened file version together. */
@@ -236,9 +236,9 @@ export async function saveEditedFacet(
   dir: string, file: string, expected: string | null, content: string,
   group: LoreStateGroup | null, original?: LoreStateGroup,
 ) {
-  const files: FileChange[] = [{ file, expected, content }];
+  const files: LoreFileChange[] = [{ file, expected, content }];
   if (group) {
-    const { raw, manifest } = await manifestAt(dir);
+    const { raw, manifest } = await readGroupManifest(dir);
     if (!original && manifest.deleted?.includes(group.id)) {
       group = recreateGroup(group, manifest);
       files[0].content = setGroupHeader(content, group.id);
@@ -246,7 +246,7 @@ export async function saveEditedFacet(
     const dirty = updateGroup(manifest, group, original);
     files.unshift(manifestChange(raw, manifest, dirty));
   }
-  await publish(dir, files);
+  await publishLoreChanges(dir, files);
 }
 
 /** Split, AI and tool writes may introduce a new group id. A retired id
@@ -254,13 +254,13 @@ export async function saveEditedFacet(
 export async function publishFacet(dir: string, file: string, group: string | null, content: string, expected?: string | null) {
   const path = `${dir}/${file}`;
   const original = expected === undefined ? (await fileExists(path) ? await readFile(path) : null) : expected;
-  const files: FileChange[] = [{ file, expected: original, content }];
+  const files: LoreFileChange[] = [{ file, expected: original, content }];
   if (group) {
-    const { raw, manifest } = await manifestAt(dir);
+    const { raw, manifest } = await readGroupManifest(dir);
     if (manifest.deleted?.includes(group)) conflict();
     const found = manifest.groups.some((g) => g.id === group);
     if (!found) manifest.groups.push(defaultStateGroup(group));
     files.unshift(manifestChange(raw, manifest, !found));
   }
-  await publish(dir, files);
+  await publishLoreChanges(dir, files);
 }

@@ -151,17 +151,23 @@ pub async fn fs_write_text_file(
     .await
 }
 
-/// A null content validates a dependency without publishing it. The original
+/// A null content validates a dependency unless removal is requested. The original
 /// bytes, including their encoding, are kept for rollback until every rename succeeds.
 #[derive(Deserialize)]
 pub struct LoreFileChange {
     file: String,
     expected: Option<String>,
     content: Option<String>,
+    #[serde(default)]
+    remove: bool,
 }
 
-fn is_lore_sibling(file: &str) -> bool {
-    !file.contains(['/', '\\', ':']) && (file == "state-groups.json" || file.ends_with(".md"))
+fn is_lore_sibling(file: &str, windows: bool) -> bool {
+    // On Windows a backslash can separate components and a colon can select a
+    // drive or alternate stream. On POSIX both are ordinary filename bytes.
+    (file == "state-groups.json" || file.ends_with(".md"))
+        && !file.contains(['/', '\0'])
+        && !(windows && file.contains(['\\', ':']))
 }
 
 fn publish_lore_batch(
@@ -213,7 +219,7 @@ fn publish_lore_batch(
     let mut seen = BTreeSet::new();
     let mut staged = Vec::new();
     for change in changes {
-        if !is_lore_sibling(&change.file) || !seen.insert(&change.file) {
+        if !is_lore_sibling(&change.file, cfg!(windows)) || !seen.insert(&change.file) {
             return Err("Expected distinct entry-local lore filenames".to_owned());
         }
         let path = dir.join(&change.file);
@@ -227,13 +233,25 @@ fn publish_lore_batch(
         if current != change.expected {
             return Ok(false);
         }
-        let Some(content) = change.content.as_ref() else {
+        let draft = if change.remove {
+            if change.content.is_some()
+                || change.expected.is_none()
+                || ["index.md", "images.md", "state-groups.json"]
+                    .iter()
+                    .any(|reserved| change.file.eq_ignore_ascii_case(reserved))
+            {
+                return Err("Invalid lore file removal".to_owned());
+            }
+            None
+        } else if let Some(content) = change.content.as_ref() {
+            let mut draft = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+            draft
+                .write_all(content.as_bytes())
+                .map_err(|e| e.to_string())?;
+            Some(draft)
+        } else {
             continue;
         };
-        let mut draft = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-        draft
-            .write_all(content.as_bytes())
-            .map_err(|e| e.to_string())?;
         let mut backup = None;
         if let Some(bytes) = bytes {
             let permissions = fs::metadata(&path)
@@ -242,10 +260,11 @@ fn publish_lore_batch(
             if permissions.readonly() {
                 return Err("Read-only lore file".to_owned());
             }
-            draft
-                .as_file()
-                .set_permissions(permissions.clone())
-                .map_err(|e| e.to_string())?;
+            if let Some(file) = &draft {
+                file.as_file()
+                    .set_permissions(permissions.clone())
+                    .map_err(|e| e.to_string())?;
+            }
             let mut copy = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
             copy.write_all(&bytes).map_err(|e| e.to_string())?;
             copy.as_file()
@@ -253,28 +272,62 @@ fn publish_lore_batch(
                 .map_err(|e| e.to_string())?;
             backup = Some(copy);
         }
-        staged.push((path, draft, backup));
+        staged.push(StagedLoreFile {
+            path,
+            draft,
+            backup,
+        });
     }
+    commit_lore_files(staged)?;
+    Ok(true)
+}
+
+struct StagedLoreFile {
+    path: std::path::PathBuf,
+    draft: Option<tempfile::NamedTempFile>,
+    backup: Option<tempfile::NamedTempFile>,
+}
+
+fn commit_lore_files(staged: Vec<StagedLoreFile>) -> Result<(), String> {
     let mut applied: Vec<(std::path::PathBuf, Option<tempfile::NamedTempFile>)> = Vec::new();
-    for (path, draft, backup) in staged {
-        let result = if backup.is_some() {
-            draft.persist(&path)
-        } else {
-            draft.persist_noclobber(&path)
+    for StagedLoreFile {
+        path,
+        draft,
+        backup,
+    } in staged
+    {
+        let result = match draft {
+            Some(draft) if backup.is_some() => draft.persist(&path).map(drop).map_err(|e| e.error),
+            Some(draft) => draft
+                .persist_noclobber(&path)
+                .map(drop)
+                .map_err(|e| e.error),
+            None => fs::remove_file(&path),
         };
         if let Err(error) = result {
+            let mut errors = vec![error.to_string()];
             for (path, old) in applied.into_iter().rev() {
                 if let Some(old) = old {
-                    old.persist(path).map_err(|e| e.to_string())?;
-                } else {
-                    fs::remove_file(path).map_err(|e| e.to_string())?;
+                    if let Err(failure) = old.persist(&path) {
+                        errors.push(format!(
+                            "Could not restore {}: {}",
+                            path.display(),
+                            failure.error
+                        ));
+                        // Keep the original bytes available for manual recovery.
+                        if let Ok((_, recovery)) = failure.file.keep() {
+                            errors.push(format!("Original saved at {}", recovery.display()));
+                        }
+                    }
+                } else if let Err(failure) = fs::remove_file(&path) {
+                    errors.push(format!("Could not remove {}: {}", path.display(), failure));
                 }
             }
-            return Err(error.to_string());
+            return Err(errors.join("; "));
         }
         applied.push((path, backup));
     }
-    Ok(true)
+    Ok(())
 }
 
 #[command]
@@ -316,6 +369,7 @@ pub async fn fs_publish_lore_text(
                 file,
                 expected,
                 content: Some(content),
+                remove: false,
             }],
             Some(&scope),
         )
@@ -1020,6 +1074,212 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn state_group_sibling_names_follow_the_host_filesystem() {
+        for windows in [false, true] {
+            for name in ["state-groups.json", "黑裙#1.md"] {
+                assert!(super::is_lore_sibling(name, windows), "{name:?}");
+            }
+            for name in [
+                "",
+                ".",
+                "..",
+                "x.txt",
+                "../outside.md",
+                "/absolute.md",
+                "a/b.md",
+                "x\0.md",
+            ] {
+                assert!(!super::is_lore_sibling(name, windows), "{name:?}");
+            }
+        }
+        for name in ["notes:test.md", r"local\notes.md"] {
+            assert!(super::is_lore_sibling(name, false), "{name:?}");
+            assert!(!super::is_lore_sibling(name, true), "{name:?}");
+        }
+        for name in [
+            r"C:\elsewhere.md",
+            "C:relative.md",
+            r"\\server\share\file.md",
+            r"..\outside.md",
+        ] {
+            assert!(!super::is_lore_sibling(name, true), "{name:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn state_group_save_preserves_posix_attachment_names() {
+        use super::{publish_lore_batch, LoreFileChange};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let scope = crate::scope::FsScope::new();
+        scope.allow(root);
+        let manifest = "state-groups.json";
+        let before = r#"{"version":2,"groups":[]}"#;
+        let after =
+            r#"{"version":2,"groups":[{"id":"outfit","name":"服装","description":"实际穿着"}]}"#;
+        let attachment = "notes:test.md";
+        let member = r"evening\look.md";
+        let old_member = "---\nfacet: 黑裙\n---\n裙摆";
+        let new_member = "---\nfacet: 黑裙\nstateGroup: outfit\n---\n裙摆";
+        std::fs::write(root.join(manifest), before).unwrap();
+        std::fs::write(root.join(member), old_member).unwrap();
+        std::fs::write(root.join(attachment), "notes").unwrap();
+        let change = |file: &str, expected: &str, content: Option<&str>| LoreFileChange {
+            file: file.to_owned(),
+            expected: Some(expected.to_owned()),
+            content: content.map(str::to_owned),
+            remove: false,
+        };
+        let roster = [attachment.to_owned(), member.to_owned()];
+        assert!(publish_lore_batch(
+            root,
+            Some(&roster),
+            &[
+                change(manifest, before, Some(after)),
+                change(attachment, "notes", None),
+                change(member, old_member, Some(new_member))
+            ],
+            Some(&scope),
+        )
+        .unwrap());
+        assert_eq!(std::fs::read_to_string(root.join(manifest)).unwrap(), after);
+        assert_eq!(
+            std::fs::read_to_string(root.join(member)).unwrap(),
+            new_member
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(attachment)).unwrap(),
+            "notes"
+        );
+    }
+
+    #[test]
+    fn split_publish_failure_restores_every_file_after_removals_creations_and_replacements() {
+        use super::{commit_lore_files, StagedLoreFile};
+        use std::{collections::BTreeMap, fs, io::Write};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let snapshot = || -> BTreeMap<_, _> {
+            fs::read_dir(root)
+                .unwrap()
+                .map(|entry| {
+                    let entry = entry.unwrap();
+                    (entry.file_name(), fs::read(entry.path()).unwrap())
+                })
+                .collect()
+        };
+        for (file, bytes) in [
+            (
+                "index.md",
+                b"---\r\nname: original\r\n---\r\ncore".as_slice(),
+            ),
+            (
+                "state-groups.json",
+                b"{\r\n  \"version\": 2, \"groups\": []\r\n}\r\n",
+            ),
+            ("keep.md", b"first facet"),
+            ("delete.md", &[0xff, 0xfe, b'x', 0]),
+            ("notes.md", b"unrelated attachment"),
+        ] {
+            fs::write(root.join(file), bytes).unwrap();
+        }
+        let before = snapshot();
+        let stage = |file: &str, new: Option<&[u8]>, replace: bool| {
+            let copy = |bytes: &[u8]| {
+                let mut tmp = tempfile::NamedTempFile::new_in(root).unwrap();
+                tmp.write_all(bytes).unwrap();
+                tmp
+            };
+            let path = root.join(file);
+            let backup = replace.then(|| copy(&fs::read(&path).unwrap()));
+            StagedLoreFile {
+                path,
+                draft: new.map(copy),
+                backup,
+            }
+        };
+        let changes = vec![
+            stage(
+                "state-groups.json",
+                Some(br#"{"version":2,"groups":[],"deleted":["outfit"]}"#),
+                true,
+            ),
+            stage("delete.md", None, true),
+            stage("keep.md", Some(b"replacement"), true),
+            stage("new.md", Some(b"new facet"), false),
+            stage("index.md", Some(b"new core"), true),
+            // The absent-file precondition raced with a creator. This rename
+            // fails on the real filesystem after all preceding operations.
+            stage("notes.md", Some(b"must not overwrite"), false),
+        ];
+        assert!(commit_lore_files(changes).is_err());
+        assert_eq!(snapshot(), before);
+    }
+
+    #[test]
+    fn split_batch_can_replace_the_whole_facet_set_and_core() {
+        use super::{publish_lore_batch, LoreFileChange};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(root.join("old.md"), "old facet").unwrap();
+        std::fs::write(root.join("index.md"), "old core").unwrap();
+        std::fs::write(root.join("notes.md"), "attachment").unwrap();
+        let change =
+            |file: &str, expected: Option<&str>, content: Option<&str>, remove| LoreFileChange {
+                file: file.to_owned(),
+                expected: expected.map(str::to_owned),
+                content: content.map(str::to_owned),
+                remove,
+            };
+        let changes = [
+            change("old.md", Some("old facet"), None, true),
+            change("notes.md", Some("attachment"), None, false),
+            change("new.md", None, Some("new facet"), false),
+            change("index.md", Some("old core"), Some("new core"), false),
+        ];
+        assert!(publish_lore_batch(
+            root,
+            Some(&["old.md".into(), "notes.md".into()]),
+            &changes,
+            None
+        )
+        .unwrap());
+        assert!(!root.join("old.md").exists());
+        for (file, content) in [
+            ("new.md", "new facet"),
+            ("index.md", "new core"),
+            ("notes.md", "attachment"),
+        ] {
+            assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), content);
+        }
+    }
+
+    #[test]
+    fn split_cannot_remove_a_reserved_file_through_a_case_alias() {
+        use super::{publish_lore_batch, LoreFileChange};
+        let temp = tempfile::tempdir().unwrap();
+        for filename in [
+            "index.md",
+            "INDEX.md",
+            "images.md",
+            "IMAGES.md",
+            "state-groups.json",
+        ] {
+            let path = temp.path().join(filename);
+            std::fs::write(&path, b"original").unwrap();
+            let file = LoreFileChange {
+                file: filename.to_owned(),
+                expected: Some("original".to_owned()),
+                content: None,
+                remove: true,
+            };
+            assert!(publish_lore_batch(temp.path(), None, &[file], None).is_err());
+            assert_eq!(std::fs::read(path).unwrap(), b"original");
+        }
+    }
+
+    #[test]
     fn state_group_publish_serializes_competing_writers_and_preserves_conflicts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state-groups.json");
@@ -1031,6 +1291,7 @@ mod tests {
                     file: "state-groups.json".to_owned(),
                     expected: expected.map(str::to_owned),
                     content: Some(content.to_owned()),
+                    remove: false,
                 }],
                 None,
             )
@@ -1060,6 +1321,7 @@ mod tests {
             file: file.to_owned(),
             expected: Some(expected.to_owned()),
             content: Some(content.to_owned()),
+            remove: false,
         };
         let changes = [
             change("look.md", "original", "updated"),
