@@ -50,7 +50,7 @@ function webpVp8x(w: number, h: number, flags: number): Uint8Array {
 describe("readImageHeader", () => {
   it("reads PNG dimensions and reports alpha from the colour type", () => {
     expect(readImageHeader(png(4032, 3024, 2))).toEqual({
-      width: 4032, height: 3024, animated: false, alpha: false,
+      format: "png", width: 4032, height: 3024, animated: false, alpha: false,
     });
     // 6 = RGBA, 4 = grey+alpha, 3 = palette (which may carry tRNS)
     for (const ct of [6, 4, 3]) expect(readImageHeader(png(10, 10, ct))?.alpha).toBe(true);
@@ -59,7 +59,7 @@ describe("readImageHeader", () => {
 
   it("reads JPEG dimensions from the frame header, past other segments", () => {
     expect(readImageHeader(jpeg(4032, 3024))).toEqual({
-      width: 4032, height: 3024, animated: false, alpha: false,
+      format: "jpeg", width: 4032, height: 3024, animated: false, alpha: false,
     });
     // The APP0 that every camera writes must be skipped by its length, not
     // scanned through — a byte pair inside it can look like any marker.
@@ -72,7 +72,7 @@ describe("readImageHeader", () => {
     // Flattening one to a single frame is the failure this prevents, and
     // proving a GIF is still costs a walk of the block chain.
     expect(readImageHeader(gif(500, 400))).toEqual({
-      width: 500, height: 400, animated: true, alpha: true,
+      format: "gif", width: 500, height: 400, animated: true, alpha: true,
     });
   });
 

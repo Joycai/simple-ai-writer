@@ -12,7 +12,8 @@
  * a highlight block would out-shout the list it sits in.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Search, ShieldAlert } from "lucide-react";
 import { chatModels, conversationalModels, type Model, type Provider } from "../../lib/ai/configDb";
@@ -20,10 +21,12 @@ import { useAiStore } from "../../stores/aiStore";
 import { useAppStore } from "../../stores/appStore";
 import { blockedModelIds, noteModelUsed, recentModelIds } from "../../lib/ai/modelHealth";
 import { contextLabel, parseModelLabel, parseProviderLabel } from "../../lib/ai/modelLabel";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { MOD_KEY } from "../../lib/platform";
 import styles from "./ModelSelector.module.css";
 import { activeFamily, channelEndpoints, providerFor, ROUTE_SHORT } from "../../lib/ai/routes";
 import { plannedLimitsOf } from "../../lib/ai/conn";
+import { hasOpenModal } from "../common/ModalShell";
 
 /** Context size at which a model is worth surfacing under 「长上下文」. */
 const LONG_CONTEXT_MIN = 128_000;
@@ -138,10 +141,35 @@ export function ModelSelector({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterId>("all");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [popoverPosition, setPopoverPosition] = useState<CSSProperties>();
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const composition = useRef<CompositionState>({ composing: false, endedAt: -Infinity });
+
+  // Footer menus escape the modal panel's overflow clipping via a portal.
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    if (!open || !openUp || !trigger) return;
+    const place = () => {
+      const { left, top } = trigger.getBoundingClientRect();
+      const gap = 6;
+      const margin = 8;
+      const width = Math.min(560, window.innerWidth - 2 * margin);
+      setPopoverPosition({
+        left: Math.max(margin, Math.min(left, window.innerWidth - width - margin)),
+        bottom: window.innerHeight - top + gap,
+        maxHeight: top - gap - margin,
+        width,
+      });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, openUp]);
 
   // Read once per opening: both are preference-backed and must not change
   // under the author mid-scroll (a pick would reorder 常用 beneath the cursor).
@@ -153,7 +181,8 @@ export function ModelSelector({
     setBlocked(blockedModelIds());
     setQuery("");
     setFilter("all");
-    inputRef.current?.focus();
+    composition.current = { composing: false, endedAt: -Infinity };
+    inputRef.current?.focus({ preventScroll: true });
   }, [open]);
 
   // Someone elsewhere in the assistant asked for the picker — e.g. the failed
@@ -235,6 +264,7 @@ export function ModelSelector({
     }
     noteModelUsed(model.id);
     setOpen(false);
+    if (openUp) triggerRef.current?.focus({ preventScroll: true });
   };
 
   // ── Keyboard ───────────────────────────────────────────────────────────────
@@ -242,6 +272,8 @@ export function ModelSelector({
   // drawer, whose handler sits on window in the bubble phase (see App.tsx).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A modal may cover the drawer without unmounting its global picker.
+      if (!controlled && hasOpenModal()) return;
       // ⌘M belongs to the assistant header's global picker alone — a modal's
       // controlled instance answering it too would toggle both at once.
       if (!controlled && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "m") {
@@ -251,26 +283,42 @@ export function ModelSelector({
       }
       if (!open) return;
       if (e.key === "Escape") {
+        if (imeOwnsKey(e, composition.current, performance.now())) return;
         e.preventDefault();
         e.stopPropagation();
         setOpen(false);
+        if (openUp) triggerRef.current?.focus({ preventScroll: true });
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, controlled]);
+  }, [open, controlled, openUp]);
 
-  // Dismiss on outside click / focus leaving the popover.
+  // A footer menu and its trigger live on opposite sides of the portal.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target)) setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
+    if (imeOwnsKey(e.nativeEvent, composition.current, performance.now())) return;
+    if (openUp && e.key === "Tab") {
+      // The portal sits at the end of body. Continue tabbing from the trigger.
+      const stops = popoverRef.current?.querySelectorAll("input, button:not(:disabled)");
+      const edge = stops?.[e.shiftKey ? 0 : stops.length - 1];
+      if (e.target !== edge) return;
+      if (e.shiftKey) e.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    // Focused filters and model rows keep the button's own Enter behavior.
+    if (e.target !== inputRef.current) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActiveIndex((i) => (flat.length ? (i + 1) % flat.length : 0));
@@ -288,9 +336,12 @@ export function ModelSelector({
   const triggerContext = contextLabel(allRows.find((r) => r.model === activeModel)?.contextSize);
   const modKeyM = MOD_KEY === "⌘" ? "⌘M" : "Ctrl M";
 
+  const mountPopover = (popover: ReactElement) => openUp ? createPortal(popover, document.body) : popover;
+
   return (
     <div className={styles.root} ref={rootRef}>
       <button
+        ref={triggerRef}
         className={`${styles.trigger} ${paper ? styles.triggerPaper : ""}`}
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
@@ -327,8 +378,10 @@ export function ModelSelector({
         </span>
       </button>
 
-      {open && (
+      {open && mountPopover(
         <div
+          ref={popoverRef}
+          style={openUp ? popoverPosition : undefined}
           className={`${styles.popover} ${openUp ? styles.popoverUp : ""}`}
           role="listbox"
           onKeyDown={onListKeyDown}
@@ -340,6 +393,8 @@ export function ModelSelector({
               className={styles.searchInput}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onCompositionStart={() => { composition.current.composing = true; }}
+              onCompositionEnd={() => { composition.current = { composing: false, endedAt: performance.now() }; }}
               placeholder={t("ai.modelPicker.search", { defaultValue: "搜索模型…" })}
             />
             <span className={styles.searchCount}>
@@ -352,6 +407,7 @@ export function ModelSelector({
               <button
                 key={f.id}
                 className={`${styles.filterChip} ${filter === f.id ? styles.filterChipActive : ""}`}
+                aria-pressed={filter === f.id}
                 onClick={() => setFilter(f.id)}
               >
                 {t(f.labelKey, { defaultValue: f.fallback })}

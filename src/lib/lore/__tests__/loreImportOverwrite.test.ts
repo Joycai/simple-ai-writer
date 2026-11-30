@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   readFile: vi.fn(async () => ""),
   removeDir: vi.fn(async () => {}),
   renamePath: vi.fn(async (_from: string, _to: string) => {}),
+  projectFileLock: vi.fn(async (_path: string, _root: string, _operation: { action: string }) => true),
   uniqueEntityId: vi.fn(async (_p: string, _c: string, id: string) => `${id}-2`),
   loreCategoryIds: vi.fn(() => ["characters"]),
 }));
@@ -29,6 +30,7 @@ vi.mock("../../fs/fileio", () => ({
   readFile: h.readFile,
   removeDir: h.removeDir,
   renamePath: h.renamePath,
+  projectFileLock: h.projectFileLock,
 }));
 vi.mock("../../fs/transfer", () => ({ zipExportDialog: vi.fn(), zipImportDialog: vi.fn() }));
 vi.mock("../entity", () => ({ uniqueEntityId: h.uniqueEntityId }));
@@ -87,6 +89,14 @@ describe("overwrite", () => {
     const [, , restore] = renames();
     expect(restore[0]).toMatch(/backups\/replaced-\d+-characters-hero$/);
     expect(restore[1]).toBe(`${ROOT}/characters/hero`);
+    expect(h.projectFileLock.mock.calls.map(([file, project, operation]) => [file, project, operation.action])).toEqual([
+      [expect.stringContaining("/characters/hero/destination.lock"), PROJECT, "acquire"],
+      [expect.stringContaining("/characters/hero/destination.lock"), PROJECT, "release"],
+    ]);
+    const [acquire, release] = h.projectFileLock.mock.invocationCallOrder;
+    const [moveOut, , moveBack] = h.renamePath.mock.invocationCallOrder;
+    expect(acquire).toBeLessThan(moveOut);
+    expect(release).toBeGreaterThan(moveBack);
   });
 
   it("says where the entity is when it cannot be put back either", async () => {

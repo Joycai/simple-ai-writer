@@ -2,6 +2,7 @@ import i18n from "../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { parseFrontmatter } from "../fs/markdown";
 import { fileExists, readDir, readFile } from "../fs/fileio";
+import { withGalleryWrite } from "./gallery";
 import { RESERVED_ENTITY_FILES, STATE_GROUP_PRESETS, type StateGroupPreset, type LoreEntity, type LoreStateGroup } from "./model";
 
 export const STATE_GROUPS_FILE = "state-groups.json";
@@ -80,7 +81,14 @@ export function manifestChange(raw: string | null, manifest: GroupManifest, dirt
 function conflict(): never { throw new Error(i18n.t("lore.stateGroups.conflict")); }
 
 export async function publishLoreChanges(dir: string, files: LoreFileChange[], roster: string[] | null = null) {
-  if (!await invoke<boolean>("fs_publish_lore_batch", { dir, files, roster })) conflict();
+  return withGalleryWrite(dir, () => publishLoreChangesLocked(dir, files, roster));
+}
+
+async function publishLoreChangesLocked(dir: string, files: LoreFileChange[], roster: string[] | null) {
+  if (!await invoke<boolean>("fs_publish_lore_batch", { dir, files, roster })) {
+    if (files.some(file => file.file === "images.md")) throw new Error(i18n.t("lore.facetImages.editConflict"));
+    conflict();
+  }
 }
 
 function recreateGroup(group: LoreStateGroup, manifest: GroupManifest): LoreStateGroup {
@@ -243,10 +251,11 @@ export async function editStateGroup(
   await publishLoreChanges(dir, deleting ? [...files, definition] : [definition, ...files], roster);
 }
 
-/** The facet editor commits its definition and its opened file version together. */
+/** The facet editor commits its definition and its opened file version together
+ * while the caller holds the gallery and entry relocation lock. */
 export async function saveEditedFacet(
   dir: string, file: string, expected: string | null, content: string,
-  group: LoreStateGroup | null, original?: LoreStateGroup,
+  group: LoreStateGroup | null, original?: LoreStateGroup, gallery?: LoreFileChange,
 ) {
   const files: LoreFileChange[] = [{ file, expected, content }];
   if (group) {
@@ -258,7 +267,8 @@ export async function saveEditedFacet(
     const dirty = updateGroup(manifest, group, original);
     files.unshift(manifestChange(raw, manifest, dirty));
   }
-  await publishLoreChanges(dir, files);
+  if (gallery) files.unshift(gallery);
+  await publishLoreChangesLocked(dir, files, null);
 }
 
 /** Copy a facet verbatim. The target owns existing definitions. A new member

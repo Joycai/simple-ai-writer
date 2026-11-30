@@ -13,7 +13,7 @@ import type { StreamMessage, ToolDefinition } from "./types";
 const CJK_RE = /[⺀-鿿぀-ヿ가-힯豈-﫿＀-￯]/g;
 
 /** Fixed cost assumed per attached image (vision token usage varies by model). */
-const IMAGE_TOKENS = 800;
+export const IMAGE_TOKENS = 800;
 
 /**
  * Cost assumed for a video clip whose size could not be estimated (a WebM, an

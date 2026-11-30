@@ -46,6 +46,7 @@ vi.mock("../../fs/fileio", async () => {
       return operation.action !== "probe";
     }),
     readFile: async (file: string, root?: string) => { await scoped(file, root); return fs.readFile(file, "utf8"); },
+    fileExists: async (file: string) => fs.access(file).then(() => true, () => false),
     readDir: async (dir: string) => (await fs.readdir(dir, { withFileTypes: true }))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(item => ({ name: item.name, path: path.join(dir, item.name), isDirectory: item.isDirectory() })),

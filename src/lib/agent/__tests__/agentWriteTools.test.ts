@@ -9,10 +9,14 @@ const fs = new Map<string, string>();
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...await importOriginal<typeof import("@tauri-apps/api/core")>(),
-  invoke: (cmd: string, args: { dir: string; files: {file: string; expected: string | null; content: string | null}[] }) => {
+  invoke: (cmd: string, args: { dir: string; files: {file: string; expected: string | null; content: string | null; remove?: boolean}[] }) => {
     if (cmd !== "fs_publish_lore_batch") throw new Error(cmd);
     if (args.files.some((f) => (fs.get(args.dir + "/" + f.file) ?? null) !== f.expected)) return false;
-    for (const f of args.files) if (f.content !== null) fs.set(args.dir + "/" + f.file, f.content);
+    for (const f of args.files) {
+      const path = args.dir + "/" + f.file;
+      if (f.remove) fs.delete(path);
+      else if (f.content !== null) fs.set(path, f.content);
+    }
     return true;
   },
 }));
@@ -32,7 +36,7 @@ vi.mock("../../fs/fileio", () => ({
   writeBinaryFile: vi.fn(async (p: string, data: Uint8Array) =>
     void fs.set(p, new TextDecoder().decode(data))),
   makeDir: vi.fn(async () => {}),
-  fileExists: vi.fn(async (p: string) => fs.has(p)),
+  fileExists: vi.fn(async (p: string) => fs.has(p) || [...fs.keys()].some(path => path.startsWith(p + "/"))),
   projectFileLock: vi.fn(async () => true),
   removeDir: vi.fn(async () => {}),
   removeFile: vi.fn(async (p: string) => void fs.delete(p)),
@@ -108,7 +112,7 @@ vi.mock("../../project", () => ({
 }));
 
 import { serializeMemory, type DocMemory } from "../../context/memory";
-import { scanLore, type LoreIndex } from "../../lore";
+import { resolveFacetImages, scanLore, type LoreIndex } from "../../lore";
 import { CHANGE_TEXT_CHARS, backupFile, changeOf, hashText } from "../backup";
 import { createPlanGate, type LorePlan, type LorePlanStep } from "../plan";
 import { executeRegisteredTool, type ToolContext, type ToolId } from "../registry";
@@ -466,6 +470,26 @@ describe("update_lore_file", () => {
       expect(res.content).toMatch(/^Error/);
     }
     expect(ctx.loreChanged).toBe(0);
+  });
+
+  it("preserves an author's linked images through a facet rewrite or metadata edit", async () => {
+    const ctx = makeCtx();
+    const file = `${PROJECT}/.ai-writer/lore/characters/ava/armor.md`;
+    const ids = ["00000000-0000-0000-0000-000000000001"];
+    const line = `imageIds: ${JSON.stringify(ids)}`;
+    fs.set(file, FACET_MD.replace("---\n", `---\n${line}\n`));
+    const rewrite = "---\r\n  facet: Armor\r\n  keys: [armor]\r\n---\r\nPolished silver.";
+    const blocked = await run("update_lore_file", {
+      entity: "Ava", file: "armor.md", content: rewrite.replace("  keys:", "  imageIds: []\r\n  keys:"),
+    }, ctx);
+    expect(blocked.content).toContain("the author manages this facet's image links");
+    expect(fs.get(file)).toContain(line);
+
+    await run("update_lore_file", { entity: "Ava", file: "armor.md", content: rewrite }, ctx);
+    expect(fs.get(file)).toContain(`---\r\n  ${line}\r\n  facet: Armor`);
+    await run("update_facet_meta", { entity: "Ava", file: "armor.md", title: "Silver armor" }, ctx);
+    expect(fs.get(file)).toContain(line);
+    expect(ctx.loreIndex.characters[0].facets.find(facet => facet.file === "armor.md")?.imageIds).toEqual(ids);
   });
 
   it("creates a brand-new attachment file without requiring a backup", async () => {
@@ -1511,6 +1535,33 @@ describe("copy_lore_file", () => {
     expect(md).toContain("## portrait.png");
     expect(md).toContain("slot: portrait");
     expect(md).toContain("正装肖像");
+  });
+
+  it("restores facet gallery links after copying the matching image separately and guards ID conflicts", async () => {
+    const ctx = mergeCtx();
+    const id = "00000000-0000-0000-0000-000000000001";
+    const sourceImage = ctx.loreIndex.characters[0].images.find(image => image.file === "portrait.png")!;
+    sourceImage.id = id;
+    fs.set(`${AVA_DIR}/images.md`, IMAGES_MD.replace("slot: portrait\n", `slot: portrait\nimage-id: ${id}\n`));
+    fs.set(`${AVA_DIR}/armor.md`, FACET_MD.replace("---\n", `---\nimageIds: ["${id}"]\n`));
+    const target = ctx.loreIndex.characters.find(entity => entity.name === "Kael")!;
+    const copy = { from_entity: "Ava", file: "portrait.png", to_entity: "Kael" };
+    const facetResult = await run("copy_lore_file", { ...copy, file: "armor.md" }, ctx);
+    expect(facetResult.content).toContain("linked images are missing");
+    expect(resolveFacetImages(target, target.facets[0])).toEqual([]);
+
+    const imageResult = await run("copy_lore_file", { ...copy, new_file: "look.png" }, ctx);
+    expect(imageResult.content).toContain("Copied gallery image");
+    expect(resolveFacetImages(target, target.facets[0])).toMatchObject([{ id, file: "look.png" }]);
+
+    const again = await run("copy_lore_file", copy, ctx);
+    expect(again.content).toContain("the same ID and bytes");
+    expect(target.images).toHaveLength(1);
+    fs.set(target.dirPath + "/look.png", "different copy");
+    const conflict = await run("copy_lore_file", copy, ctx);
+    expect(conflict.content).toContain("different or unavailable content");
+    expect(fs.get(target.dirPath + "/look.png")).toBe("different copy");
+    expect(target.images).toHaveLength(1);
   });
 
   it("refuses a colliding target name until new_file resolves it", async () => {

@@ -5,6 +5,8 @@
  * InlineAiBubble.tsx), each with its own hand-rolled modifier check.
  */
 import { useEffect } from "react";
+import { hasOpenModal } from "./components/common/ModalShell";
+import { imeOwnsKey, type CompositionState } from "./lib/ime";
 import {
   CLOSE_DOC_COMBOS,
   comboNeedsIdleCaret,
@@ -35,6 +37,12 @@ function matchesAny(e: KeyboardEvent, combos: Combo[]): boolean {
 
 export function useGlobalShortcuts() {
   useEffect(() => {
+    const composition: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompositionStart = () => { composition.composing = true; };
+    const onCompositionEnd = () => {
+      composition.composing = false;
+      composition.endedAt = performance.now();
+    };
     const onKey = (e: KeyboardEvent) => {
       const { showCommandPalette, setShowCommandPalette, showAiDrawer, aiDrawerMode, setShowAiDrawer } =
         useAppStore.getState();
@@ -69,6 +77,7 @@ export function useGlobalShortcuts() {
         return;
       }
       if (matchesCombo(e, { key: "Escape" })) {
+        if (e.defaultPrevented || hasOpenModal() || imeOwnsKey(e, composition, performance.now())) return;
         setShowCommandPalette(false);
         setShowAiDrawer(false);
         return;
@@ -147,7 +156,13 @@ export function useGlobalShortcuts() {
         return;
       }
     };
+    window.addEventListener("compositionstart", onCompositionStart, true);
+    window.addEventListener("compositionend", onCompositionEnd, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("compositionstart", onCompositionStart, true);
+      window.removeEventListener("compositionend", onCompositionEnd, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 }

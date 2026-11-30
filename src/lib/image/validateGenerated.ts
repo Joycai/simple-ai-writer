@@ -2,6 +2,15 @@
 import { readImageHeader } from "./imageSize";
 import type { GeneratedImage } from "../ai/image";
 
+/** Header parsing cannot detect truncated or corrupt pixel data. */
+export async function requireDecodableImage(dataUrl: string): Promise<void> {
+  if (typeof Image === "undefined") return;
+  const decoded = new Image();
+  decoded.src = dataUrl;
+  await decoded.decode();
+  if (!decoded.naturalWidth || !decoded.naturalHeight) throw new Error("Image could not be decoded");
+}
+
 export async function validateGeneratedImage(image: GeneratedImage): Promise<GeneratedImage> {
   const match = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/\s]*={0,2})$/i.exec(image.dataUrl);
   if (!match) throw new Error("Invalid generated image data URL");
@@ -12,13 +21,6 @@ export async function validateGeneratedImage(image: GeneratedImage): Promise<Gen
   if (!header || header.width < 1 || header.height < 1 || header.width * header.height > 100_000_000) {
     throw new Error("Generated image has invalid or unsupported dimensions");
   }
-  // Header parsing rejects non-images cheaply; browser decoding also catches
-  // truncated/corrupt pixel streams. Node tests exercise the header gate.
-  if (typeof Image !== "undefined") {
-    const decoded = new Image();
-    decoded.src = image.dataUrl;
-    await decoded.decode();
-    if (!decoded.naturalWidth || !decoded.naturalHeight) throw new Error("Generated image could not be decoded");
-  }
+  await requireDecodableImage(image.dataUrl);
   return image;
 }

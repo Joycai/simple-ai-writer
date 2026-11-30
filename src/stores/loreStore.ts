@@ -6,6 +6,7 @@ import {
   loadPinnedLore,
   moveEntitiesToCategory,
   readEntityFile,
+  relocateLoreEntry,
   repointPins,
   savePinnedLore,
   writeEntityFile,
@@ -25,7 +26,7 @@ import {
   type LoreScope,
 } from "../lib/lore";
 import { readCategoryNotes } from "../lib/lore/categoryNote";
-import { makeDir, renamePath } from "../lib/fs/fileio";
+import { makeDir } from "../lib/fs/fileio";
 import { deletePref, LORE_SCOPE_PREFIX, readPref, writePref } from "../lib/prefs";
 
 interface LoreState {
@@ -453,7 +454,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     // 需要它的时刻。这里曾经是整个删除纪律里唯一的硬删除。
     const backups = `${projectPath}/.ai-writer/backups`;
     await makeDir(backups);
-    await renamePath(entity.dirPath, `${backups}/lore-${Date.now()}-${entity.category}-${entity.id}`);
+    await relocateLoreEntry(entity.dirPath, `${backups}/lore-${Date.now()}-${entity.category}-${entity.id}`);
     await get().scanProject(projectPath);
     if (get().selectedEntity?.id === entity.id) {
       set({ selectedEntity: null, selectedFile: null, fileContent: "" });

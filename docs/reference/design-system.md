@@ -172,6 +172,7 @@ Rules of the road:
 - **每一栏自己滚**（屏 15 的三栏结构 = 三个 `flex-shrink:0` 栏首 + 三个 `overflow-y:auto` 主体 + 钉在栏底的落款）：主条目栏也照此拆成 `.indexHead` / `.indexScroll` / `.indexFoot`。**别让栏本身当滚动盒**——栏自己 `overflow-y:auto` 时，flex 会把渲染好的 markdown 压到低于内容高度，而它不裁剪，正文就画到栏底落款上（出过一次，量法见 [`ui-landing-records.md`](../feature/ui-landing-records.md)）。栏首独立钉住还有第二个理由：三栏的 head 在设计稿里是齐平的一条基线，跟着正文滚就散了。
 - **注入语义写在每一行上**：常驻 = 3px `--color-sienna` 左边（它总会进上下文）、自动 = `--color-border-strong` 描边徽标、手动 = 灰描边徽标 + `opacity:.75`（要手动点名才进去）。**状态组用虚线框收拢成员**，组头列名称与判断条件。组内按取材优先级降序，每行显示 `优先级 N · 字数`，多个成员可供同一段描写取用。
 - **特征编辑弹窗**（屏 16，`FacetEditModal`）：640px 单列，字段顺序 名称 / 注入方式 / 触发词 / 状态组·优先级 / 正文。注入方式是**三行单选**、每行自带"什么时候会注入"的一句话——这句话就是旧版左栏「检索行为」说明卡的替代品，说明贴在选项上比贴在角落有用。左侧的特征列表也一并删了：列表现在是详情页的特征栏（屏 15），弹窗只编辑打开它的那一条。正文右下角 `字数 ≈ tokens`（`estimateTextTokens`，与预检同一把尺）。
+- **特征关联配图**：编辑器在正文下显示关联图的缩略图、全尺寸预览和解除关联入口。「从配图选择」展开可搜索的复选网格，网格在表单正文内另设滚动上限，短窗口依然可以滚到全部选项。「上传并关联」暂存本地图片，随特征一起保存。阅读与管理模式复用配图缩略图和大图预览，配图下的特征名可定位到对应正文或管理行。删除配图的确认列出受影响的特征。
 - **墙上的卡片**（屏 14，`LoreWall`）：标签行是**特征名**（`◈` 前缀），不复读别名（别名已经在名字下面那行）；卡片底部虚线上一条 `N 特征 · M 配图`。头像是方块——全局零圆角。
 - **术语**：UI 一律 **特征**（不是"分面"）。i18n 里 `lore.facet.*` 的 key 名保留（磁盘 frontmatter 字段仍叫 `facet`），只有文案改了；三种模式的中文是 自动 / 常驻 / 手动。
 
@@ -291,6 +292,7 @@ Rules of the road:
 - **分工**：走 agent 工具环的两个流（更新条目、特征 AI 助手）的步骤+思考过程仍由 `AgentLog` 承担（工具粒度更细），只补状态行；三个流（提取 / 拆分整理 / 主条目补全）用全套。拆分整理跑在工具环上（一次 `split_facet` 提交一条特征，见 `lib/agent/splitTools.ts`），但仍留在这一档：作者要看的是"拆到第几条了"，不是工具调用回放——所以第二段步骤的 mono 注记挂**已提交的条数**（`概述已提交 · 已提交 3 个特征`），这也是唯一能让中途停止的运行说清自己留下了什么的地方。数据源：`generateLore`/`splitLore` 跑在 runtime 上，reasoning 与 token 总量来自穿透出去的 `onEvent`；结构化流用 `runStructuredTask.onReasoning`，token 是 `estimateTextTokens` 估算。
 - **术语**：主条目的那句话统一叫 **概要**（屏 15 v3 把「摘要·命中即注入」改成了「概要·命中即注入」；`summary` 字段名与 i18n key 不动）。拆分保留段叫 **正文概述**（屏 11 原文）。
 - **模型选择在 footer，不在 header**（设计稿 v4 给屏 08/09/11/12/13/18 补画）：六个 lore AI 模态的模型选择统一是 footer 左端的 `ModelPicker`（`lore/ai/ModelPicker.tsx`）——「模型」灰签 + 触发器 + 1px 竖分隔线。触发器与菜单是 **AI 助手同一个 `ModelSelector`**（`components/ai/ModelSelector.tsx` 的受控模式）：搜索、常用/本地/长上下文筛选、按供应商分组、上下文窗口徽标、状态点，一套语汇两处生效；paper 变体给纸面 footer 常显描边 + `min-width 240px / max-width 380px`，`openUp` 向上展开（屏 10 的上拉形态）。**受控实例不碰全局**：本地 modelId 初始取全局 activeModelId，改动不写回（写回的话，一次任务换模型会波及整个应用）；菜单脚注就是「默认跟随全局设置」，⌘M 与 管理供应商 只属于助手头部的全局实例（模态里跳设置会落在遮罩底下）。生成配图的 footer 签叫**出图模型**；提示词模型留在 header（设计稿没画它，但哪一个在起草提示词必须可见）。运行中 `RunStatusLine` 可挂 `model` 小灰签（屏 17 运行头的 `Claude Sonnet 4.5` chip），完成态不重复显示。
+- 页脚模型菜单通过 portal 渲染在弹窗面板外，避免被短弹窗裁切。菜单沿触发按钮向上展开，按视口限制高度，由列表承担滚动，搜索和筛选保持可见。Esc 先由输入法处理组字，再依次关闭菜单和弹窗。弹窗打开时，模型选择快捷键不会把焦点移到后面的抽屉。
 - **footer 的让位顺序：斜体说明先换行 → 模型选择器再收窄 → 按钮永不动**。footer 是一条 flex 行：左组（选择器 + 说明）`flex:1 1 auto; min-width:0`，说明 `min-width:0` 吃掉全部压缩，`.picker` `flex-shrink:0`（所以选择器在合法窗口里始终是设计稿的 240 宽，`.triggerPaper` 的 `min-width:168px` 只是更窄宿主的地板），右组 `flex-shrink:0` + 每枚按钮 `white-space:nowrap`。**按钮不让**的理由很具体：中文标签一旦被压到字宽以下会*逐字折行*成「取 消 / 停 止」，那是这条 strip 唯一不能出的错。共用外壳 `.panel` 宽 **760**（`LoreMetaImproveModal`/`FacetAiAssistantModal` 借它，生成配图同宽）：680 时说明要折三行。窗口 `minWidth` 是 900，760 的面板在任何合法尺寸下都放得下。`FacetEditModal` 守同一条纪律。
 
 ### 文件面板设计语言 (Files panel — `components/layout/FileTree*`, `ProjectRow`)

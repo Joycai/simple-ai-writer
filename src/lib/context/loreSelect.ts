@@ -5,7 +5,7 @@
  * Selection runs in three layers under a single char budget:
  *   L0 summary — one-liner from frontmatter; every matched entity gets it
  *                (guaranteed even over budget: it's the floor, not a filler)
- *   L0.5 gallery — one bounded line naming the entity's pictures and what each
+ *   L0.5 gallery — one bounded line naming the entry's unlinked pictures and what each
  *                one shows; never the pictures themselves (see galleryNotice)
  *   L1 core    — index.md body, paragraph-boundary truncated to fit
  *   L2 facets  — sibling md files with `facet` frontmatter, activated by
@@ -42,6 +42,7 @@ import { inScope, type LoreEntity, type LoreFacet, type LoreIndex, type LoreScop
 // Direct, not through the barrel: `citations` also carries the click delegate
 // and the DOM annotator, and the barrel is imported by node-side callers.
 import { resolveCitation } from "../lore/citations";
+import { facetImageCandidates, unlinkedGalleryImages, type FacetImageCandidate, type FacetImageReport } from "./facetImages";
 
 /**
  * Default total budget for the 【知识库】 block, used only when no caller
@@ -131,7 +132,7 @@ interface LoreLayerReport {
    * difference between suspecting the budget and knowing it.
    */
   sourceChars?: number;
-  /** Pictures the entity has (gallery layers only) — listed or not. */
+  /** Unlinked pictures the entity has (gallery layers only) — listed or not. */
   count?: number;
 }
 
@@ -209,12 +210,14 @@ export interface LoreEntityReport {
   coreResident?: boolean;
   layers: LoreLayerReport[];
   droppedFacets: FacetDrop[];
-  /** Pictures this entity has when its gallery notice didn't fit the budget. */
+  /** Unlinked pictures this entity has when its gallery notice didn't fit the budget. */
   droppedImages?: number;
 }
 
 export interface LoreActivationReport {
   stateGroups?: { text: string; degraded: boolean; omitted: boolean };
+  /** Final outcome after wire preparation. No pixels or local paths to images. */
+  facetImages?: FacetImageReport[];
   semantic?: SemanticReport;
   documentRetrieval?: DocumentRetrievalReport;
   entities: LoreEntityReport[];
@@ -293,6 +296,8 @@ interface LoreSelection {
   /** Assembled 【知识库】 content ("" when nothing activated). */
   text: string;
   report: LoreActivationReport;
+  /** Current-turn visual references from facets accepted by the selector. */
+  facetImages?: FacetImageCandidate[];
 }
 
 // ─── Gallery notice ───────────────────────────────────────────────────────────
@@ -316,7 +321,7 @@ function briefDesc(desc: string): string {
 }
 
 /**
- * One line naming an entity's pictures and what each one shows:
+ * One line naming an entry's unlinked pictures and what each one shows:
  *
  *     配图：avatar.png（头像）· portrait.png（银发，黑色立领窄袖…）
  *
@@ -343,7 +348,7 @@ export function galleryNotice(entity: LoreEntity): { text: string; count: number
   const items: { file: string; desc: string }[] = [];
   const avatar = entity.avatarPath?.split(/[\\/]/).pop();
   if (avatar) items.push({ file: avatar, desc: loreWord("avatar", "头像") });
-  for (const img of entity.images ?? []) items.push({ file: img.file, desc: img.desc ?? "" });
+  for (const img of unlinkedGalleryImages(entity)) items.push({ file: img.file, desc: img.desc ?? "" });
   if (items.length === 0) return { text: "", count: 0 };
 
   const label = loreWord("label", "配图");
@@ -692,6 +697,7 @@ export async function selectLore(
     pinned: boolean;
     entityIdx: number;
     stateSelected: boolean;
+    resident: boolean;
   }
   const candidates: Candidate[] = [];
   selected.forEach((s, entityIdx) => {
@@ -701,9 +707,12 @@ export async function selectLore(
       if (opts?.skipFacets?.has(key)) continue;
       if (s.memberOnly && !opts?.stateFacets?.has(key)) continue;
       const pinned = s.pinnedFacets.has(facet.file);
-      if (!pinned && residentFacets?.has(key)) {
+      const resident = !pinned && !!residentFacets?.has(key);
+      if (resident) {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "resident" });
-        continue;
+        // The body may be deduplicated in history, but images are transient.
+        // A resident facet must still activate now, independently of residence.
+        if (!facet.imageIds?.length || facet.mode === "manual") continue;
       }
       if (!pinned && facet.mode === "manual") {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "manual-only" });
@@ -712,8 +721,8 @@ export async function selectLore(
       const stateSelected = !!facet.group && !!opts?.stateFacets?.has(key);
       const matchedKeys = facet.keys.filter((k) => k && lower.includes(k.toLowerCase()));
       if (pinned || stateSelected || facet.mode === "always" || matchedKeys.length > 0) {
-        candidates.push({ sel: s, facet, matchedKeys, pinned, stateSelected, entityIdx });
-      } else {
+        candidates.push({ sel: s, facet, matchedKeys, pinned, stateSelected, resident, entityIdx });
+      } else if (!resident) {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "no-key", keys: facet.keys });
       }
     }
@@ -727,10 +736,19 @@ export async function selectLore(
     b.facet.priority - a.facet.priority ||
     a.facet.file.localeCompare(b.facet.file));
 
+  const facetImages: FacetImageCandidate[] = [];
   for (const c of candidates) {
+    const publicTitle = opts?.stateMemberLabels?.get(facetKey(c.sel.entity.dirPath, c.facet.file));
+    const title = publicTitle ?? c.facet.title;
+    // Observed outsiders get only the label authorized for this turn.
+    const images = c.sel.memberOnly && !publicTitle
+      ? [] : facetImageCandidates(c.sel.entity, c.facet, title, c.sel.memberOnly ? null : c.sel.entity.name);
+    if (c.resident) {
+      facetImages.push(...images);
+      continue;
+    }
     const content = await readFacetBody(c.sel.entity.dirPath, c.facet.file);
-    if (!content) continue;
-    const title = opts?.stateMemberLabels?.get(facetKey(c.sel.entity.dirPath, c.facet.file)) ?? c.facet.title;
+    if (content === null || (!content && !images.length)) continue;
     const block = `### ${title}\n${content}`;
     // The header a core-resident entity did not pay for in L0 — charged here,
     // once, on the first of its facets that actually fits.
@@ -744,6 +762,7 @@ export async function selectLore(
     }
     used += block.length + 2 + header;
     c.sel.headerCharged = true;
+    facetImages.push(...images);
     c.sel.facetBlocks.push({ facet: c.facet, text: block, matchedKeys: c.matchedKeys, pinned: c.pinned });
     c.sel.report.layers.push({
       kind: "facet",
@@ -831,12 +850,14 @@ export async function selectLore(
       }
       blocks.push(picked.text);
       used += picked.report.usedChars + 7;
+      if (picked.facetImages) facetImages.push(...picked.facetImages);
       semanticReports.push(...picked.report.entities.map((e) => ({ ...e, reason: "semantic" as const, semanticScore: score })));
     }
   }
 
   return {
     text: blocks.join("\n\n---\n\n"),
+    ...(facetImages.length > 0 ? { facetImages } : {}),
     report: {
       entities: [...selected.map((s) => s.report), ...semanticReports],
       ...(semantic ? { semantic } : {}),
@@ -859,12 +880,12 @@ async function readEntityBody(dirPath: string): Promise<string> {
   }
 }
 
-/** Read a facet file's body (frontmatter stripped); "" when missing. */
-async function readFacetBody(dirPath: string, file: string): Promise<string> {
+/** An empty body can still supply images. Missing or unreadable files cannot. */
+async function readFacetBody(dirPath: string, file: string): Promise<string | null> {
   try {
     const raw = await readFile(`${dirPath}/${file}`);
     return parseFrontmatter(raw).content.trim();
   } catch {
-    return "";
+    return null;
   }
 }

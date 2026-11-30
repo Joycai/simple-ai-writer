@@ -47,6 +47,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
+import { FacetImageTrace } from "../ai/FacetImageTrace";
 import {
   budgetPressed, dropRows, foldHits, hitRows, keywordLine,
   residentRows, summarize, type DropRow, type FacetRow, type HitRow, type LayerChip,
@@ -592,6 +593,7 @@ export function TraceBody({ trace, onRaiseBudget, onOpenArea, onUnbind, onEditBi
           {trace.lore.stateGroups.degraded && <div>{t("ai.panel.stateGroupsDegraded")}</div>}
           {trace.lore.stateGroups.omitted && <div>{t("ai.panel.stateGroupsOmitted")}</div>}
         </div>}
+        <FacetImageTrace images={trace.lore?.facetImages} className={styles.emptyLine} />
         {trace.lore === null ? (
           <div className={styles.emptyLine}>
             {t("roleplay.trace.notRunNote", {

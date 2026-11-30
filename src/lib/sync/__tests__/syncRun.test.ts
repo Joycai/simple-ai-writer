@@ -17,20 +17,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const written: string[] = [];
+const localHashes = new Map<string, string>();
+const renamePath = vi.fn(async (_from: string, _to: string) => {});
+const projectFileLock = vi.fn(async (_path: string, _root: string, _operation: { action: string }) => true);
+vi.mock("@tauri-apps/api/path", () => ({ appDataDir: async () => "/app-data" }));
 vi.mock("../../fs/fileio", () => ({
-  fileExists: async () => false,
+  fileExists: async (path: string) => localHashes.has(path),
   makeDir: async () => {},
   readBinaryFile: async () => new Uint8Array([1, 2, 3]),
   removeDir: async () => {},
   removeFile: async () => {},
-  renamePath: async () => {},
+  renamePath: (...args: Parameters<typeof renamePath>) => renamePath(...args),
+  projectFileLock: (...args: Parameters<typeof projectFileLock>) => projectFileLock(...args),
   writeBinaryFile: async () => {},
 }));
 
 vi.mock("../local", () => ({
   loreRoot: (p: string) => `${p}/.ai-writer/lore`,
   entryDir: (p: string, path: string) => `${p}/.ai-writer/lore/${path}`,
-  hashEntryDir: async () => "unused",
+  hashEntryDir: async (dir: string) => localHashes.get(dir) ?? A,
   zipEntry: async () => 1,
   unzipEntry: async () => 1,
 }));
@@ -42,6 +47,7 @@ import type { SyncClient } from "../client";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
+const C = "c".repeat(64);
 
 const client = {
   listKbs: async () => [],
@@ -58,7 +64,12 @@ function binding(snapshot: Record<string, string>): SyncBinding {
   return { serverUrl: "http://box:8787", kbId: "k", kbName: "k", snapshot, lastSyncAt: null };
 }
 
-beforeEach(() => void (written.length = 0));
+beforeEach(() => {
+  written.length = 0;
+  localHashes.clear();
+  renamePath.mockClear();
+  projectFileLock.mockClear();
+});
 
 describe("runSync — snapshot bookkeeping", () => {
   it("records entries that were already identical on both sides", async () => {
@@ -117,5 +128,52 @@ describe("runSync — snapshot bookkeeping", () => {
 
     expect(written).toEqual([]);
     expect(result.binding.snapshot).toEqual({ "a/x": A });
+  });
+});
+
+describe("pull target conflict checks", () => {
+  const target = "/p/.ai-writer/lore/characters/ava";
+  const entry = "characters/ava";
+
+  it.each(["overwrite", "delete"] as const)("keeps a gallery edit completed while waiting to %s", async (action) => {
+    localHashes.set(target, B);
+    const plan = planSync({
+      local: { [entry]: B }, remote: action === "overwrite" ? { [entry]: A } : {},
+      snapshot: { [entry]: B }, direction: "pull",
+    });
+    let wait!: () => void;
+    let resume!: () => void;
+    const waiting = new Promise<void>(resolve => { wait = resolve; });
+    const released = new Promise<void>(resolve => { resume = resolve; });
+    projectFileLock.mockImplementationOnce(async (_path, _root, operation) => {
+      expect(operation.action).toBe("acquire");
+      wait();
+      await released;
+      return true;
+    });
+    const running = runSync({ projectPath: "/p", binding: binding({ [entry]: B }), client, plan });
+    await waiting;
+    localHashes.set(target, C);
+    resume();
+    const result = await running;
+    expect(result.failures).toEqual([{
+      path: entry, conflict: true, message: 'Local entry "characters/ava" changed after the sync preview.',
+    }]);
+    expect(result.succeeded).toEqual([]);
+    expect(result.binding.snapshot).toEqual({ [entry]: B });
+    expect(renamePath.mock.calls.some(([from, to]) => from === target || to === target)).toBe(false);
+    expect(projectFileLock).toHaveBeenCalledWith(expect.stringContaining("/characters/ava/destination.lock"), "/p",
+      expect.objectContaining({ action: "release" }));
+  });
+
+  it("installs an intact archive over an unchanged local entry", async () => {
+    localHashes.set(target, B);
+    const plan = planSync({ local: { [entry]: B }, remote: { [entry]: A }, snapshot: { [entry]: B }, direction: "pull" });
+    const result = await runSync({ projectPath: "/p", binding: binding({ [entry]: B }), client, plan });
+    expect(result.failures).toEqual([]);
+    expect(result.succeeded).toEqual([entry]);
+    expect(result.binding.snapshot).toEqual({ [entry]: A });
+    expect(renamePath).toHaveBeenCalledWith(target, expect.stringContaining("/backups/replaced-"));
+    expect(renamePath).toHaveBeenCalledWith(expect.stringContaining("/unpack-characters-ava"), target);
   });
 });

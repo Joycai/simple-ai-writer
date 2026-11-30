@@ -806,7 +806,7 @@
   padding: 40px 80px;
   animation: fadeIn 120ms var(--ease-out);
 }
-/* role="dialog" wrapper inside the ModalShell overlay. Generates no box, so
+/* Content wrapper inside the ModalShell dialog. Generates no box, so
    the nav/close buttons stay absolutely positioned against .lightbox and a
    click on the empty backdrop still targets the overlay itself (the shell's
    mousedown-origin guard needs that). Trade-off: global.css's

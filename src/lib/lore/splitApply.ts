@@ -74,6 +74,7 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
   // Reserve unchanged source filenames before allocating new slugs. This also
   // protects their pins when a new draft precedes them in the reviewed list.
   const sourceTitles = new Map(source.existingFacets.map((facet) => [facet.file, facet.title]));
+  const sourceImages = new Map(oldFacets.map(({ name, facet }) => [name, facet?.imageIds]));
   const retained = new Map<string, SplitResult["facets"][number]>();
   for (const draft of drafts) {
     const file = draft.sourceFile;
@@ -101,6 +102,7 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
     if (draft.meta.group && manifest.deleted?.includes(draft.meta.group)) throw new Error(i18n.t("lore.stateGroups.conflict"));
     const meta = {
       ...draft.meta,
+      imageIds: draft.sourceFile ? sourceImages.get(draft.sourceFile) : undefined,
       group: resolveGroupId(draft.meta.group, manifest.groups),
       title: draft.meta.title.trim() || "未命名特征",
       keys: draft.meta.keys.map((k) => k.trim()).filter(Boolean),

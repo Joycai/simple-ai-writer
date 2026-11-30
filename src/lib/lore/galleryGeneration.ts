@@ -18,7 +18,7 @@ import {
 } from "./avatarDraft";
 import { configuredLoreImageModel, configuredLoreImageModels, type LoreAvatarModelSettings } from "./avatarGeneration";
 import { readAvatarSources, requireAvatarEntry, withoutResourceUrls, AvatarInstructionTooLong, type LoreAvatarSources, type LoreAvatarTarget } from "./avatarSources";
-import { addGeneratedLoreImage, AVATAR_EXTS, fillGeneratedLoreDescription, readGeneratedGallery, setEntityAvatar } from "./gallery";
+import { addGeneratedLoreImage, AVATAR_EXTS, fillGeneratedLoreDescription, readGeneratedGallery, writeEntityAvatar } from "./gallery";
 import { writeLoreImageBatch } from "./loreImageBatch";
 import { describeLoreImage } from "./vision";
 
@@ -463,7 +463,7 @@ export async function applyLoreGalleryCandidate(
         if (!desc) void autoDescribe(address, input, file, initial);
         avatarDraftChanged(address);
       }
-      if (input.asAvatar) await setEntityAvatar(address.entryDir, bytes, ext);
+      if (input.asAvatar) await writeEntityAvatar(address.entryDir, bytes, ext);
       return { file, avatarChanged: input.asAvatar };
     });
   });

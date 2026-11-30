@@ -22,6 +22,8 @@ export type CategoryId = string;
 export interface LoreImage {
   /** File name relative to the entity directory. */
   file: string;
+  /** Stable gallery identity, assigned when first linked to a facet. */
+  id?: string;
   /** Plain-text description, shown to text-only models and rendered in the gallery. */
   desc: string;
   /**
@@ -73,6 +75,8 @@ export interface LoreFacet {
   mode: "auto" | "always" | "manual";
   /** First paragraph excerpt used to identify a state member during context preparation. */
   summary?: string;
+  /** Image IDs from the same entry's gallery, in author-selected order. */
+  imageIds?: string[];
   /** Body length in chars (frontmatter excluded), for UI token estimates. */
   charCount: number;
 }
@@ -95,6 +99,8 @@ export interface FacetMeta {
   group: string | null;
   priority: number;
   mode: "auto" | "always" | "manual";
+  /** Omit on unrelated writes; an empty list clears all image links. */
+  imageIds?: string[];
 }
 
 export const STATE_GROUP_PRESETS = ["outfit", "appearance"] as const;

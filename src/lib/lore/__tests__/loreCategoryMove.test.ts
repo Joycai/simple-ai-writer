@@ -27,6 +27,7 @@ vi.mock("../../fs/fileio", () => ({
   writeBinaryFile: vi.fn(),
   readDir: vi.fn(async () => []),
   makeDir: vi.fn(),
+  projectFileLock: vi.fn(async () => true),
   fileExists: async (path: string) => dirs.has(path) || files.has(path),
   renamePath: async (from: string, to: string) => {
     for (const [k, v] of [...files]) {

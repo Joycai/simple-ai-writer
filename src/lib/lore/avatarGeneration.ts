@@ -12,7 +12,7 @@ import { imageForModel } from "../image/normalize";
 import { loadApiKey } from "../keyStore";
 import {
   avatarAddress, avatarDraftChanged, clearAvatarDraft, findAvatarCandidate, readAvatarDraft, readAvatarSettings,
-  subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, withLoreImageDestination, writeAvatarSettings,
+  subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, writeAvatarSettings,
   type AvatarAddress, type AvatarBatch, type AvatarBatchRecord, type AvatarDraftSettings, type LoreAvatarDraft,
 } from "./avatarDraft";
 import { avatarPrompt, readAvatarSources, requireAvatarEntry, type LoreAvatarTarget } from "./avatarSources";
@@ -187,7 +187,7 @@ export async function applyLoreAvatarCandidate(target: LoreAvatarTarget, candida
     if (!candidate) throw new Error("The selected avatar candidate no longer exists");
     await requireAvatarEntry(address);
     const { bytes, ext } = await readImageBytes(candidate.path, address.projectPath);
-    await withLoreImageDestination(address, () => setEntityAvatar(address.entryDir, bytes, ext));
+    await setEntityAvatar(address.entryDir, bytes, ext);
     await clearAvatarDraft(address);
   }));
 }

@@ -812,8 +812,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       await get().sendChatTo(k, lastRequest);
       return;
     }
+    const facetImages = turns[turns.length - 1]?.log
+      .find((event) => event.kind === "context-seeded")?.facetImages;
     await get().sendChatTo(k, i18n.t("ai.chat.retryInstruction"), undefined, [], {
       displayText: i18n.t("ai.chat.retryTurn"),
+      ...(facetImages?.length ? { retryFacetImages: facetImages } : {}),
     });
   },
 

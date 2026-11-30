@@ -18,6 +18,7 @@ import { readSchemaProfile, validateSchemaForProfile, parseLoreSchema, mergeLore
 
 import { getVersion } from "@tauri-apps/api/app";
 import { copyPath, fileExists, makeDir, readDir, readFile, removeDir, renamePath } from "../fs/fileio";
+import { withGalleryWrite } from "./gallery";
 import { zipExportDialog, zipImportDialog } from "../fs/transfer";
 import { parseFrontmatter } from "../fs/markdown";
 import { activeWorkspace, loreCategoryIds } from "../profile/active";
@@ -258,42 +259,38 @@ export async function applyLoreImport(
 
   for (const e of staged.entities) {
     const from = `${staged.tempDir}/${e.category}/${e.id}`;
-    let targetId = e.id;
-    let displaced: string | null = null;
-
-    if (e.conflicts) {
-      if (strategy === "skip") {
-        skipped++;
-        continue;
-      }
-      if (strategy === "overwrite") {
-        displaced = await displaceEntity(projectPath, e.category, e.id);
-      } else {
-        targetId = await uniqueEntityId(projectPath, e.category, e.id);
-      }
+    if (e.conflicts && strategy === "skip") {
+      skipped++;
+      continue;
     }
-
+    const targetId = e.conflicts && strategy === "keepBoth"
+      ? await uniqueEntityId(projectPath, e.category, e.id)
+      : e.id;
+    const overwrite = e.conflicts && strategy === "overwrite";
     const to = `${root}/${e.category}/${targetId}`;
-    try {
-      await makeDir(`${root}/${e.category}`);
-      await renamePath(from, to);
-    } catch (err) {
-      // The move in failed with the author's entity already out of the way.
-      // Put it back before reporting, or "overwrite" would mean "delete" for
-      // an import that then didn't happen — a folder gone from both places.
-      if (displaced) {
-        try {
-          await renamePath(displaced, to);
-        } catch (restoreErr) {
-          throw new Error(
-            `Could not import "${e.name}", and the entity it was replacing could not be ` +
-              `restored either. It is at ${displaced} — move it back to ${to} by hand. ` +
-              `(${String(err)}; ${String(restoreErr)})`,
-          );
+    const install = async () => {
+      const displaced = overwrite ? await displaceEntity(projectPath, e.category, e.id) : null;
+      try {
+        await makeDir(`${root}/${e.category}`);
+        await renamePath(from, to);
+      } catch (err) {
+        // Restore an overwritten entry before releasing the gallery lock.
+        if (displaced) {
+          try {
+            await renamePath(displaced, to);
+          } catch (restoreErr) {
+            throw new Error(
+              `Could not import "${e.name}", and the entity it was replacing could not be ` +
+                `restored either. It is at ${displaced} — move it back to ${to} by hand. ` +
+                `(${String(err)}; ${String(restoreErr)})`,
+            );
+          }
         }
+        throw err;
       }
-      throw err;
-    }
+    };
+    if (overwrite) await withGalleryWrite(to, install);
+    else await install();
 
     imported++;
     if (!activeIds.has(e.category)) hidden.add(e.category);

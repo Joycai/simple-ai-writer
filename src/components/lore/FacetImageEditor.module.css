@@ -1,0 +1,206 @@
+.section {
+  flex-shrink: 0;
+  min-width: 0;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border-soft);
+}
+
+.headingRow,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.headingRow {
+  justify-content: space-between;
+}
+
+.heading {
+  margin: 0;
+  color: var(--color-text-label);
+  font: 500 10px/1.4 var(--font-sans);
+  letter-spacing: var(--letter-label);
+  text-transform: uppercase;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  font: 500 11px/1.3 var(--font-sans);
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled),
+.action[aria-expanded="true"] {
+  border-color: var(--color-border-accent);
+  color: var(--color-accent-text);
+}
+
+.action:disabled,
+.tilePreview:disabled,
+.unlink:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.hint,
+.missing,
+.empty {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font: 400 11px/1.5 var(--font-sans);
+}
+
+.missing {
+  color: var(--color-warning-text);
+}
+
+.selection {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.tile {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+}
+
+.tilePreview,
+.tilePlaceholder,
+.optionThumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 64px;
+  padding: 0;
+  background: var(--color-bg-inset);
+  color: var(--color-text-muted);
+}
+
+.tilePreview {
+  border: 0;
+  cursor: zoom-in;
+}
+
+.tileCaption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 2px 2px 6px;
+  color: var(--color-text-secondary);
+  font: 400 10px/1.3 var(--font-mono);
+}
+
+.tileCaption > span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileCaption > .missingLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--color-warning-text);
+}
+
+.unlink {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.unlink:hover:not(:disabled) {
+  color: var(--color-accent-text);
+  background: var(--color-bg-inset);
+}
+
+.picker {
+  margin-block-start: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-inset);
+}
+
+.search {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  background: var(--lore-bg-input);
+  color: var(--color-text-primary);
+  font: 400 12px/1.4 var(--font-sans);
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
+  gap: var(--space-2);
+  max-height: min(200px, 35vh);
+  margin-block-start: var(--space-2);
+  padding: 2px;
+  overflow: auto;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  font: 400 10px/1.3 var(--font-mono);
+  cursor: pointer;
+}
+
+.option:hover,
+.option:has(input:checked) {
+  border-color: var(--color-border-accent);
+}
+
+.optionThumb {
+  flex-shrink: 0;
+  width: 38px;
+  height: 32px;
+}
+
+.optionName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option input {
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--color-sienna);
+}
+
+.empty {
+  margin: 0;
+}
+
+.search + .empty {
+  margin-block-start: var(--space-2);
+}

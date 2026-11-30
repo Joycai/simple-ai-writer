@@ -5,9 +5,10 @@
 
 import { fileExists, makeDir, readDir, readFile, renamePath, writeBinaryFile, writeFile } from "../fs/fileio";
 import { parseFrontmatter } from "../fs/markdown";
-import { facetIdentity, loadStateGroups, publishFacet, migrateGroupHeader, STATE_GROUPS_FILE, type LegacyGroupMember } from "./stateGroups";
+import { facetIdentity, loadStateGroups, publishFacet, saveEditedFacet, migrateGroupHeader, STATE_GROUPS_FILE, type LegacyGroupMember } from "./stateGroups";
 import { collectCiteTargets } from "./citations";
-import { AVATAR_EXTS, parseImagesMd } from "./gallery";
+import { AVATAR_EXTS, parseImagesMd, withFacetImageDrafts, withGalleryWrite, type FacetImageDraft } from "./gallery";
+import i18n from "../../i18n";
 import { loreCategories } from "../profile/active";
 import { addCollection, normalizeCollections, removeCollection, renameCollection, sameCollection } from "./collections";
 import {
@@ -21,6 +22,7 @@ import {
   type LoreFacet,
   type LoreImage,
   type LoreIndex,
+  type LoreStateGroup,
 } from "./model";
 
 /**
@@ -198,13 +200,13 @@ export async function scanEntity(
   if (spelled("images.md")) {
     try {
       const raw = await readFile(`${dirPath}/images.md`);
-      for (const { file, desc, slot } of parseImagesMd(raw)) {
+      for (const { file, desc, slot, id } of parseImagesMd(raw)) {
         const absPath = `${dirPath}/${file}`;
         // The gallery writes bare filenames (`addLoreImage`), which the listing
         // answers for. A hand-written heading naming a sub-path is the one
         // shape it cannot, so that one still asks the disk.
         const present = /[/\\]/.test(file) ? await fileExists(absPath) : !!spelled(file);
-        if (present) images.push({ file, desc, slot, absPath });
+        if (present) images.push({ file, desc, slot, absPath, ...(id && { id }) });
       }
     } catch {
       // unreadable images.md — entity has no gallery, leave images empty
@@ -269,6 +271,7 @@ export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
   if (!title) return null;
 
   const keys = coerceStringList(data.keys);
+  const imageIds = [...new Set(coerceStringList(data.imageIds))];
   // Kept verbatim, never validated against the active schema: a slot whose pack
   // is disabled must still be there when the pack comes back (see LoreFacet.slot).
   const slot = typeof data.slot === "string" && data.slot.trim() ? data.slot.trim() : null;
@@ -284,6 +287,7 @@ export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
     group,
     priority: Number.isFinite(priority) ? priority : 0,
     mode,
+    ...(imageIds.length ? { imageIds } : {}),
     ...(group && mode !== "manual" ? { summary: content.split(/\r?\n\s*\r?\n/, 1)[0].replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
     charCount: content.length,
   };
@@ -306,14 +310,15 @@ export function serializeFacetFrontmatter(meta: FacetMeta): string {
   if (meta.group) lines.push(`stateGroup: ${JSON.stringify(meta.group)}`);
   if (meta.priority !== 0) lines.push(`priority: ${meta.priority}`);
   if (meta.mode !== "auto") lines.push(`mode: ${meta.mode}`);
+  if (meta.imageIds?.length) lines.push(`imageIds: ${JSON.stringify([...new Set(meta.imageIds)])}`);
   lines.push("---", "");
   return lines.join("\n");
 }
 
 /**
  * Write facet metadata + body to an existing file in the entity dir.
- * Any previous frontmatter is replaced wholesale (facet files own their
- * frontmatter — there is nothing else to preserve).
+ * Writers that do not edit image links carry them through from the same
+ * source version that the publish validates.
  */
 export async function saveFacetFile(
   dirPath: string,
@@ -322,7 +327,29 @@ export async function saveFacetFile(
   body: string,
   expected?: string | null,
 ) {
-  return publishFacet(dirPath, file, meta.group, serializeFacetFrontmatter(meta) + "\n" + body.trimStart(), expected);
+  const path = `${dirPath}/${file}`;
+  const original = expected === undefined ? (await fileExists(path) ? await readFile(path) : null) : expected;
+  const imageIds = meta.imageIds ?? (original ? parseFacetMeta(original, file)?.imageIds : undefined);
+  return publishFacet(dirPath, file, meta.group,
+    serializeFacetFrontmatter({ ...meta, imageIds }) + "\n" + body.trimStart(), original);
+}
+
+/** Save the editor's facet, its state-group changes and its gallery links. */
+export function saveEditedFacetWithImages(
+  dir: string,
+  file: string,
+  expected: string | null,
+  meta: FacetMeta,
+  body: string,
+  group: LoreStateGroup | null,
+  original: LoreStateGroup | undefined,
+  images: readonly FacetImageDraft[],
+) {
+  return withFacetImageDrafts(dir, images, (imageIds, gallery) => saveEditedFacet(
+    dir, file, expected,
+    serializeFacetFrontmatter({ ...meta, imageIds }) + "\n" + body.trimStart(),
+    group, original, gallery,
+  ));
 }
 
 /**
@@ -690,8 +717,6 @@ export async function saveEntityMetaAndBody(
     cover: meta.cover === undefined ? entity.cover ?? null : meta.cover,
   };
   const content = serializeEntityFrontmatter(filed) + "\n" + body.trimStart();
-  await writeFile(`${entity.dirPath}/index.md`, content);
-
   // Re-slug only when the *name* changed: slugifyEntityId(name) rarely equals
   // the stored id even for an unchanged name (collision suffixes, legacy ids),
   // and re-slugging on every save would shuffle folders under saves that never
@@ -699,12 +724,22 @@ export async function saveEntityMetaAndBody(
   const desiredId =
     meta.name !== entity.name ? slugifyEntityId(meta.name) : entity.id;
   if (meta.category === entity.category && desiredId === entity.id) {
+    await writeFile(`${entity.dirPath}/index.md`, content);
     return { dirPath: entity.dirPath, category: entity.category, id: entity.id };
   }
-  const newId = await uniqueEntityId(projectPath, meta.category, desiredId);
-  const newDir = `${projectPath}/.ai-writer/lore/${meta.category}/${newId}`;
-  await renamePath(entity.dirPath, newDir);
-  return { dirPath: newDir, category: meta.category, id: newId };
+  return withGalleryWrite(entity.dirPath, async () => {
+    if (!await fileExists(entity.dirPath)) throw new Error(i18n.t("lore.detail.entryMoved"));
+    const newId = await uniqueEntityId(projectPath, meta.category, desiredId);
+    const newDir = `${projectPath}/.ai-writer/lore/${meta.category}/${newId}`;
+    await writeFile(`${entity.dirPath}/index.md`, content);
+    await renamePath(entity.dirPath, newDir);
+    return { dirPath: newDir, category: meta.category, id: newId };
+  });
+}
+
+/** Move a whole entry out of its path without interrupting a gallery write. */
+export function relocateLoreEntry(from: string, to: string): Promise<void> {
+  return withGalleryWrite(from, () => renamePath(from, to));
 }
 
 /**

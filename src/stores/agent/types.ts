@@ -1,6 +1,7 @@
 import type { CompactResult, CompactFeedback } from "./compactResult";
 import type { CodeDevelopmentGrant } from "../../lib/agent/codeDevelopmentGrant";
 import type { RetrievalProgress } from "../../lib/context/semanticLore";
+import type { FacetImageReport } from "../../lib/context/facetImages";
 /**
  * agentStore's types — the state shape, the pending-card kinds, a conversation's
  * turns and live state. Split out of `agentStore.ts` (docs/feature/code-structure-plan.md
@@ -185,6 +186,8 @@ interface SendChatOptions {
   displayText?: string;
   /** Explicitly selected by the chat composer for this turn. */
   mcpSettings?: boolean;
+  /** Re-resolve the failed turn's selected gallery links for this retry. */
+  retryFacetImages?: readonly FacetImageReport[];
 }
 
 interface ChatUsage {
