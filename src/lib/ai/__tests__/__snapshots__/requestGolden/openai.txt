@@ -192,10 +192,10 @@ POST https://api.openai.com/v1/chat/completions
 {"model":"gpt-5.6-sol","reasoning_effort":"none","stream":true,"stream_options":{"include_usage":true},"tool_choice":"required","tools":[{"function":{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}},"type":"function"}]}
 
 ### gpt-5.6-sol · declared
-summary: temperature=0.4 structured:response_format=json_schema
+summary: structured:response_format=json_schema verbosity=low
 - plain
 POST https://api.openai.com/v1/chat/completions
-{"model":"gpt-5.6-sol","stream":true,"stream_options":{"include_usage":true},"temperature":0.4}
+{"model":"gpt-5.6-sol","stream":true,"stream_options":{"include_usage":true},"verbosity":"low"}
 
 ### gpt-5.6-sol · structured
 summary: structured:response_format=json_schema
@@ -222,10 +222,10 @@ POST https://api.openai.com/v1/chat/completions
 {"model":"gpt-5.6-sol","reasoning_effort":"none","stream":true,"stream_options":{"include_usage":true},"tool_choice":"required","tools":[{"function":{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}},"type":"function"}]}
 
 ### gpt-5.6-sol · effortMax
-summary: reasoning_effort=max structured:response_format=json_schema
+summary: reasoning_effort=xhigh structured:response_format=json_schema
 - plain
 POST https://api.openai.com/v1/chat/completions
-{"model":"gpt-5.6-sol","reasoning_effort":"max","stream":true,"stream_options":{"include_usage":true}}
+{"model":"gpt-5.6-sol","reasoning_effort":"xhigh","stream":true,"stream_options":{"include_usage":true}}
 
 ### openai/gpt-5.6-sol · bare
 summary: structured:response_format=json_schema

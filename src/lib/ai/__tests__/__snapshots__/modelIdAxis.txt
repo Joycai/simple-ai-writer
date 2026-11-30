@@ -3328,15 +3328,15 @@ openai responses temperature "  GPT-5.10  " yes protocol
 openai responses temperature "vendor/gpt-5.10" yes protocol
 openai responses temperature "gpt-5.10-2026-01-01" yes protocol
 openai responses temperature "[x]gpt-5.10" yes protocol
-openai responses temperature "gpt-5.6-sol" no model
-openai responses temperature "  GPT-5.6-SOL  " no model
+openai responses temperature "gpt-5.6-sol" no thinking
+openai responses temperature "  GPT-5.6-SOL  " no thinking
 openai responses temperature "vendor/gpt-5.6-sol" yes protocol
-openai responses temperature "gpt-5.6-sol-2026-01-01" yes protocol
+openai responses temperature "gpt-5.6-sol-2026-01-01" no thinking
 openai responses temperature "[x]gpt-5.6-sol" yes protocol
-openai responses temperature "gpt-5.6-terra" yes protocol
-openai responses temperature "  GPT-5.6-TERRA  " yes protocol
+openai responses temperature "gpt-5.6-terra" no thinking
+openai responses temperature "  GPT-5.6-TERRA  " no thinking
 openai responses temperature "vendor/gpt-5.6-terra" yes protocol
-openai responses temperature "gpt-5.6-terra-2026-01-01" yes protocol
+openai responses temperature "gpt-5.6-terra-2026-01-01" no thinking
 openai responses temperature "[x]gpt-5.6-terra" yes protocol
 openai responses temperature "grok-4.3" yes protocol
 openai responses temperature "  GROK-4.3  " yes protocol

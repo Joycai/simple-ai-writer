@@ -651,7 +651,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
   // requires the clip part itself (capabilities.ts `requires`). A `video_url`
   // part is Chat Completions only, on the platforms measured taking it
   // (lib/ai/videoInput, capability-gating-plan C4).
-  // `text.verbosity` — the Responses family's field.
+  // Visibility follows support on the model’s active route.
   const verbosityWire = can("textVerbosity", capModel);
   // The Sakura translation declaration: a text model on Chat Completions.
   const translateWire = can("translateFormat", { type: form.type });
@@ -1980,8 +1980,6 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
                 </div>
               </Field>
             </Fold>
-            {/* text.verbosity — the Responses family is the only wire with the
-                field, so the row exists only there. 自动 = dashed, nothing sent. */}
             <Fold open={verbosityWire}>
               <Field label={t("aiConfig.models.verbosityLabel")} scope={routeScope} hint={t("aiConfig.models.briefVerbosity")}
                 {...whyProps("verb", t("aiConfig.models.verbosityHint"))}>

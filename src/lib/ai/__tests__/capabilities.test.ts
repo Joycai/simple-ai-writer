@@ -636,20 +636,14 @@ describe("pdfInput", () => {
   });
 });
 
-// 智谱 (landscape.md §7 第十四个样本): forcing a tool is sent as auto.
-// landscape.md §7 第十八个样本「GPT 全家补测」.
-// gpt-5.6-sol's Responses refuses any temperature; its Chat takes one, and
-// gpt-5.6-luna's is rerouted and echoed (第十八个样本「GPT 全家补测」).
+// The earlier OrcaRouter measurement is specific to that relay.
 describe("temperature on GPT-5.6", () => {
-  it("is refused on Responses for gpt-5.6-sol only", () => {
+  it("keeps the OrcaRouter Responses restriction on Sol", () => {
     const orcaResp: Wire = { platform: "orcarouter", standard: "openai_responses_compat" };
     const orcaChat: Wire = { platform: "orcarouter", standard: "openai_compat" };
-    const official: Wire = { platform: "openai", standard: "openai_responses" };
     expect(capabilityVerdict("temperature", orcaResp, { modelId: "openai/gpt-5.6-sol" })).toEqual({ status: "no", reason: "model" });
     expect(hasCapability("temperature", orcaResp, { modelId: "openai/gpt-5.6-luna" })).toBe(true);
     expect(hasCapability("temperature", orcaChat, { modelId: "openai/gpt-5.6-sol" })).toBe(true);
-    expect(hasCapability("temperature", official, { modelId: "gpt-5.6-sol" })).toBe(false);
-    expect(hasCapability("temperature", official, { modelId: "gpt-5.6-terra" })).toBe(true);
   });
 });
 

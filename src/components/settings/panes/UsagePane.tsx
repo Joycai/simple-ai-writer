@@ -34,12 +34,6 @@ import ui from "../settingsUi.module.css";
  */
 type Dimension = "group" | "model" | "task" | "project";
 
-/** `cachedTokens` is a subset of `promptTokens` (see configDb.costFor), so the
- *  "fresh input" column is the difference, not the raw prompt figure. */
-function uncached(b: UsageBucket): number {
-  return b.freshTokens;
-}
-
 /**
  * 段 → 类名。**静态字面量，不是 `ui[`usageSeg_${key}`]`**：
  * `cssModuleClassRefs.test.ts` 对模板字符串下标完全失明，那样写打错一个字
@@ -459,7 +453,7 @@ export function UsagePane({ onOpenFees }: { onOpenFees?: () => void } = {}) {
                     {meterBar(b)}
                   </div>
                   <span className={ui.usageNum}>{b.calls.toLocaleString("en-US")}</span>
-                  <span className={ui.usageNum}>{quantity(uncached(b), b.incompleteFresh)}</span>
+                  <span className={ui.usageNum}>{quantity(b.promptTokens, b.incompleteInput)}</span>
                   <span className={`${ui.usageNum} ${ui.usageNumMuted} ${ui.hideNarrow}`}>{quantity(b.cachedTokens, b.incompleteCache)}</span>
                   <span className={ui.usageNum}>{quantity(b.completionTokens, b.incompleteOutput)}</span>
                   <span className={`${ui.usageNum} ${ui.usageNumMuted} ${ui.hideNarrow}`}>{hitRate(b)}</span>

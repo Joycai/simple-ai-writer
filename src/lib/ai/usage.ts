@@ -44,8 +44,6 @@ export interface UsageBucket {
   incompleteInput: number;
   incompleteCache: number;
   incompleteOutput: number;
-  incompleteFresh: number;
-  freshTokens: number;
   incompleteCost: number;
   costUsd: number;
   /**
@@ -139,8 +137,6 @@ export function rowToBucket(r: Record<string, unknown>): UsageBucket {
     incompleteInput: num(r.incomplete_input),
     incompleteCache: num(r.incomplete_cache),
     incompleteOutput: num(r.incomplete_output),
-    incompleteFresh: num(r.incomplete_fresh),
-    freshTokens: num(r.fresh_tokens),
     incompleteCost: num(r.incomplete_cost),
     costUsd: num(r.cost_usd),
     costInput: num(r.cost_input),
@@ -169,8 +165,6 @@ export function sumBuckets(key: string, buckets: UsageBucket[]): UsageBucket {
       incompleteInput: acc.incompleteInput + b.incompleteInput,
       incompleteCache: acc.incompleteCache + b.incompleteCache,
       incompleteOutput: acc.incompleteOutput + b.incompleteOutput,
-      incompleteFresh: acc.incompleteFresh + b.incompleteFresh,
-      freshTokens: acc.freshTokens + b.freshTokens,
       incompleteCost: acc.incompleteCost + b.incompleteCost,
       costUsd: acc.costUsd + b.costUsd,
       costInput: acc.costInput + b.costInput,
@@ -183,7 +177,7 @@ export function sumBuckets(key: string, buckets: UsageBucket[]): UsageBucket {
     }),
     {
       key, calls: 0, promptTokens: 0, cachedTokens: 0, completionTokens: 0, outputUnits: 0, searchUnits: 0, searchUnitReports: 0,
-      incompleteInput: 0, incompleteCache: 0, incompleteOutput: 0, incompleteFresh: 0, freshTokens: 0,
+      incompleteInput: 0, incompleteCache: 0, incompleteOutput: 0,
       uncovered: 0, costUsd: 0, incompleteUsage: 0, incompleteCost: 0,
       costInput: 0, costCache: 0, costOutput: 0, costCount: 0, costDuration: 0, costOther: 0,
       costUnsplit: 0,
@@ -221,12 +215,6 @@ export type UsageSortKey =
 
 type UsageSortDir = "asc" | "desc";
 
-/** Uncached ("fresh") input — `cachedTokens` is a subset of `promptTokens`,
- *  so the input column is the difference, not the raw prompt figure. */
-function freshInput(b: UsageBucket): number {
-  return b.freshTokens;
-}
-
 /** A group with no prompt tokens has no meaningful hit rate; -1 sorts those
  *  rows below every real ratio in descending order (where they read as "—"). */
 function cacheHitRatio(b: UsageBucket): number {
@@ -262,7 +250,7 @@ export function sortUsageBuckets(
         primary = a.calls - b.calls;
         break;
       case "input":
-        primary = freshInput(a) - freshInput(b);
+        primary = a.promptTokens - b.promptTokens;
         break;
       case "cached":
         primary = a.cachedTokens - b.cachedTokens;
@@ -317,8 +305,6 @@ export const ROLLUP_SELECT = `COUNT(*) AS calls,
          SUM(CASE WHEN (${knownMask} & 1) = 0 THEN 1 ELSE 0 END) AS incomplete_input,
          SUM(CASE WHEN (${knownMask} & 2) = 0 THEN 1 ELSE 0 END) AS incomplete_cache,
          SUM(CASE WHEN (${knownMask} & 4) = 0 THEN 1 ELSE 0 END) AS incomplete_output,
-         SUM(CASE WHEN (${knownMask} & 3) != 3 THEN 1 ELSE 0 END) AS incomplete_fresh,
-         SUM(CASE WHEN (${knownMask} & 3) = 3 THEN MAX(0, prompt_tokens - cached_tokens) ELSE 0 END) AS fresh_tokens,
          SUM(CASE WHEN ${retrievalTask} THEN ${knownMask} != 7
                   WHEN usage_incomplete IS NULL OR usage_incomplete = 1 THEN 1 ELSE 0 END) AS incomplete_usage,
          SUM(CASE WHEN cost_incomplete = 1 OR (cost_incomplete IS NULL AND reported_cost IS NULL) THEN 1 ELSE 0 END) AS incomplete_cost,

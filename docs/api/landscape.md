@@ -2664,6 +2664,31 @@ Responses 的非空加密推理字段及完整 output items 也逐项原样回�
 
 本项目取舍见 [reasoning-plan.md §0.5](reasoning-plan.md#05-doubao-seed-21-pro火山套餐2026-10-26)。
 
+### 第二十七个样本：OpenAI 直连 GPT-5.6 至 6.2（2026-11-30）
+
+依据为 [OpenAI 模型目录](https://developers.openai.com/api/docs/models/all)、
+[推理指南](https://developers.openai.com/api/docs/guides/reasoning)及
+[部署清单](https://developers.openai.com/api/docs/guides/deployment-checklist)。
+在同一个官方 API 项目中测了 10 个模型与 GPT-5.6 旧别名，覆盖
+`/v1/responses` 和 `/v1/chat/completions`。95 次请求收到 67 次 HTTP 200 和 28 次参数拒绝（HTTP 400）。
+
+- **流式结构化输出**。10 个型号在两端点均返回符合严格 schema 的枚举值，且有终态用量。
+  任务要求填 `red`，schema 只允许 `blue`，20 组均返回 `blue`。
+  10 个型号的 Chat 请求加入顶层 `verbosity: "low"` 后，严格 schema 仍然生效。
+  Responses 同时接受 `text.verbosity: "low"` 和请求加密推理内容，实际返回加密项取决于模型是否输出推理项。
+- **函数工具**。10 个型号在 Responses 都执行了强制函数调用。Chat 上，5.6 Sol/Terra/Luna、6 Sol/Luna、
+  6.1 Terra 在 `reasoning_effort: "none"` 时成功。6.1 Terra 带 `low` 时被拒绝。
+  6 Astra、6.1 Sol、6.2 Astra/Sol 的 Chat 带 `low` 拒绝函数调用，它们的模型档位也不含 `none`。
+- **采样**。能关闭思考的六个型号在两端点上都接受 `none`、`temperature: 0.3` 和 `top_p: 0.9`。
+  5.6 的三个型号切到 `low` 后，单独发送任一采样字段，两端点均拒绝。旧别名 `gpt-5.6` 的
+  Responses 在 `none` 下同样接受两项。OrcaRouter 的旧结果只描述它自己的线路。
+- **推理上限**。这 10 个型号及旧别名的 Chat 请求均拒绝 `max`，错误报文列出的最高档为 `xhigh`。
+  Responses 上抽测 GPT-5.6 Sol 与 6.2 Sol，`max` 配合严格 schema 成功并回显原档位。
+- **服务端工具**。Responses 的 `web_search` 在 5.6 Sol、6 Luna、6.1 Terra、6.2 Sol 均返回
+  已完成的 `web_search_call`。6.2 Sol 的 `code_interpreter` 用
+  `container: {type: "auto"}` 成功执行算术，返回已完成的 `code_interpreter_call`。
+  OpenAI 的容器协议要求提供 `container` 字段。
+
 ### 兼容层文档的通用规律（八个样本的共同点）
 
 1. **结构照抄，扩展在响应侧。**

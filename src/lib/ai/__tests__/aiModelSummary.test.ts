@@ -150,11 +150,14 @@ describe("wireSummary", () => {
     expect(JSON.stringify(wireSummary(ci, "openai_compat", "https://api.deepseek.com"))).not.toMatch(/code_interpreter|enable_/);
   });
 
-  it("shows text.verbosity on the Responses family only", () => {
+  it("spells verbosity by protocol and limits Chat support to known direct models", () => {
     const m = { ...base, textVerbosity: "low" as const, structuredOutput: "off" as const };
     expect(wireSummary(m, "openai_responses")).toEqual([{ key: "text.verbosity", value: "low" }]);
     expect(wireSummary(m, "openai_responses_compat")).toEqual([{ key: "text.verbosity", value: "low" }]);
     expect(wireSummary(m, "openai")).toEqual([]);
+    const gpt = { ...m, modelId: "gpt-6.2-sol" };
+    expect(wireSummary(gpt, "openai")).toEqual([{ key: "verbosity", value: "low" }]);
+    expect(wireSummary(gpt, "openai_compat", "https://relay.invalid/v1")).toEqual([]);
   });
 
   it("lists the structured-output mode the row resolves to, and drops it when off", () => {

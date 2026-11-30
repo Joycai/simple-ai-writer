@@ -22,6 +22,12 @@ const PRICES: Readonly<Record<string, PriceEntry>> = {
   "gpt-6-astra": gpt(10, 1, 50),
   "gpt-6-sol": gpt(2, 0.2, 10),
   "gpt-6-luna": gpt(0.1, 0.01, 0.5),
+  "gpt-5.6-sol": [
+    ...gpt(4, 0.4, 20).map(([band, rates]) => [`${band} · ≤2026-11-30`, rates] as const),
+    ...gpt(5, 0.5, 30),
+  ],
+  "gpt-5.6-terra": gpt(2, 0.2, 12),
+  "gpt-5.6-luna": gpt(0.2, 0.02, 1.2),
   "claude-opus-5-5": [4, 0.2, 20],
   "claude-sonnet-5-5": [2, 0.1, 10],
   "claude-haiku-5-5": [["≤100k", [0.1, 0.01, 0.5]], [">100k", [0.5, 0.05, 2.5]]],

@@ -415,12 +415,8 @@ export interface Model {
    */
   videoFps?: number;
   /**
-   * How long and expansive the answer should be — the Responses family's
-   * `text.verbosity` (GPT-5.x; measured on gpt-5.6-terra, `low` visibly
-   * shortens the same answer — docs/api/responses.md §10).
-   *
-   * Only that family has the field, so the drawer offers it there alone and
-   * clears it everywhere else. Absent sends nothing, like every declaration.
+   * Answer detail on routes that support it. Responses sends `text.verbosity`;
+   * supported Chat Completions models send `verbosity`. Absent sends nothing.
    */
   textVerbosity?: TextVerbosity;
   /**

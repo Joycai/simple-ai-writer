@@ -505,6 +505,7 @@ export const TRUST: Record<Consumer, readonly Source[]> = {
 
 | # | 变化 | 期 | 今天的差异 | 为什么是对的 |
 | --- | --- | --- | --- | --- |
+| B23 | 校准 GPT-5.6 至 GPT-6.2 的 OpenAI 直连限制 | 2026-11-30 | 5.6 关闭思考时发送采样参数。6.1 Terra 的 Chat 函数请求发 `none`。直连 Chat 支持顶层 `verbosity`，并将旧 `max` 值发为 `xhigh` | 官方直连样本确认采样、函数调用及档位限制，见 landscape.md §7 第二十七个样本 |
 | B22 | GPT-5.6 至 GPT-6.2 按 OpenAI 直连能力整形 | 2026-11-18 | 直连按型号限制采样和函数工具；目录补齐窗口、输出上限和力度档位 | 官方工具支持随接口和型号变化，函数不可用时结构化任务走 JSON，见 reasoning-plan.md §0.1 |
 | B21 | 已知 GPT 的不可关闭思考参与统一能力裁决 | 2026-10-19 | 原先除 OrcaRouter 特例外，gpt-6-astra 旧 off 会发 none；现在发 low，并在菜单隐藏关闭。GPT-6.1 Sol 同理 | 官方档位是模型目录缺省；保留线路实测优先级，见 reasoning-plan.md §0.1 |
 | B1 | Anthropic `max_tokens` 只收作者值 | P6 | 没填上限、又设了应用缺省的 Anthropic 行；④ 线路上不是 Claude 的 id | `modelLimits.ts` 头注第 1 条；D2 |
