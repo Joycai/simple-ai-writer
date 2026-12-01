@@ -18,9 +18,15 @@ import { withImageFamily } from "../lib/ai/imageFamily";
 import { create } from "zustand";
 import { nanoid } from "nanoid";
 
-import { generateImage, imageConnOf, isEditUnsupportedError, type ImageResult } from "../lib/ai/image";
-import type { ImageSizingMode } from "../lib/ai/imageDialects";
-import type { Model, Provider } from "../lib/ai/configDb";
+import { generateImage, imageConnOf, imageModelFallbackFailure, isEditUnsupportedError, type ImageResult } from "../lib/ai/image";
+import { validateImageSelection, type ImageSizingMode } from "../lib/ai/imageDialects";
+import { imageCostFor, type Model, type Provider } from "../lib/ai/configDb";
+import type { ResolvedModelGroup } from "../lib/ai/conn";
+import { effectiveImageRoute } from "../lib/ai/imageRoute";
+import { runModelGroup } from "../lib/ai/modelGroupRun";
+import type { ModelGroupAttempt } from "../lib/ai/types";
+import { loadApiKey } from "../lib/keyStore";
+import i18n from "../i18n";
 import { imageForModel } from "../lib/image/normalize";
 import { imageRequestParams, imageSelectedSpec, inputImageSize, recordImageUsage, settleImageResult } from "../lib/image";
 import { discardSession, sweepScratch, writeCandidates } from "../lib/image/session";
@@ -48,6 +54,7 @@ interface ImageTurn {
    * endpoint has no edit support. The picture will not resemble its parent.
    */
   degraded: boolean;
+  groupResponse?: { modelId: string; modelName: string; size?: string; aspect?: string; estimatedCost: number };
   /** Model commentary, when the provider returned any. */
   text?: string;
   /** Calibration verdict, when this turn was a calibration round. */
@@ -60,6 +67,8 @@ export interface RunContext {
   model: Model;
   provider: Provider;
   apiKey: string;
+  modelGroup?: ResolvedModelGroup;
+  modelGroupCursor?: { index: number };
   /**
    * The author's raw framing choices — resolved into wire fields per call by
    * `imageRequestParams`, because an edit and a generation resolve
@@ -79,6 +88,7 @@ export interface RunContext {
    * the modal (specToPrompt), so this stays unset there.
    */
   negative?: string;
+  negativeInPrompt?: boolean;
   n?: number;
   signal?: AbortSignal;
 }
@@ -91,6 +101,7 @@ interface ImageSessionState {
   running: boolean;
   preview: string | null;
   error: string | null;
+  modelAttempts: ModelGroupAttempt[];
   /**
    * Identity of the run that owns the current state.
    *
@@ -139,6 +150,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
   running: false,
   preview: null,
   error: null,
+  modelAttempts: [],
   runToken: 0,
 
   begin: async (projectPath) => {
@@ -148,7 +160,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     // Bumping the token orphans anything still in flight from the old session:
     // there is no controller to abort here, so this is what stops its result
     // from landing in the new one.
-    set({ sessionId, turns: [], currentId: null, error: null, running: false, runToken: ++runSeq });
+    set({ sessionId, turns: [], currentId: null, error: null, modelAttempts: [], running: false, runToken: ++runSeq });
     // Clear anything a crashed or force-closed run left in the scratch root.
     if (projectPath) void sweepScratch(projectPath, sessionId);
     return sessionId;
@@ -161,11 +173,12 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     // the round started, not whatever the state holds when the result lands.
     const parent = opts?.append ? get().currentTurn() : null;
     const token = ++runSeq;
-    set({ runToken: token, running: true, preview: null, error: null });
+    set({ runToken: token, running: true, preview: null, error: null, modelAttempts: [] });
     try {
-      const result = await callModel(ctx, prompt, []);
-      if (get().runToken !== token) return void bill(ctx, "image-gen", result);
-      const turn = await materialize(ctx, sessionId, {
+      const { result, connection } = await runImageCandidates(ctx, token, false, (candidate, onDelivered) =>
+        callModel(candidate, prompt, [], onDelivered));
+      if (get().runToken !== token) return void bill(connection, "image-gen", result);
+      const turn = await materialize(connection, sessionId, {
         parentId: parent?.id ?? null,
         instruction: prompt,
         degraded: false,
@@ -185,7 +198,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     const parent = get().currentTurn();
     if (!sessionId || !parent) return;
     const token = ++runSeq;
-    set({ runToken: token, running: true, preview: null, error: null });
+    set({ runToken: token, running: true, preview: null, error: null, modelAttempts: [] });
     try {
       const sourcePath = get().currentImagePath();
       const source = sourcePath ? (await imageForModel(sourcePath)).dataUrl : null;
@@ -197,7 +210,14 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
 
       let result: ImageResult;
       let degraded = false;
-      if (!source || ctx.model.caps?.edit === false) {
+      let connection = ctx;
+      if (ctx.modelGroup) {
+        ({ result, connection } = await runImageCandidates(ctx, token, !!source, (candidate, onDelivered) => {
+          const comfy = candidate.model.caps?.route === "comfyui";
+          return callModel(candidate, source && !comfy ? instruction : accumulated, source ? [source] : [], onDelivered);
+        }));
+        degraded = !source;
+      } else if (!source || ctx.model.caps?.edit === false) {
         // Declared incapable — don't spend a call proving it.
         result = await callModel(ctx, accumulated, []);
         degraded = true;
@@ -217,8 +237,8 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
         }
       }
 
-      if (get().runToken !== token) return void bill(ctx, "image-edit", result);
-      const turn = await materialize(ctx, sessionId, {
+      if (get().runToken !== token) return void bill(connection, "image-edit", result);
+      const turn = await materialize(connection, sessionId, {
         parentId: parent.id,
         instruction,
         degraded,
@@ -249,7 +269,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     // Retire the token *first*: `end` is called without being awaited while a
     // request may still be in flight, and the discard below is what that
     // request would otherwise undo by recreating the directory.
-    set({ sessionId: null, turns: [], currentId: null, error: null, running: false, runToken: ++runSeq });
+    set({ sessionId: null, turns: [], currentId: null, error: null, modelAttempts: [], running: false, runToken: ++runSeq });
     if (sessionId && projectPath) await discardSession(projectPath, sessionId);
   },
 
@@ -282,7 +302,42 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function callModel(ctx: RunContext, prompt: string, images: string[]): Promise<ImageResult> {
+async function runImageCandidates(
+  ctx: RunContext,
+  token: number,
+  edit: boolean,
+  request: (candidate: RunContext, onDelivered?: () => void) => Promise<ImageResult>,
+): Promise<{ result: ImageResult; connection: RunContext }> {
+  if (!ctx.modelGroup) return { result: await request(ctx), connection: ctx };
+  return runModelGroup(ctx.modelGroup, async ({ model, provider }, _index, markDelivered) => {
+    const connection = { ...ctx, model: withImageFamily(model), provider, apiKey: (await loadApiKey(provider.id)) ?? "" };
+    return { result: await request(connection, markDelivered), connection };
+  }, {
+    signal: ctx.signal,
+    cursor: ctx.modelGroupCursor,
+    shouldRetry: imageModelFallbackFailure,
+    onAttempt: (attempt) => {
+      const store = useImageStore.getState();
+      if (store.runToken !== token) return;
+      useImageStore.setState({ modelAttempts: [...store.modelAttempts.filter((item) => item.position !== attempt.position), attempt] });
+    },
+    skipReason: ({ model: configured, provider }) => {
+      const model = withImageFamily(configured);
+      const route = effectiveImageRoute(provider.apiStandard, model.caps);
+      if (edit && model.caps?.edit === false) return i18n.t("ai.modelPicker.modelGroupImageEditUnsupported");
+      if ((ctx.negative && route !== "comfyui") || (ctx.negativeInPrompt && route === "comfyui")) {
+        return i18n.t("ai.modelPicker.modelGroupImageOptionsUnsupported");
+      }
+      if (validateImageSelection(model.caps, { ...ctx, sizingMode: ctx.sizingMode ?? "ratio" }) ||
+          ((ctx.n ?? 1) > 1 && (route === "chat" || route === "responses" || route === "midjourney" || model.caps?.options?.seedreamMode === "layers"))) {
+        return i18n.t("ai.modelPicker.modelGroupImageOptionsUnsupported");
+      }
+      return undefined;
+    },
+  });
+}
+
+function callModel(ctx: RunContext, prompt: string, images: string[], onDelivered?: () => void): Promise<ImageResult> {
   const token = useImageStore.getState().runToken;
   return generateImage(
     imageConnOf(ctx.model, ctx.provider, ctx.apiKey),
@@ -299,7 +354,11 @@ function callModel(ctx: RunContext, prompt: string, images: string[]): Promise<I
         { edit: images.length > 0, ...(images[0] ? { inputSize: inputImageSize(images[0]) } : {}) },
       ),
       signal: ctx.signal,
-      onPreview: (image) => { if (useImageStore.getState().runToken === token) useImageStore.setState({ preview: image.dataUrl }); },
+      onPreview: (image) => {
+        if (useImageStore.getState().runToken !== token) return;
+        onDelivered?.();
+        useImageStore.setState({ preview: image.dataUrl });
+      },
       onSettled: (result) => settleImageResult(ctx.projectPath, ctx.model, images.length ? "image-edit" : "image-gen", images.length, result),
     },
   );
@@ -355,5 +414,13 @@ async function materialize(
     result.evidence,
   );
   const candidates = await writeCandidates(ctx.projectPath, sessionId, id, result.images);
-  return { id, ...turn, candidates, chosen: 0, text: result.text };
+  const spec = result.evidence?.spec ?? specOf(ctx);
+  const groupResponse = ctx.modelGroup ? {
+    modelId: ctx.model.modelId,
+    modelName: ctx.model.name,
+    size: spec.size,
+    aspect: ctx.aspect,
+    estimatedCost: result.evidence?.reportedCost ?? imageCostFor(ctx.model, 1, undefined, spec),
+  } : undefined;
+  return { id, ...turn, candidates, chosen: 0, text: result.text, groupResponse };
 }

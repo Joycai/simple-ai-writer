@@ -17,7 +17,8 @@ import { effectiveImageRoute } from "../ai/imageRoute";
 import i18n from "../../i18n";
 import { serverToolsSent } from "../ai/serverTools";
 import { canSeeImages, chatModels, isAsrOnly, isTranslateOnly, readsPdf, type Model, type Provider } from "../ai/configDb";
-import type { AiConn } from "../ai/conn";
+import { resolveConn, type AiConn } from "../ai/conn";
+import { isGroupSelection, resolveModelSelection, type ModelGroup } from "../ai/modelGroups";
 import { keyOptional, providerFor } from "../ai/routes";
 import type { TaskPreset } from "./presets";
 
@@ -83,6 +84,7 @@ export const DELEGATE_KINDS: readonly DelegateKind[] = ["search", "vision", "lon
 export interface AiSettingsSnapshot {
   models: Model[];
   providers: Provider[];
+  modelGroups?: readonly ModelGroup[];
   subAgents: Record<SubAgentKind, SubAgentConfig>;
 }
 
@@ -167,33 +169,40 @@ export function subAgentModel(
    * (a chip, a strip) accept that, `routeTools` and the delegate do not.
    */
   providers?: readonly Provider[],
+  groups?: readonly ModelGroup[],
 ): Model | null {
   if (kind === "translate" && !distributionAllows("sakura")) return null;
   const cfg = subs[kind];
   if (!cfg?.enabled || !cfg.modelId) return null;
+  if (isGroupSelection(cfg.modelId)) {
+    return resolveModelSelection(cfg.modelId, models, groups ?? [], (model) => canServeSubAgent(kind, model, providers))[0] ?? null;
+  }
   const model = models.find((m) => m.id === cfg.modelId);
-  if (!model) return null;
-  if (kind === "imagegen" && !distributionAllows("comfyui") && effectiveImageRoute("openai", model.caps) === "comfyui") return null;
-  if (kind === "vision" && !canSeeImages(model)) return null;
-  if (kind === "search" && !serverToolsSent(model, providers)?.includes("web_search")) return null;
-  if (kind === "pdf" && !readsPdf(model, providers ? providerFor(model, providers) : undefined)) return null;
-  if (kind === "imagegen" && model.type !== "image") return null;
+  return model && canServeSubAgent(kind, model, providers) ? model : null;
+}
+
+function canServeSubAgent(kind: SubAgentKind, model: Model, providers?: readonly Provider[]): boolean {
+  if (kind === "imagegen" && !distributionAllows("comfyui") && effectiveImageRoute("openai", model.caps) === "comfyui") return false;
+  if (kind === "vision" && !canSeeImages(model)) return false;
+  if (kind === "search" && !serverToolsSent(model, providers)?.includes("web_search")) return false;
+  if (kind === "pdf" && !readsPdf(model, providers ? providerFor(model, providers) : undefined)) return false;
+  if (kind === "imagegen" && model.type !== "image") return false;
   // Every kind that holds a conversation (all but the three specialists)
   // needs a chat model — the same `chatModels` the settings page lists from,
   // so a binding the page shows as unbound is not quietly used at run time.
-  if (kind !== "imagegen" && kind !== "translate" && kind !== "asr" && chatModels([model]).length === 0) return null;
+  if (kind !== "imagegen" && kind !== "translate" && kind !== "asr" && chatModels([model]).length === 0) return false;
   // The mirror of the image check: that one refuses a model that cannot draw,
   // this one refuses a model that has not been *declared* a translation model —
   // and here the failure is silent rather than loud, which is why it is checked
   // at all. A general model handed Sakura's fixed template answers something
   // plausible; nothing errors, and the author reads a worse translation as the
   // feature working.
-  if (kind === "translate" && !isTranslateOnly(model)) return null;
+  if (kind === "translate" && !isTranslateOnly(model)) return false;
   // Same shape as translate: only a model *declared* a transcription model
   // may be bound here. The failure is loud rather than silent this time (the
   // ASR endpoint 400s on a chat model's id), but the declaration is still the
   // one place the author says "this row is the transcriber".
-  if (kind === "asr" && !isAsrOnly(model)) return null;
+  if (kind === "asr" && !isAsrOnly(model)) return false;
   // The writer is the one kind with no capability to test for — any text model
   // can write — so the check runs the other way, excluding what cannot: an
   // image/video model has no prose to give, and a translation-only model is the
@@ -201,9 +210,9 @@ export function subAgentModel(
   // just returns the work order back, translated. That is a worse outcome than
   // an unset switch, so it is refused rather than warned about. A
   // transcription-only model has no prose to give either.
-  if (kind === "writer" && (model.type === "image" || model.type === "video" || model.type === "vision")) return null;
-  if (kind === "writer" && (isTranslateOnly(model) || isAsrOnly(model))) return null;
-  return model;
+  if (kind === "writer" && (model.type === "image" || model.type === "video" || model.type === "vision")) return false;
+  if (kind === "writer" && (isTranslateOnly(model) || isAsrOnly(model))) return false;
+  return true;
 }
 
 /**
@@ -225,8 +234,9 @@ export function searchReadsPages(model: Model, provider: Provider | undefined): 
 export function visionSubAgentModel(
   models: Model[],
   subs: Record<SubAgentKind, SubAgentConfig>,
+  groups?: readonly ModelGroup[],
 ): Model | null {
-  return subAgentModel("vision", models, subs);
+  return subAgentModel("vision", models, subs, undefined, groups);
 }
 
 /**
@@ -262,8 +272,9 @@ export function chainCanSeeImages(
   mainModel: Model | undefined,
   subs: Record<SubAgentKind, SubAgentConfig>,
   models: Model[],
+  groups?: readonly ModelGroup[],
 ): boolean {
-  return (!!mainModel && canSeeImages(mainModel)) || visionSubAgentModel(models, subs) !== null;
+  return (!!mainModel && canSeeImages(mainModel)) || visionSubAgentModel(models, subs, groups) !== null;
 }
 
 /**
@@ -275,10 +286,17 @@ export async function resolveSubAgentConn(
   providers: Provider[],
   subs: Record<SubAgentKind, SubAgentConfig>,
   loadKey: (providerId: string) => Promise<string | null>,
+  groups?: readonly ModelGroup[],
 ): Promise<AiConn | { error: string }> {
   const cfg = subs[kind];
   if (!cfg?.enabled || !cfg.modelId) {
     return { error: `The ${kind} subagent is not enabled or not configured with a model.` };
+  }
+  if (isGroupSelection(cfg.modelId)) {
+    const resolved = resolveConn(models, providers, cfg.modelId, groups, (candidate) => canServeSubAgent(kind, candidate, providers));
+    if (!resolved.ok) return { error: resolved.error };
+    const apiKey = (await loadKey(resolved.provider.id)) ?? "";
+    return { ...resolved, apiKey };
   }
   const model = models.find((m) => m.id === cfg.modelId);
   if (!model) {
@@ -321,9 +339,15 @@ export async function resolveVisionConn(
   activeModelId: string | null,
   subs: Record<SubAgentKind, SubAgentConfig>,
   loadKey: (providerId: string) => Promise<string | null>,
+  groups?: readonly ModelGroup[],
 ): Promise<AiConn | { error: string }> {
-  if (visionSubAgentModel(models, subs)) {
-    return resolveSubAgentConn("vision", models, providers, subs, loadKey);
+  if (visionSubAgentModel(models, subs, groups)) {
+    return resolveSubAgentConn("vision", models, providers, subs, loadKey, groups);
+  }
+  if (isGroupSelection(activeModelId)) {
+    const resolved = resolveConn(models, providers, activeModelId, groups, canSeeImages);
+    if (!resolved.ok) return { error: resolved.error };
+    return { ...resolved, apiKey: (await loadKey(resolved.provider.id)) ?? "" };
   }
 
   const activeModel = models.find((m) => m.id === activeModelId);

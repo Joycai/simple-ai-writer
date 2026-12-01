@@ -35,7 +35,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("../project", () => ({
-  getGlobalDb: async () => ({ execute: h.execute, select: async () => [] }),
+  getGlobalDb: async () => ({ execute: h.execute, select: async (sql: string) => sql.includes("model_groups")
+    ? [{ id: "g1", name: "Writing", member_ids: '["m1"]' }] : [] }),
   getGlobalDbPath: async () => "/app-data/config.db",
 }));
 vi.mock("../ai/configDb", () => ({
@@ -90,7 +91,7 @@ beforeEach(() => {
 describe("collectResetInventory", () => {
   it("counts the real thing rather than describing it", async () => {
     const inv = await collectResetInventory();
-    expect(inv).toMatchObject({ providers: 2, models: 3, prompts: 1, docFormats: 1, prefs: 1 });
+    expect(inv).toMatchObject({ providers: 2, models: 3, modelGroups: 1, prompts: 1, docFormats: 1, prefs: 1 });
   });
 
   it("names one keyring account per provider, plus the sync token when a server is set", async () => {
@@ -126,7 +127,7 @@ describe("resetApp", () => {
 
     // 计费组排在引用它的两张表之后；总体用量跟着配置库一起清（项目文件夹
     // 里的那一份不动——那是作者的稿子那一边的东西）。
-    expect(txTables()).toEqual(["models", "providers", "prompts", "fee_groups", "token_usage", "learned_ceilings"]);
+    expect(txTables()).toEqual(["model_groups", "models", "providers", "prompts", "fee_groups", "token_usage", "learned_ceilings"]);
     // The table and the store in memory go together: the table alone would
     // leave this run still sending under what it had learned.
     expect(h.timeline.indexOf("learned:cleared")).toBeGreaterThan(h.timeline.indexOf("invoke:sqlite_transaction"));

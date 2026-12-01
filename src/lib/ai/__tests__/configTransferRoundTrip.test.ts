@@ -37,6 +37,8 @@ const { listModels, listPrompts, listProviders, modelUpsert, promptUpsert, provi
   await import("../configDb");
 const { parseConfigBundle, CONFIG_BACKUP_KIND } = await import("../configTransfer");
 const { feeGroupUpsert } = await import("../feeGroupDb");
+const { listModelGroups, modelGroupUpsert } = await import("../modelGroupDb");
+const { groupSelectionId } = await import("../modelGroups");
 type FeeGroup = import("../feeGroup").FeeGroup;
 type Provider = import("../configDb").Provider;
 type Model = import("../configDb").Model;
@@ -214,6 +216,22 @@ describe("config backup · every field round-trips", () => {
     expect(parsed.models).toEqual([model]);
     expect(parsed.prompts).toEqual([prompt]);
     expect(parsed.feeGroups).toEqual([feeGroup]);
+  });
+
+  it("keeps grouped selections and ordered member IDs across a v4 backup", async () => {
+    const group = { id: "g1", name: "Writing", memberIds: ["missing", model.id, "backup"] };
+    const prefs = [["ai:activeModelId", groupSelectionId(group.id)]];
+    const stored = await throughDb(modelGroupUpsert(group), listModelGroups);
+    expect(stored).toEqual(group);
+
+    const parsed = parseConfigBundle(JSON.parse(JSON.stringify({
+      kind: CONFIG_BACKUP_KIND, version: 4, modelGroups: [stored], prefs,
+    })), []);
+
+    expect(parsed.modelGroups).toEqual([group]);
+    expect(parsed.prefs).toEqual(prefs);
+    expect(parsed.legacyPrices).toBe(false);
+    expect(parseConfigBundle({ kind: CONFIG_BACKUP_KIND, version: 3, prefs }, []).modelGroups).toEqual([]);
   });
 
   it.each(["openai-embedding", "ollama-embedding", "dashscope-multimodal-embedding", "cohere-rerank", "dashscope-rerank"] as const)("upgrades legacy %s through both DB and backup readers", async (format) => {

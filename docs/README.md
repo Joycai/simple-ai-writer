@@ -45,6 +45,7 @@ reaching for is one of the states above, plus a modifier if it needs one.
 | [app-store/license-sources/README.md](feature/app-store/license-sources/README.md) | `partial` | 当前许可范围：直接依赖与实际使用字体；组件内声明归属、来源证据与待确认项 |
 | [mac-app-store-plan.md](feature/mac-app-store-plan.md) | `partial` | Mac App Store 审查与 P0–P5 计划：P0–P3 代码及 P4 / P5 本地上架准备已实现；政策发布与原生验收待完成 |
 | [privacy-policy-draft.md](feature/privacy-policy-draft.md) | `living` | 商店版正式中英文隐私政策入口与发布记录，隐私标签另行核对 |
+| [model-groups-design.md](feature/model-groups-design.md) | `shipped` `unverified` | 模型组设置、入口选择、按序切换与结果反馈原型 |
 | [context-ring-design.md](feature/agent/context-ring-design.md) | `shipped` | 分段上下文圆环、详情浮层与会话级 Compact 反馈 |
 
 ## reference/ — read before working

@@ -1,10 +1,13 @@
 /** Optional, bounded catalog retrieval. Scope is filtered before any text leaves the app. */
 import type { Model, Provider } from "../ai/configDb";
+import { isGroupSelection, type ModelGroup } from "../ai/modelGroups";
+import type { ModelGroupAttempt } from "../ai/types";
 import { embed, rerank, cosine, embeddingLimits, RetrievalError } from "../ai/retrieval";
 import { inScope, type LoreEntity, type LoreIndex, type LoreScope } from "../lore";
 import { semanticPrefs, retrievalThreshold, type SemanticPrefs } from "./semanticPrefs";
-import { catalogText, resolveIndexConnection, indexedVectors, indexIdentity } from "./semanticIndex";
+import { catalogText, indexedVectors, indexIdentity } from "./semanticIndex";
 import { invalidateEmbeddings } from "./embeddingCache";
+import { runSemanticSelection } from "./semanticModelSelection";
 export { catalogText } from "./semanticIndex";
 
 export interface RetrievalProgress {
@@ -20,6 +23,8 @@ export interface SemanticRequest {
   prefs?: SemanticPrefs;
   models: readonly Model[];
   providers: Provider[];
+  modelGroups?: readonly ModelGroup[];
+  onModelGroupAttempt?: (attempt: ModelGroupAttempt) => void;
   signal?: AbortSignal;
   /** Author intent first, so a long selection cannot crowd it out. */
   query?: string;
@@ -58,7 +63,8 @@ export async function retrieveSemantic(
   let timedOut = false;
   const started = Date.now();
   const timeout = () => { timedOut = true; controller.abort(); };
-  let timer = setTimeout(timeout, 20_000);
+  const grouped = isGroupSelection(prefs.embeddingModelId) || isGroupSelection(prefs.rerankerModelId);
+  let timer = setTimeout(timeout, grouped ? 60_000 : 20_000);
   const signal = controller.signal;
   const stopped = new Promise<never>((_, reject) => {
     const stop = () => reject(new DOMException("Retrieval stopped", "AbortError"));
@@ -74,31 +80,39 @@ export async function retrieveSemantic(
     let candidates = catalog.map((entity) => ({ entity, score: 0 }));
     const query = target.slice(0, QUERY_LIMIT);
     if (prefs.embeddingModelId) {
-      const { conn, usage } = await resolveIndexConnection(args, prefs.embeddingModelId, signal);
-      const { timeoutMs } = embeddingLimits(conn);
-      // Smaller provider batches need more round trips on a cold catalog. Keep
-      // one absolute deadline, including credential resolution and reranking.
-      clearTimeout(timer);
-      timer = setTimeout(timeout, Math.max(0, timeoutMs - (Date.now() - started)));
-      const vectors = await indexedVectors(args, conn, catalog, index, signal, usage, (p) => progress("indexing", p));
-      progress("query");
-      const [q] = await embed(conn, [(conn.retrieval?.queryPrefix ?? "") + query], signal, usage);
-      if (vectors.some((v) => v.length !== q.length)) {
-        await invalidateEmbeddings(args.projectPath, await indexIdentity(conn));
-        throw new Error("Embedding dimensions changed; cache invalidated");
-      }
-      candidates = catalog.map((entity, i) => {
-        const v = vectors[i];
-        if (!v) throw new Error("Embedding cache changed during retrieval");
-        return { entity, score: cosine(q, v) };
-      }).sort((a, b) => b.score - a.score || a.entity.dirPath.localeCompare(b.entity.dirPath));
+      candidates = await runSemanticSelection(args, prefs.embeddingModelId, signal, false, "kb", async ({ conn, usage }, attemptSignal) => {
+        if (!grouped) {
+          // A cold catalog with smaller batches needs the provider's longer
+          // deadline. Direct selection keeps its existing elapsed-time bound.
+          clearTimeout(timer);
+          timer = setTimeout(timeout, Math.max(0, embeddingLimits(conn).timeoutMs - (Date.now() - started)));
+        }
+        const vectors = await indexedVectors(args, conn, catalog, index, attemptSignal, usage, (p) => {
+          if (!attemptSignal.aborted) progress("indexing", p);
+        });
+        attemptSignal.throwIfAborted();
+        progress("query");
+        const [q] = await embed(conn, [(conn.retrieval?.queryPrefix ?? "") + query], attemptSignal, usage);
+        attemptSignal.throwIfAborted();
+        if (vectors.some((v) => v.length !== q.length)) {
+          await invalidateEmbeddings(args.projectPath, await indexIdentity(conn));
+          throw new RetrievalError("response");
+        }
+        return catalog.map((entity, i) => {
+          const v = vectors[i];
+          if (!v) throw new RetrievalError("response");
+          return { entity, score: cosine(q, v) };
+        }).sort((a, b) => b.score - a.score || a.entity.dirPath.localeCompare(b.entity.dirPath));
+      });
       // A reranker gets a broad shortlist, before any embedding threshold.
       if (prefs.rerankerModelId) candidates = candidates.slice(0, 30);
     }
     if (prefs.rerankerModelId) {
-      const { conn, usage } = await resolveIndexConnection(args, prefs.rerankerModelId, signal, true);
-      progress("reranking");
-      const ranked = await rerank(conn, query, candidates.map((c) => catalogText(c.entity).slice(0, 1600)), signal, usage);
+      const descriptions = candidates.map((c) => catalogText(c.entity).slice(0, 1600));
+      const ranked = await runSemanticSelection(args, prefs.rerankerModelId, signal, true, "kb", ({ conn, usage }, attemptSignal) => {
+        progress("reranking");
+        return rerank(conn, query, descriptions, attemptSignal, usage);
+      });
       candidates = ranked.map((r) => ({ entity: candidates[r.index].entity, score: r.score }));
     }
     signal.throwIfAborted();

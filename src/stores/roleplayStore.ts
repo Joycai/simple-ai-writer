@@ -1,3 +1,4 @@
+import { isGroupSelection, resolveModelSelection } from "../lib/ai/modelGroups";
 import { distributionAllows } from "../lib/distribution";
 /**
  * 互动式角色扮演的状态：花名册 + 每个 agent 的活会话 + 并发闸。
@@ -42,7 +43,7 @@ import {
 import { toolAppState } from "./toolAppState";
 import { useAppStore } from "./appStore";
 import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
-import { canSeeImages, costFor } from "../lib/ai/configDb";
+import { canAutoSelectAsChat, canSeeImages, costFor } from "../lib/ai/configDb";
 import { imagePart, imagesWithinBudget } from "../lib/ai/imagePart";
 import { recordRunOutcome } from "../lib/ai/modelHealth";
 import type { MessageContent, StreamMessage } from "../lib/ai/types";
@@ -559,8 +560,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     const persistRun = () => persistSession(projectPath, job.agentId)
       .catch((error: unknown) => console.warn("[roleplay] session cache write failed", error));
-    const { models, providers, activeModelId, subAgents } = useAiStore.getState();
-    const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId);
+    const { models, providers, activeModelId, subAgents, modelGroups } = useAiStore.getState();
+    const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId, modelGroups, canAutoSelectAsChat);
     if (!resolved.ok) {
       const lifetime = pendingSends;
       patchSession(job.agentId, (s) => ({ ...s, error: resolved.error, stopped: false, lastJob: job }));
@@ -624,7 +625,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       controller.signal.throwIfAborted();
-      const conn = connOptions({ provider, model, apiKey });
+      const conn = connOptions({ ...resolved, apiKey });
       const session = get().sessions[job.agentId] ?? emptySession();
       let history = job.reseed ? null : session.history;
       let meta = job.reseed ? null : session.meta;
@@ -656,7 +657,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const stateContext = job.committed && history && meta ? {} : await roleplayStateContext({
         projectPath, agent, loreIndex, sceneNo: session.sceneNo, prior, initial: session.initialFacetStates,
         turnText: question?.text ?? job.match, matchText: job.match, refDirs: job.refDirs,
-        scope: useLoreStore.getState().scope, conn: { model, provider, apiKey },
+        scope: useLoreStore.getState().scope, conn: { ...resolved, apiKey },
         signal: controller.signal, maxChars: loreBudgetTokens * charsPerToken,
         isCurrent: () => get().projectPath === projectPath && get().aborts[job.agentId] === controller
           && get().sessions[job.agentId]?.sceneNo === session.sceneNo,
@@ -749,7 +750,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             triggerTokens: compactTriggerTokens, triggerRatio: compactTriggerRatio,
           }).tokens,
           summarize: (input) =>
-            summarizeForCompaction(connOptions({ provider, model, apiKey }), input, controller.signal),
+            summarizeForCompaction(connOptions({ ...resolved, apiKey }), input, controller.signal),
         });
         history = cont.history;
         facetImages = cont.facetImages;
@@ -834,7 +835,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const effectiveSubs = subAgentsFor(agent.kind, withSessionOverrides(
         subAgents, get().sessions[job.agentId]?.disabledSubAgents ?? [],
       ));
-      const routed = routeTools(preset, effectiveSubs, workspace, models, { providers });
+      const routed = routeTools(preset, effectiveSubs, workspace, models, { providers, modelGroups });
 
       const result = await runAgent({
         accounting: { projectPath, model, task: agent.kind === "narrator" ? "roleplay:narrator" : "roleplay:character" },
@@ -905,7 +906,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             });
           },
           resolveSubAgent: (k) =>
-            resolveSubAgentConn(k, models, providers, effectiveSubs, loadApiKey),
+            resolveSubAgentConn(k, models, providers, effectiveSubs, loadApiKey, modelGroups),
         },
         signal: controller.signal,
         // 只有旁白接这两个回调。
@@ -981,7 +982,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         void persistRoster();
       }
 
-      const cost = costFor(model, result.inputTokens, result.outputTokens, result.cachedTokens, result.reportedCost);
+      const cost = result.modelGroupCost ?? costFor(model, result.inputTokens, result.outputTokens, result.cachedTokens, result.reportedCost);
       patchSession(job.agentId, (s) => ({
         ...s,
         usage: {
@@ -990,7 +991,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           cost: (s.usage?.cost ?? 0) + cost,
         },
       }));
-      recordRunOutcome(model.id, null);
+      if (!resolved.modelGroup) recordRunOutcome(model.id, null);
       if (get().activeAgentId !== job.agentId) {
         set((st) => ({ unread: { ...st.unread, [job.agentId]: true } }));
         notify("done", i18n.t("notify.doneTitle"), i18n.t("roleplay.notify.replied", {
@@ -1012,7 +1013,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           error: msg,
           liveLog: appendAgentEventTo(s.liveLog, { kind: "run-error", message: msg, at: Date.now() }),
         }));
-        recordRunOutcome(model.id, msg);
+        if (!resolved.modelGroup) recordRunOutcome(model.id, msg);
         // A reply that never came is worth a ping whichever agent is on screen —
         // the focus gate in lib/notify is what keeps it quiet in the foreground.
         notify("error", i18n.t("notify.failedTitle"), i18n.t("roleplay.notify.failed", {
@@ -1212,13 +1213,13 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const turns = get().sessions[id]?.turns ?? [];
       if (!turns.length) return null;
 
-      const { models, providers, activeModelId } = useAiStore.getState();
-      const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId);
+      const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
+      const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId, modelGroups, canAutoSelectAsChat);
       if (!resolved.ok) {
         patchSession(id, (s) => ({ ...s, error: resolved.error }));
         return null;
       }
-      const { model, provider } = resolved;
+      const { provider } = resolved;
 
       try {
         const apiKey = (await loadApiKey(provider.id)) ?? "";
@@ -1227,7 +1228,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           try { primaryText = await readEntityFile(agent.primaryDirPath, "index.md"); } catch { /* 条目没了也照写 */ }
         }
         const recap = await runSceneRecap({
-          ...connOptions({ provider, model, apiKey }),
+          ...connOptions({ ...resolved, apiKey }),
           // 角色自己的那一份 system prompt：它是**以这个角色的身份**在回忆，
           // 不是一个通用摘要器在压缩文本。见 lib/roleplay/recap 的第 1 条。
           systemPrompt: buildSystemPrompt({
@@ -1581,8 +1582,11 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         // 解析和 runJob 里那一句必须是同一句话（§2.14）。识图子代理开着时另外
         // 告诉模型「图在这个路径上，可以 delegate」，那和把 base64 塞给一个读不
         // 了图的模型是两件事（docs/feature/agent/subagent-lld.md §6.1）。
-        const { models, activeModelId, subAgents } = useAiStore.getState();
-        const model = models.find((m) => m.id === (agent.modelId ?? activeModelId));
+        const { models, activeModelId, subAgents, modelGroups } = useAiStore.getState();
+        const selection = agent.modelId ?? activeModelId;
+        const selectedModels = isGroupSelection(selection)
+          ? resolveModelSelection(selection, models, modelGroups, canAutoSelectAsChat)
+          : models.filter((model) => model.id === selection);
         const subs = subAgentsFor(agent.kind, withSessionOverrides(
           subAgents, get().sessions[agentId]?.disabledSubAgents ?? [],
         ));
@@ -1599,8 +1603,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const composed = await buildChatMessage(body, quote, inlined, {
           // Project-relative paths in the 【附图】 list, as the assistant's.
           projectPath: get().projectPath ?? undefined,
-          allowImages: !!model && canSeeImages(model),
-          visionDelegate: visionSubAgentModel(models, subs) !== null,
+          allowImages: selectedModels.some(canSeeImages),
+          visionDelegate: visionSubAgentModel(models, subs, modelGroups) !== null,
         });
         await previous;
         if (!active() || get().sessions[agentId]?.turns[authorTurn.index - 1] !== authorTurn) return;
@@ -1647,8 +1651,8 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         aborts: { ...st.aborts, [agentId]: controller },
       }));
       try {
-        const { models, providers, activeModelId, subAgents } = useAiStore.getState();
-        const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId);
+        const { models, providers, activeModelId, subAgents, modelGroups } = useAiStore.getState();
+        const resolved = resolveConn(models, providers, agent.modelId ?? activeModelId, modelGroups, canAutoSelectAsChat);
         if (!resolved.ok) {
           patchSession(agentId, (s) => ({ ...s, error: resolved.error }));
           return;
@@ -1670,7 +1674,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           history: session.history, meta: session.meta,
           ceilingTokens: messageCeiling,
           summarize: (input) =>
-            summarizeForCompaction(connOptions({ provider, model, apiKey }), input, controller.signal),
+            summarizeForCompaction(connOptions({ ...resolved, apiKey }), input, controller.signal),
         });
         if (out.status === "nothing") return;
         if (out.status === "failed") {

@@ -37,6 +37,7 @@ vi.mock("../index", async () => {
 vi.mock("../normalize", () => ({
   imageForModel: vi.fn(async () => ({ dataUrl: "data:image/png;base64,SRC", ext: "png", bytes: new Uint8Array() })),
 }));
+vi.mock("../../keyStore", () => ({ loadApiKey: vi.fn(async () => "test-key") }));
 
 const { useImageStore } = await import("../../../stores/imageStore");
 const { ImageHttpError } = await import("../../ai/image");
@@ -187,5 +188,41 @@ describe("edit chain", () => {
     useImageStore.getState().choose(root.id, 1);
 
     expect(useImageStore.getState().currentImagePath()).toBe(root.candidates[1]);
+  });
+});
+
+describe("image model groups", () => {
+  const first = { ...model({ edit: true }), name: "First" };
+  const backup = { ...model({ edit: true }), id: "m2", name: "Backup", modelId: "img-2" };
+  const groupContext = {
+    ...ctx(first),
+    modelGroup: { id: "drawing", name: "Drawing", candidates: [first, backup].map((model) => ({ model, provider: PROVIDER })) },
+  };
+
+  it("attributes the output and usage to the successful backup", async () => {
+    const { recordImageUsage } = await import("../index");
+    vi.mocked(recordImageUsage).mockClear();
+    generateImage.mockRejectedValueOnce(new ImageHttpError("Image", 429, '{"error":{"code":"rate_limit"}}'));
+
+    await useImageStore.getState().generate(groupContext, "early morning platform");
+
+    expect(generateImage.mock.calls.map(([connection]) => connection.modelId)).toEqual(["img-1", "img-2"]);
+    const state = useImageStore.getState();
+    expect(state.turns[0]?.groupResponse).toMatchObject({ modelId: "img-2", modelName: "Backup" });
+    expect(state.modelAttempts.map((attempt) => attempt.state)).toEqual(["failed", "completed"]);
+    expect(vi.mocked(recordImageUsage).mock.calls[0]?.[1].id).toBe("m2");
+  });
+
+  it("stops after a preview has been delivered", async () => {
+    generateImage.mockImplementationOnce(async (_connection, request) => {
+      request.onPreview(oneImage().images[0]);
+      throw new ImageHttpError("Image", 500, "server error");
+    });
+
+    await useImageStore.getState().generate(groupContext, "early morning platform");
+
+    expect(generateImage).toHaveBeenCalledOnce();
+    expect(useImageStore.getState().modelAttempts.map((attempt) => attempt.state)).toEqual(["failed"]);
+    expect(useImageStore.getState().error).toContain("server error");
   });
 });

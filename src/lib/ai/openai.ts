@@ -1,3 +1,4 @@
+import { ProviderHttpError } from "./types";
 import { usageSnapshot } from "./streamUsage";
 /**
  * OpenAI (and compatible) streaming adapter — chat/completions with SSE parsing.
@@ -138,7 +139,7 @@ export async function streamOpenAI(opts: StreamOptions): Promise<void> {
 
   if (!res.ok) {
     const err = refusalText(await res.text());
-    throw new Error(`OpenAI API error ${res.status} (${url}): ${err}`);
+    throw new ProviderHttpError(res.status, `OpenAI API error ${res.status} (${url}): ${err}`);
   }
 
   const reader = res.body!.getReader();
@@ -167,9 +168,9 @@ export async function streamOpenAI(opts: StreamOptions): Promise<void> {
     // the stream would just end with whatever partial usage/text arrived
     // before the failure, reported as a normal success.
     if (json.error) {
-      const err = json.error as { message?: string } | string | undefined;
+      const err = json.error as { message?: string; code?: string; type?: string } | string | undefined;
       const msg = typeof err === "string" ? err : err?.message ?? JSON.stringify(json.error);
-      throw new Error(`OpenAI: ${msg}`);
+      throw new ProviderHttpError(200, `OpenAI: ${msg}`, typeof err === "string" ? undefined : err?.code ?? err?.type);
     }
     // The same failure mode under a second name. Some endpoints report auth
     // failure, rate limiting, insufficient balance and internal errors as a

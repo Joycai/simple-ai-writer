@@ -4,7 +4,7 @@ import { withUsageClear } from "./ai/usageOutbox";
  *
  * ## 清什么，不清什么
  *
- * 清的是**装机级配置**：`config.db` 里的供应商 / 模型 / 计费组 / Prompt /
+ * 清的是**装机级配置**：`config.db` 里的供应商 / 模型 / 模型组 / 计费组 / Prompt /
  * 排版格式、`lib/prefs` 里的全部偏好，以及 OS 钥匙串里这个应用存的密钥。
  *
  * **总体用量**（`config.db` 的 `token_usage`）跟着一起清：它是配置库的一部分，
@@ -44,6 +44,7 @@ import { withUsageClear } from "./ai/usageOutbox";
  */
 
 import { listProviders, listModels, listPrompts, ensureAiSchema, dropLegacyKeyTable } from "./ai/configDb";
+import { listModelGroups } from "./ai/modelGroupDb";
 import { clearLearned } from "./ai/capability/learned";
 import { loadCustomFormats } from "./docx/presets";
 import { clearAllSecrets } from "./keyStore";
@@ -59,6 +60,7 @@ import { getServerUrl, syncTokenAccount } from "./sync/config";
 export interface ResetInventory {
   providers: number;
   models: number;
+  modelGroups: number;
   prompts: number;
   docFormats: number;
   /** 偏好条数（主题、面板宽度、模型选择、最近项目……）。 */
@@ -91,9 +93,10 @@ async function configDb() {
  */
 export async function collectResetInventory(): Promise<ResetInventory> {
   const db = await configDb();
-  const [providers, models, prompts, docFormats] = await Promise.all([
+  const [providers, models, modelGroups, prompts, docFormats] = await Promise.all([
     listProviders(db),
     listModels(db),
+    listModelGroups(db),
     listPrompts(db),
     // 表可能还没建起来（从没用过 Word 导出）——读不出来就是零份。
     loadCustomFormats().catch(() => []),
@@ -101,6 +104,7 @@ export async function collectResetInventory(): Promise<ResetInventory> {
   return {
     providers: providers.length,
     models: models.length,
+    modelGroups: modelGroups.length,
     prompts: prompts.length,
     docFormats: docFormats.length,
     prefs: prefEntries().length,
@@ -142,6 +146,7 @@ export async function resetApp(): Promise<ResetSummary> {
     //    顺序自己成立比依赖它清楚。
     secretsRemoved = wipe.removed;
     await sqlTransaction(dbPath, [
+      { sql: "DELETE FROM model_groups", values: [] },
       { sql: "DELETE FROM models", values: [] },
       { sql: "DELETE FROM providers", values: [] },
       { sql: "DELETE FROM prompts", values: [] },

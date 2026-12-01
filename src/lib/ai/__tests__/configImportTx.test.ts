@@ -45,6 +45,7 @@ import type { StagedConfigImport } from "../configTransfer";
 const staged = (over: Partial<StagedConfigImport> = {}): StagedConfigImport => ({
   path: "/backup.json",
   feeGroups: [],
+  modelGroups: [],
   providers: [
     { id: "p1", name: "Relay", baseUrl: "https://x/v1", apiStandard: "openai_compat", createdAt: 1 },
   ],
@@ -94,6 +95,14 @@ describe("applyConfigImport", () => {
 
     const tables = batch().map((s) => /INTO (\w+)/.exec(s.sql)?.[1]);
     expect(tables).toEqual(["providers", "models", "prompts"]);
+  });
+
+  it("restores group member order in the same transaction as its models", async () => {
+    await applyConfigImport(staged({ modelGroups: [{ id: "g1", name: "Writing", memberIds: ["m2", "m1"] }] }));
+
+    const tables = batch().map((stmt) => /INTO (\w+)/.exec(stmt.sql)?.[1]);
+    expect(tables).toEqual(["providers", "models", "model_groups", "prompts"]);
+    expect(batch()[2].values).toEqual(["g1", "Writing", '["m2","m1"]']);
   });
 
   it("passes the config database's own path, not a project one", async () => {

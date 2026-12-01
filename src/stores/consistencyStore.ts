@@ -1,3 +1,5 @@
+import { resolveModelSelection } from "../lib/ai/modelGroups";
+import { canAutoSelectAsChat } from "../lib/ai/configDb";
 /**
  * 一致性检查 state.
  *
@@ -153,7 +155,7 @@ export function reportMatchesOpenDocument(report: ConsistencyReport | null): boo
 
 /** The forecast the settings block draws — a pure derivation of store + app state. */
 export function forecastReview(docText: string, scope: ReviewScope): ReviewPlan {
-  const { models, providers, activeModelId, subAgents } = useAiStore.getState();
+  const { models, providers, activeModelId, subAgents, modelGroups } = useAiStore.getState();
   const subs = withSessionOverrides(subAgents, activeChat(useAgentStore.getState()).disabledSubAgents);
   const index = useLoreStore.getState().index;
   // Entries mode: the pins' own text is the knowledge-base segment. Their size
@@ -168,7 +170,7 @@ export function forecastReview(docText: string, scope: ReviewScope): ReviewPlan 
   const memory = useMemoryStore.getState().memory;
   const recapChars = memory?.segments.reduce((n, s) => n + s.summary.length, 0) ?? 0;
   return planReview({
-    contextSize: plannedLimitsOf(models.find((m) => m.id === activeModelId), providers).contextSize,
+    contextSize: plannedLimitsOf(resolveModelSelection(activeModelId, models, modelGroups, canAutoSelectAsChat)[0], providers).contextSize,
     utilization: useAppStore.getState().contextUtilization,
     toolTokens: plannedToolTokens(CONSISTENCY_PRESET, subs, models, { providers }),
     fixedChars: 1_600,
@@ -241,13 +243,13 @@ export const useConsistencyStore = create<ConsistencyState>((set, get) => ({
 
   scan: async (opts) => {
     if (get().isScanning) return;
-    const { models, providers, activeModelId, subAgents } = useAiStore.getState();
-    const resolved = resolveConn(models, providers, activeModelId);
+    const { models, providers, activeModelId, subAgents, modelGroups } = useAiStore.getState();
+    const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
     if (!resolved.ok) {
       set({ error: resolved.error });
       return;
     }
-    const { model, provider } = resolved;
+    const { provider } = resolved;
     const projectPath = useProjectStore.getState().projectPath;
     if (!projectPath) return;
 
@@ -315,7 +317,7 @@ export const useConsistencyStore = create<ConsistencyState>((set, get) => ({
 
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
-      const conn = { provider, model, apiKey };
+      const conn = { ...resolved, apiKey };
       // The drawer renders one tab at a time, so opening straight onto this one
       // means nothing has asked for the recap yet.
       await useMemoryStore.getState().loadForActiveFile().catch(() => {});
@@ -354,11 +356,12 @@ export const useConsistencyStore = create<ConsistencyState>((set, get) => ({
         subAgents: subs,
         models: allModels,
         providers: allProviders,
+        modelGroups,
         contextUtilization: useAppStore.getState().contextUtilization,
-        resolveSubAgent: (k) => resolveSubAgentConn(k, allModels, allProviders, subs, loadApiKey),
+        resolveSubAgent: (k) => resolveSubAgentConn(k, allModels, allProviders, subs, loadApiKey, modelGroups),
         appState: toolAppState,
         expandFocus: async (intent, signal) => {
-          const rc = await resolveSubAgentConn("retrieval", allModels, allProviders, subs, loadApiKey);
+          const rc = await resolveSubAgentConn("retrieval", allModels, allProviders, subs, loadApiKey, modelGroups);
           if ("error" in rc) return [];
           return expandAuthorIntent({ intent, loreIndex: loreState.index, scope: loreState.scope, conn: rc, signal });
         },

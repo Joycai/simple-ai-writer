@@ -12,6 +12,8 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useMemoryStore } from "../../stores/memoryStore";
 import { useAiStore } from "../../stores/aiStore";
 import { chatModels } from "../../lib/ai/configDb";
+import { isGroupSelection } from "../../lib/ai/modelGroups";
+import { modelGroupOptions } from "../ai/modelSelectionOptions";
 import { useLoreStore } from "../../stores/loreStore";
 import { useDigestStore } from "../../stores/digestStore";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
@@ -299,6 +301,7 @@ export function LibraryView() {
   const showMemo = docs.priorContext || docs.memory;
 
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const activeModelId = useAiStore((s) => s.activeModelId);
   const memoryModelId = useAiStore((s) => s.memoryModelId);
   const setMemoryModel = useAiStore((s) => s.setMemoryModel);
@@ -858,10 +861,14 @@ export function LibraryView() {
                 className={styles.modelSelect}
                 value={memoModelValue}
                 onChange={(v) => setMemoryModel(v || null)}
+                placeholder={isGroupSelection(memoModelValue) ? t("ai.modelPicker.modelGroupUnavailable") : undefined}
                 options={
                   enabledModels.length === 0
                     ? [{ value: "", label: t("library.noModel") }]
-                    : enabledModels.map((m) => ({ value: m.id, label: m.name }))
+                    : [
+                        ...modelGroupOptions(modelGroups, enabledModels, t),
+                        ...enabledModels.map((m) => ({ value: m.id, label: m.name })),
+                      ]
                 }
               />
             </label>

@@ -457,7 +457,13 @@ export interface WireRewrite {
   echoed: string;
 }
 
-export interface StreamOptions extends Pick<ConnOptions, "retrieval"> {
+export interface StreamOptions extends Pick<ConnOptions, "retrieval" | "modelGroup"> {
+  /** One cursor per multi-round run. Independent drafts do not share one. */
+  modelGroupCursor?: { index: number };
+  modelGroupOverrides?: Pick<ConnOptions, "temperature" | "maxOutput" | "reasoningEffort">;
+  requiredServerTools?: readonly ServerToolId[];
+  onModelGroupAttempt?: (attempt: ModelGroupAttempt) => void;
+  onModelGroupCost?: (costUsd: number) => void;
   /** Ledger context for each actual network request, including failed attempts. */
   accounting?: StreamAccounting;
   /** Internal adapter evidence hooks, installed by streamCompletion. */
@@ -639,6 +645,37 @@ export interface StreamOptions extends Pick<ConnOptions, "retrieval"> {
   videoInput?: boolean;
   pdfInput?: boolean;
   videoFps?: number;
+}
+
+/** Observable status for an ordered group member. */
+export interface ModelGroupAttempt {
+  groupName: string;
+  modelName: string;
+  modelId?: string;
+  position: number;
+  state: "trying" | "failed" | "skipped" | "completed";
+  reason?: string;
+}
+
+export class ProviderHttpError extends Error {
+  constructor(readonly status: number, message: string, readonly providerCode?: string) {
+    super(message);
+    this.name = "ProviderHttpError";
+  }
+}
+
+export class ProviderTaskFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderTaskFailedError";
+  }
+}
+
+export class ProviderRefusalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderRefusalError";
+  }
 }
 
 /** Thrown before sending when the estimated prompt exceeds the model's configured context size. */

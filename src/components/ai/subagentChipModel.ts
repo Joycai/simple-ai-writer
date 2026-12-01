@@ -1,3 +1,4 @@
+import { selectedModelGroup } from "../../lib/ai/modelGroups";
 /**
  * What the two renderings of the subagent switches agree on.
  *
@@ -73,13 +74,16 @@ function betaOn(kind: ChipKind): boolean {
 export function useConfiguredKinds(): ChipKind[] {
   const subAgents = useAiStore((s) => s.subAgents);
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
-  return CHIP_KINDS.filter((k) => betaOn(k) && subAgentModel(k, models, subAgents, providers) !== null);
+  return CHIP_KINDS.filter((k) => betaOn(k) && subAgentModel(k, models, subAgents, providers, modelGroups) !== null);
 }
 
 /** The model id a kind is bound to, for the menu's right-hand column. */
 export function useBoundModelName(): (kind: ChipKind) => string | null {
   const subAgents = useAiStore((s) => s.subAgents);
   const models = useAiStore((s) => s.models);
-  return (kind) => subAgentModel(kind, models, subAgents)?.name ?? null;
+  const modelGroups = useAiStore((s) => s.modelGroups);
+  return (kind) => selectedModelGroup(subAgents[kind].modelId, modelGroups)?.name
+    ?? subAgentModel(kind, models, subAgents, undefined, modelGroups)?.name ?? null;
 }

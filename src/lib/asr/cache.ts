@@ -98,9 +98,10 @@ export function cacheKeyOf(
   modelId: string,
   options: AsrRequestOptions,
   format: AsrFormat = "dashscope-filetrans",
+  connectionHash?: string,
 ): string {
   const endpoint = format === "dashscope-sync" ? "-sync" : "";
-  return `${sha256.slice(0, 16)}-${modelTag(modelId)}${endpoint}-${optionsTag(options)}`;
+  return `${sha256.slice(0, 16)}-${modelTag(modelId)}${endpoint}-${optionsTag(options)}${connectionHash ? `-${connectionHash.slice(0, 16)}` : ""}`;
 }
 
 export function cacheRootFor(projectPath: string): string {

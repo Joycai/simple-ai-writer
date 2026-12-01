@@ -1,3 +1,4 @@
+import { useActiveChatModel } from "../../ai/useActiveChatModel";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../../stores/appStore";
@@ -73,9 +74,10 @@ export function ContextMemoryPane() {
   const setContextUtilization = useAppStore((s) => s.setContextUtilization);
   const utilSectionRef = useRef<HTMLDivElement>(null);
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
   const subAgents = useAiStore((s) => s.subAgents);
-  const activeModel = useAiStore((s) => s.models.find((m) => m.id === s.activeModelId) ?? null);
+  const activeModel = useActiveChatModel() ?? null;
   // The window the chat plans with — the author's, else the platform's.
   const contextWindow = usePlannedLimits(activeModel).contextSize;
 
@@ -86,12 +88,12 @@ export function ContextMemoryPane() {
     if (!activeModel) return null;
     const messageCeiling = messageCeilingFor(
       contextWindow, contextUtilization, chatAgentPreset(), subAgents, models,
-      { handoff: true, packs: true, providers },
+      { handoff: true, packs: true, providers, modelGroups },
     );
     return compactTriggerFor({
       contextSize: contextWindow, messageCeiling, triggerTokens, triggerRatio,
     });
-  }, [activeModel, contextWindow, contextUtilization, subAgents, models, providers, triggerTokens, triggerRatio]);
+  }, [activeModel, contextWindow, contextUtilization, subAgents, models, providers, modelGroups, triggerTokens, triggerRatio]);
 
   const ratioPct = Math.round(triggerRatio * 100);
   const utilPct = Math.round(contextUtilization * 100);

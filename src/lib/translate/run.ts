@@ -62,6 +62,7 @@ interface ChunkOutcome {
 
 interface RunChunkOptions {
   accounting?: StreamAccounting;
+  modelGroupCursor?: { index: number };
   conn: ConnOptions;
   /** 术语表来源。不给就走无术语表模板。 */
   loreIndex?: LoreIndex;
@@ -93,6 +94,8 @@ async function requestOnce(
   await streamCompletion({
     accounting: o.accounting,
     ...o.conn,
+    modelGroupCursor: o.modelGroupCursor,
+    modelGroupOverrides: { temperature: SAKURA_SAMPLING.temperature, maxOutput: maxTokensFor(chunk.lines.length) },
     // 覆盖模型行上的配置：这三个值属于这个**格式**，不属于作者对某个端点的偏好。
     ...SAKURA_SAMPLING,
     frequencyPenalty: freq,
@@ -133,6 +136,7 @@ async function requestOnce(
  */
 export async function runChunk(chunk: TranslateChunk, o: RunChunkOptions): Promise<ChunkOutcome> {
   if (!distributionAllows("sakura")) throw new Error(i18n.t("distribution.featureUnavailable"));
+  if (o.conn.modelGroup && !o.modelGroupCursor) o = { ...o, modelGroupCursor: { index: 0 } };
   const source = chunkSource(chunk);
   const entries: GlossaryEntry[] =
     o.loreIndex || o.dict?.length
@@ -267,6 +271,7 @@ function failureMarker(index: number, total: number, f: FailedChunk): string {
  */
 export async function runDocument(text: string, o: RunDocumentOptions): Promise<DocOutcome> {
   if (!distributionAllows("sakura")) throw new Error(i18n.t("distribution.featureUnavailable"));
+  const modelGroupCursor = o.conn.modelGroup ? { index: 0 } : undefined;
   const { allLines, chunks } = splitDocument(text, { linesPerChunk: o.linesPerChunk });
   const out = [...allLines];
   const usage: TranslateUsage = { inputTokens: 0, outputTokens: 0 };
@@ -297,7 +302,7 @@ export async function runDocument(text: string, o: RunDocumentOptions): Promise<
 
     let outcome;
     try {
-      outcome = await runChunk(chunk, { ...o, carry });
+      outcome = await runChunk(chunk, { ...o, modelGroupCursor, carry });
     } catch (e) {
       // 中断走的是 AbortError，不是失败：没轮到的块保持原文，已完成的留下。
       if ((e as Error).name === "AbortError") {

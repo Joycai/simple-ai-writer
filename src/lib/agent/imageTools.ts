@@ -13,6 +13,8 @@ import { withImageFamily } from "../ai/imageFamily";
  */
 
 import { imageSelectedSpec } from "../image";
+import { resolveConn } from "../ai/conn";
+import { isGroupSelection } from "../ai/modelGroups";
 import { imageCostFor } from "../ai/configDb";
 import { keepsTransparentBackground } from "../ai/imageDialects";
 import { fileExists } from "../fs/fileio";
@@ -41,7 +43,7 @@ let proposalCounter = 0;
  */
 export function activeImageModel(ctx: ToolContext) {
   const settings = ctx.appState?.aiSettings();
-  return settings ? subAgentModel("imagegen", settings.models, settings.subAgents) : null;
+  return settings ? subAgentModel("imagegen", settings.models, settings.subAgents, settings.providers, settings.modelGroups) : null;
 }
 
 /**
@@ -102,6 +104,22 @@ async function proposeIllustration(
         : null
     : null;
 
+  const settings = ctx.appState?.aiSettings();
+  const binding = settings?.subAgents.imagegen?.modelId;
+  const referenceCount = (spec.sourcePath ? 1 : 0) + (spec.refPaths?.length ?? 0);
+  const groupResolution = settings && isGroupSelection(binding) ? resolveConn(settings.models, settings.providers, binding ?? null, settings.modelGroups, (candidate) => {
+    const effective = withImageFamily(candidate);
+    return effective.type === "image"
+      && (!referenceCount || (effective.caps?.edit !== false && (effective.caps?.maxRefs ?? Infinity) >= referenceCount));
+  }) : undefined;
+  const group = groupResolution?.ok ? groupResolution.modelGroup : undefined;
+  if (isGroupSelection(binding) && !group) {
+    return { toolCallId, content: "Error: the selected image model group has no available member for this image request." };
+  }
+  const members = group?.candidates.map(({ model }) => {
+    const candidate = withImageFamily(model);
+    return { id: model.id, name: model.name, costUsd: imageCostFor(candidate, 1, undefined, imageSelectedSpec(candidate.caps, spec)) };
+  });
   const proposal: IllustrateProposal = {
     kind: "illustrate",
     id: `illustrate-${++proposalCounter}`,
@@ -111,9 +129,10 @@ async function proposeIllustration(
     dest: spec.dest,
     note: spec.note,
     modelId: model.id,
-    modelName: model.name,
+    modelName: group?.name ?? model.name,
+    ...(group && members ? { modelGroup: { id: group.id, name: group.name, members } } : {}),
     // 规格一并交上去：按尺寸 / 质量分档的组，不带规格会在卡上估成 $0。
-    costUsd: imageCostFor(model, 1, undefined, imageSelectedSpec(model.caps, spec)),
+    costUsd: members ? members.reduce((sum, member) => sum + member.costUsd, 0) : imageCostFor(model, 1, undefined, imageSelectedSpec(model.caps, spec)),
     aspect: spec.aspect,
     resolution: spec.resolution,
     quality: spec.quality,

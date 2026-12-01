@@ -69,7 +69,7 @@ interface Props {
 export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
   const { t } = useTranslation();
   const { providers, models, removeProvider, removeModel, moveProvider, getApiKey, mergeProviders } = useAiStore();
-  const { activeModelId, memoryModelId, imageModelId, subAgents } = useAiStore();
+  const { activeModelId, memoryModelId, imageModelId, modelGroups, subAgents } = useAiStore();
   const projectPath = useProjectStore((s) => s.projectPath);
   const defaultMaxOutput = useAppStore((s) => s.defaultMaxOutput);
   const setDefaultMaxOutput = useAppStore((s) => s.setDefaultMaxOutput);
@@ -325,7 +325,7 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
 
   const deletionWarning = pending && pending.kind !== "merge"
     ? retrievalDeletionWarning(models.filter((m) => pending.kind === "model"
-      ? m.id === pending.id : m.providerId === pending.id), semanticPrefs(projectPath))
+      ? m.id === pending.id : m.providerId === pending.id), semanticPrefs(projectPath), modelGroups)
     : null;
   const deletionSuffix = deletionWarning
     ? `\n\n${t(`semantic.modelDelete${deletionWarning === "current" ? "Current" : "Other"}`)}` : "";
@@ -345,7 +345,8 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
   const mergeMessage = (c: MergeCandidate): string => {
     const plan = planMerge(c.keep, c.absorb, models);
     const gone = new Set(plan.deletes);
-    const refs = [activeModelId, memoryModelId, imageModelId, ...Object.values(subAgents).map((x) => x.modelId)]
+    const refs = [activeModelId, memoryModelId, imageModelId, ...Object.values(subAgents).map((x) => x.modelId),
+      ...modelGroups.flatMap((group) => group.memberIds)]
       .filter((id): id is string => !!id && gone.has(id)).length;
     return [
       t("aiConfig.hub.mergeRoutes", {

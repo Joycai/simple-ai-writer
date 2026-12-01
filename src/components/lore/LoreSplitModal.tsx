@@ -1,3 +1,5 @@
+import { selectedModelGroup } from "../../lib/ai/modelGroups";
+import { chatModels } from "../../lib/ai/configDb";
 /**
  * AI facet splitting — three-phase flow modeled on LoreImproveModal:
  *   input      → current index.md preview + optional author guidance
@@ -12,7 +14,7 @@ import { X, Scissors, RotateCw, ArrowLeft, AlertTriangle } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions } from "../../lib/ai/conn";
+import { connOptions, resolveConn } from "../../lib/ai/conn";
 import type { FacetMeta, LoreEntity } from "../../lib/lore";
 import { applyLoreSplit, readSplitSource, splitDraftsForReview } from "../../lib/lore/splitApply";
 import { splitLore, type SplitResult } from "../../lib/lore/splitter";
@@ -26,7 +28,6 @@ import {
 } from "./ai/LoreRunProgress";
 import { ModelPicker } from "./ai/ModelPicker";
 import styles from "./LoreSplitModal.module.css";
-import { providerFor } from "../../lib/ai/routes";
 
 interface Props {
   entity: LoreEntity;
@@ -84,7 +85,7 @@ function KeysEditor({ keys, onChange }: { keys: string[]; onChange: (keys: strin
 export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
   const { t } = useTranslation();
   const { projectPath } = useProjectStore();
-  const { models, providers, activeModelId } = useAiStore();
+  const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const refreshEntity = useLoreStore((s) => s.refreshEntity);
@@ -132,10 +133,10 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
   const estTk = (chars: number) => Math.ceil(chars / 3);
 
   const handleGenerate = async () => {
-    const model = models.find((m) => m.id === modelId);
-    const provider = model ? providerFor(model, providers) : null;
-    if (!model || !provider) { setError(t("ai.errors.noModel")); return; }
-    if (!source || source.dir !== entity.dirPath) return;
+    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
+      chatModels([candidate]).length > 0);
+    if (!resolved.ok) { setError(resolved.error); return; }
+    const { provider } = resolved;
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -162,7 +163,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
         indexBody: snapshot.body,
         existingFacets,
         instruction,
-        ...connOptions({ provider, model, apiKey }),
+        ...connOptions({ ...resolved, apiKey }),
         onPartial: (p) => setPartial({ core: p.core, facets: p.facets.length }),
         onEvent: onRunEvent,
         signal: ctrl.signal,
@@ -314,7 +315,7 @@ export function LoreSplitModal({ entity, onClose, onApplied }: Props) {
               <div className={styles.sectionLabel}>
                 {t("lore.split.planLabel", { defaultValue: "整理方案 · AI 建议" })}
                 <RunStatusLine state="running" elapsedSec={elapsedSec}
-                  model={models.find((m) => m.id === modelId)?.name} />
+                  model={(selectedModelGroup(modelId, modelGroups)?.name ?? models.find((m) => m.id === modelId)?.name)} />
               </div>
               <LoreRunSteps steps={splitSteps} />
               <ThinkingPanel text={reasoning} running />

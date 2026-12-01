@@ -31,6 +31,10 @@ import {
   writeFile,
 } from "../fs/fileio";
 import type { AsrFormat, Model } from "../ai/configDb";
+import { retryableModelFailure, runModelGroup } from "../ai/modelGroupRun";
+import type { ModelGroupAttempt } from "../ai/types";
+import type { RecordedUsage } from "../ai/usageRow";
+import type { ResolvedAsr } from "./conn";
 import { baseName, dirName } from "../paths";
 import { uniqueImportPath } from "../import";
 import { probeDurationSeconds } from "./duration";
@@ -52,6 +56,7 @@ import {
 } from "./cache";
 import {
   AsrHttpError,
+  AsrTaskFailedError,
   fetchResultJson,
   getUploadPolicy,
   pollTask,
@@ -228,7 +233,25 @@ async function dropPending(dir: string): Promise<void> {
 
 /** A task the platform has no more: gone (404) or settled as failed. Its checkpoint is worthless. */
 function taskIsGone(e: unknown): boolean {
-  return e instanceof AsrHttpError && (e.status === 404 || (e.status === 200 && e.message.startsWith("Transcription failed")));
+  return e instanceof AsrTaskFailedError || (e instanceof AsrHttpError && e.status === 404);
+}
+
+const explicitAsrRejection = /refus(?:al|ed)|block(?:ed|list)|content.?filter|moderation|data.?inspection|safety|model.?not.?found|model.?unavailable|model.?not.?sync|model.?not.?filetrans|throttl|rate.?limit/i;
+
+/** A POST with a lost or malformed reply may already have created a paid job. */
+function definitivePostRejection(error: unknown): boolean {
+  if (!(error instanceof AsrHttpError)) return false;
+  if (error.status === 429) return true;
+  if (error.code && explicitAsrRejection.test(error.code)) return true;
+  if (error.status !== 200 && (error.status < 400 || error.status >= 500 || error.status === 408)) return false;
+  return retryableModelFailure(error);
+}
+
+function retryableAsrFailure(error: unknown): boolean {
+  if (error instanceof AsrTaskFailedError) {
+    return !/^invalidparameter(?:[._]|$)|^audio.?too.?long$|^file.?too.?large$/i.test(error.code ?? "");
+  }
+  return definitivePostRejection(error) || retryableModelFailure(error);
 }
 
 /** A synchronous request carries the whole file; 43s was the slowest measured. Five minutes is "the endpoint is gone". */
@@ -249,25 +272,25 @@ function effectiveOptions(format: AsrFormat, options: AsrRequestOptions): AsrReq
   return { diarization: false, ...(options.languageHints?.length ? { languageHints: options.languageHints } : {}) };
 }
 
-export function transcribeFile(req: TranscribeRequest): Promise<TranscribeOutcome> {
-  return withAiActivity(req.signal, () => transcribeFileInner(req));
+interface AudioSource {
+  bytes: Uint8Array;
+  hash: string;
+  ext: string;
 }
 
-async function transcribeFileInner(req: TranscribeRequest): Promise<TranscribeOutcome> {
-  const { projectPath, sourcePath, conn, onProgress } = req;
-  const format: AsrFormat = conn.format ?? "dashscope-filetrans";
-  const sync = format === "dashscope-sync";
-  const options = effectiveOptions(format, req.options);
+async function prepareAudio(req: Omit<TranscribeRequest, "conn">, format: AsrFormat): Promise<AudioSource> {
+  const { sourcePath, onProgress } = req;
   const ext = transcribeExtOf(sourcePath);
   if (!ext) throw new Error(`"${baseName(sourcePath)}" is not an audio or video file this tool can transcribe`);
-
   onProgress?.({ phase: "reading" });
-  if (sync) {
-    // Both entry points refused an over-limit file before approval (不变量 7);
-    // this is the backstop, and it still runs before the bytes cross IPC and
-    // before a request the endpoint would 400 — the file may have changed
-    // between the card and the click.
-    const head = await readFileHead(sourcePath, 64 * 1024);
+  // Recheck before reading all bytes: the original may have changed since approval.
+  const head = await readFileHead(sourcePath, format === "dashscope-sync" ? 64 * 1024 : 0);
+  if (head.size > MAX_TRANSCRIBE_BYTES) {
+    throw new Error(
+      `file is ${(head.size / 1024 / 1024).toFixed(0)}MB — over the ${MAX_TRANSCRIBE_BYTES / 1024 / 1024}MB transcription limit`,
+    );
+  }
+  if (format === "dashscope-sync") {
     const seconds = await probeDurationSeconds(ext, head, (offset, length) => readFileRange(sourcePath, offset, length));
     const refusal = syncRefusal(ext, head.size, seconds);
     if (refusal) throw new Error(`"${baseName(sourcePath)}" ${syncRefusalText(refusal)}`);
@@ -279,8 +302,97 @@ async function transcribeFileInner(req: TranscribeRequest): Promise<TranscribeOu
       `file is ${(bytes.byteLength / 1024 / 1024).toFixed(0)}MB — over the ${MAX_TRANSCRIBE_BYTES / 1024 / 1024}MB transcription limit`,
     );
   }
-  const key = cacheKeyOf(await sha256Hex(bytes), conn.modelId, options, format);
+  return { bytes, ext, hash: await sha256Hex(bytes) };
+}
+
+async function cacheLocation(
+  projectPath: string, hash: string, conn: AsrConn, options: AsrRequestOptions, format: AsrFormat,
+): Promise<{ key: string; dir: string }> {
+  const legacyKey = cacheKeyOf(hash, conn.modelId, options, format);
+  const legacyDir = cacheDirFor(projectPath, legacyKey);
+  if (!conn.providerId) return { key: legacyKey, dir: legacyDir };
+
+  // New files distinguish configured routes even if they use the same
+  // upstream model ID. Keep paid results and checkpoints from earlier builds.
+  const scope = await sha256Hex(new TextEncoder().encode(JSON.stringify([conn.providerId, conn.baseUrl, conn.modelId])));
+  const key = cacheKeyOf(hash, conn.modelId, options, format, scope);
   const dir = cacheDirFor(projectPath, key);
+  if (await readPending(dir, conn.modelId) || await fileExists(dir)) return { key, dir };
+  if (await readPending(legacyDir, conn.modelId) || await fileExists(legacyDir)) return { key: legacyKey, dir: legacyDir };
+  return { key, dir };
+}
+
+// Queue same-input operations in this window. On release a succeeding waiter
+// sees the previous result or pending task through the ordinary per-model cache.
+const audioJobs = new Map<string, Promise<unknown>>();
+async function serializeAudio<T>(
+  req: Omit<TranscribeRequest, "conn">, hash: string, run: () => Promise<T>,
+): Promise<T> {
+  const key = JSON.stringify([req.projectPath, hash]);
+  const previous = audioJobs.get(key);
+  const job = (previous ?? Promise.resolve()).catch(() => {}).then(() => {
+    req.signal?.throwIfAborted();
+    return run();
+  });
+  audioJobs.set(key, job);
+  try {
+    return await job;
+  } finally {
+    if (audioJobs.get(key) === job) audioJobs.delete(key);
+  }
+}
+
+export function transcribeFile(req: TranscribeRequest): Promise<TranscribeOutcome> {
+  return withAiActivity(req.signal, async () => {
+    const audio = await prepareAudio(req, req.conn.format ?? "dashscope-filetrans");
+    return serializeAudio(req, audio.hash, () => transcribeFileInner(req, audio));
+  });
+}
+
+export function transcribeModelGroup(
+  req: Omit<TranscribeRequest, "conn"> & { conn: ResolvedAsr; onAttempt?: (attempt: ModelGroupAttempt) => void },
+): Promise<{ conn: ResolvedAsr; outcome: TranscribeOutcome }> {
+  const { conn, onAttempt } = req;
+  const group = conn.modelGroup;
+  if (!group) return transcribeFile(req).then((outcome) => ({ conn, outcome }));
+  return withAiActivity(req.signal, async () => {
+    const audio = await prepareAudio(req, conn.format);
+    return serializeAudio(req, audio.hash, async () => {
+      const options = effectiveOptions(conn.format, req.options);
+      const locations = await Promise.all(group.candidates.map((candidate) =>
+        cacheLocation(req.projectPath, audio.hash, candidate, options, candidate.format),
+      ));
+      const pending = conn.format === "dashscope-filetrans"
+        ? await Promise.all(locations.map(({ dir }, i) => readPending(dir, group.candidates[i].modelId)))
+        : [];
+      // Resume a known paid attempt before a recovered earlier member can
+      // submit the same file a second time.
+      const cursor = { index: Math.max(0, pending.findIndex(Boolean)) };
+      return runModelGroup(group, async (_pair, index, preventSwitch) => {
+        const candidate = group.candidates[index];
+        const outcome = await transcribeFileInner(
+          { ...req, conn: candidate }, audio,
+          { preventSwitch, model: candidate.model, location: locations[index] },
+        );
+        return { conn: candidate, outcome };
+      }, { signal: req.signal, cursor, onAttempt, shouldRetry: retryableAsrFailure });
+    });
+  });
+}
+
+interface AsrGroupAttempt {
+  preventSwitch: () => void;
+  model: Model;
+  location: { key: string; dir: string };
+}
+
+async function transcribeFileInner(req: TranscribeRequest, audio: AudioSource, attempt?: AsrGroupAttempt): Promise<TranscribeOutcome> {
+  const { projectPath, sourcePath, conn, onProgress } = req;
+  const { bytes, hash, ext } = audio;
+  const format: AsrFormat = conn.format ?? "dashscope-filetrans";
+  const sync = format === "dashscope-sync";
+  const options = effectiveOptions(format, req.options);
+  const { key, dir } = attempt?.location ?? await cacheLocation(projectPath, hash, conn, options, format);
   await sweepOnce(projectPath, key);
 
   const existing = await readMeta(dir);
@@ -305,6 +417,13 @@ async function transcribeFileInner(req: TranscribeRequest): Promise<TranscribeOu
       const result = await transcribeSync(conn, { audioBase64: toBase64(bytes), ext, options }, deadline.signal);
       resultJson = result.responseJson;
       billedSeconds = result.billedSeconds;
+      attempt?.preventSwitch();
+    } catch (error) {
+      if (attempt) {
+        if (!definitivePostRejection(error)) attempt.preventSwitch();
+        await recordAsrFailure(projectPath, attempt.model, error, requestId);
+      }
+      throw error;
     } finally {
       deadline.done();
     }
@@ -315,7 +434,16 @@ async function transcribeFileInner(req: TranscribeRequest): Promise<TranscribeOu
         onProgress?.({ phase: "uploading" });
         const policy = await getUploadPolicy(conn, deadline.signal);
         const ossUrl = await uploadTemp(policy, bytes, baseName(sourcePath), MIME[ext] ?? "application/octet-stream", deadline.signal);
-        const id = await submitTranscription(conn, ossUrl, options, deadline.signal);
+        let id: string;
+        try {
+          id = await submitTranscription(conn, ossUrl, options, deadline.signal);
+        } catch (error) {
+          if (attempt) {
+            if (!definitivePostRejection(error)) attempt.preventSwitch();
+            await recordAsrFailure(projectPath, attempt.model, error, requestId);
+          }
+          throw error;
+        }
         // Written before the first poll: from here on the task is paid for.
         const pending: PendingTask = { taskId: id, model: conn.modelId, submittedAt: Date.now() };
         await writeFile(pendingPathFor(dir), JSON.stringify(pending)).catch(() => {});
@@ -333,16 +461,26 @@ async function transcribeFileInner(req: TranscribeRequest): Promise<TranscribeOu
       };
       const resumed = await readPending(dir, conn.modelId);
       let polled;
+      const taskId = resumed?.taskId ?? await submit();
       try {
-        polled = await poll(resumed?.taskId ?? (await submit()));
-      } catch (e) {
-        if (!taskIsGone(e)) throw e; // keep the checkpoint: a rerun resumes this task
+        polled = await poll(taskId);
+      } catch (error) {
+        if (attempt) {
+          if (!(error instanceof AsrTaskFailedError)) {
+            // Any inconclusive poll leaves the checkpoint available to resume.
+            attempt.preventSwitch();
+            throw error;
+          }
+          await dropPending(dir);
+          await recordAsrFailure(projectPath, attempt.model, error, requestId);
+          throw error;
+        }
+        if (!taskIsGone(error)) throw error;
         await dropPending(dir);
-        // The checkpoint pointed at a task the platform no longer has — the
-        // author approved one transcription, and this is the first real one.
-        if (!resumed) throw e;
+        if (!resumed) throw error;
         polled = await poll(await submit());
       }
+      attempt?.preventSwitch();
       onProgress?.({ phase: "downloading" });
       resultJson = await fetchResultJson(polled.transcriptionUrl, deadline.signal);
       billedSeconds = polled.billedSeconds;
@@ -439,21 +577,37 @@ export async function writeTranscript(
  * 已知的账目不一致：金额那一列叫 `cost_usd`，而 DashScope 按人民币计——
  * 记进去的是 ¥ 数（02-ui-brief.md「设计稿改了方案的三处」第 2 条）。
  */
+async function recordAsrFailure(projectPath: string, model: Model, error: unknown, requestId: string): Promise<void> {
+  if (error instanceof AsrHttpError && error.billedSeconds !== null) {
+    await recordTranscriptionUsage(projectPath, model, {
+      cached: false, billedSeconds: error.billedSeconds, requestId,
+    }, "failed");
+  }
+}
+
 export async function recordTranscriptionUsage(
   projectPath: string,
   model: Pick<Model, "id" | "fee">,
-  outcome: TranscribeOutcome,
+  outcome: Pick<TranscribeOutcome, "cached" | "billedSeconds" | "requestId">,
+  status: "complete" | "failed" = "complete",
 ): Promise<number | null> {
   if (outcome.cached) return null;
   const { recordUsage } = await import("../ai/usageRow");
   const { buildUsageRow } = await import("../ai/usageRow");
-  const input = {
+  const input: RecordedUsage = {
     model,
     task: "asr",
     requestId: outcome.requestId,
     inputImages: 0,
     outputUnits: outcome.billedSeconds ?? undefined,
     spec: { seconds: outcome.billedSeconds },
+    ...(status === "failed" ? {
+      usageEvidence: {
+        outcome: "failed",
+        source: outcome.billedSeconds === null ? "unreported" : "reported",
+        fields: {},
+      },
+    } : {}),
     // 转写不走四个对话适配器，没有上游报价。
     reportedCost: null,
   } as const;

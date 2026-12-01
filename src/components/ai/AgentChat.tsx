@@ -1,3 +1,5 @@
+import { useActiveChatModel } from "./useActiveChatModel";
+import { ModelGroupResponse } from "./ModelGroupResponse";
 import { SessionPermissionsBand } from "./SessionPermissionsMenu";
 import { isCliEnabled } from "../../lib/cli/flag";
 import { IS_TAURI } from "../../lib/platform";
@@ -181,12 +183,12 @@ export function AgentChat() {
   // the one thing with a top line, and the composer becomes a sentence.
   const waiting = pending.length + pendingPlans.length + pendingRoundLimits.length
     + pendingTruncations.length + pendingQuestions.length > 0;
-  const activeModelId = useAiStore((s) => s.activeModelId);
-  const activeModel = useAiStore((s) => s.models.find((m) => m.id === s.activeModelId));
+  const activeModel = useActiveChatModel();
   const contextWindow = usePlannedLimits(activeModel).contextSize;
   const subAgents = useAiStore((s) => s.subAgents);
   const disabledSubAgents = useActiveChat((c) => c.disabledSubAgents);
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
   const effectiveSubs = useMemo(
     () => withSessionOverrides(subAgents, disabledSubAgents),
@@ -194,11 +196,11 @@ export function AgentChat() {
   );
   // Whether the model chain (either the active model directly or via vision subagent)
   // can consume pictures for the live session.
-  const canSeeImages = chainCanSeeImages(activeModel, effectiveSubs, models);
+  const canSeeImages = chainCanSeeImages(activeModel, effectiveSubs, models, modelGroups);
   // A recording can be @-mentioned only when the run will hold transcribe_audio
   // (Beta on + an `asr` binding, routing.ts's rule): offering it otherwise
   // attaches a file the message can neither carry nor hand to a tool.
-  const canTranscribe = isAsrEnabled() && subAgentModel("asr", models, effectiveSubs) !== null;
+  const canTranscribe = isAsrEnabled() && subAgentModel("asr", models, effectiveSubs, providers, modelGroups) !== null;
   // A clip travels as content only to the active model itself — declared
   // videoInput, on a wire the capability table gives `videoInput` (agentStore's
   // allowVideo is the same call). There is no video subagent to fall back on.
@@ -551,14 +553,14 @@ export function AgentChat() {
   // pasted or picked a moment before, and the chip would land in the emptied
   // composer.
   // hasMessage: words, or a picture on its own (chat-image-paste-plan §10).
-  const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && !!activeModelId;
+  const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && !!activeModel;
 
   const mcpSettings = isSettingsRequest(draft);
   const slash = useSlashCommands(
     activeKey, draft,
     (text) => { setDraft(text); inputRef.current?.focus(); },
     routePlannedTools(chatAgentPreset(), effectiveSubs, models, {
-      handoff: true, packs: true, mcp: true, providers,
+      handoff: true, packs: true, mcp: true, providers, modelGroups,
     }).tools.includes("generate_image"),
     IS_TAURI && !!projectPath,
   );
@@ -674,7 +676,7 @@ export function AgentChat() {
    * and the settings pane's 再看一次说明 has to be able to bring it back — the
    * pref is where it persists, this is where it lives while the panel is open.
    */
-  const writerLive = subAgentModel("writer", models, subAgents) !== null;
+  const writerLive = subAgentModel("writer", models, subAgents, providers, modelGroups) !== null;
   const [writerIntroDone, setWriterIntroDone] = useState(writerIntroSeen);
   useEffect(() => {
     if (writerLive && !writerIntroSeen()) setWriterIntroDone(false);
@@ -728,7 +730,7 @@ export function AgentChat() {
     if (e.key === "Enter" && !e.shiftKey && !ime.isComposing(e)) {
       e.preventDefault();
       if (chatRunning) {
-        if (hasMessage(draftRef.current, refs) && activeModelId) queue(true);
+        if (hasMessage(draftRef.current, refs) && activeModel) queue(true);
         return;
       }
       handleSend();
@@ -767,8 +769,8 @@ export function AgentChat() {
     // carries the thin tier, and this bar is where the作者 sees that saving.
     // (Flag flips don't re-render this memo — the number catches up on the
     // next deps change or remount, same read-once tolerance as the briefing.)
-    () => plannedToolTokens(chatAgentPreset(), effectiveSubs, models, { handoff: true, packs: true, mcp: true, mcpSettings, providers }),
-    [effectiveSubs, models, mcpSettings, providers],
+    () => plannedToolTokens(chatAgentPreset(), effectiveSubs, models, { handoff: true, packs: true, mcp: true, mcpSettings, providers, modelGroups }),
+    [effectiveSubs, models, mcpSettings, providers, modelGroups],
   );
   const context = useMemo(
     () =>
@@ -1211,7 +1213,7 @@ export function AgentChat() {
             onContextMenu={snippetSave.onTextareaContextMenu}
             {...ime.imeProps}
             {...slash.inputProps}
-            placeholder={`${activeModelId ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
+            placeholder={`${activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
           />
           {slash.panel}
           {search.open && (
@@ -1533,6 +1535,7 @@ const AssistantTurn = memo(function AssistantTurn({
     >
       <span className={`${styles.turnMarker} ${isLive ? styles.turnMarkerLive : ""}`} />
       <div className={styles.turnContent}>
+        {!handoff && (isLive || text) && <ModelGroupResponse log={log} running={isLive} />}
         {log.length > 0 && (
           <AgentLog
             log={log}

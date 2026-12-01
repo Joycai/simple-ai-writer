@@ -141,6 +141,16 @@ describe("retrieval protocols", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("private endpoint details")));
     await expect(embed(conn, ["a"], new AbortController().signal)).rejects.toMatchObject({ code: "network", message: "Retrieval network" });
   });
+  it.each([400, 200])("classifies blocked replies and records only explicitly reported failed usage (HTTP %i)", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      error: { code: "blocked", message: "private provider detail" }, usage: { prompt_tokens: 8 },
+    }), { status })));
+    const usage = vi.fn();
+    const result = await embed(conn, ["a"], new AbortController().signal, usage).catch((error: unknown) => error);
+    expect(result).toMatchObject({ code: status === 200 ? "response" : "http", providerFailure: "blocked" });
+    expect(JSON.stringify(result)).not.toContain("private provider detail");
+    expect(usage).toHaveBeenCalledExactlyOnceWith({ promptTokens: 8, searchUnits: undefined, outcome: "failed" });
+  });
   it("rejects cross-model dimensions and computes cosine similarity", () => {
     expect(cosine([1, 0], [0, 1])).toBe(0);
     expect(cosine([2, 0], [1, 0])).toBe(1);

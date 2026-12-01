@@ -23,7 +23,7 @@ import type { RoundLimitDecision, TruncationDecision } from "../../lib/agent/run
 import type { ApprovalDecision, AskAnswer, AskQuestion, Proposal, McpProposal } from "../../lib/agent/registry";
 import type { AttachedItem } from "../../lib/lore/aiTask";
 import type { MessageContent, StreamMessage } from "../../lib/ai/types";
-import type { ConnPair } from "../../lib/ai/conn";
+import type { ConnPair, ResolvedModelGroup } from "../../lib/ai/conn";
 
 
 /**
@@ -285,6 +285,7 @@ export interface ChatJob {
   opts: SendChatOptions | undefined;
   model: ConnPair["model"];
   provider: ConnPair["provider"];
+  modelGroup?: ResolvedModelGroup;
   effectiveSubs: Record<SubAgentKind, SubAgentConfig>;
   wireMessage: string;
   /** `wireMessage` with pictures named but not located — what lore matching reads (chatRefs). */

@@ -34,6 +34,7 @@ import type { StructuredOutputMode } from "./jsonMode";
 import { requestClipFps, requestMedia, type RequestPlan } from "./capability/plan";
 import { mediaDeclarationOf, type ClipFps, type MediaAdmission } from "./capability/media";
 import type { ApiStandard, AuthMode, TextVerbosity } from "./types";
+import { groupSelectionId, isGroupSelection, resolveModelSelection, type ModelGroup } from "./modelGroups";
 
 /**
  * A resolved endpoint + model + credential: everything a request needs except
@@ -45,6 +46,7 @@ export interface AiConn {
   provider: Provider;
   model: Model;
   apiKey: string;
+  modelGroup?: ResolvedModelGroup;
 }
 
 /**
@@ -57,6 +59,8 @@ export interface AiConn {
  * `StructuredTaskArgs`, `ScanArgs`) extend this instead of restating it.
  */
 export interface ConnOptions {
+  /** Local routing metadata consumed before a wire request is assembled. */
+  modelGroup?: ResolvedModelGroup;
   /** L2 — the endpoint. */
   baseUrl: string;
   apiKey: string;
@@ -230,6 +234,7 @@ export function connOptions(conn: AiConn): ConnOptions {
   // its source, and the wire takes only the author's (capability/intent.ts).
   const { contextSize, maxOutput } = sourcedLimits(conn);
   return {
+    ...(conn.modelGroup ? { modelGroup: conn.modelGroup } : {}),
     baseUrl: provider.baseUrl,
     apiKey,
     standard: provider.apiStandard,
@@ -274,6 +279,7 @@ export function connOptions(conn: AiConn): ConnOptions {
  */
 export function pickConnOptions(o: ConnOptions): ConnOptions {
   return {
+    ...(o.modelGroup ? { modelGroup: o.modelGroup } : {}),
     baseUrl: o.baseUrl,
     apiKey: o.apiKey,
     standard: o.standard,
@@ -347,8 +353,15 @@ export interface ConnPair {
   provider: Provider;
 }
 
+export interface ResolvedModelGroup {
+  id: string;
+  name: string;
+  candidates: ConnPair[];
+  memberIds?: readonly string[];
+}
+
 export type ConnResolution =
-  | ({ ok: true } & ConnPair)
+  | ({ ok: true; modelGroup?: ResolvedModelGroup } & ConnPair)
   | { ok: false; error: string };
 
 /**
@@ -368,7 +381,19 @@ export function resolveConn(
   models: Model[],
   providers: Provider[],
   modelId: string | null,
+  groups: readonly ModelGroup[] = [],
+  eligible?: (model: Model) => boolean,
 ): ConnResolution {
+  if (isGroupSelection(modelId)) {
+    const group = groups.find(({ id }) => groupSelectionId(id) === modelId);
+    const candidates = resolveModelSelection(modelId, models, groups, eligible).flatMap((model) => {
+      const resolved = resolveConn(models, providers, model.id);
+      return resolved.ok ? [{ model: resolved.model, provider: resolved.provider }] : [];
+    });
+    const first = candidates[0];
+    if (!group || !first) return { ok: false, error: i18n.t("ai.modelGroupUnavailable") };
+    return { ok: true, ...first, modelGroup: { id: group.id, name: group.name, candidates, memberIds: group.memberIds } };
+  }
   if (!modelId) return { ok: false, error: i18n.t("ai.errors.noModel") };
   const model = models.find((m) => m.id === modelId);
   if (!model) return { ok: false, error: i18n.t("ai.errors.modelNotFound") };

@@ -1,3 +1,4 @@
+import { ProviderHttpError, ProviderRefusalError } from "./types";
 import { usageSnapshot } from "./streamUsage";
 /**
  * Gemini streaming adapter — streamGenerateContent with SSE parsing, plus the
@@ -338,7 +339,7 @@ export async function streamGemini(opts: StreamOptions): Promise<void> {
     });
     if (!res.ok) {
       const err = refusalText(await res.text());
-      throw new Error(`Gemini API error ${res.status} (${url}): ${err}`);
+      throw new ProviderHttpError(res.status, `Gemini API error ${res.status} (${url}): ${err}`);
     }
     if (!res.body) throw new Error("Gemini: response has no stream body");
     const reader = res.body.getReader();
@@ -365,12 +366,13 @@ export async function streamGemini(opts: StreamOptions): Promise<void> {
       }
       if (json.usageMetadata) opts._onUsage?.(usageSnapshot("gemini", json.usageMetadata, reportedCostOf(platform, "gemini", json.usageMetadata)));
       if (json.error) {
-        const msg = (json.error as { message?: string }).message ?? JSON.stringify(json.error);
-        throw new Error(`Gemini: ${msg}`);
+        const err = json.error as { message?: string; status?: string };
+        const msg = err.message ?? JSON.stringify(json.error);
+        throw new ProviderHttpError(200, `Gemini: ${msg}`, err.status);
       }
       const blockReason = (json.promptFeedback as { blockReason?: string } | undefined)?.blockReason;
       if (blockReason) {
-        throw new Error(`Gemini blocked this request (${blockReason}). The content may have triggered a safety filter — try a different model or provider.`);
+        throw new ProviderRefusalError(`Gemini blocked this request (${blockReason}). The content may have triggered a safety filter — try a different model or provider.`);
       }
       const candidate = (json.candidates as Array<{ content?: { parts?: unknown[] }; finishReason?: string; continuationToken?: string }> | undefined)?.[0];
       if (candidate?.continuationToken) nextToken = candidate.continuationToken;
@@ -437,7 +439,7 @@ export async function streamGemini(opts: StreamOptions): Promise<void> {
       // starts. Left unhandled, a mid-generation filter trip ends the stream
       // with whatever text streamed so far, reported as a normal completion.
       if (candidate?.finishReason && GEMINI_BLOCKED_FINISH_REASONS.has(candidate.finishReason)) {
-        throw new Error(`Gemini blocked this response (${candidate.finishReason}). The content may have triggered a safety filter — try a different model or provider.`);
+        throw new ProviderRefusalError(`Gemini blocked this response (${candidate.finishReason}). The content may have triggered a safety filter — try a different model or provider.`);
       }
       const fault = candidate?.finishReason && GEMINI_REQUEST_FAULTS[candidate.finishReason];
       if (fault) {

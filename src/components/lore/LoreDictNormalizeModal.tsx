@@ -1,3 +1,5 @@
+import { selectedModelGroup } from "../../lib/ai/modelGroups";
+import { chatModels } from "../../lib/ai/configDb";
 /**
  * 词典标准化 —— 把「翻译词典」条目的自由格式正文（表格、散文、任意分隔符）
  * 整理成 Sakura 词典格式：一行一条 `原文->译文 #备注`。设计稿 03f 屏 1d–1f。
@@ -25,7 +27,7 @@ import { X, Sparkles, RotateCw, AlertTriangle, Check } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions } from "../../lib/ai/conn";
+import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { readEntityFile, saveEntityMetaAndBody, type LoreEntity } from "../../lib/lore";
 import { formatDictBody, parseDictBody, type GlossaryEntry } from "../../lib/translate/glossary";
 import { ModalShell } from "../common/ModalShell";
@@ -41,7 +43,6 @@ import { ModelPicker } from "./ai/ModelPicker";
 import { categoryColor } from "./catColor";
 import shell from "./LoreImproveModal.module.css";
 import styles from "./LoreDictNormalizeModal.module.css";
-import { providerFor } from "../../lib/ai/routes";
 
 interface Props {
   entity: LoreEntity;
@@ -116,7 +117,7 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const { t } = useTranslation();
   const { projectPath } = useProjectStore();
-  const { models, providers, activeModelId } = useAiStore();
+  const { models, modelGroups, providers, activeModelId } = useAiStore();
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const { refreshEntity } = useLoreStore();
 
@@ -176,12 +177,10 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   }, [view, draft]);
 
   const handleGenerate = async () => {
-    const model = models.find((m) => m.id === modelId);
-    const provider = model ? providerFor(model, providers) : null;
-    if (!model || !provider) {
-      setError(t("ai.errors.noModel", { defaultValue: "请先在设置中选择模型" }));
-      return;
-    }
+    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
+      chatModels([candidate]).length > 0);
+    if (!resolved.ok) { setError(resolved.error); return; }
+    const { provider } = resolved;
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -222,7 +221,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
       };
 
       const toolArgs = await runStructuredTask({
-        ...connOptions({ provider, model, apiKey }),
+        ...connOptions({ ...resolved, apiKey }),
         systemPrompt: [
           "You are a data-migration assistant. The user gives you the body of a translation-dictionary",
           "note in an arbitrary format (a markdown table, prose, lists, any separator). Extract every",
@@ -312,7 +311,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const dirty = phase !== "input";
   const shellCloseRef = useRef<(() => void) | null>(null);
   const requestClose = () => (shellCloseRef.current ?? onClose)();
-  const modelName = models.find((m) => m.id === modelId)?.name;
+  const modelName = selectedModelGroup(modelId, modelGroups)?.name ?? models.find((m) => m.id === modelId)?.name;
 
   const jumpToLine = (line: number) => {
     pendingLineRef.current = line;

@@ -1,4 +1,5 @@
-import { canSeeImages } from "../../lib/ai/configDb";
+import { selectedModelGroup } from "../../lib/ai/modelGroups";
+import { canSeeImages, chatModels } from "../../lib/ai/configDb";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle } from "lucide-react";
@@ -49,7 +50,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const { projectPath } = useProjectStore();
   const shellCloseRef = useRef<(() => void) | null>(null);
   const requestClose = () => (shellCloseRef.current ?? onClose)();
-  const { models, providers, activeModelId } = useAiStore();
+  const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const { index, refreshEntity } = useLoreStore();
@@ -148,7 +149,10 @@ export function LoreImproveModal({ entity, onClose }: Props) {
 
   // ── Generate ───────────────────────────────────────────────────────────────
   const handleGenerate = async () => {
-    const resolved = resolveConn(models, providers, modelId);
+    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
+    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
+      chatModels([candidate]).length > 0
+      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
     if (!resolved.ok) { setError(resolved.error); return; }
     const { model, provider } = resolved;
 
@@ -222,7 +226,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
         ].filter(Boolean).join("\n");
 
         const toolArgs = await runStructuredTask({
-          ...connOptions({ provider, model, apiKey }),
+          ...connOptions({ ...resolved, apiKey }),
           systemPrompt: [
             "You are drafting ONE new facet for a knowledge-base entity.",
             "A facet is an independently-injectable aspect of the entity (an outfit, a pricing policy, a backstory arc…).",
@@ -284,8 +288,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
       ].filter(Boolean).join("\n");
 
       await runLoreAgentTask({
-        model,
-        provider,
+        ...resolved,
         apiKey,
         preset: LORE_IMPROVE_PRESET,
         systemPrompt,
@@ -445,7 +448,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
                 </span>
                 {phase === "generating" && (
                   <RunStatusLine state="running" elapsedSec={elapsedSec}
-                    model={models.find((m) => m.id === modelId)?.name} />
+                    model={(selectedModelGroup(modelId, modelGroups)?.name ?? models.find((m) => m.id === modelId)?.name)} />
                 )}
                 {phase === "result" && (
                   <RunStatusLine

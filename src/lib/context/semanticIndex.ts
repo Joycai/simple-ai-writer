@@ -1,6 +1,8 @@
 /** Shared indexing path for on-demand retrieval and explicit preparation. */
 import { isRerankFormat } from "../ai/retrievalConfig";
 import type { Model, Provider } from "../ai/configDb";
+import { isGroupSelection, resolveModelSelection, type ModelGroup } from "../ai/modelGroups";
+import type { ConnPair } from "../ai/conn";
 import { providerFor } from "../ai/routes";
 import { embed, embeddingLimits, retrievalUrl, RetrievalError, type RetrievalConnection, type RetrievalUsageListener } from "../ai/retrieval";
 import { recordUsage } from "../ai/usageRow";
@@ -9,31 +11,44 @@ import { loadApiKey } from "../keyStore";
 import { inScope, type LoreEntity, type LoreIndex, type LoreScope } from "../lore";
 import { digest, readEmbeddings, writeEmbeddings, pruneEmbeddings, invalidateEmbeddings, removeEmbeddings } from "./embeddingCache";
 
-interface IndexConfig { projectPath: string; models: readonly Model[]; providers: Provider[] }
+interface IndexConfig { projectPath: string; models: readonly Model[]; providers: Provider[]; modelGroups?: readonly ModelGroup[] }
+type IndexConnection = RetrievalConnection & { indexMemberId?: string };
 export interface IndexProgress { ready: number; total: number }
 export function catalogText(e: LoreEntity): string {
   return [e.name, ...(e.aliases ?? []), e.summary, ...e.facets.filter((f) => f.mode !== "manual").map((f) => `${f.title}: ${f.keys.join(", ")}`)]
     .filter(Boolean).join("\n");
 }
-function indexConnection(args: IndexConfig, id: string, ranking = false) {
-  const model = args.models.find((m) => m.id === id && m.enabled);
-  const provider = model && providerFor(model, args.providers);
-  if (!model?.retrieval || !provider || isRerankFormat(model.retrieval.format) !== ranking) throw new RetrievalError("model");
-  const conn: RetrievalConnection = { baseUrl: provider.baseUrl, modelId: model.modelId, retrieval: model.retrieval, apiKey: "" };
+export function retrievalCandidates(args: IndexConfig, id: string, ranking: boolean): ConnPair[] {
+  return resolveModelSelection(id, args.models, args.modelGroups ?? [], (model) =>
+    Boolean(model.retrieval && isRerankFormat(model.retrieval.format) === ranking),
+  ).flatMap((model) => {
+    const provider = providerFor(model, args.providers);
+    return provider ? [{ model, provider }] : [];
+  });
+}
+function indexConnection(args: IndexConfig, id: string, ranking = false, grouped = isGroupSelection(id)) {
+  const pair = retrievalCandidates(args, id, ranking)[0];
+  if (!pair) throw new RetrievalError("model");
+  const { model, provider } = pair;
+  const conn: IndexConnection = { baseUrl: provider.baseUrl, modelId: model.modelId, retrieval: model.retrieval, apiKey: "" };
+  if (grouped) conn.indexMemberId = model.id;
   return { model, provider, conn };
 }
-export async function resolveIndexConnection(args: IndexConfig, id: string, signal: AbortSignal, ranking = false, purpose: "kb" | "document" = "kb") {
-  const { model, provider, conn } = indexConnection(args, id, ranking);
+export async function resolveIndexConnection(
+  args: IndexConfig, id: string, signal: AbortSignal, ranking = false, purpose: "kb" | "document" = "kb",
+  grouped = isGroupSelection(id),
+) {
+  const { model, provider, conn } = indexConnection(args, id, ranking, grouped);
   conn.apiKey = await loadApiKey(provider.id) ?? "";
   signal.throwIfAborted();
-  const usage: RetrievalUsageListener = ({ promptTokens, searchUnits }) => {
+  const usage: RetrievalUsageListener = ({ promptTokens, searchUnits, outcome }) => {
     // These text-only requests return vectors or scores, without generated or cache-read tokens.
     void recordUsage(args.projectPath, {
       model, task: `${purpose}-${ranking ? "rerank" : "embedding"}`, reportedCost: null,
       searchUnits, outputUnits: searchUnits,
       inputImages: 0,
       usageEvidence: {
-        outcome: "complete",
+        outcome: outcome ?? "complete",
         source: promptTokens !== undefined || searchUnits !== undefined ? "reported" : "unreported",
         fields: { inputTokens: promptTokens, cachedTokens: 0, outputTokens: 0 },
         modalities: { image: { inputTokens: 0, cachedTokens: 0, outputTokens: 0 } },
@@ -45,8 +60,9 @@ export async function resolveIndexConnection(args: IndexConfig, id: string, sign
 const indexEntries = (index: LoreIndex, scope: LoreScope) => Object.values(index).flat()
   .filter((e) => inScope(e, scope)).sort((a, b) => a.dirPath.localeCompare(b.dirPath));
 const entryKey = (project: string, e: LoreEntity) => e.dirPath.startsWith(project + "/") ? e.dirPath.slice(project.length + 1) : e.dirPath;
-export async function indexIdentity(conn: RetrievalConnection): Promise<string> {
-  return digest(JSON.stringify([1, retrievalUrl(conn), conn.modelId, conn.retrieval]));
+export async function indexIdentity(conn: IndexConnection): Promise<string> {
+  const identity = [retrievalUrl(conn), conn.modelId, conn.retrieval];
+  return digest(JSON.stringify(conn.indexMemberId ? [2, ...identity, conn.indexMemberId] : [1, ...identity]));
 }
 async function descriptions(project: string, conn: RetrievalConnection, entries: LoreEntity[]) {
   return Promise.all(entries.map(async (e) => {
@@ -79,7 +95,7 @@ async function embedBatch(conn: RetrievalConnection, texts: string[], signal: Ab
   finally { clearTimeout(timer); signal.removeEventListener("abort", abort); controller.signal.removeEventListener("abort", stop); }
 }
 export async function indexedVectors(
-  args: IndexConfig, conn: RetrievalConnection, entries: LoreEntity[], index: LoreIndex,
+  args: IndexConfig, conn: IndexConnection, entries: LoreEntity[], index: LoreIndex,
   signal: AbortSignal, usage: RetrievalUsageListener,
   onProgress?: (p: IndexProgress) => void, rebuild = false,
 ): Promise<number[][]> {

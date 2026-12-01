@@ -1,3 +1,4 @@
+import { ProviderHttpError } from "./types";
 import { usageSnapshot } from "./streamUsage";
 /**
  * DashScope's native protocol (百炼 `/api/v1`) — the multimodal generation
@@ -104,7 +105,7 @@ export async function streamDashscope(opts: StreamOptions): Promise<void> {
 
   if (!res.ok) {
     const err = refusalText(await res.text());
-    throw new Error(`DashScope API error ${res.status} (${url}): ${err}${/url error/i.test(err) ? URL_ERROR_HINT : ""}`);
+    throw new ProviderHttpError(res.status, `DashScope API error ${res.status} (${url}): ${err}${/url error/i.test(err) ? URL_ERROR_HINT : ""}`);
   }
 
   const reader = res.body!.getReader();
@@ -133,7 +134,7 @@ export async function streamDashscope(opts: StreamOptions): Promise<void> {
     // A failure mid-stream (a refused image, a moderation stop, an outage)
     // arrives on a 200 as an `error` frame: `{code, message, request_id}`.
     if (event === "error" || (json.code && !json.output)) {
-      throw new Error(`${LABEL}: ${vendorErrorText(json) ?? `${json.code ?? "error"}: ${data}`}`);
+      throw new ProviderHttpError(200, `${LABEL}: ${vendorErrorText(json) ?? `${json.code ?? "error"}: ${data}`}`, typeof json.code === "string" ? json.code : undefined);
     }
     if (json.usage) {
       // Cumulative on every frame, so the last one is the turn's.

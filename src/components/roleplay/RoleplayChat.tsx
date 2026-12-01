@@ -26,8 +26,11 @@ import { listArchives, loadPersonaCard, type ArchivedScene } from "../../lib/rol
 import { currentSceneNo } from "../../lib/roleplay/scene";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { ModelSelector } from "../ai/ModelSelector";
+import { chatModels } from "../../lib/ai/configDb";
+import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { usePlannedLimits } from "../ai/usePlannedLimits";
 import { AgentLog } from "../ai/AgentLog";
+import { ModelGroupResponse } from "../ai/ModelGroupResponse";
 import type { AgentEvent } from "../../lib/agent/events";
 import { foldBoundary } from "../../lib/agent/transcriptFold";
 import { ApprovalCard } from "../ai/ApprovalCard";
@@ -159,11 +162,12 @@ function TurnLedger({
 }) {
   const { t } = useTranslation();
   const steps = log?.filter((e) => e.kind === "tool-step").length ?? 0;
+  const hasModelAttempts = log?.some((event) => event.kind === "model-group-attempt");
   return (
     <div className={`${styles.logLine} ${trace_.ledger}`}>
       <div className={styles.ledgerRow}>
         <TraceToggle trace={trace} open={traceOpen} onToggle={onToggleTrace} />
-        {steps > 0 && (
+        {(steps > 0 || hasModelAttempts) && (
           <>
             <span className={styles.ledgerSep} />
             <button type="button" className={styles.logToggle} onClick={onToggleLog}>
@@ -172,10 +176,11 @@ function TurnLedger({
                 strokeWidth={2.6}
                 style={{ transform: logOpen ? "rotate(90deg)" : undefined }}
               />
-              {t("roleplay.log.line", { n: steps, defaultValue: `执行日志 · ${steps} 步` })}
+              {steps ? t("roleplay.log.line", { n: steps, defaultValue: `执行日志 · ${steps} 步` }) : t("ai.modelPicker.modelGroupAttemptLog")}
             </button>
           </>
         )}
+        {hasModelAttempts && log && <ModelGroupResponse log={log} />}
       </div>
       {traceOpen && trace && (
         <TraceBody
@@ -443,12 +448,13 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
   const ime = useImeGuard();
 
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
   const subAgents = useAiStore((s) => s.subAgents);
   const activeModelId = useAiStore((s) => s.activeModelId);
   const boundModel = useMemo(
-    () => models.find((m) => m.id === (agent.modelId ?? activeModelId)),
-    [models, agent.modelId, activeModelId],
+    () => resolveModelSelection(agent.modelId ?? activeModelId, chatModels(models), modelGroups)[0],
+    [models, modelGroups, agent.modelId, activeModelId],
   );
   // The window the run plans with — the author's, else the platform's.
   const contextWindow = usePlannedLimits(boundModel).contextSize;
@@ -464,7 +470,7 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
    * 图片放进候选——挂一个模型物理上读不到的附件，作者只会看见一个芯片，然后
    * 角色像什么都没有一样回答。
    */
-  const canSeeImages = chainCanSeeImages(boundModel, effectiveSubs, models);
+  const canSeeImages = chainCanSeeImages(boundModel, effectiveSubs, models, modelGroups);
 
   const selection = useAiTaskStore((s) => s.selection);
   useEffect(() => { setDetached(false); }, [selection]);
@@ -496,8 +502,8 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
    * 没有 handoff 那一项），明天就未必。`toolCost` 的注释写着「一个函数，一个定义」。
    */
   const toolTokens = useMemo(
-    () => plannedToolTokens(presetFor(agent.kind), effectiveSubs, models, { providers }),
-    [agent.kind, effectiveSubs, models, providers],
+    () => plannedToolTokens(presetFor(agent.kind), effectiveSubs, models, { providers, modelGroups }),
+    [agent.kind, effectiveSubs, models, providers, modelGroups],
   );
   const terms = useTerms();
   const contextVersion = session?.contextVersion ?? 0;

@@ -121,6 +121,9 @@ export function ResetAppDialog({ onClose }: { onClose: () => void }) {
                     {t("systemSettings.reset.itemModels", { count: inventory.models })}
                   </li>
                   <li className={styles.item}>
+                    {t("settings.modelGroups.resetCount", { count: inventory.modelGroups })}
+                  </li>
+                  <li className={styles.item}>
                     {t("systemSettings.reset.itemPrompts", { count: inventory.prompts })}
                   </li>
                   <li className={styles.item}>

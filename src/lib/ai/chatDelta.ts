@@ -1,3 +1,4 @@
+import { ProviderRefusalError } from "./types";
 /**
  * Reading one streamed choice of a Chat-Completions-shaped response: the text,
  * the thinking beside it, the tool calls assembled across frames, and what the
@@ -160,8 +161,8 @@ export function createChatDeltaReader(opts: StreamOptions, label = "OpenAI"): Ch
     // compat gateways signal it this way instead of an error status. Throw so
     // it's treated as the safety refusal it is (modelHealth.isSafetyBlockMessage
     // matches "content_filter") rather than a normal empty completion.
-    if (finish === "content_filter") {
-      throw new Error(`${label}: response was blocked (finish_reason: content_filter)`);
+    if (finish === "content_filter" || finish === "blocked" || finish === "refused" || finish === "refusal") {
+      throw new ProviderRefusalError(`${label}: response was blocked (finish_reason: ${finish})`);
     }
     // 智谱's names for the same three outcomes (landscape.md §7 第十四个样本).
     // A stream that fails mid-way reports it *only* here — no error body — so
@@ -169,7 +170,7 @@ export function createChatDeltaReader(opts: StreamOptions, label = "OpenAI"): Ch
     // moderation stop keeps the `content_filter` wording so the safety-block
     // memory (modelHealth.isSafetyBlockMessage) sees it.
     if (finish === "sensitive") {
-      throw new Error(`${label}: response was blocked by the endpoint's moderation (finish_reason: sensitive, content_filter)`);
+      throw new ProviderRefusalError(`${label}: response was blocked by the endpoint's moderation (finish_reason: sensitive, content_filter)`);
     }
     if (finish === "network_error") {
       throw new Error(`${label}: the endpoint stopped generating mid-response (finish_reason: network_error)`);
@@ -182,7 +183,7 @@ export function createChatDeltaReader(opts: StreamOptions, label = "OpenAI"): Ch
     read,
     hasFinishReason: () => !!stopReason,
     finish() {
-      if (refusal) throw new Error(`${label}: refusal: ${refusal}`);
+      if (refusal) throw new ProviderRefusalError(`${label}: refusal: ${refusal}`);
       emit(inlineThink.flush());
       emitToolCalls();
       return { stopReason, truncated, ...(toolCallMap.size === 0 && reasoning?.encrypted ? { _reasoning: reasoning } : {}) };

@@ -16,8 +16,8 @@ import { useLoreStore } from "./loreStore";
 
 export const toolAppState: ToolAppState = {
   aiSettings: () => {
-    const { models, providers, subAgents } = useAiStore.getState();
-    return { models, providers, subAgents };
+    const { models, providers, subAgents, modelGroups } = useAiStore.getState();
+    return { models, providers, subAgents, modelGroups };
   },
   docFormats: currentFormats,
   addImitatedFormat: (preset) => useDocFormatStore.getState().addImitated(preset),

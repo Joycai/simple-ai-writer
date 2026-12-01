@@ -44,6 +44,8 @@ import { activeFamily, parseEndpoints, parseRouteFamily, parseRouteProfiles } fr
 import { parseRelayUpstreamChoice, parseUpstreamPrefixes } from "./relayUpstream";
 import { feeGroupUpsert, listFeeGroups, migrateModelPricesToFeeGroups, rowToFeeGroup } from "./feeGroupDb";
 import type { FeeGroup } from "./feeGroup";
+import { listModelGroups, modelGroupUpsert } from "./modelGroupDb";
+import { isGroupSelection, parseModelGroup, type ModelGroup } from "./modelGroups";
 import { parseReasoningEffort, parseThinkingCategory } from "./reasoning";
 import { migrateLegacyThinking } from "./legacyThinking";
 import { parseServerTools } from "./serverTools";
@@ -81,7 +83,9 @@ export const CONFIG_BACKUP_KIND = "ai-writer-config-backup";
  * 状态——老版本读新包，没人读那一键，厂商丢掉而价格一个字段不差；新版本读老包，
  * 厂商读成空。为一个整理标签涨版本号，只会让老版本整体拒掉一份价格完整的备份。
  */
-const CONFIG_BACKUP_VERSION = 3;
+// v4 carries ordered model groups and tagged model selections. A v3 reader
+// could accept the prefs and silently substitute another model for the group.
+const CONFIG_BACKUP_VERSION = 4;
 
 interface ProviderBackup extends Provider {
   /** Present only when the backup was exported with "include API keys". */
@@ -98,6 +102,7 @@ export interface ConfigBackup {
   prompts: Prompt[];
   /** 计费组。v2 及更早的包没有这一项——它们的价还在模型行上。 */
   feeGroups?: FeeGroup[];
+  modelGroups?: ModelGroup[];
   /** Portable preferences as `[key, value]` pairs. Absent in v1 backups written before they were included. */
   prefs?: [string, string][];
   /**
@@ -125,13 +130,14 @@ async function configDb() {
  */
 export async function buildConfigBundle(includeKeys: boolean): Promise<ConfigBackup> {
   const db = await configDb();
-  const [providers, models, prompts, feeGroups, docFormats] = await Promise.all([
+  const [providers, models, prompts, feeGroups, modelGroups, docFormats] = await Promise.all([
     listProviders(db),
     listModels(db),
     listPrompts(db),
     // 价跟着配置走：只带模型而不带它绑的组，导到新机器上每个模型都会变成
     // 「未绑定」，而那种缺失不报错，只是从此一分钱记不出来。
     listFeeGroups(db),
+    listModelGroups(db),
     // Installation-level like everything else here: one 公文 format is reused
     // across every project, so it belongs in the thing you carry to a new
     // machine. Failing to read them must not sink the whole backup.
@@ -162,6 +168,7 @@ export async function buildConfigBundle(includeKeys: boolean): Promise<ConfigBac
     models,
     prompts,
     feeGroups,
+    modelGroups,
     prefs: portablePrefEntries(),
     docFormats,
   };
@@ -188,6 +195,7 @@ export interface ParsedConfigBundle {
   models: Model[];
   prompts: Prompt[];
   feeGroups: FeeGroup[];
+  modelGroups: ModelGroup[];
   prefs: [string, string][];
   docFormats: DocFormatPreset[];
   /** How many imported providers carry an embedded API key. */
@@ -301,7 +309,7 @@ export function parseConfigBundle(
     const providerId = str(r.providerId);
     const modelId = str(r.modelId);
     const name = str(r.name);
-    if (!id || !providerId || !modelId || !name || !knownProviders.has(providerId)) continue;
+    if (!id || isGroupSelection(id) || !providerId || !modelId || !name || !knownProviders.has(providerId)) continue;
     // A backup from before thinking categories carries the legacy dialect:
     // migrated here the way `migrateThinkingDialects` migrates a database row,
     // by the family of the route the row's own fields belong to (its pin, else
@@ -416,6 +424,13 @@ export function parseConfigBundle(
     }));
   }
 
+  const modelGroups = (Array.isArray(root.modelGroups) ? root.modelGroups : []).flatMap((item) => {
+    const group = parseModelGroup(item);
+    // IDs are shared with the exported model rows. Preserve unresolved IDs
+    // for existing rows on the target or an explicit missing-member state.
+    return group ? [group] : [];
+  });
+
   // Shape-checked here; which keys are actually allowed through is `lib/prefs`'
   // call, made again at apply time so a hand-edited file can't slip one past.
   const prefs: [string, string][] = (Array.isArray(root.prefs) ? root.prefs : [])
@@ -447,6 +462,7 @@ export function parseConfigBundle(
     models.length === 0 &&
     prompts.length === 0 &&
     feeGroups.length === 0 &&
+    modelGroups.length === 0 &&
     prefs.length === 0 &&
     docFormats.length === 0
   ) {
@@ -458,6 +474,7 @@ export function parseConfigBundle(
     models,
     prompts,
     feeGroups,
+    modelGroups,
     prefs,
     docFormats,
     keyCount: providers.filter((p) => p.apiKey).length,
@@ -528,6 +545,7 @@ export async function applyConfigImport(staged: ParsedConfigBundle): Promise<Con
     ...staged.feeGroups.map(feeGroupUpsert),
     ...staged.providers.map(({ apiKey: _apiKey, ...provider }) => providerUpsert(provider)),
     ...staged.models.map((m) => modelUpsert(m, staged.legacyPrices ? "legacy" : "restored")),
+    ...staged.modelGroups.map(modelGroupUpsert),
     ...staged.prompts.map(promptUpsert),
   ]);
 

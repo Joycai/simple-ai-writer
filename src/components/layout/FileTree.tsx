@@ -32,6 +32,8 @@ import { isPptxExportEnabled } from "../../lib/pptx/flag";
 import { isAsrEnabled, isAsrDiarizationDefault, isAsrTimestampsEnabled } from "../../lib/asr/flag";
 import { isVideoExt, syncRefusal, transcribeExtOf, SYNC_ASR_EXTENSIONS, type SyncRefusal } from "../../lib/asr/formats";
 import { unitRateFor } from "../../lib/ai/configDb";
+import { isGroupSelection } from "../../lib/ai/modelGroups";
+import type { AsrGroupApproval, TranscribeRequest } from "../../lib/asr";
 import { estimateCost, formatBytes } from "../../lib/asr/cost";
 import { probeDurationSeconds } from "../../lib/asr/duration";
 import { formatClock } from "../../lib/asr/render";
@@ -73,6 +75,8 @@ interface TranscribeAskState {
   sync: boolean;
   /** Why a synchronous row cannot take this file — known before anything is sent, so the bar refuses instead of offering to pay. */
   refusal: SyncRefusal | null;
+  modelGroup?: AsrGroupApproval;
+  selectionId: string | null;
 }
 
 /** A dragged or clipboarded entry — the pair every transfer needs. */
@@ -375,6 +379,11 @@ function TranscribeAskBar({
     : isVideoExt(ask.ext) ? "fileTree.transcribeAskGoesToVideo" : "fileTree.transcribeAskGoesToText";
   const rows: { k: string; v: string; sub?: string; dash?: boolean }[] = [
     { k: t("fileTree.transcribeAskFile"), v: ask.name, sub: sizeLine },
+    ...(ask.modelGroup ? [{
+      k: t("ai.modelPicker.modelGroups"),
+      v: ask.modelGroup.name,
+      sub: t("ai.approval.transcribeGroupPlan", { models: ask.modelGroup.candidates.map(({ name }) => name).join(" → ") }),
+    }] : []),
     { k: t("fileTree.transcribeAskEstimate"), ...estimate },
     { k: t("fileTree.transcribeAskGoesTo"), v: t(goesTo) },
     { k: t("fileTree.transcribeAskWrites"), v: baseName(ask.target), sub: t("fileTree.transcribeAskWritesSub") },
@@ -709,8 +718,10 @@ export function FileTree() {
   // 转写的入口是否可用：Beta 开着且子代理里绑了一个转写模型。Beta 关 = 菜单项不存在；
   // Beta 开但没绑 = 禁用并指路（设计稿 02f 屏 1c ②）。
   const aiModels = useAiStore((st) => st.models);
+  const aiProviders = useAiStore((st) => st.providers);
+  const modelGroups = useAiStore((st) => st.modelGroups);
   const subAgents = useAiStore((st) => st.subAgents);
-  const asrModel = subAgentModel("asr", aiModels, subAgents);
+  const asrModel = subAgentModel("asr", aiModels, subAgents, aiProviders, modelGroups);
   // Where a shift-range starts. Held separately from the selection because it
   // must survive the range being redrawn: dragging a shift-click up and down
   // has to grow and shrink one span, not chain new ones off the last row.
@@ -1212,15 +1223,28 @@ export function FileTree() {
     const ext = transcribeExtOf(node.name);
     if (!ext) return;
     try {
-      const { transcriptTargetFor } = await import("../../lib/asr");
+      const asr = await import("../../lib/asr");
       const head = await readFileHead(node.path, 64 * 1024);
       // 时长从容器里读（WAV / MP3 / FLAC / Ogg / MP4 家族，lib/asr/duration）：
       // 必要时再读几段有界的区间，从不整个读进来。真实大小要传进去——流式写出的
       // WAV 的时长只能由「data 块到文件末尾」反推，CBR 的 mp3 也按剩余字节算。
       const seconds = await probeDurationSeconds(ext, head, (offset, length) => readFileRange(node.path, offset, length));
-      // 费率来自模型绑定的按秒计费组（lib/ai/feeGroup），不再是模型行上的一列。
-      const pricePerSecond = asrModel ? unitRateFor(asrModel, { seconds: seconds ?? undefined }) : undefined;
-      const sync = asrModel?.asrFormat === "dashscope-sync";
+      if (head.size > asr.MAX_TRANSCRIBE_BYTES) {
+        throw new Error(t("fileTree.transcribeFileTooBig", { size: formatBytes(head.size), max: formatBytes(asr.MAX_TRANSCRIBE_BYTES) }));
+      }
+      const settings = useAiStore.getState();
+      const selectionId = settings.subAgents.asr.modelId;
+      const groupConn = isGroupSelection(selectionId)
+        ? await asr.resolveAsrConn(settings, { ext, bytes: head.size, seconds })
+        : undefined;
+      if (groupConn && asr.isAsrUnavailable(groupConn)) throw new Error(groupConn.error);
+      // A group estimate includes each compatible model that could be charged.
+      const model = groupConn?.model ?? subAgentModel(
+        "asr", settings.models, settings.subAgents, settings.providers, settings.modelGroups,
+      );
+      const pricePerSecond = groupConn ? asr.asrSelectionRate(groupConn, seconds)
+        : model ? unitRateFor(model, { seconds: seconds ?? undefined }) : undefined;
+      const sync = (groupConn?.format ?? model?.asrFormat) === "dashscope-sync";
       setTranscribeAsk({
         path: node.path,
         name: node.name,
@@ -1229,7 +1253,9 @@ export function FileTree() {
         seconds,
         pricePerSecond,
         estimate: seconds === null ? null : estimateCost(seconds, pricePerSecond),
-        target: await transcriptTargetFor(node.path),
+        target: await asr.transcriptTargetFor(node.path),
+        selectionId,
+        ...(groupConn ? { modelGroup: asr.asrGroupApproval(groupConn) } : {}),
         diarization: sync ? false : isAsrDiarizationDefault(),
         sync,
         refusal: sync ? syncRefusal(ext, head.size, seconds) : null,
@@ -1253,9 +1279,13 @@ export function FileTree() {
     setTransferError(null);
     try {
       const asr = await import("../../lib/asr");
-      const conn = await asr.resolveAsrConn(useAiStore.getState());
+      const settings = useAiStore.getState();
+      if (settings.subAgents.asr.modelId !== ask.selectionId) throw new Error(t("ai.approval.transcribeGroupChanged"));
+      const conn = await asr.resolveAsrConn(settings, ask, ask.modelGroup);
       if (asr.isAsrUnavailable(conn)) throw new Error(conn.error);
-      const outcome = await asr.transcribeFile({
+      if ((conn.format === "dashscope-sync") !== ask.sync) throw new Error(t("ai.approval.transcribeGroupChanged"));
+      let runningModel = "";
+      const request: TranscribeRequest = {
         projectPath,
         sourcePath: ask.path,
         conn,
@@ -1267,12 +1297,24 @@ export function FileTree() {
             : p.phase === "running" ? (p.polls ? t("fileTree.transcribeRunning", { n: p.polls }) : t("fileTree.transcribeRecognizing"))
             : p.phase === "downloading" ? t("fileTree.transcribeDownloading")
             : t("fileTree.transcribeReading", { name: ask.name });
-          setBusy({ path: ask.path, text });
+          setBusy({ path: ask.path, text: runningModel ? `${runningModel} · ${text}` : text });
         },
-      });
-      const cost = await asr.recordTranscriptionUsage(projectPath, conn.model, outcome);
+      };
+      const { conn: used, outcome } = conn.modelGroup
+        ? await asr.transcribeModelGroup({
+          ...request, conn,
+          onAttempt: ({ groupName, modelName, state }) => {
+            runningModel = modelName;
+            const text = t("ai.approval.transcribeGroupProgress", {
+              group: groupName, model: modelName, state: t(`ai.modelGroupAttempt.${state}`),
+            });
+            setBusy({ path: ask.path, text });
+          },
+        })
+        : { conn, outcome: await asr.transcribeFile(request) };
+      const cost = await asr.recordTranscriptionUsage(projectPath, used.model, outcome);
       const target = await asr.writeTranscript(ask.path, outcome.transcript, {
-        modelId: conn.modelId,
+        modelId: used.modelId,
         timestamps: isAsrTimestampsEnabled(),
         speakers: diarization && !ask.sync,
       });
@@ -1285,11 +1327,12 @@ export function FileTree() {
         : cost !== null
           ? t("fileTree.transcribedCost", { seconds, cost: cost.toFixed(2), name })
           : t("fileTree.transcribed", { seconds, name });
-      setNotice({
-        text: asr.speakersMissing(diarization && !ask.sync, outcome.transcript)
-          ? `${done} · ${t("fileTree.transcribeNoSpeakers")}`
-          : done,
-      });
+      const groupNote = conn.modelGroup
+        ? t("ai.approval.transcribeGroupResult", { group: conn.modelGroup.name, model: used.model.name })
+        : null;
+      const speakerNote = asr.speakersMissing(diarization && !ask.sync, outcome.transcript)
+        ? t("fileTree.transcribeNoSpeakers") : null;
+      setNotice({ text: [done, groupNote, speakerNote].filter(Boolean).join(" · ") });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setTransferError(`${t("fileTree.transcribeFailed", { name: ask.name })} ${message}`);

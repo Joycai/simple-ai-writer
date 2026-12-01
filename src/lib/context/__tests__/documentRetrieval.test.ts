@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentChunks, retrieveDocument } from "../documentRetrieval";
-import { embed, rerank } from "../../ai/retrieval";
+import { embed, rerank, RetrievalError } from "../../ai/retrieval";
+import type { Model, Provider } from "../../ai/configDb";
+import { groupSelectionId } from "../../ai/modelGroups";
 import { assembleContext, bundleToMessages } from "../rag";
 import { documentWindowLimit } from "../documentRetrievalPolicy";
 import { planContextBudget } from "../budget";
@@ -26,18 +28,19 @@ vi.mock("../embeddingCache", async (original) => ({
     },
   },
 }));
-vi.mock("../semanticIndex", () => ({
-  resolveIndexConnection: async (_a: unknown, id: string) => ({
-    conn: { baseUrl: "http://local", modelId: id, retrieval: { format: id === "r" ? "cohere-rerank" : "openai-embedding", path: "/v1/embeddings" } },
-    usage: vi.fn(),
-  }),
-  indexIdentity: async (conn: { modelId: string }) => conn.modelId,
-}));
+vi.mock("../../keyStore", () => ({ loadApiKey: vi.fn(async () => "") }));
+vi.mock("../../ai/usageRow", () => ({ recordUsage: vi.fn(async () => {}) }));
 vi.mock("../loreSelect", () => ({ selectLore: vi.fn(async () => ({ text: "", report: { entities: [], usedChars: 0, budgetChars: 1000 } })) }));
 vi.mock("../../ai/retrieval", async (original) => ({
   ...await original<typeof import("../../ai/retrieval")>(), embed: vi.fn(), rerank: vi.fn(),
 }));
-const args: SemanticRequest = { projectPath: "/p", models: [], providers: [] };
+const args: SemanticRequest = { projectPath: "/p",
+  models: [
+    { id: "e", providerId: "p", modelId: "e", enabled: true, retrieval: { format: "openai-embedding", path: "/v1/embeddings" } },
+    { id: "r", providerId: "p", modelId: "r", enabled: true, retrieval: { format: "cohere-rerank", path: "/v2/rerank" } },
+  ] as Model[],
+  providers: [{ id: "p", baseUrl: "http://localhost:8000", apiStandard: "openai" }] as Provider[],
+};
 const manuscript = Array.from({ length: 120 }, (_, i) => `\n\nHeading ${i}\n${String(i).padStart(3, "0")} ${"A fictional historical detail. ".repeat(12)}`).join("");
 beforeEach(() => {
   vi.clearAllMocks(); state.cache.clear(); state.evictAfterWrite = false;
@@ -98,6 +101,37 @@ describe("current document retrieval", () => {
     expect(embed).toHaveBeenCalledTimes(1);
     expect(vi.mocked(embed).mock.calls[0][1]).toEqual(["second question"]);
     expect(rerank).toHaveBeenCalledTimes(2);
+  });
+  it("retries editor snapshot chunks in the fallback embedding's space and reranks that shortlist", async () => {
+    state.prefs.embeddingModelId = groupSelectionId("embed-group");
+    state.prefs.rerankerModelId = groupSelectionId("rank-group");
+    const request = {
+      ...args,
+      models: [...args.models,
+        { ...args.models[0], id: "e2", modelId: "embedding-backup" },
+        { ...args.models[1], id: "r2", modelId: "reranking-backup" },
+      ],
+      modelGroups: [
+        { id: "embed-group", name: "Embedding", memberIds: ["e", "e2"] },
+        { id: "rank-group", name: "Ranking", memberIds: ["r", "r2"] },
+      ],
+    };
+    vi.mocked(embed).mockImplementation(async (conn, texts) => {
+      if (conn.modelId === "e" && texts[0] === "query") throw new RetrievalError("network");
+      return texts.map(() => conn.modelId === "e" ? [1, 0] : [0, 1, 0]);
+    });
+    vi.mocked(rerank).mockRejectedValueOnce(new RetrievalError("http", 503));
+    const result = await retrieveDocument(request, "draft.md", manuscript, manuscript.length, 16000, "query");
+    expect(result.report?.status).toBe("complete");
+    expect(result.excerpts.length).toBeGreaterThan(0);
+    const calls = vi.mocked(embed).mock.calls;
+    const firstQuery = calls.findIndex(([conn, texts]) => conn.modelId === "e" && texts[0] === "query");
+    expect(firstQuery).toBeGreaterThan(0);
+    expect(calls.slice(firstQuery + 1).map(([conn]) => conn.modelId)).toEqual(expect.arrayContaining(["embedding-backup"]));
+    expect(calls[calls.length - 1][1]).toEqual(["query"]);
+    expect(state.cache.size).toBe(2);
+    expect(vi.mocked(rerank).mock.calls.map(([conn]) => conn.modelId)).toEqual(["r", "reranking-backup"]);
+    expect(vi.mocked(rerank).mock.calls[0][2]).toEqual(vi.mocked(rerank).mock.calls[1][2]);
   });
   it("only re-encodes changed chunks and isolates documents and models", async () => {
     await retrieveDocument(args, "draft.md", manuscript, manuscript.length, 16000, "query");
@@ -283,10 +317,13 @@ it.each(["\n\n", " "])("resynchronizes content boundaries in varied prose with s
 
 it("isolates the new chunk algorithm from legacy namespaces", async () => {
   const { digest } = await import("../embeddingCache");
-  const legacy = await digest(JSON.stringify(["document-v1", "draft.md", "e"]));
+  const { resolveIndexConnection, indexIdentity } = await import("../semanticIndex");
+  const { conn } = await resolveIndexConnection(args, "e", new AbortController().signal);
+  const vectorSpace = await indexIdentity(conn);
+  const legacy = await digest(JSON.stringify(["document-v1", "draft.md", vectorSpace]));
   state.cache.set(legacy, new Map());
   await retrieveDocument(args, "draft.md", manuscript, manuscript.length, 16000, "query");
-  const current = await digest(JSON.stringify(["document-cdc-v2", "draft.md", "e"]));
+  const current = await digest(JSON.stringify(["document-cdc-v2", "draft.md", vectorSpace]));
   expect(state.cache.get(legacy)?.size).toBe(0);
   expect(state.cache.get(current)?.size).toBeGreaterThan(0);
 });

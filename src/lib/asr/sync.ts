@@ -142,7 +142,12 @@ export async function transcribeSync(
     logAsrEvent("sync", { status: res.status, model: conn.modelId, ext: input.ext, elapsedMs: Date.now() - startedAt, body: text.slice(0, 300) });
     throw syncErrorOf(res.status, text, conn.modelId);
   }
-  let json: { error?: unknown; code?: string; usage?: Parameters<typeof syncBilledSeconds>[0] };
+  let json: {
+    error?: unknown;
+    code?: string;
+    usage?: Parameters<typeof syncBilledSeconds>[0];
+    choices?: { finish_reason?: string; message?: { refusal?: unknown } }[];
+  };
   try {
     json = JSON.parse(text) as typeof json;
   } catch {
@@ -151,6 +156,14 @@ export async function transcribeSync(
   // 200 with an error object is an error (the `image.ts` rule).
   if (json.error || (typeof json.code === "string" && json.code)) throw syncErrorOf(200, text, conn.modelId);
   const billedSeconds = syncBilledSeconds(json.usage);
+  const choice = json.choices?.[0];
+  const refusal = choice?.message?.refusal;
+  if (choice?.finish_reason === "content_filter" || (typeof refusal === "string" && refusal.trim())) {
+    throw new AsrHttpError("Transcription error", res.status, JSON.stringify({
+      code: choice?.finish_reason === "content_filter" ? "content_filter" : "refusal",
+      message: typeof refusal === "string" && refusal.trim() ? refusal : "The provider filtered the transcription.",
+    }), billedSeconds);
+  }
   logAsrEvent("sync", { status: res.status, model: conn.modelId, ext: input.ext, elapsedMs: Date.now() - startedAt, billedSeconds });
   return { responseJson: text, billedSeconds };
 }

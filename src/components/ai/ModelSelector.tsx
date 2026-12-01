@@ -15,12 +15,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Search, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown, Layers, Search, ShieldAlert } from "lucide-react";
 import { chatModels, conversationalModels, type Model, type Provider } from "../../lib/ai/configDb";
 import { useAiStore } from "../../stores/aiStore";
 import { useAppStore } from "../../stores/appStore";
 import { blockedModelIds, noteModelUsed, recentModelIds } from "../../lib/ai/modelHealth";
 import { contextLabel, parseModelLabel, parseProviderLabel } from "../../lib/ai/modelLabel";
+import { groupSelectionId, isGroupSelection, resolveModelSelection } from "../../lib/ai/modelGroups";
 import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { MOD_KEY } from "../../lib/platform";
 import styles from "./ModelSelector.module.css";
@@ -110,7 +111,7 @@ export function ModelSelector({
   onFollowGlobal,
 }: ModelSelectorProps = {}) {
   const { t } = useTranslation();
-  const { models: allModels, providers, activeModelId, setActiveModel } = useAiStore();
+  const { models: allModels, modelGroups, providers, activeModelId, setActiveModel } = useAiStore();
   const openSettings = useAppStore((s) => s.openSettings);
   const modelPickerNonce = useAppStore((s) => s.modelPickerNonce);
 
@@ -128,7 +129,7 @@ export function ModelSelector({
    */
   const models = useMemo(() => {
     const list = modelsOverride ?? allModels;
-    return purpose === "image" ? conversationalModels(list) : chatModels(list);
+    return purpose === "image" ? conversationalModels(list).filter((m) => m.type === "image") : chatModels(list);
   }, [modelsOverride, allModels, purpose]);
   /**
    * 没绑模型、但这个 picker 会回落到全局 —— 那就照实显示全局的那一个。
@@ -200,6 +201,7 @@ export function ModelSelector({
   const activeProvider = activeModel
     ? providerFor(activeModel, providers)
     : undefined;
+  const activeGroup = modelGroups.find((group) => groupSelectionId(group.id) === selectedId);
 
   // ── Filtering ──────────────────────────────────────────────────────────────
   const allRows: Row[] = useMemo(
@@ -208,6 +210,27 @@ export function ModelSelector({
     })),
     [models, providers],
   );
+
+  const allGroupRows = useMemo(() => modelGroups.flatMap((group) => {
+    const id = groupSelectionId(group.id);
+    const members = resolveModelSelection(id, models, modelGroups, (model) => !!providerFor(model, providers));
+    return members.length ? [{ id, name: group.name, members }] : [];
+  }), [modelGroups, models, providers]);
+  const activeGroupRow = allGroupRows.find((row) => row.id === selectedId);
+  const groupRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return allGroupRows.filter((row) => {
+      if (filter === "recent" && !recent.includes(row.id)) return false;
+      if (filter === "local" && !row.members.every((model) => {
+        const provider = providerFor(model, providers);
+        return provider && isLocalProvider(provider);
+      })) return false;
+      if (filter === "long" && !row.members.every((model) =>
+        (plannedLimitsOf(model, providers).contextSize ?? 0) >= LONG_CONTEXT_MIN)) return false;
+      return !q || [row.name, ...row.members.map((model) => `${model.name} ${model.modelId}`)]
+        .some((label) => label.toLowerCase().includes(q));
+    });
+  }, [allGroupRows, filter, providers, query, recent]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -241,13 +264,16 @@ export function ModelSelector({
   }, [rows, providers]);
 
   /** Flattened order, so ↑/↓ walk the list as it reads. */
-  const flat = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
+  const flat = useMemo(() => [
+    ...groupRows.map((row) => row.id),
+    ...groups.flatMap((group) => group.rows.map((row) => row.model.id)),
+  ], [groupRows, groups]);
 
   useEffect(() => {
     // Land on the current model when opening; clamp when filtering shrinks the list.
-    const current = flat.findIndex((r) => r.model.id === selectedId);
+    const current = flat.findIndex((id) => id === selectedId);
     setActiveIndex(current >= 0 ? current : 0);
-  }, [flat, selectedId]);
+  }, [flat, open, selectedId]);
 
   // Keep the highlighted row in view during keyboard traversal.
   useEffect(() => {
@@ -256,15 +282,15 @@ export function ModelSelector({
       ?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, open]);
 
-  const choose = (model: Model) => {
+  const choose = (id: string) => {
     if (controlled) {
-      onChange!(model.id);
+      onChange!(id);
     } else {
-      setActiveModel(model.id);
+      setActiveModel(id);
     }
-    noteModelUsed(model.id);
+    noteModelUsed(id);
     setOpen(false);
-    if (openUp) triggerRef.current?.focus({ preventScroll: true });
+    triggerRef.current?.focus({ preventScroll: true });
   };
 
   // ── Keyboard ───────────────────────────────────────────────────────────────
@@ -287,12 +313,12 @@ export function ModelSelector({
         e.preventDefault();
         e.stopPropagation();
         setOpen(false);
-        if (openUp) triggerRef.current?.focus({ preventScroll: true });
+        triggerRef.current?.focus({ preventScroll: true });
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, controlled, openUp]);
+  }, [open, controlled]);
 
   // A footer menu and its trigger live on opposite sides of the portal.
   useEffect(() => {
@@ -327,8 +353,8 @@ export function ModelSelector({
       setActiveIndex((i) => (flat.length ? (i - 1 + flat.length) % flat.length : 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const row = flat[activeIndex];
-      if (row) choose(row.model);
+      const id = flat[activeIndex];
+      if (id) choose(id);
     }
   };
 
@@ -347,11 +373,23 @@ export function ModelSelector({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={activeModel ? `${activeProvider?.name ?? ""} / ${activeModel.name}` : undefined}
+        title={activeGroup?.name ?? (activeModel ? `${activeProvider?.name ?? ""} / ${activeModel.name}` : undefined)}
       >
         {prefix && <span className={styles.triggerPrefix}>{prefix}</span>}
-        <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />
-        {activeModel ? (
+        {isGroupSelection(selectedId) ? <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
+          : <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />}
+        {activeGroup ? (
+          <>
+            <span className={styles.triggerModel}>{activeGroup.name}</span>
+            {activeGroupRow ? (
+              <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupCount", { count: activeGroupRow.members.length })}</span>
+            ) : (
+              <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupNoMembers")}</span>
+            )}
+          </>
+        ) : isGroupSelection(selectedId) ? (
+          <span className={styles.triggerEmpty}>{t("ai.modelPicker.modelGroupUnavailable")}</span>
+        ) : activeModel ? (
           <>
             {/* Qualifiers stay out of the trigger — it is deliberately quiet;
                 the full raw name lives in the button's title tooltip. */}
@@ -363,14 +401,14 @@ export function ModelSelector({
             <span className={styles.triggerSep}>/</span>
             <span className={styles.triggerModel}>{triggerLabel?.title}</span>
             {triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
-            {following && (
-              <span className={styles.followBadge}>
-                {t("ai.modelPicker.following", { defaultValue: "跟随全局" })}
-              </span>
-            )}
           </>
         ) : (
           <span className={styles.triggerEmpty}>{t("ai.panel.selectModel")}</span>
+        )}
+        {following && selectedId && (
+          <span className={styles.followBadge}>
+            {t("ai.modelPicker.following", { defaultValue: "跟随全局" })}
+          </span>
         )}
         <span className={styles.triggerRight}>
           {!controlled && <span className={styles.shortcut}>{modKeyM}</span>}
@@ -395,10 +433,10 @@ export function ModelSelector({
               onChange={(e) => setQuery(e.target.value)}
               onCompositionStart={() => { composition.current.composing = true; }}
               onCompositionEnd={() => { composition.current = { composing: false, endedAt: performance.now() }; }}
-              placeholder={t("ai.modelPicker.search", { defaultValue: "搜索模型…" })}
+              placeholder={t(allGroupRows.length ? "ai.modelPicker.searchWithModelGroups" : "ai.modelPicker.search")}
             />
             <span className={styles.searchCount}>
-              {rows.length} / {models.length}
+              {flat.length} / {models.length + allGroupRows.length}
             </span>
           </div>
 
@@ -416,6 +454,38 @@ export function ModelSelector({
           </div>
 
           <div className={styles.list} ref={listRef}>
+            {groupRows.length > 0 && (
+              <div className={styles.group}>
+                <div className={styles.groupHead}>
+                  <span className={styles.groupName}>{t("ai.modelPicker.modelGroups")}</span>
+                  <span className={styles.groupRule} />
+                  <span className={styles.groupCount}>{groupRows.length}</span>
+                </div>
+                {groupRows.map((row, idx) => {
+                  const selected = row.id === selectedId;
+                  return (
+                    <button
+                      key={row.id}
+                      data-idx={idx}
+                      role="option"
+                      aria-selected={selected}
+                      className={`${styles.item} ${selected ? styles.itemSelected : ""} ${idx === activeIndex ? styles.itemActive : ""}`}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => choose(row.id)}
+                    >
+                      <span className={styles.itemMain}>
+                        <span className={styles.itemTitleRow}>
+                          <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
+                          <span className={styles.itemTitle}>{row.name}</span>
+                        </span>
+                        <span className={styles.itemSubtitle}>{row.members.map((model) => model.name).join(" → ")}</span>
+                      </span>
+                      <span className={styles.itemCheck}>{selected && <Check size={13} strokeWidth={2} />}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {flat.length === 0 ? (
               <div className={styles.empty}>
                 {models.length === 0
@@ -444,7 +514,7 @@ export function ModelSelector({
                       <span className={styles.groupCount}>{group.rows.length}</span>
                     </div>
                     {group.rows.map((row) => {
-                      const idx = flat.indexOf(row);
+                      const idx = flat.indexOf(row.model.id);
                       const label = parseModelLabel(row.model.name, row.model.modelId);
                       const ctx = contextLabel(row.contextSize);
                       const selected = row.model.id === selectedId;
@@ -456,7 +526,7 @@ export function ModelSelector({
                           aria-selected={selected}
                           className={`${styles.item} ${selected ? styles.itemSelected : ""} ${idx === activeIndex ? styles.itemActive : ""}`}
                           onMouseEnter={() => setActiveIndex(idx)}
-                          onClick={() => choose(row.model)}
+                          onClick={() => choose(row.model.id)}
                         >
                           <span className={styles.itemMain}>
                             <span className={styles.itemTitleRow}>
@@ -521,7 +591,11 @@ export function ModelSelector({
               <button
                 className={styles.manageBtn}
                 disabled={following}
-                onClick={() => { setOpen(false); onFollowGlobal(); }}
+                onClick={() => {
+                  setOpen(false);
+                  onFollowGlobal();
+                  triggerRef.current?.focus({ preventScroll: true });
+                }}
               >
                 {t("ai.modelPicker.followGlobal", { defaultValue: "跟随全局设置" })}
               </button>

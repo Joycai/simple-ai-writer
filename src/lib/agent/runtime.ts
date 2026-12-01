@@ -600,6 +600,8 @@ export interface AgentRunResult {
    * rounds as free (`addReportedCost`).
    */
   reportedCost: number | null;
+  /** Sum of the actual attempt rows, when this run used a group. */
+  modelGroupCost?: number;
   /**
    * How the run ended.
    * - "completed": the model produced prose (normal finish).
@@ -812,6 +814,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
   let totalCachedTokens = 0;
   /** `undefined` until a round ends; see {@link AgentRunResult.reportedCost}. */
   let totalReportedCost: number | null | undefined;
+  let modelGroupCost = opts.modelGroup && opts.accounting ? 0 : undefined;
   /** Text from rounds that ended in prose — the run's output as it stands. */
   let committedText = "";
 
@@ -881,6 +884,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
    */
   let handoffForced = false;
 
+  const modelGroupCursor = opts.modelGroup ? { index: 0 } : undefined;
   for (let round = 1; round <= maxRounds; round++) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
@@ -970,6 +974,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
           outputTokens: totalOutputTokens,
           cachedTokens: totalCachedTokens,
           reportedCost: totalReportedCost ?? null,
+          ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
           outcome: "paused",
         };
       }
@@ -1219,6 +1224,18 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       await streamCompletion({
         accounting: opts.accounting,
         ...pickConnOptions(opts),
+        modelGroupCursor,
+        onModelGroupCost: modelGroupCost === undefined ? undefined : (amount) => { modelGroupCost = (modelGroupCost ?? 0) + amount; },
+        modelGroupOverrides: thinkingFallback?.off ? { reasoningEffort: "off" } : undefined,
+        requiredServerTools: preset.id === "subagent-search" ? roundServerTools : undefined,
+        onModelGroupAttempt: (attempt) => {
+          if (attempt.state === "trying") {
+            reasoningText = "";
+            reasoningStart = 0;
+            thinkingTokens = 0;
+          }
+          opts.onEvent({ kind: "model-group-attempt", attempt, round, at: Date.now() });
+        },
         ...(thinkingFallback?.off ? { reasoningEffort: "off" as const } : {}),
         messages: includeWorkspaceInstructions(wireHistory, workspaceInstructions, systemPromptOverride),
         structured: opts.structured,
@@ -1560,6 +1577,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
           outputTokens: totalOutputTokens,
           cachedTokens: totalCachedTokens,
           reportedCost: totalReportedCost ?? null,
+          ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
           outcome: "completed",
         };
       }
@@ -1659,6 +1677,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         outputTokens: totalOutputTokens,
         cachedTokens: totalCachedTokens,
         reportedCost: totalReportedCost ?? null,
+        ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
         outcome: roundTruncated ? "truncated" : "completed",
       };
     }
@@ -1914,6 +1933,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
           outputTokens: totalOutputTokens,
           cachedTokens: totalCachedTokens,
           reportedCost: totalReportedCost ?? null,
+          ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
           outcome: "truncated",
         };
       }
@@ -1948,6 +1968,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
     outputTokens: totalOutputTokens,
     cachedTokens: totalCachedTokens,
     reportedCost: totalReportedCost ?? null,
+    ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
     outcome: preset.finalization ? "truncated" : "completed",
   };
 }

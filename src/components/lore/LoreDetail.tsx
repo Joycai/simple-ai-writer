@@ -41,6 +41,8 @@ import {
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { connOptions } from "../../lib/ai/conn";
+import { chatModels } from "../../lib/ai/configDb";
+import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { useAppStore } from "../../stores/appStore";
 import { replaceLocation } from "../../stores/navStore";
 import { useAiStore } from "../../stores/aiStore";
@@ -171,11 +173,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const [aiDescFile, setAiDescFile] = useState<string | null>(null);
   const aiDescAbort = useRef<AbortController | null>(null);
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
   const activeModelId = useAiStore((s) => s.activeModelId);
   const subAgents = useAiStore((s) => s.subAgents);
-  const activeModel = models.find((m) => m.id === activeModelId);
-  const visionReady = chainCanSeeImages(activeModel, subAgents, models);
+  const visionReady = resolveModelSelection(activeModelId, chatModels(models), modelGroups)
+    .some((model) => chainCanSeeImages(model, subAgents, models, modelGroups)) || chainCanSeeImages(undefined, subAgents, models, modelGroups);
   const [imagePurpose, setImagePurpose] = useState<"avatar" | "gallery" | null>(null);
 
   // Lightbox state: which gallery image to show at full size (index into
@@ -563,7 +566,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // the user commits via the regular ✓ button, so a bad generation is just an X away.
   const handleAiDesc = async (img: LoreImage) => {
     if (busy || aiDescFile) return;
-    const conn = await resolveVisionConn(models, providers, activeModelId, subAgents, loadApiKey);
+    const conn = await resolveVisionConn(models, providers, activeModelId, subAgents, loadApiKey, modelGroups);
     // Say why rather than doing nothing: the author just pressed a button that
     // the chain-level check said was available, so silence reads as a bug.
     if ("error" in conn) { window.alert(conn.error); return; }

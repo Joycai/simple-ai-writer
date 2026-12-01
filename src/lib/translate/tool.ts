@@ -15,12 +15,14 @@
  * 因为它们根本没被送进模型（见 `chunk.isTranslatable`）。
  */
 
-import { connOptions, type AiConn } from "../ai/conn";
+import { connOptions, resolveConn, type AiConn } from "../ai/conn";
 import { loadApiKey } from "../keyStore";
 import { fileExists, readFile } from "../fs/fileio";
 import { baseName, resolveWorkspacePath } from "../paths";
 import type { ToolContext } from "../agent/registry";
 import type { ToolResult } from "../agent/tools";
+import { isTranslateOnly } from "../ai/configDb";
+import { isGroupSelection } from "../ai/modelGroups";
 import { subAgentModel, type AiSettingsSnapshot } from "../agent/subagentModel";
 import { parseFrontmatter } from "../fs/markdown";
 import { splitDocument } from "./chunk";
@@ -38,16 +40,22 @@ let proposalCounter = 0;
  * 需要读作者在设置里绑了什么（docs/feature/code-structure-plan.md P3）。
  */
 async function resolveTranslateConn(
-  { models, providers, subAgents }: AiSettingsSnapshot,
+  { models, providers, subAgents, modelGroups }: AiSettingsSnapshot,
 ): Promise<AiConn | { error: string }> {
 
-  const model = subAgentModel("translate", models, subAgents);
+  const model = subAgentModel("translate", models, subAgents, providers, modelGroups);
   if (!model) {
     return {
       error:
         "the translation subagent is not usable. Tell the author to enable it in Settings → 子代理 " +
         "and bind a model whose 翻译模型格式 is set (Settings → 渠道与模型).",
     };
+  }
+  const selection = subAgents.translate.modelId;
+  if (isGroupSelection(selection)) {
+    const resolved = resolveConn(models, providers, selection, modelGroups, isTranslateOnly);
+    if (!resolved.ok) return { error: resolved.error };
+    return { ...resolved, apiKey: (await loadApiKey(resolved.provider.id)) ?? "" };
   }
   const provider = providerFor(model, providers);
   if (!provider) return { error: `the provider serving "${model.name}" is gone. Tell the author to re-add it.` };

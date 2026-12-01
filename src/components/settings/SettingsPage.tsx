@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { X, SlidersHorizontal, Layers, MessageSquare, Info, BookOpen, Keyboard, BarChart3, Tags, Users,
-  RefreshCw, FileType, FlaskConical, Scroll, Palette, Search,
+  RefreshCw, FileType, FlaskConical, Scroll, Palette, Search, ListOrdered,
 } from "lucide-react";
 import { type SettingsTab } from "../../stores/appStore";
 import { ModalErrorBoundary } from "../common/ErrorBoundary";
@@ -13,6 +13,7 @@ import { WorkspacePane } from "./panes/WorkspacePane";
 import { SyncPane } from "./panes/SyncPane";
 import { UsagePane } from "./panes/UsagePane";
 import { FeeGroupsPane } from "./panes/FeeGroupsPane";
+import { ModelGroupsPane } from "./panes/ModelGroupsPane";
 import { PromptsPane } from "./panes/PromptsPane";
 import { ShortcutsPane } from "./panes/ShortcutsPane";
 import { AboutPane } from "./panes/AboutPane";
@@ -158,6 +159,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
               紧跟「渠道与模型」——它是那一页的价格那一半；中间隔着子代理，
               作者会以为它属于「用量」。 */}
           {navBtn("fees", <Tags size={15} />, "systemSettings.tabs.fees")}
+          {navBtn("model-groups", <ListOrdered size={15} />, "settings.modelGroups.title")}
           {navBtn("subagents", <Users size={15} />, "systemSettings.tabs.subagents")}
           {navBtn("mcp", <Layers size={15} />, "mcp.title")}
           {navBtn("prompts", <MessageSquare size={15} />, "systemSettings.tabs.prompts")}
@@ -192,6 +194,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
             {activeTab === "subagents" && <SubAgentsPane />}
             {activeTab === "prompts" && <PromptsPane onEscapeInterceptChange={setEscIntercept} />}
             {activeTab === "fees" && <FeeGroupsPane />}
+            {activeTab === "model-groups" && <ModelGroupsPane onEscapeInterceptChange={setEscIntercept} />}
             {activeTab === "usage" && <UsagePane onOpenFees={() => setActiveTab("fees")} />}
             {activeTab === "context-memory" && <ContextMemoryPane />}
             {activeTab === "semantic-retrieval" && <SemanticRetrieval />}

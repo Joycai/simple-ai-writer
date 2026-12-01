@@ -305,6 +305,7 @@ export type SettingsTab =
   | "docx-format"
   | "providers-models"
   | "fees"
+  | "model-groups"
   | "subagents"
   | "prompts"
   | "usage"

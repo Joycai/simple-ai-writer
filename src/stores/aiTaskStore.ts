@@ -39,7 +39,7 @@ import type { StreamMessage } from "../lib/ai/types";
 import { useAgentStore } from "./agentStore";
 import { useAiStore } from "./aiStore";
 import { draftCountFor, totalUsage, type Draft } from "../lib/ai/drafts";
-import { canSeeImages, costFor } from "../lib/ai/configDb";
+import { canAutoSelectAsChat, canSeeImages, costFor } from "../lib/ai/configDb";
 import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
 import { useAppStore } from "./appStore";
 import { useLoreStore } from "./loreStore";
@@ -249,7 +249,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
 
   runTask: async (kind, customInstruction, continueLength, extras, opts) => {
     if (get().isRunning) return; // one task at a time — UI disables triggers, this guards races
-    const { activeModelId, activePromptId, models, providers, prompts, subAgents } = useAiStore.getState();
+    const { activeModelId, activePromptId, models, providers, prompts, subAgents, modelGroups } = useAiStore.getState();
     const { projectPath } = useProjectStore.getState();
     const { index: loreIndex, scope: loreScope } = useLoreStore.getState();
 
@@ -260,7 +260,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // 多了几条别的设定）。
     extras = { ...extras, loreScope };
 
-    const resolved = resolveConn(models, providers, activeModelId);
+    const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
     if (!resolved.ok) { set({ error: resolved.error }); return; }
     const { model, provider } = resolved;
 
@@ -281,7 +281,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // and the schemas are English JSON on a different ratio entirely — see
     // ContextBudgetInput.toolSchemaTokens.
     const toolSchemaTokens = plannedToolTokens(
-      preset, useAiStore.getState().subAgents, models, { mcp: preset === AGENT_ASSIST_PRESET && opts?.fromBatch !== true, providers },
+      preset, useAiStore.getState().subAgents, models, { mcp: preset === AGENT_ASSIST_PRESET && opts?.fromBatch !== true, providers, modelGroups },
     );
 
     // System prompt: user-selected prompt (scene === "system"), else default
@@ -529,7 +529,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     const recoveryTruncated = new Set<string>();
     const controller = new AbortController();
     extras = { ...extras, documentFile,
-      semantic: { projectPath, models, providers, signal: controller.signal, prefs: retrievalPrefs,
+      semantic: { projectPath, models, providers, modelGroups, signal: controller.signal, prefs: retrievalPrefs,
         onProgress: (retrievalProgress) => {
           if (get().abortController === controller && !controller.signal.aborted) set({ retrievalProgress });
         } } };
@@ -562,7 +562,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // 的行为。见 docs/feature/lore/lore-retrieval-plan.md §5.3
     if (authorIntent && subAgents.retrieval?.enabled && subAgents.retrieval.modelId) {
       const conn = await resolveSubAgentConn(
-        "retrieval", models, providers, subAgents, loadApiKey,
+        "retrieval", models, providers, subAgents, loadApiKey, modelGroups,
       );
       if (!("error" in conn)) {
         const terms = await expandAuthorIntent({
@@ -627,7 +627,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
 
     try {
       const apiKey = await loadApiKey(provider.id) ?? "";
-      const aiConn = { provider, model, apiKey };
+      const aiConn = { ...resolved, apiKey };
       const conn = connOptions(aiConn);
 
       if (activeFilePath && documentFile && (isContinue || outputEditTarget) && loreBudgetChars > 0
@@ -707,14 +707,14 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         const canAsk = preset === AGENT_ASSIST_PRESET && !inBatch;
         // commands: the same variable on purpose — a run that can show the
         // question card is exactly a run that can show a command's card.
-        const routed = routeTools(preset!, subAgents, workspace, models, { askAuthor: canAsk, commands: canAsk, mcp: canAsk, providers });
+        const routed = routeTools(preset!, subAgents, workspace, models, { askAuthor: canAsk, commands: canAsk, mcp: canAsk, providers, modelGroups });
         const effectivePreset = {
           ...preset!,
           tools: routed.tools,
           serverTools: routed.serverTools,
         };
 
-        const { inputTokens, outputTokens, cachedTokens, reportedCost, outcome } = await runAgent({
+        const { inputTokens, outputTokens, cachedTokens, reportedCost, modelGroupCost, outcome } = await runAgent({
           accounting: { projectPath, model, task: kind },
           ...conn,
           // The **message** ceiling: the tool schemas' share is already out of
@@ -785,7 +785,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             taskWorkspace: workspace,
             resolveSubAgent: (k) => {
               const { models, providers, subAgents: subs } = useAiStore.getState();
-              return resolveSubAgentConn(k, models, providers, subs, loadApiKey);
+              return resolveSubAgentConn(k, models, providers, subs, loadApiKey, modelGroups);
             },
           },
           signal: controller.signal,
@@ -819,6 +819,9 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           // rounds/tool-steps into the new run's fresh agentLog.
           onEvent: (event) => {
             if (get().abortController !== controller) return;
+            if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
+              recoveries.get(drafts[0].id)?.setModel(event.attempt.modelId);
+            }
             if (event.kind === "reasoning") {
               // Latest-wins per (parentStep, round); a fragment for a new
               // stream flushes the buffered one first (see agentStore).
@@ -865,7 +868,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             );
           }
         }
-        const cost = costFor(model, inputTokens, outputTokens, cachedTokens, reportedCost);
+        const cost = modelGroupCost ?? costFor(model, inputTokens, outputTokens, cachedTokens, reportedCost);
         recoveryDone.set(drafts[0].id, outcome !== "paused" && !controller.signal.aborted);
         if (outcome === "truncated") recoveryTruncated.add(drafts[0].id);
         patchDraft(set, drafts[0].id, { usage: { inputTokens, outputTokens, cost }, done: true });
@@ -910,7 +913,14 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             // task has no rounds, and the log's round chip reads as "the one
             // request this was".
             const logServerTool = createServerToolLog(1);
+            let groupCost = 0;
             return streamCompletion({
+              onModelGroupCost: resolved.modelGroup ? (amount) => { groupCost += amount; } : undefined,
+              onModelGroupAttempt: (attempt) => {
+                if (get().abortController !== controller) return;
+                if (attempt.state === "trying" && attempt.modelId) recoveries.get(draft.id)?.setModel(attempt.modelId);
+                get().appendAgentEvent({ kind: "model-group-attempt", attempt, at: Date.now() });
+              },
               accounting: { projectPath, model, task: kind },
               ...conn,
               messages: wireMessages,
@@ -940,7 +950,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
                   recoveryDone.set(draft.id, true);
                   if (chunk.truncated) recoveryTruncated.add(draft.id);
                   const { inputTokens, outputTokens, truncated, cachedTokens, reportedCost } = chunk;
-                  const cost = costFor(model, inputTokens, outputTokens, cachedTokens ?? 0, reportedCost);
+                  const cost = resolved.modelGroup ? groupCost : costFor(model, inputTokens, outputTokens, cachedTokens ?? 0, reportedCost);
                   patchDraft(set, draft.id, {
                     usage: { inputTokens, outputTokens, cost },
                     done: true,
@@ -951,6 +961,11 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
                   stream.schedule();
                 }
               },
+            }).finally(() => {
+              if (resolved.modelGroup) {
+                const usage = get().drafts.find(({ id }) => id === draft.id)?.usage;
+                if (usage) patchDraft(set, draft.id, { usage: { ...usage, cost: groupCost } });
+              }
             });
           }),
         );
@@ -1007,14 +1022,14 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         get().appendAgentEvent({ kind: "run-error", message: String(e), at: Date.now() });
         // Remember a safety refusal against this model — the picker surfaces it
         // so "switch models" is an informed choice next time.
-        recordRunOutcome(model.id, String(e));
+        if (!resolved.modelGroup) recordRunOutcome(model.id, String(e));
       }
     } finally {
       stream.flush();
       await Promise.all([...recoveries].map(([id, recovery]) => recovery.finish(
         recoveryTruncated.has(id) ? "truncated" : recoveryDone.get(id) ? "complete" : "interrupted",
       )));
-      if (!get().error) recordRunOutcome(model.id, null);
+      if (!resolved.modelGroup && !get().error) recordRunOutcome(model.id, null);
       // Drain this run's own approvals — a dangling Promise here would wedge
       // the next run's tool executor, but an unrelated chat turn's pending
       // card must not be touched.

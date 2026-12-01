@@ -1,5 +1,8 @@
+import { resolveConn, type ResolvedModelGroup } from "../ai/conn";
+import { isGroupSelection, type ModelGroup } from "../ai/modelGroups";
+import { runModelGroup } from "../ai/modelGroupRun";
 import type { Model, Provider } from "../ai/configDb";
-import { generateImage, imageConnOf, MINIMAX_IMAGE_PROMPT_LIMIT, type ImageResult } from "../ai/image";
+import { generateImage, imageConnOf, imageModelFallbackFailure, MINIMAX_IMAGE_PROMPT_LIMIT, type ImageResult } from "../ai/image";
 import { imageOutputSpec, imageSelection } from "../ai/imageDialects";
 import { withImageFamily } from "../ai/imageFamily";
 import { effectiveImageRoute } from "../ai/imageRoute";
@@ -27,6 +30,7 @@ export interface LoreAvatarModelSettings {
   models: readonly Model[];
   providers: readonly Provider[];
   preferredModelId?: string | null;
+  modelGroups?: readonly ModelGroup[];
 }
 
 type ReferenceStatus = "supported" | "text-only" | "unknown";
@@ -56,7 +60,22 @@ export function configuredLoreImageModels(settings: LoreAvatarModelSettings, pur
 
 export function configuredLoreImageModel(settings: LoreAvatarModelSettings, modelId: string | null, purpose: AvatarAddress["purpose"]) {
   const models = configuredLoreImageModels(settings, purpose);
-  return modelId === null ? models[0] : models.find(configured => configured.model.id === modelId);
+  if (modelId === null) return models[0];
+  const group = configuredLoreImageGroup(settings, modelId, purpose);
+  const selected = group?.candidates[0]?.model.id ?? modelId;
+  return models.find(configured => configured.model.id === selected);
+}
+
+export function configuredLoreImageGroup(
+  settings: LoreAvatarModelSettings,
+  selection: string | null,
+  purpose: AvatarAddress["purpose"],
+  eligible?: (candidate: ReturnType<typeof configuredLoreImageModels>[number]) => boolean,
+): ResolvedModelGroup | undefined {
+  if (!isGroupSelection(selection)) return undefined;
+  const models = configuredLoreImageModels(settings, purpose).filter((candidate) => eligible?.(candidate) ?? true);
+  const resolved = resolveConn(models.map(({ model }) => model), [...settings.providers], selection, settings.modelGroups);
+  return resolved.ok ? resolved.modelGroup : undefined;
 }
 
 export function listLoreAvatarModels(settings: LoreAvatarModelSettings) {
@@ -129,7 +148,7 @@ export async function generateLoreAvatarBatch(
     if (!configured) throw new Error("No configured avatar image model was selected");
     const { model, provider, route, referenceLimit, comfySlots } = configured;
     const sources = await readAvatarSources(address);
-    const prompt = avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
+    const primaryPrompt = avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
     const images: string[] = [];
     const referenceFiles: string[] = [];
     for (const reference of sources.images) {
@@ -144,35 +163,51 @@ export async function generateLoreAvatarBatch(
       throw new Error(`This workflow requires ${comfySlots} local reference image(s), but the entry has ${images.length}`);
     }
 
-    const conn = imageConnOf(model, provider, (await loadApiKey(provider.id)) ?? "");
-    if (route === "ark" && conn.options) {
-      // An avatar is a standalone picture and all references are entry-local.
-      conn.options = { ...conn.options, seedreamMode: "single", webSearch: false };
-    }
-    const output = imageOutputSpec(model.caps);
-    const defaults = imageSelection(model.caps, {});
-    const selection = defaults.sizingMode === "ratio" && output.aspects.includes("1:1")
-      ? { ...defaults, aspect: "1:1" } : defaults;
-    const params = imageRequestParams(model.caps, selection, images.length
-      ? { edit: true, inputSize: inputImageSize(images[0]) } : undefined);
-
+    const group = configuredLoreImageGroup(settings, draft.modelId, "avatar", (candidate) =>
+      candidate.referenceLimit >= images.length && (candidate.comfySlots === undefined || candidate.comfySlots === images.length),
+    );
     const record: AvatarBatchRecord = {
       id: crypto.randomUUID(), startedAt: Date.now(), modelId: model.id, instruction: draft.instruction,
       requested: draft.count, referenceFiles, status: "running",
     };
-    const settle = (result: ImageResult) => recordImageUsage(address.projectPath, model, "image-gen",
-      result.images.length, result.usage, result.evidence?.spec, referenceFiles.length, result.requestId, result.evidence);
-
-    // Ark's normal candidate mode also fans out, so do it here to settle each
-    // request separately and save each arrival before starting the next.
+    const cursor = { index: 0 };
+    let produced = false;
+    const keyCache = new Map<string, string>();
+    async function request(candidate: { model: Model; provider: Provider }, count: number): Promise<ImageResult> {
+      const { model, provider } = candidate;
+      const apiKey = keyCache.get(provider.id) ?? (await loadApiKey(provider.id)) ?? "";
+      keyCache.set(provider.id, apiKey);
+      const conn = imageConnOf(model, provider, apiKey);
+      const route = effectiveImageRoute(provider.apiStandard, model.caps);
+      if (route === "ark" && conn.options) {
+        conn.options = { ...conn.options, seedreamMode: "single", webSearch: false };
+      }
+      const output = imageOutputSpec(model.caps);
+      const defaults = imageSelection(model.caps, {});
+      const selection = defaults.sizingMode === "ratio" && output.aspects.includes("1:1")
+        ? { ...defaults, aspect: "1:1" } : defaults;
+      const params = imageRequestParams(model.caps, selection, images.length
+        ? { edit: true, inputSize: inputImageSize(images[0]) } : undefined);
+      const candidatePrompt = model.id === configured?.model.id ? primaryPrompt
+        : avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
+      const result = await generateImage(conn, {
+        prompt: candidatePrompt, n: count, ...params,
+        ...(images.length ? { images, referenceOnly: true } : {}),
+        onSettled: (result) => recordImageUsage(address.projectPath, model, "image-gen",
+          result.images.length, result.usage, result.evidence?.spec, referenceFiles.length, result.requestId, result.evidence),
+      });
+      record.modelId = model.id;
+      produced = true;
+      return result;
+    }
     const single = route === "chat" || route === "responses" || route === "gemini" || route === "ark" || route === "comfyui";
     await writeLoreImageBatch(address, record, {
-      perRequest: single ? 1 : record.requested,
-      request: (n) => generateImage(conn, {
-        prompt, n, ...params,
-        ...(images.length ? { images, referenceOnly: true } : {}),
-        onSettled: settle,
-      }),
+      perRequest: group || single ? 1 : record.requested,
+      stopOnRequestError: Boolean(group),
+      request: (n) => group ? runModelGroup(group, (candidate, _index, markDelivered) => {
+        if (produced) markDelivered();
+        return request(candidate, n);
+      }, { cursor, shouldRetry: imageModelFallbackFailure }) : request({ model, provider }, n),
     });
     const snapshot = await withAvatarDraftWrite(address, () => readAvatarDraft(address));
     return snapshot.batches.find(batch => batch.id === record.id)!;

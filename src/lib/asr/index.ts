@@ -26,9 +26,13 @@ export { formatClock, formatDuration, transcriptToMarkdown } from "./render";
 export type { Transcript, TranscriptSentence } from "./result";
 export type { AsrRequestOptions } from "./cache";
 export { AsrHttpError } from "./client";
-export { resolveAsrConn, isAsrUnavailable, type ResolvedAsr, type AsrUnavailable } from "./conn";
+export {
+  resolveAsrConn, isAsrUnavailable, asrGroupApproval, asrSelectionRate,
+  type AsrGroupApproval, type ResolvedAsr, type AsrUnavailable,
+} from "./conn";
 export {
   transcribeFile,
+  transcribeModelGroup,
   transcriptTargetFor,
   writeTranscript,
   recordTranscriptionUsage,

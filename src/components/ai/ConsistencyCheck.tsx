@@ -1,6 +1,7 @@
 /** Consistency workspace: stable configuration, live progress and review results. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useActiveChatModel } from "./useActiveChatModel";
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Crosshair, X } from "lucide-react";
 import { useTerms, useProjectStore } from "../../stores/projectStore";
 import { useAppStore } from "../../stores/appStore";
@@ -234,6 +235,7 @@ function SettingsForm({ docText, filePath, locked }: { docText: string; filePath
 
 function useReviewForecast(docText: string, scope: ReviewScope): ReviewPlan {
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const activeModelId = useAiStore((s) => s.activeModelId);
   const subAgents = useAiStore((s) => s.subAgents);
   const disabled = useActiveChat((c) => c.disabledSubAgents);
@@ -246,7 +248,7 @@ function useReviewForecast(docText: string, scope: ReviewScope): ReviewPlan {
   return useMemo(
     () => forecastReview(docText, scope),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [docChars, scope, models, activeModelId, subAgents, disabled, utilization, memory, index],
+    [docChars, scope, models, modelGroups, activeModelId, subAgents, disabled, utilization, memory, index],
   );
 }
 
@@ -1221,7 +1223,7 @@ function ExecutionFooter({ phase, elapsedMs, docText }: { phase: "before" | "run
   const declared = useProjectStore(s => s.collections);
   const scan = useConsistencyStore(s => s.scan);
   const abort = useConsistencyStore(s => s.abort);
-  const activeModelId = useAiStore(s => s.activeModelId);
+  const activeModel = useActiveChatModel();
   const windows = useConsistencyStore(s => s.windows);
   const resolved = useMemo(() => resolveReviewScope(scope, index, declared).effective, [scope, index, declared]);
   const plan = useReviewForecast(docText, resolved);
@@ -1241,7 +1243,7 @@ function ExecutionFooter({ phase, elapsedMs, docText }: { phase: "before" | "run
     <fieldset disabled={running} className={styles.capabilityControl}><CapabilityMenu variant="panel" /></fieldset>
     {plan.uncheckedChars > 0 && <p className={styles.settingsWarn}>{t("ai.consistency.allocCapNote", { max: MAX_WINDOWS, n: formatChars(plan.uncheckedChars) })}</p>}
     {running && <span className={styles.runningNote}>{t("ai.consistency.runningNote")} · {formatClock(elapsedMs)}</span>}
-    <button className={styles.btnPrimary} disabled={!running && (!activeModelId || !docText.trim())}
+    <button className={styles.btnPrimary} disabled={!running && (!activeModel || !docText.trim())}
       onClick={() => running ? abort() : void scan()}>
       {running ? t("ai.consistency.workspace.stop") : t(phase === "before" ? "ai.consistency.run" : "ai.consistency.rerun")}
       <span className={styles.kbd}>{running ? "Esc" : `${MOD_KEY}↵`}</span>

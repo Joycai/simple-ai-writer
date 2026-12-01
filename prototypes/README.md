@@ -11,6 +11,14 @@ pnpm prototypes:build   # standalone site in prototypes/dist/
 pnpm prototypes:preview # serve the built site on :1430
 ```
 
+## 模型组
+
+打开 `/#model-groups`。在「设置」新建、改名或调整成员顺序，再打开对话助手、
+续写、重写、扮演或「其他模型入口」查看联动。对话助手、生成和一致性核对
+共用一个模型选择。使用「模拟响应」切换首选成功、拒绝、限流、全失败、断流和
+请求错误等场景。在运行中可停止，运行后可展开尝试明细。模型及响应均为模拟数据。
+见[模型组交互设计](../docs/feature/model-groups-design.md)。
+
 ## MCP management review
 
 Open `/#mcp` for the MCP service manager prototype. Add/edit a service, inspect

@@ -1,7 +1,8 @@
 /** Retrieval of background prose only. The author's edit/summary selection stays intact. */
-import { embed, rerank, cosine, embeddingLimits } from "../ai/retrieval";
+import { embed, rerank, cosine, embeddingLimits, RetrievalError } from "../ai/retrieval";
 import { digest, documentEmbeddingCache as cache } from "./embeddingCache";
-import { indexIdentity, resolveIndexConnection } from "./semanticIndex";
+import { indexIdentity } from "./semanticIndex";
+import { runSemanticSelection } from "./semanticModelSelection";
 import type { SemanticRequest, RetrievalProgress } from "./semanticLore";
 import { semanticPrefs, retrievalThreshold } from "./semanticPrefs";
 import { DOCUMENT_LOCAL_CHARS } from "./documentRetrievalPolicy";
@@ -120,49 +121,55 @@ export async function retrieveDocument(args: SemanticRequest, file: string, text
   const run = async () => {
     signal.throwIfAborted();
     if (!prefs.embeddingModelId) throw new Error("Document retrieval requires an embedding model");
-    const { conn, usage } = await resolveIndexConnection(args, prefs.embeddingModelId, signal, false, "document");
-    const namespace = await digest(JSON.stringify([CHUNK_VERSION, file, await indexIdentity(conn)]));
-    const rows = await Promise.all(chunks.map(async (chunk) => {
-      const input = (conn.retrieval?.documentPrefix ?? "") + chunk.text;
-      const hash = await digest(input);
-      return { entry: hash, hash, text: input };
-    }));
-    const vectors = await serialized(args.projectPath + namespace, async () => {
-      signal.throwIfAborted();
-      const stored = await cache.readEmbeddings(args.projectPath, namespace);
-      const missing = [...new Map(rows.filter((r) => !stored.has(r.entry)).map((r) => [r.entry, r])).values()];
-      const total = new Set(rows.map((r) => r.entry)).size;
-      let ready = total - missing.length;
-      progress("indexing", { ready, total });
-      const { batchSize } = embeddingLimits(conn);
-      for (let i = 0; i < missing.length; i += batchSize) {
-        signal.throwIfAborted();
-        const batch = missing.slice(i, i + batchSize);
-        const output = await abortable(embed(conn, batch.map((r) => r.text), signal, usage), signal);
-        signal.throwIfAborted();
-        const saved = batch.map((r, j) => ({ entry: r.entry, hash: r.hash, vector: output[j] }));
-        await cache.writeEmbeddings(args.projectPath, namespace, saved);
-        saved.forEach((r) => stored.set(r.entry, r));
-        ready += saved.length;
-        progress("indexing", { ready, total });
-      }
-      signal.throwIfAborted();
-      await cache.pruneNamespace(args.projectPath, namespace, rows.map((r) => r.entry));
-      return rows.map((r) => stored.get(r.entry)!.vector);
-    });
     const qtext = query.slice(0, 4000);
-    progress("query");
-    const [q] = await embed(conn, [(conn.retrieval?.queryPrefix ?? "") + qtext], signal, usage);
-    if (vectors.some((v) => v.length !== q.length)) {
-      await cache.invalidateEmbeddings(args.projectPath, namespace);
-      throw new Error("Document embedding dimensions changed");
-    }
-    let ranked = chunks.map((chunk, i) => ({ chunk, score: cosine(q, vectors[i]) }))
-      .sort((a, b) => b.score - a.score || a.chunk.from - b.chunk.from).slice(0, 30);
+    let ranked = await runSemanticSelection(args, prefs.embeddingModelId, signal, false, "document", async ({ conn, usage }, attemptSignal) => {
+      const namespace = await digest(JSON.stringify([CHUNK_VERSION, file, await indexIdentity(conn)]));
+      const rows = await Promise.all(chunks.map(async (chunk) => {
+        const input = (conn.retrieval?.documentPrefix ?? "") + chunk.text;
+        const hash = await digest(input);
+        return { entry: hash, hash, text: input };
+      }));
+      const vectors = await serialized(args.projectPath + namespace, async () => {
+        attemptSignal.throwIfAborted();
+        const stored = await cache.readEmbeddings(args.projectPath, namespace);
+        attemptSignal.throwIfAborted();
+        const missing = [...new Map(rows.filter((r) => !stored.has(r.entry)).map((r) => [r.entry, r])).values()];
+        const total = new Set(rows.map((r) => r.entry)).size;
+        let ready = total - missing.length;
+        progress("indexing", { ready, total });
+        const { batchSize } = embeddingLimits(conn);
+        for (let i = 0; i < missing.length; i += batchSize) {
+          attemptSignal.throwIfAborted();
+          const batch = missing.slice(i, i + batchSize);
+          const output = await abortable(embed(conn, batch.map((r) => r.text), attemptSignal, usage), attemptSignal);
+          attemptSignal.throwIfAborted();
+          const saved = batch.map((r, j) => ({ entry: r.entry, hash: r.hash, vector: output[j] }));
+          await cache.writeEmbeddings(args.projectPath, namespace, saved);
+          saved.forEach((r) => stored.set(r.entry, r));
+          ready += saved.length;
+          if (!attemptSignal.aborted) progress("indexing", { ready, total });
+        }
+        attemptSignal.throwIfAborted();
+        await cache.pruneNamespace(args.projectPath, namespace, rows.map((r) => r.entry));
+        return rows.map((r) => stored.get(r.entry)!.vector);
+      });
+      attemptSignal.throwIfAborted();
+      progress("query");
+      const [q] = await embed(conn, [(conn.retrieval?.queryPrefix ?? "") + qtext], attemptSignal, usage);
+      attemptSignal.throwIfAborted();
+      if (vectors.some((v) => v.length !== q.length)) {
+        await cache.invalidateEmbeddings(args.projectPath, namespace);
+        throw new RetrievalError("response");
+      }
+      return chunks.map((chunk, i) => ({ chunk, score: cosine(q, vectors[i]) }))
+        .sort((a, b) => b.score - a.score || a.chunk.from - b.chunk.from).slice(0, 30);
+    });
     if (prefs.rerankerModelId) {
-      const ranking = await resolveIndexConnection(args, prefs.rerankerModelId, signal, true, "document");
-      progress("reranking");
-      const scores = await rerank(ranking.conn, qtext, ranked.map((r) => r.chunk.text), signal, ranking.usage);
+      const documents = ranked.map((r) => r.chunk.text);
+      const scores = await runSemanticSelection(args, prefs.rerankerModelId, signal, true, "document", ({ conn, usage }, attemptSignal) => {
+        progress("reranking");
+        return rerank(conn, qtext, documents, attemptSignal, usage);
+      });
       ranked = scores.map((r) => ({ chunk: ranked[r.index].chunk, score: r.score }));
     }
     signal.throwIfAborted();

@@ -1,3 +1,4 @@
+import type { ModelGroup } from "../ai/modelGroups";
 /**
  * 一致性检查 — the run: ① 取材（纯代码）② 核对（N 个完整的 agent 运行，并行）③ 合并。
  *
@@ -84,6 +85,7 @@ interface ReviewRunArgs {
   subAgents: Record<SubAgentKind, SubAgentConfig>;
   models: Model[];
   providers: Provider[];
+  modelGroups?: readonly ModelGroup[];
   contextUtilization: number;
   resolveSubAgent: ToolContext["resolveSubAgent"];
   /** Handed to the run's tools as-is — `ToolContext.appState`. */
@@ -353,7 +355,7 @@ async function runWindow(
       { role: "user", content: userText },
     ];
 
-    const routed = routeTools(CONSISTENCY_PRESET, args.subAgents, workspace, args.models, { providers: args.providers });
+    const routed = routeTools(CONSISTENCY_PRESET, args.subAgents, workspace, args.models, { providers: args.providers, modelGroups: args.modelGroups });
     const preset = { ...CONSISTENCY_PRESET, tools: routed.tools, serverTools: routed.serverTools };
 
     const toolContext: ToolContext = {

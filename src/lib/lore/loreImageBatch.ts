@@ -11,6 +11,7 @@ interface BatchPlan {
   /** Layer decomposition can return more layers than the one requested result. */
   allOutputs?: boolean;
   signal?: AbortSignal;
+  stopOnRequestError?: boolean;
   request: (count: number) => Promise<ImageResult>;
 }
 
@@ -27,6 +28,7 @@ export async function writeLoreImageBatch(address: AvatarAddress, record: Avatar
         result = await plan.request(Math.min(plan.perRequest, record.requested - offset));
       } catch {
         record.issue ??= "request";
+        if (plan.stopOnRequestError) break;
         continue;
       }
       for (const generated of result.images.slice(0, plan.allOutputs ? 999 : plan.perRequest)) {

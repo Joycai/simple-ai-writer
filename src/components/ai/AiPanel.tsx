@@ -1,3 +1,5 @@
+import { useActiveChatModel } from "./useActiveChatModel";
+import { ModelGroupResponse } from "./ModelGroupResponse";
 import { ForecastRing } from "./ForecastRing";
 import { generateTaskExtras } from "./generateTaskExtras";
 import { GenerateDialog } from "./GenerateDialog";
@@ -189,7 +191,7 @@ function ContextAllocation({ forecast }: { forecast: ContextForecast | null }) {
   const terms = useTerms();
   const contextUtilization = useAppStore((s) => s.contextUtilization);
   const openSettings = useAppStore((s) => s.openSettings);
-  const activeModel = useAiStore((s) => s.models.find((m) => m.id === s.activeModelId));
+  const activeModel = useActiveChatModel();
   const contextSize = usePlannedLimits(activeModel).contextSize ?? 0;
 
   const LEGEND: Record<ForecastSegmentKey, { labelKey: string; fallback: string }> = {
@@ -436,7 +438,7 @@ function LoreSection({
   const knowledgeLabel = useSectionLabel("knowledge");
   const loreBudgetTokens = useAppStore((s) => s.loreBudgetTokens);
   const setLoreBudgetTokens = useAppStore((s) => s.setLoreBudgetTokens);
-  const activeModel = useAiStore((s) => s.models.find((m) => m.id === s.activeModelId));
+  const activeModel = useActiveChatModel();
   const contextSize = usePlannedLimits(activeModel).contextSize ?? 0;
   // Without a declared window there is no dynamic plan *and* no pre-flight
   // check, so the planner hard-caps lore. Say so rather than silently ignoring
@@ -885,7 +887,7 @@ export function AiPanel() {
   const output = activeDraft?.text ?? "";
   const usage = totalUsage(drafts);
   const {
-    models, providers, prompts, activeModelId, activePromptId, setActivePrompt, subAgents,
+    models, modelGroups, providers, prompts, activeModelId, activePromptId, setActivePrompt, subAgents,
   } = useAiStore();
   // The focused document — one atomic read of "which file" + "its text", so the
   // panel can never describe one document while the run targets another.
@@ -1118,7 +1120,7 @@ export function AiPanel() {
   const docxPresets = useDocFormatStore((s) => s.presets);
   const docxDefaultId = useDocFormatStore((s) => s.defaultId);
 
-  const activeModel = models.find((m) => m.id === activeModelId);
+  const activeModel = useActiveChatModel();
   const activeProvider = activeModel ? providerFor(activeModel, providers) : null;
   // What the run will plan with (aiTaskStore.runTask reads the same), so the
   // forecast describes the request that will be sent.
@@ -1344,6 +1346,7 @@ export function AiPanel() {
         loreBudgetTokens,
         subAgents,
         models,
+        modelGroups,
         providers,
         systemPromptChars: systemPrompt.length,
         instructionChars: instructionText.length,
@@ -1361,7 +1364,7 @@ export function AiPanel() {
       }),
     [
       runTaskDef, limits.contextSize, limits.maxOutput, contextUtilization,
-      loreBudgetTokens, subAgents, models, providers, systemPrompt.length, instructionText.length,
+      loreBudgetTokens, subAgents, models, modelGroups, providers, systemPrompt.length, instructionText.length,
       docxRosterChars, isZh,
       selection.length, outline.length, additionalKnowledge.length, content, anchorOffset,
       contextChars, continueLength, memoryChars, documentRetrieval,
@@ -2066,6 +2069,7 @@ export function AiPanel() {
                   </span>
                 ) : undefined}
               />
+              {drafts.length === 1 && <ModelGroupResponse log={agentLog} running={isRunning} />}
               {/* Draft tabs — only when there is a choice to make. A single-draft
                   run keeps the pane exactly as it was. */}
               {drafts.length > 1 && (
