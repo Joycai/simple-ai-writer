@@ -166,6 +166,7 @@ function streamGroup(opts: StreamOptions, group: NonNullable<StreamOptions["mode
       apiKey: provider.id === group.candidates[0].provider.id ? opts.apiKey : (await loadApiKey(provider.id)) ?? "",
     });
     try {
+      opts.onModelGroupConnection?.({ model, provider, apiKey: transport.apiKey }, index);
       const result = await streamCompletionInner({
         ...opts, ...transport, ...opts.modelGroupOverrides,
         accounting: opts.accounting && { ...opts.accounting, model },

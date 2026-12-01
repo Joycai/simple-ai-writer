@@ -28,6 +28,7 @@ import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { ModelSelector } from "../ai/ModelSelector";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveModelSelection } from "../../lib/ai/modelGroups";
+import { providerFor } from "../../lib/ai/routes";
 import { usePlannedLimits } from "../ai/usePlannedLimits";
 import { AgentLog } from "../ai/AgentLog";
 import { ModelGroupResponse } from "../ai/ModelGroupResponse";
@@ -452,10 +453,11 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
   const providers = useAiStore((s) => s.providers);
   const subAgents = useAiStore((s) => s.subAgents);
   const activeModelId = useAiStore((s) => s.activeModelId);
-  const boundModel = useMemo(
-    () => resolveModelSelection(agent.modelId ?? activeModelId, chatModels(models), modelGroups)[0],
-    [models, modelGroups, agent.modelId, activeModelId],
+  const boundModels = useMemo(
+    () => resolveModelSelection(agent.modelId ?? activeModelId, chatModels(models), modelGroups, (model) => !!providerFor(model, providers)),
+    [models, modelGroups, providers, agent.modelId, activeModelId],
   );
+  const boundModel = boundModels[0];
   // The window the run plans with — the author's, else the platform's.
   const contextWindow = usePlannedLimits(boundModel).contextSize;
   const disabledSubs = session?.disabledSubAgents ?? EMPTY_SUBS;
@@ -470,7 +472,8 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
    * 图片放进候选——挂一个模型物理上读不到的附件，作者只会看见一个芯片，然后
    * 角色像什么都没有一样回答。
    */
-  const canSeeImages = chainCanSeeImages(boundModel, effectiveSubs, models, modelGroups);
+  const canSeeImages = boundModels.some((model) => chainCanSeeImages(model, effectiveSubs, models, modelGroups))
+    || chainCanSeeImages(undefined, effectiveSubs, models, modelGroups);
 
   const selection = useAiTaskStore((s) => s.selection);
   useEffect(() => { setDetached(false); }, [selection]);

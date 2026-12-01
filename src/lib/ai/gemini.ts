@@ -366,9 +366,9 @@ export async function streamGemini(opts: StreamOptions): Promise<void> {
       }
       if (json.usageMetadata) opts._onUsage?.(usageSnapshot("gemini", json.usageMetadata, reportedCostOf(platform, "gemini", json.usageMetadata)));
       if (json.error) {
-        const err = json.error as { message?: string; status?: string };
+        const err = json.error as { message?: string; status?: string; code?: number };
         const msg = err.message ?? JSON.stringify(json.error);
-        throw new ProviderHttpError(200, `Gemini: ${msg}`, err.status);
+        throw new ProviderHttpError(typeof err.code === "number" ? err.code : 200, `Gemini: ${msg}`, err.status);
       }
       const blockReason = (json.promptFeedback as { blockReason?: string } | undefined)?.blockReason;
       if (blockReason) {

@@ -18,7 +18,8 @@ import { includeWorkspaceInstructions, loadWorkspaceInstructions, workspaceInstr
 import { projectTurnContextParts } from "../context/turnContextParts";
 import i18n from "../../i18n";
 import { streamCompletion } from "../ai";
-import { pickConnOptions, type ConnOptions } from "../ai/conn";
+import { connOptions, pickConnOptions, type ConnOptions } from "../ai/conn";
+import { canSeeImages } from "../ai/configDb";
 import { estimateMessagesTokens, estimateTextTokens } from "../ai/tokenEstimate";
 import { mediaProjection } from "../ai/capability/plan";
 import { imagePart, imagePayload, MAX_REQUEST_IMAGE_CHARS } from "../ai/imagePart";
@@ -768,18 +769,17 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
    * runs that write lore on a small window.
    */
   let messageCeiling = opts.inputCeilingTokens;
-  // The history as every request of this run carries it: media the route or
-  // model refuses as its note, each clip at this model's fps. The run's model
-  // is fixed, so the projection is too; weighing the raw history would count a
-  // clip at the fps it was attached with (docs/feature/video-input.md §4).
+  // Weigh history as the active connection carries it. A group can change
+  // that connection between attempts and rounds.
   const rules = opts.workspaceInstructions ?? await loadWorkspaceInstructions(opts.toolContext.projectPath);
   if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-  const project = mediaProjection(opts);
+  let activeConn = pickConnOptions(opts);
+  let project = mediaProjection(activeConn);
   const { systemPromptOverride } = opts;
   const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling ?? opts.contextSize);
   const projectWire = (h: StreamMessage[]) => applyPrefix(
     includeWorkspaceInstructions(project(h), workspaceInstructions, systemPromptOverride),
-    opts.turnContextParts?.length ? opts.prefix : undefined,
+    opts.turnContextParts?.length ? activeConn.prefix : undefined,
   );
   const measure = (h: StreamMessage[]) => estimateMessagesTokens(projectWire(h));
 
@@ -1208,9 +1208,9 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
     // answer and no tool call started, the round is cut and retried once below.
     // Its own controller, forwarding the run's, so the cut is this request's
     // and an author's stop is still the run's.
-    const thinkingBudget = thinkingCutUsed
+    let thinkingBudget = thinkingCutUsed
       ? undefined
-      : thinkingBudgetTokens(opts.contextSize, estInputTokens + roundToolTokens);
+      : thinkingBudgetTokens(activeConn.contextSize, estInputTokens + roundToolTokens);
     let thinkingTokens = 0;
     let thinkingCut = false;
     const roundAbort = new AbortController();
@@ -1225,6 +1225,21 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         accounting: opts.accounting,
         ...pickConnOptions(opts),
         modelGroupCursor,
+        onModelGroupConnection: (conn, index) => {
+          if (modelGroupCursor) modelGroupCursor.index = index;
+          activeConn = connOptions(conn);
+          project = mediaProjection(activeConn);
+          runToolContext.multimodal = canSeeImages(conn.model);
+          if (runToolContext.selfConn && opts.modelGroup) {
+            runToolContext.selfConn = {
+              ...conn,
+              modelGroup: { ...opts.modelGroup, candidates: opts.modelGroup.candidates.slice(index) },
+            };
+          }
+          thinkingBudget = thinkingCutUsed ? undefined : thinkingBudgetTokens(
+            activeConn.contextSize, measure(wireHistory) + roundToolTokens,
+          );
+        },
         onModelGroupCost: modelGroupCost === undefined ? undefined : (amount) => { modelGroupCost = (modelGroupCost ?? 0) + amount; },
         modelGroupOverrides: thinkingFallback?.off ? { reasoningEffort: "off" } : undefined,
         requiredServerTools: preset.id === "subagent-search" ? roundServerTools : undefined,
@@ -1367,7 +1382,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
               roundTruncated = true;
               roundStopReason = chunk.stopReason;
               roundTruncationCause = truncationCause(
-                chunk.initialInputTokens ?? chunk.inputTokens, chunk.outputTokens, opts.contextSize,
+                chunk.initialInputTokens ?? chunk.inputTokens, chunk.outputTokens, activeConn.contextSize,
               );
             }
           }
@@ -1455,9 +1470,9 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
     if (thinkingCut && !opts.signal.aborted) {
       thinkingCutUsed = true;
       retryingAfterCut = true;
-      const wire = wireOf(opts);
-      const category = resolveThinkingCategory({ thinkingCategory: opts.thinkingCategory, modelId: opts.modelId }, opts.standard, wire.platform);
-      const offOnWire = effortMenuOnWire(category.menu, wire, capabilityModelOf(opts)).includes("off");
+      const wire = wireOf(activeConn);
+      const category = resolveThinkingCategory({ thinkingCategory: activeConn.thinkingCategory, modelId: activeConn.modelId }, activeConn.standard, wire.platform);
+      const offOnWire = effortMenuOnWire(category.menu, wire, capabilityModelOf(activeConn)).includes("off");
       const off = offOnWire || isOnOffCategory(category);
       thinkingFallback = { off, nudge: !off || category.offSpelling === "lowest" };
       opts.onEvent({

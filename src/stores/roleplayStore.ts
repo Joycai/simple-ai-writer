@@ -600,7 +600,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         withSessionOverrides(subAgents, get().sessions[job.agentId]?.disabledSubAgents ?? []),
       ),
       models,
-      { providers },
+      { providers, modelGroups },
     );
 
     // 同 agentStore.sendChat：流式的输出文本和 reasoning 片段都是
@@ -631,7 +631,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       let meta = job.reseed ? null : session.meta;
       let wire = job.wire;
       if (job.restored && job.imagePaths.length) {
-        if (!canSeeImages(model)) throw new Error(i18n.t("roleplay.retryImagesUnsupported"));
+        const canReadImages = canSeeImages(model)
+          || resolved.modelGroup?.candidates.some(({ model: candidate }) => canSeeImages(candidate));
+        if (!canReadImages) throw new Error(i18n.t("roleplay.retryImagesUnsupported"));
         const images = await Promise.all(job.imagePaths.map((path) => imageForModel(path, projectPath)
           .catch(() => { throw new Error(i18n.t("roleplay.composer.refUnreadable", { name: baseName(path) })); })));
         controller.signal.throwIfAborted();
@@ -1665,7 +1667,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           presetFor(agent.kind),
           subAgentsFor(agent.kind, withSessionOverrides(subAgents, session.disabledSubAgents)),
           models,
-          { providers },
+          { providers, modelGroups },
         );
 
         const apiKey = (await loadApiKey(provider.id)) ?? "";

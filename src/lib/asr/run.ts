@@ -461,24 +461,27 @@ async function transcribeFileInner(req: TranscribeRequest, audio: AudioSource, a
       };
       const resumed = await readPending(dir, conn.modelId);
       let polled;
-      const taskId = resumed?.taskId ?? await submit();
-      try {
-        polled = await poll(taskId);
-      } catch (error) {
-        if (attempt) {
-          if (!(error instanceof AsrTaskFailedError)) {
+      let taskId = resumed?.taskId ?? await submit();
+      for (let pollAttempt = 0; ; pollAttempt++) {
+        try {
+          polled = await poll(taskId);
+          break;
+        } catch (error) {
+          if (!taskIsGone(error)) {
             // Any inconclusive poll leaves the checkpoint available to resume.
-            attempt.preventSwitch();
+            attempt?.preventSwitch();
             throw error;
           }
           await dropPending(dir);
-          await recordAsrFailure(projectPath, attempt.model, error, requestId);
-          throw error;
+          if (attempt && error instanceof AsrTaskFailedError) {
+            await recordAsrFailure(projectPath, attempt.model, error, requestId);
+            throw error;
+          }
+          // Replace a conclusively gone resumed task once. Its replacement
+          // receives the same checkpoint and delivery protections.
+          if (!resumed || pollAttempt > 0) throw error;
+          taskId = await submit();
         }
-        if (!taskIsGone(error)) throw error;
-        await dropPending(dir);
-        if (!resumed) throw error;
-        polled = await poll(await submit());
       }
       attempt?.preventSwitch();
       onProgress?.({ phase: "downloading" });

@@ -1,4 +1,6 @@
 import { useActiveChatModel } from "./useActiveChatModel";
+import { chatModels } from "../../lib/ai/configDb";
+import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { ModelGroupResponse } from "./ModelGroupResponse";
 import { SessionPermissionsBand } from "./SessionPermissionsMenu";
 import { isCliEnabled } from "../../lib/cli/flag";
@@ -188,15 +190,21 @@ export function AgentChat() {
   const subAgents = useAiStore((s) => s.subAgents);
   const disabledSubAgents = useActiveChat((c) => c.disabledSubAgents);
   const models = useAiStore((s) => s.models);
+  const activeModelId = useAiStore((s) => s.activeModelId);
   const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
+  const selectedModels = useMemo(
+    () => resolveModelSelection(activeModelId, chatModels(models), modelGroups, (model) => !!providerFor(model, providers)),
+    [activeModelId, models, modelGroups, providers],
+  );
   const effectiveSubs = useMemo(
     () => withSessionOverrides(subAgents, disabledSubAgents),
     [subAgents, disabledSubAgents],
   );
   // Whether the model chain (either the active model directly or via vision subagent)
   // can consume pictures for the live session.
-  const canSeeImages = chainCanSeeImages(activeModel, effectiveSubs, models, modelGroups);
+  const canSeeImages = selectedModels.some((model) => chainCanSeeImages(model, effectiveSubs, models, modelGroups))
+    || chainCanSeeImages(undefined, effectiveSubs, models, modelGroups);
   // A recording can be @-mentioned only when the run will hold transcribe_audio
   // (Beta on + an `asr` binding, routing.ts's rule): offering it otherwise
   // attaches a file the message can neither carry nor hand to a tool.
@@ -205,11 +213,12 @@ export function AgentChat() {
   // videoInput, on a wire the capability table gives `videoInput` (agentStore's
   // allowVideo is the same call). There is no video subagent to fall back on.
   // Derived outside the selector: providerFor may build a fresh object.
-  const activeProvider = activeModel ? providerFor(activeModel, providers) : undefined;
-  const canVideo = canReadVideo(activeModel, activeProvider);
+  const videoModel = selectedModels.find((model) => canReadVideo(model, providerFor(model, providers)));
+  const videoProvider = videoModel ? providerFor(videoModel, providers) : undefined;
+  const canVideo = !!videoModel;
   // The fps the clip will really carry (none where the wire ignores it), so
   // the chip's estimate follows the request rather than the declaration.
-  const activeVideoFps = sentVideoFps(activeModel, activeProvider);
+  const activeVideoFps = sentVideoFps(videoModel, videoProvider);
   const selection = useAiTaskStore((s) => s.selection);
   const terms = useTerms();
 

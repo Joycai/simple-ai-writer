@@ -332,8 +332,9 @@ async function readImageJson(res: Response, label: string, conn: ImageConn, req:
 const noImageFallback = new WeakSet<Error>();
 
 /** Only failures before delivery or a confirmed terminal provider error may switch models. */
-export function imageModelFallbackFailure(error: unknown): boolean {
-  return error instanceof Error && !noImageFallback.has(error) && retryableModelFailure(error);
+export function imageModelFallbackFailure(error: unknown, edit = false): boolean {
+  return error instanceof Error && !noImageFallback.has(error)
+    && (retryableModelFailure(error) || (edit && isEditUnsupportedError(error)));
 }
 
 export function generateImage(conn: ImageConn, req: ImageRequest): Promise<ImageResult> {
@@ -403,7 +404,8 @@ async function generateImageInner(conn: ImageConn, req: ImageRequest): Promise<I
     // A link/preview or reported image count can precede a download failure.
     // Also keep ambiguous async submissions on the original model.
     const explicitRejection = e instanceof ProviderRefusalError || e instanceof ProviderTaskFailedError
-      || (e instanceof ImageHttpError && !e.stage && (e.status === 429 || (e.status < 500 && retryableModelFailure(e))));
+      || (e instanceof ImageHttpError && !e.stage && (e.status === 429 || (e.status < 500
+        && (retryableModelFailure(e) || (!!req.images?.length && isEditUnsupportedError(e))))));
     if (e instanceof Error && (previewDelivered || evidence.generatedImages || (asynchronous && !explicitRejection))) noImageFallback.add(e);
     throw e;
   } finally {
@@ -1024,12 +1026,38 @@ async function responsesImage(conn: ImageConn, req: ImageRequest): Promise<Image
     });
     if (!res.ok) throw new ImageHttpError("Image API error", res.status, await res.text());
     if (res.headers.get("content-type")?.includes("text/event-stream")) return await collectImageStream(res, conn, req);
-    const raw = await readImageJson(res, "Image API error", conn, req) as { output?: Record<string, unknown>[] };
+    const raw = await readImageJson(res, "Image API error", conn, req) as {
+      output?: Record<string, unknown>[];
+      error?: unknown;
+      incomplete_details?: { reason?: string };
+    };
     const images = (raw.output ?? []).filter(o => o.type === "image_generation_call" && typeof o.result === "string")
       .map(o => imageFromBase64(o.result as string));
-    if (!images.length) throw new NoImageError();
+    if (!images.length) {
+      if (raw.error) throw new ImageHttpError("Image API error", 200, JSON.stringify({ error: raw.error }));
+      checkResponsesImageRefusal(raw);
+      throw new NoImageError();
+    }
     return { images, usage: req.evidence?.usage };
   } finally { deadline.done(); }
+}
+
+function checkResponsesImageRefusal(response?: {
+  output?: Record<string, unknown>[];
+  incomplete_details?: { reason?: string };
+}) {
+  if (isImageRefusalReason(response?.incomplete_details?.reason) || response?.output?.some(hasImageRefusalPart)) {
+    throw new ProviderRefusalError("OpenAI Responses blocked or refused the image request.");
+  }
+}
+
+function hasImageRefusalPart(item: Record<string, unknown>): boolean {
+  return item.type === "refusal"
+    || (Array.isArray(item.content) && item.content.some((part) => part?.type === "refusal"));
+}
+
+function isImageRefusalReason(reason?: string): boolean {
+  return /^(?:content_filter|sensitive|blocked|refused|refusal)$/i.test(reason ?? "");
 }
 
 /** Final images survive a stream error; preview frames never count as delivered images. */
@@ -1038,12 +1066,14 @@ async function collectImageStream(res: Response, conn: ImageConn, req: ImageRequ
   const images: GeneratedImage[] = [];
   const seen = new Set<string>();
   let complete = false;
+  let refused = false;
   const add = async (event: Record<string, unknown>) => {
     const b64 = event.b64_json ?? event.result;
     const url = event.url;
     const id = typeof b64 === "string" ? b64 : typeof url === "string" ? url : undefined;
     if (!id || seen.has(id)) return;
     seen.add(id);
+    if (req.evidence) req.evidence.generatedImages = Math.max(req.evidence.generatedImages ?? 0, seen.size);
     if (typeof b64 === "string") images.push(imageFromBase64(b64));
     else if (typeof url === "string") {
       const image = await tryLinkedImage(url, req.signal, []);
@@ -1058,15 +1088,25 @@ async function collectImageStream(res: Response, conn: ImageConn, req: ImageRequ
         catch { /* corrupt previews never become final results */ }
       }
       if (req.evidence) captureImageEvidence(req.evidence, event.response ?? event, conn);
-      if (event.type === "error" || event.type === "response.failed") throw new ImageHttpError("Image stream error", 200, JSON.stringify(event));
+      if (event.type === "error" || event.type === "response.failed") {
+        throw new ImageHttpError("Image stream error", 200, JSON.stringify(event.response ?? event));
+      }
       if (event.type === "image_generation.partial_succeeded" || event.type === "image_generation.completed" || event.type === "image_edit.completed") await add(event);
       if (event.type === "response.output_item.done") await add((event.item ?? {}) as Record<string, unknown>);
       if (event.type === "response.completed") {
         const output = (event.response as { output?: Record<string, unknown>[] })?.output ?? [];
         for (const item of output) if (item.type === "image_generation_call") await add(item);
       }
+      if (!images.length && (event.type === "response.incomplete" || event.type === "response.completed")) {
+        checkResponsesImageRefusal(event.response as Parameters<typeof checkResponsesImageRefusal>[0]);
+      }
+      if (event.type === "response.refusal.done" || (event.type === "response.output_item.done"
+          && hasImageRefusalPart((event.item ?? {}) as Record<string, unknown>))) {
+        refused = true;
+      }
       if (event.type === "response.completed" || event.type === "image_generation.completed" || event.type === "image_edit.completed") complete = true;
     }
+    if (!images.length && refused) throw new ProviderRefusalError("OpenAI Responses refused the image request.");
     if (!complete) throw new Error("Image stream ended before completion");
   } catch (e) {
     if (!images.length) throw e;
@@ -1155,8 +1195,9 @@ async function chatImage(conn: ImageConn, req: ImageRequest): Promise<ImageResul
   if (!res.ok) throw new ImageHttpError("Image API error", res.status, await res.text());
 
   const json = (await readImageJson(res, "Image API error", conn, req)) as {
-    choices?: { message?: {
+    choices?: { finish_reason?: string; message?: {
       content?: string | { type?: string; text?: string; image_url?: { url?: string } }[];
+      refusal?: string;
       images?: ({ image_url?: { url?: string }; url?: string; b64_json?: string } | string)[];
       image_b64_json?: string;
     } }[];
@@ -1227,12 +1268,19 @@ async function chatImage(conn: ImageConn, req: ImageRequest): Promise<ImageResul
 
   const images: GeneratedImage[] = [];
   const failures: unknown[] = [];
+  if (req.evidence && found.length) {
+    req.evidence.generatedImages = Math.max(req.evidence.generatedImages ?? 0, found.length);
+  }
   for (const f of found) {
     const img = "link" in f ? await tryLinkedImage(f.link, req.signal, failures) : f;
     if (img) images.push(img);
   }
   throwIfNoneArrived(images, failures);
   if (!images.length) {
+    if (message?.refusal || isImageRefusalReason(json.choices?.[0]?.finish_reason)
+        || (Array.isArray(message?.content) && message.content.some((part) => part.type === "refusal"))) {
+      throw new ProviderRefusalError("The provider blocked or refused the image request.");
+    }
     // The model replying in words is the usual symptom of a text model being
     // configured as an image one — say so with its own words attached.
     throw new NoImageError(texts.join(" ").slice(0, 200) || "the reply contained no image");

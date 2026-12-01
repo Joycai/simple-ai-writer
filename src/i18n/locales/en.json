@@ -4061,6 +4061,7 @@
       "continueEditing": "Continue editing",
       "editFromImage": "Edit this image",
       "regenerateFromInstructions": "Regenerate from instructions",
+      "modelGroupNoEditor": "This model group has no member that can edit images. Choose another model or group.",
       "noteAutoPlaceholder": "Optional · leave blank for an automatic description",
       "confirmAvatarReplacement": "Replace the current avatar?",
       "replaceAvatar": "Replace avatar",

@@ -1,8 +1,7 @@
 /** Retrieval of background prose only. The author's edit/summary selection stays intact. */
 import { embed, rerank, cosine, embeddingLimits, RetrievalError } from "../ai/retrieval";
 import { digest, documentEmbeddingCache as cache } from "./embeddingCache";
-import { indexIdentity } from "./semanticIndex";
-import { runSemanticSelection } from "./semanticModelSelection";
+import { indexIdentity, runSemanticSelection } from "./semanticIndex";
 import type { SemanticRequest, RetrievalProgress } from "./semanticLore";
 import { semanticPrefs, retrievalThreshold } from "./semanticPrefs";
 import { DOCUMENT_LOCAL_CHARS } from "./documentRetrievalPolicy";

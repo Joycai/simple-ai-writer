@@ -213,6 +213,37 @@ describe("transcription model groups", () => {
     expect(pendingFiles()).toHaveLength(0);
   });
 
+  it("replaces a resumed task that the provider conclusively reports as gone", async () => {
+    fsState.files.set("/p/a.wav", new Uint8Array([1, 2, 3, 4]));
+    net.pollPlan.push("503");
+    await expect(transcribeModelGroup(request)).rejects.toMatchObject({ status: 503 });
+    expect(pendingFiles()).toHaveLength(1);
+
+    net.pollPlan.push("404");
+    const { conn: used } = await transcribeModelGroup(request);
+    expect(used.model.id).toBe("asr-first");
+    expect(net.submittedTo).toEqual(["asr-first", "asr-first"]);
+    expect(net.polls).toEqual(["task-1", "task-1", "task-2"]);
+    expect(pendingFiles()).toHaveLength(0);
+  });
+
+  it("keeps a replacement task recoverable after an inconclusive poll", async () => {
+    fsState.files.set("/p/a.wav", new Uint8Array([1, 2, 3, 4]));
+    net.pollPlan.push("503");
+    await expect(transcribeModelGroup(request)).rejects.toMatchObject({ status: 503 });
+
+    net.pollPlan.push("404", "503");
+    await expect(transcribeModelGroup(request)).rejects.toMatchObject({ status: 503 });
+    expect(net.submittedTo).toEqual(["asr-first", "asr-first"]);
+    expect(pendingFiles()).toHaveLength(1);
+
+    const { conn: used } = await transcribeModelGroup(request);
+    expect(used.model.id).toBe("asr-first");
+    expect(net.submittedTo).toEqual(["asr-first", "asr-first"]);
+    expect(net.polls).toEqual(["task-1", "task-1", "task-2", "task-2"]);
+    expect(pendingFiles()).toHaveLength(0);
+  });
+
   it("records reported seconds against the failed model before switching after a terminal status", async () => {
     fsState.files.set("/p/a.wav", new Uint8Array([1, 2, 3, 4]));
     net.pollPlan.push("failed");

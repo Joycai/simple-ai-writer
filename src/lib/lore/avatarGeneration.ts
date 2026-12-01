@@ -18,7 +18,7 @@ import {
   subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, writeAvatarSettings,
   type AvatarAddress, type AvatarBatch, type AvatarBatchRecord, type AvatarDraftSettings, type LoreAvatarDraft,
 } from "./avatarDraft";
-import { avatarPrompt, readAvatarSources, requireAvatarEntry, type LoreAvatarTarget } from "./avatarSources";
+import { AvatarInstructionTooLong, avatarPrompt, readAvatarSources, requireAvatarEntry, type LoreAvatarTarget } from "./avatarSources";
 import { setEntityAvatar } from "./gallery";
 import { writeLoreImageBatch } from "./loreImageBatch";
 
@@ -84,9 +84,16 @@ export function listLoreAvatarModels(settings: LoreAvatarModelSettings) {
   }));
 }
 
+function avatarModelForSources(settings: LoreAvatarModelSettings, modelId: string | null, referenceCount: number) {
+  if (!isGroupSelection(modelId)) return configuredLoreImageModel(settings, modelId, "avatar");
+  const group = configuredLoreImageGroup(settings, modelId, "avatar", ({ comfySlots }) =>
+    comfySlots === undefined || comfySlots <= referenceCount);
+  return configuredLoreImageModels(settings, "avatar").find(({ model }) => model.id === group?.candidates[0]?.model.id);
+}
+
 export async function previewLoreAvatarSources(target: LoreAvatarTarget, modelId: string | null, settings: LoreAvatarModelSettings) {
   const sources = await readAvatarSources(avatarAddress(target));
-  const configured = configuredLoreImageModel(settings, modelId, "avatar");
+  const configured = avatarModelForSources(settings, modelId, sources.images.length);
   return {
     sources,
     references: sources.images.slice(0, configured?.referenceLimit ?? 0),
@@ -144,11 +151,12 @@ export async function generateLoreAvatarBatch(
     });
     avatarDraftChanged(address);
 
-    const configured = configuredLoreImageModel(settings, draft.modelId, "avatar");
+    const sources = await readAvatarSources(address);
+    const configured = avatarModelForSources(settings, draft.modelId, sources.images.length);
     if (!configured) throw new Error("No configured avatar image model was selected");
     const { model, provider, route, referenceLimit, comfySlots } = configured;
-    const sources = await readAvatarSources(address);
-    const primaryPrompt = avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
+    const singlePrompt = isGroupSelection(draft.modelId) ? undefined
+      : avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
     const images: string[] = [];
     const referenceFiles: string[] = [];
     for (const reference of sources.images) {
@@ -188,8 +196,8 @@ export async function generateLoreAvatarBatch(
         ? { ...defaults, aspect: "1:1" } : defaults;
       const params = imageRequestParams(model.caps, selection, images.length
         ? { edit: true, inputSize: inputImageSize(images[0]) } : undefined);
-      const candidatePrompt = model.id === configured?.model.id ? primaryPrompt
-        : avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
+      const candidatePrompt = singlePrompt
+        ?? avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
       const result = await generateImage(conn, {
         prompt: candidatePrompt, n: count, ...params,
         ...(images.length ? { images, referenceOnly: true } : {}),
@@ -207,7 +215,9 @@ export async function generateLoreAvatarBatch(
       request: (n) => group ? runModelGroup(group, (candidate, _index, markDelivered) => {
         if (produced) markDelivered();
         return request(candidate, n);
-      }, { cursor, shouldRetry: imageModelFallbackFailure }) : request({ model, provider }, n),
+      }, {
+        cursor, shouldRetry: (error) => error instanceof AvatarInstructionTooLong || imageModelFallbackFailure(error, images.length > 0),
+      }) : request({ model, provider }, n),
     });
     const snapshot = await withAvatarDraftWrite(address, () => readAvatarDraft(address));
     return snapshot.batches.find(batch => batch.id === record.id)!;

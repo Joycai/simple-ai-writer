@@ -44,6 +44,57 @@ function options(signal?: AbortSignal) {
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe("model-group streaming", () => {
+  it.each([
+    { type: "error", code: "rate_limit_exceeded", message: "Rate limit reached" },
+    { error: { code: "rate_limit_exceeded", message: "Rate limit reached" } },
+    { error: { code: "blocked", message: "Request declined" } },
+  ])("switches after a Responses in-band failure carrying $code", async (failure) => {
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
+      const model = JSON.parse(String(init.body)).model as string;
+      requested.push(model);
+      return model === "test-one" ? new Response(data(failure)) : complete("ok");
+    }));
+    const { opts, chunks } = options();
+    await streamCompletion({ ...opts, standard: "openai_responses_compat" });
+    expect(requested).toEqual(["test-one", "test-two"]);
+    expect(chunks.filter((chunk) => "text" in chunk)).toEqual([{ text: "ok" }]);
+  });
+
+  it("switches after a Gemini in-band unavailable error", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      requested.push(url);
+      return body.model === "test-two" ? complete("ok") : new Response(data({
+        error: { code: 503, status: "UNAVAILABLE", message: "The service is currently unavailable" },
+      }));
+    }));
+    const { opts, chunks } = options();
+    await streamCompletion({ ...opts, standard: "gemini_compat" });
+    expect(requested).toHaveLength(2);
+    expect(chunks.filter((chunk) => "text" in chunk)).toEqual([{ text: "ok" }]);
+  });
+
+  it("switches after a MiniMax rate-limit response and stops on an invalid key", async () => {
+    let statusCode = 1002;
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
+      const model = JSON.parse(String(init.body)).model as string;
+      requested.push(model);
+      return model === "test-one" ? new Response(data({ base_resp: {
+        status_code: statusCode, status_msg: statusCode === 1002 ? "Rate limit reached" : "Invalid API key",
+      } })) : complete("ok");
+    }));
+    const { opts } = options();
+    await streamCompletion(opts);
+    expect(requested).toEqual(["test-one", "test-two"]);
+    statusCode = 1004;
+    requested.length = 0;
+    await expect(streamCompletion(opts)).rejects.toThrow("Invalid API key");
+    expect(requested).toEqual(["test-one"]);
+  });
+
   it("delivers exactly one result after refusal and block, with each request using its own key and ledger model", async () => {
     const requests: Array<{ url: string; authorization: string | null; model: string }> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
@@ -55,7 +106,10 @@ describe("model-group streaming", () => {
       return complete("written");
     }));
     const { opts, chunks, attempts } = options();
-    await streamCompletion(opts);
+    const selectedConnections: Array<{ modelId: string; apiKey: string }> = [];
+    await streamCompletion({ ...opts, onModelGroupConnection: ({ model, apiKey }) => {
+      selectedConnections.push({ modelId: model.id, apiKey });
+    } });
     expect(requests.map(({ model, authorization }) => ({ model, authorization }))).toEqual([
       { model: "test-one", authorization: "Bearer key-one" },
       { model: "test-two", authorization: "Bearer key-two" },
@@ -65,6 +119,11 @@ describe("model-group streaming", () => {
       "One trying", "One failed", "Two trying", "Two failed", "Three trying", "Three completed",
     ]);
     expect(chunks.filter((chunk) => "text" in chunk)).toEqual([{ text: "written" }]);
+    expect(selectedConnections).toEqual([
+      { modelId: "one", apiKey: "key-one" },
+      { modelId: "two", apiKey: "key-two" },
+      { modelId: "three", apiKey: "key-three" },
+    ]);
     expect(evidence.recordUsage.mock.calls.map(([path, row]: unknown[]) => ({ path, id: (row as { model: Model }).model.id })))
       .toEqual([{ path: "/sample", id: "one" }, { path: "/sample", id: "two" }, { path: "/sample", id: "three" }]);
   });

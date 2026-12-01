@@ -160,7 +160,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     // Bumping the token orphans anything still in flight from the old session:
     // there is no controller to abort here, so this is what stops its result
     // from landing in the new one.
-    set({ sessionId, turns: [], currentId: null, error: null, modelAttempts: [], running: false, runToken: ++runSeq });
+    set({ sessionId, turns: [], currentId: null, error: null, modelAttempts: [], preview: null, running: false, runToken: ++runSeq });
     // Clear anything a crashed or force-closed run left in the scratch root.
     if (projectPath) void sweepScratch(projectPath, sessionId);
     return sessionId;
@@ -176,7 +176,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     set({ runToken: token, running: true, preview: null, error: null, modelAttempts: [] });
     try {
       const { result, connection } = await runImageCandidates(ctx, token, false, (candidate, onDelivered) =>
-        callModel(candidate, prompt, [], onDelivered));
+        callModel(candidate, token, prompt, [], onDelivered));
       if (get().runToken !== token) return void bill(connection, "image-gen", result);
       const turn = await materialize(connection, sessionId, {
         parentId: parent?.id ?? null,
@@ -202,6 +202,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     try {
       const sourcePath = get().currentImagePath();
       const source = sourcePath ? (await imageForModel(sourcePath)).dataUrl : null;
+      if (get().runToken !== token || ctx.signal?.aborted) return;
       const chain = get().instructionChain(currentId);
       // The prompt a regeneration would need: the original brief with every
       // instruction since folded in, so a fallback still lands near the
@@ -214,12 +215,12 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
       if (ctx.modelGroup) {
         ({ result, connection } = await runImageCandidates(ctx, token, !!source, (candidate, onDelivered) => {
           const comfy = candidate.model.caps?.route === "comfyui";
-          return callModel(candidate, source && !comfy ? instruction : accumulated, source ? [source] : [], onDelivered);
+          return callModel(candidate, token, source && !comfy ? instruction : accumulated, source ? [source] : [], onDelivered);
         }));
         degraded = !source;
       } else if (!source || ctx.model.caps?.edit === false) {
         // Declared incapable — don't spend a call proving it.
-        result = await callModel(ctx, accumulated, []);
+        result = await callModel(ctx, token, accumulated, []);
         degraded = true;
       } else {
         try {
@@ -229,10 +230,10 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
           // else. So the img2img call gets the accumulated description; the
           // conversational providers keep getting just the delta.
           const comfy = ctx.model.caps?.route === "comfyui";
-          result = await callModel(ctx, comfy ? accumulated : instruction, [source]);
+          result = await callModel(ctx, token, comfy ? accumulated : instruction, [source]);
         } catch (err) {
-          if (!isEditUnsupportedError(err)) throw err;
-          result = await callModel(ctx, accumulated, []);
+          if (!isEditUnsupportedError(err) || get().runToken !== token || ctx.signal?.aborted) throw err;
+          result = await callModel(ctx, token, accumulated, []);
           degraded = true;
         }
       }
@@ -269,7 +270,7 @@ export const useImageStore = create<ImageSessionState>((set, get) => ({
     // Retire the token *first*: `end` is called without being awaited while a
     // request may still be in flight, and the discard below is what that
     // request would otherwise undo by recreating the directory.
-    set({ sessionId: null, turns: [], currentId: null, error: null, modelAttempts: [], running: false, runToken: ++runSeq });
+    set({ sessionId: null, turns: [], currentId: null, error: null, modelAttempts: [], preview: null, running: false, runToken: ++runSeq });
     if (sessionId && projectPath) await discardSession(projectPath, sessionId);
   },
 
@@ -310,12 +311,14 @@ async function runImageCandidates(
 ): Promise<{ result: ImageResult; connection: RunContext }> {
   if (!ctx.modelGroup) return { result: await request(ctx), connection: ctx };
   return runModelGroup(ctx.modelGroup, async ({ model, provider }, _index, markDelivered) => {
+    if (useImageStore.getState().runToken !== token) throw new DOMException("Aborted", "AbortError");
     const connection = { ...ctx, model: withImageFamily(model), provider, apiKey: (await loadApiKey(provider.id)) ?? "" };
+    if (useImageStore.getState().runToken !== token || ctx.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     return { result: await request(connection, markDelivered), connection };
   }, {
     signal: ctx.signal,
     cursor: ctx.modelGroupCursor,
-    shouldRetry: imageModelFallbackFailure,
+    shouldRetry: (error) => imageModelFallbackFailure(error, edit),
     onAttempt: (attempt) => {
       const store = useImageStore.getState();
       if (store.runToken !== token) return;
@@ -337,8 +340,7 @@ async function runImageCandidates(
   });
 }
 
-function callModel(ctx: RunContext, prompt: string, images: string[], onDelivered?: () => void): Promise<ImageResult> {
-  const token = useImageStore.getState().runToken;
+function callModel(ctx: RunContext, token: number, prompt: string, images: string[], onDelivered?: () => void): Promise<ImageResult> {
   return generateImage(
     imageConnOf(ctx.model, ctx.provider, ctx.apiKey),
     {

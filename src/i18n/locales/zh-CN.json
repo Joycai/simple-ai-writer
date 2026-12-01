@@ -4037,6 +4037,7 @@
       "continueEditing": "继续改图",
       "editFromImage": "基于此图修改",
       "regenerateFromInstructions": "按要求重新生成",
+      "modelGroupNoEditor": "此模型组没有可编辑图片的成员，请选择其他模型或模型组。",
       "noteAutoPlaceholder": "选填 · 留空则尝试自动描述",
       "confirmAvatarReplacement": "确认替换当前头像？",
       "replaceAvatar": "替换头像",

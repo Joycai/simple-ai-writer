@@ -5,9 +5,8 @@ import type { ModelGroupAttempt } from "../ai/types";
 import { embed, rerank, cosine, embeddingLimits, RetrievalError } from "../ai/retrieval";
 import { inScope, type LoreEntity, type LoreIndex, type LoreScope } from "../lore";
 import { semanticPrefs, retrievalThreshold, type SemanticPrefs } from "./semanticPrefs";
-import { catalogText, indexedVectors, indexIdentity } from "./semanticIndex";
+import { catalogText, indexedVectors, indexIdentity, runSemanticSelection } from "./semanticIndex";
 import { invalidateEmbeddings } from "./embeddingCache";
-import { runSemanticSelection } from "./semanticModelSelection";
 export { catalogText } from "./semanticIndex";
 
 export interface RetrievalProgress {

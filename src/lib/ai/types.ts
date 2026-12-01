@@ -1,5 +1,5 @@
 import type { StreamAccounting, ReportedUsage } from "./streamUsage";
-import type { ConnOptions } from "./conn";
+import type { AiConn, ConnOptions } from "./conn";
 /**
  * Shared protocol types for the streaming AI client.
  * Kept dependency-light so helpers (apiLog, tokenEstimate, agent loop) can
@@ -463,6 +463,8 @@ export interface StreamOptions extends Pick<ConnOptions, "retrieval" | "modelGro
   modelGroupOverrides?: Pick<ConnOptions, "temperature" | "maxOutput" | "reasoningEffort">;
   requiredServerTools?: readonly ServerToolId[];
   onModelGroupAttempt?: (attempt: ModelGroupAttempt) => void;
+  /** Actual connection selected for this attempt, before any chunks arrive. */
+  onModelGroupConnection?: (conn: AiConn, index: number) => void;
   onModelGroupCost?: (costUsd: number) => void;
   /** Ledger context for each actual network request, including failed attempts. */
   accounting?: StreamAccounting;

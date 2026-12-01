@@ -163,6 +163,7 @@ describe("semantic catalog retrieval", () => {
 
     await prepareIndex(request, id, index, ["wanted"], new AbortController().signal, () => {});
     expect(await indexStatus(request, id, index, ["wanted"])).toEqual({ ready: 1, total: 1 });
+    request.onModelGroupAttempt.mockClear();
     const result = await retrieveSemantic("query", index, ["wanted"], new Set(), request);
 
     expect(result.matches.map(({ entity }) => entity.name)).toEqual(["Compass"]);

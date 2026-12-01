@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { fallbackBrief, parseHandoffBrief, renderBrief, writerSystemPrompt } from "../handoff";
+import { fallbackBrief, parseHandoffBrief, renderBrief, runWriterHandoff, writerSystemPrompt } from "../handoff";
 import { subAgentModel, type SubAgentConfig, type SubAgentKind } from "../subagentModel";
 import type { Model } from "../../ai/configDb";
+import type { AiConn } from "../../ai/conn";
+import type { AgentEvent } from "../events";
+import type { LoreIndex } from "../../lore";
 
 /** A work order the way a well-behaved model sends one. */
 const GOOD = JSON.stringify({
@@ -14,6 +17,31 @@ const GOOD = JSON.stringify({
   length: "800-1200 字",
   forbid: ["剧透结局"],
   deliver_to: { path: "chapters/12.md", mode: "append" },
+});
+
+describe("writer group usage", () => {
+  it("reports the actual group attempt costs on the handoff result", async () => {
+    const conn = {
+      model: { id: "writer", modelId: "writer", name: "Writer", type: "text" },
+      provider: { id: "p", name: "Provider", baseUrl: "https://sample.example/v1", apiStandard: "openai_compat" },
+      apiKey: "key",
+    } as AiConn;
+    const events: AgentEvent[] = [];
+    await runWriterHandoff({
+      brief: parseHandoffBrief('{"goal":"Write","kind":"prose"}'),
+      degraded: false,
+      ctx: { projectPath: "/p", loreIndex: {} as LoreIndex, multimodal: false, resolveSubAgent: async () => conn },
+      signal: new AbortController().signal,
+      stepId: "writer-step",
+      onEvent: (event) => events.push(event),
+      onText: () => {},
+      runAgent: async (opts) => {
+        opts.onOutputText("Written");
+        return { rounds: 1, inputTokens: 10, outputTokens: 5, cachedTokens: 0, reportedCost: null, modelGroupCost: 0.123, outcome: "completed" };
+      },
+    });
+    expect(events.find((event) => event.kind === "handoff-done")).toMatchObject({ cost: 0.123 });
+  });
 });
 
 describe("parseHandoffBrief", () => {

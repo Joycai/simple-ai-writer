@@ -137,12 +137,18 @@ function ImageGenerationPanel({
   const formRef = useRef<PanelForm | null>(null);
   const isMounted = useRef(false);
 
-  const modelId = form?.modelId ?? (resolveModelSelection(preferredModelId, imageCandidates, modelGroups).length ? preferredModelId : options[0]?.id) ?? null;
-  const selectedImageModel = resolveModelSelection(modelId, imageCandidates, modelGroups)[0];
+  const modelId = form?.modelId
+    ?? (isGroupSelection(preferredModelId) || resolveModelSelection(preferredModelId, imageCandidates, modelGroups).length
+      ? preferredModelId : options[0]?.id) ?? null;
+  const selectedImageModels = resolveModelSelection(modelId, imageCandidates, modelGroups);
+  const selectedImageModel = selectedImageModels[0];
   const hasModel = !!selectedImageModel;
   const galleryModel = galleryOptions.find(option => option.id === selectedImageModel?.id);
+  const groupCannotEdit = isGroupSelection(modelId)
+    && !selectedImageModels.some(model => galleryOptions.some(option => option.id === model.id && option.canEdit));
   const promptModelId = form?.promptModelId
-    ?? (resolveModelSelection(activeModelId, textModels, modelGroups).length ? activeModelId : textModels[0]?.id) ?? null;
+    ?? (isGroupSelection(activeModelId) || resolveModelSelection(activeModelId, textModels, modelGroups).length
+      ? activeModelId : textModels[0]?.id) ?? null;
   const hasPromptModel = resolveModelSelection(promptModelId, textModels, modelGroups).length > 0;
   const batches: GalleryBatch[] = draft?.batches ?? [];
   const candidates = batches.flatMap((batch) => batch.candidates);
@@ -660,13 +666,14 @@ function ImageGenerationPanel({
               <label className={styles.label} htmlFor={editId}>{t("lore.imageGen.continueEditing")}</label>
               <div className={styles.editRow}>
                 <input id={editId} className={galleryStyles.input} value={editInstruction}
-                  placeholder={t("lore.imageGen.editPlaceholder")} disabled={working || !hasModel}
+                  placeholder={t("lore.imageGen.editPlaceholder")} disabled={working || !hasModel || groupCannotEdit}
                   onChange={event => void persist({ edits: { [selected.candidate.id]: event.target.value } })} />
-                <button type="button" className={styles.later} disabled={working || !hasModel || !editInstruction.trim() || Boolean(outputError)}
+                <button type="button" className={styles.later} disabled={working || !hasModel || groupCannotEdit || !editInstruction.trim() || Boolean(outputError)}
                   onClick={() => void generate({ candidateId: selected.candidate.id, instruction: editInstruction.trim() })}>
-                  {t(galleryModel?.canEdit ? "lore.imageGen.editFromImage" : "lore.imageGen.regenerateFromInstructions")}
+                  {t(isGroupSelection(modelId) || galleryModel?.canEdit ? "lore.imageGen.editFromImage" : "lore.imageGen.regenerateFromInstructions")}
                 </button>
               </div>
+              {groupCannotEdit && <p className={styles.message}>{t("lore.imageGen.modelGroupNoEditor")}</p>}
               {!savedToGallery && (
                 <label className={styles.field} htmlFor={descriptionId}>
                   <span className={styles.label}>{t("lore.imageGen.noteLabel")}</span>

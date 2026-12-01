@@ -225,4 +225,29 @@ describe("image model groups", () => {
     expect(useImageStore.getState().modelAttempts.map((attempt) => attempt.state)).toEqual(["failed"]);
     expect(useImageStore.getState().error).toContain("server error");
   });
+
+  it("keeps the source image when the first endpoint cannot edit", async () => {
+    await useImageStore.getState().generate(groupContext, "a knight");
+    generateImage.mockRejectedValueOnce(new ImageHttpError("Image edit error", 404, "Not Found"));
+
+    await useImageStore.getState().edit(groupContext, "silver hair");
+
+    expect(generateImage.mock.calls.slice(1).map(([connection, req]) => [connection.modelId, req.images]))
+      .toEqual([["img-1", ["data:image/png;base64,SRC"]], ["img-2", ["data:image/png;base64,SRC"]]]);
+    expect(useImageStore.getState().turns[1].degraded).toBe(false);
+  });
+
+  it("does not launch a backup after the image session has ended", async () => {
+    let rejectRequest!: (error: Error) => void;
+    generateImage.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRequest = reject; }));
+    const inFlight = useImageStore.getState().generate(groupContext, "a knight");
+    await vi.waitFor(() => expect(generateImage).toHaveBeenCalledOnce());
+
+    await useImageStore.getState().end("/proj");
+    rejectRequest(new ImageHttpError("Image", 500, "server error"));
+    await inFlight;
+
+    expect(generateImage).toHaveBeenCalledOnce();
+    expect(useImageStore.getState().preview).toBeNull();
+  });
 });

@@ -429,9 +429,10 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
     // A relay can answer 200 and then deliver a failure as a plain error
     // object in the data line rather than as the protocol's `error` event.
     if (json.error && typeof json.type !== "string") {
-      const err = json.error as { message?: string } | string;
+      const err = json.error as { message?: string; code?: string; type?: string } | string;
       const msg = typeof err === "string" ? err : err?.message ?? JSON.stringify(json.error);
-      throw new ProviderHttpError(200, `OpenAI Responses: ${msg}`, typeof json.code === "string" ? json.code : undefined);
+      const code = typeof err === "string" ? json.code : err?.code ?? err?.type ?? json.code;
+      throw new ProviderHttpError(200, `OpenAI Responses: ${msg}`, typeof code === "string" ? code : undefined);
     }
     switch (json.type) {
       case "response.refusal.delta":
@@ -520,7 +521,7 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
       }
       case "error": {
         const msg = json.message ?? json.code ?? "error";
-        throw new Error(`OpenAI Responses: ${msg}`);
+        throw new ProviderHttpError(200, `OpenAI Responses: ${msg}`, typeof json.code === "string" ? json.code : undefined);
       }
       default:
         // Lifecycle and structural events (created, in_progress,

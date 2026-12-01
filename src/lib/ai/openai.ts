@@ -179,7 +179,8 @@ export async function streamOpenAI(opts: StreamOptions): Promise<void> {
     // expired key reads as a normal empty completion.
     const base = json.base_resp as { status_code?: number; status_msg?: string } | undefined;
     if (base && typeof base.status_code === "number" && base.status_code !== 0) {
-      throw new Error(`OpenAI: ${base.status_msg || `status_code ${base.status_code}`}`);
+      throw new ProviderHttpError(base.status_code === 1002 ? 429 : 200,
+        `OpenAI: ${base.status_msg || `status_code ${base.status_code}`}`, String(base.status_code));
     }
     if (json.usage) {
       inputTokens = json.usage.prompt_tokens ?? 0;

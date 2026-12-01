@@ -11,6 +11,7 @@ import { runStructuredTask } from "../../lib/agent/structured";
 import { appendTurn, loadTranscript } from "../../lib/roleplay/transcript";
 import { listArchives, rosterPath, sessionPath, transcriptPath } from "../../lib/roleplay/store";
 import { useRoleplayStore } from "../roleplayStore";
+import { useAiStore } from "../aiStore";
 
 const files = new Map<string, string>();
 const dirs = new Set<string>();
@@ -199,6 +200,44 @@ it("recovers the latest unanswered question even when an earlier reply was appen
   await state.select(id);
   expect(useRoleplayStore.getState().sessions[id].lastJob).toMatchObject({ authorIndex: 2, wire: "Second question." });
   expect(runAgent).not.toHaveBeenCalled();
+});
+
+it("retries saved pictures through a group whose later member supports images", async () => {
+  const settings = useAiStore.getState();
+  const vision = { ...settings.models[0], name: "Vision", enabled: true };
+  vi.spyOn(useAiStore, "getState").mockReturnValue({
+    ...settings,
+    activeModelId: "group:mixed",
+    models: [{ ...vision, id: "text", modelId: "text", type: "text" }, vision],
+    modelGroups: [{ id: "mixed", name: "Mixed", memberIds: ["text", vision.id] }],
+  });
+  const { id } = agent;
+  const state = useRoleplayStore.getState();
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  vi.mocked(runStructuredTask).mockResolvedValue(JSON.stringify({ events: [] }));
+  vi.mocked(runAgent).mockRejectedValueOnce(new Error("Connection lost"));
+  await state.load("/p");
+  await state.select(id);
+  await state.send(id, "Describe this picture.", [{
+    kind: "image", file: { kind: "image", name: "map.png", path: "/p/map.png" },
+    dataUrl: "data:image/png;base64,original",
+  }]);
+  await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
+  expect(runAgent).toHaveBeenCalledOnce();
+
+  state.reset();
+  await state.load("/p");
+  await state.select(id);
+  vi.mocked(runAgent).mockImplementation(async ({ messages, onOutputText }) => {
+    expect(messages.some(hasImageParts)).toBe(true);
+    onOutputText?.("A map.");
+    messages.push({ role: "assistant", content: "A map." });
+    return { rounds: 1, inputTokens: 1, outputTokens: 1, cachedTokens: 0, reportedCost: null, outcome: "completed" };
+  });
+  state.retry(id);
+  await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
+  expect(runAgent).toHaveBeenCalledTimes(2);
+  expect(useRoleplayStore.getState().sessions[id].error).toBeNull();
 });
 
 it("files bound gallery reports on their actual reply when another author turn queues mid-run", async () => {

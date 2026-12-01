@@ -182,7 +182,7 @@ export async function runIllustration(
   const { model, result, degraded, sentParams, sel } = selected.modelGroup
     ? await runModelGroup(selected.modelGroup, (candidate) => render(candidate, true), {
       signal,
-      shouldRetry: imageModelFallbackFailure,
+      shouldRetry: (error) => imageModelFallbackFailure(error, inputPaths.length > 0),
       skipReason: ({ model }) => inputPaths.length && (withImageFamily(model).caps?.edit === false ||
         (withImageFamily(model).caps?.maxRefs ?? Infinity) < inputPaths.length) ? i18n.t("ai.modelGroupMediaUnsupported") : undefined,
       onAttempt: (attempt) => onProgress?.({ label: `${attempt.modelName} · ${i18n.t(`ai.modelGroupAttempt.${attempt.state}`)}` }),

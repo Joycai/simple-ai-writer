@@ -222,12 +222,12 @@ export async function draftLoreGalleryPrompt(target: LoreAvatarTarget, settings:
   });
 }
 
-function galleryPrompt(sources: LoreAvatarSources, draft: GalleryDraftSettings, configured: ConfiguredModel, selection: ImageParamSelection): string {
+function galleryPrompt(sources: LoreAvatarSources, draft: GalleryDraftSettings, configured: ConfiguredModel, selection: ImageParamSelection, applyProviderLimit = true): string {
   const style = withoutResourceUrls(draft.style).trim();
   const negative = withoutResourceUrls(draft.negative).trim();
   const format = (prompt: string) => configured.route === "comfyui" ? [prompt, style].filter(Boolean).join("\n")
     : specToPrompt({ prompt, style, negative, aspect: selection.aspect ?? "", note: "" });
-  const limit = configured.route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : Infinity;
+  const limit = applyProviderLimit && configured.route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : Infinity;
   const authored = withoutResourceUrls(draft.prompt).trim();
   if (authored) {
     const prompt = format(authored);
@@ -253,12 +253,16 @@ interface GalleryRun {
 async function runGalleryBatch(
   address: AvatarAddress, settings: LoreAvatarModelSettings, { draft, edit, revisedPrompt, signal }: GalleryRun,
 ): Promise<GalleryBatch> {
+  const grouped = isGroupSelection(draft.modelId);
   const primary = configuredLoreImageModel(settings, draft.modelId, "gallery");
   const configuredModels = configuredLoreImageModels(settings, "gallery");
   const groupEdit = edit && primary && !canEdit(primary)
     ? configuredLoreImageGroup(settings, draft.modelId, "gallery", canEdit)?.candidates[0]?.model.id : undefined;
   const configured = configuredModels.find(({ model }) => model.id === groupEdit) ?? primary;
   if (!configured) throw new Error("No configured gallery image model was selected");
+  if (edit && grouped && !canEdit(configured)) {
+    throw new Error("No member of the selected model group supports editing this image");
+  }
   const { model, route } = configured;
   const source = edit ? await findAvatarCandidate(address, edit.candidateId) : undefined;
   const parent = source ? await readAvatarBatch<GalleryBatchRecord>(address, source.id.split("/")[0]) : undefined;
@@ -266,7 +270,7 @@ async function runGalleryBatch(
   if (edit && (!source || !parent || !instruction)) throw new Error("The selected image or edit instruction is missing");
   const sources = edit ? undefined : await readAvatarSources(address, draft.facetFiles);
   const output = galleryOutputSelection(model.caps, draft.output);
-  const originalPrompt = revisedPrompt ?? (sources ? galleryPrompt(sources, draft, configured, output) : "");
+  const originalPrompt = revisedPrompt ?? (sources && !grouped ? galleryPrompt(sources, draft, configured, output) : "");
   const rootPrompt = parent?.rootPrompt ?? parent?.prompt ?? originalPrompt;
   const editChain = [...parent?.editChain ?? [], ...(edit ? [instruction] : [])];
   const accumulated = [rootPrompt, ...editChain].join("\n\n");
@@ -287,7 +291,7 @@ async function runGalleryBatch(
     && (editing || candidate.referenceLimit >= images.length)
     && (candidate.comfySlots === undefined || candidate.comfySlots === images.length),
   );
-  if (isGroupSelection(draft.modelId) && !group) throw new Error("No member of the selected model group supports this image request");
+  if (grouped && !group) throw new Error("No member of the selected model group supports this image request");
   const keys = new Map<string, string>();
   const requested = edit || revisedPrompt !== undefined ? 1 : Math.min(draft.count, maxCount(configured)) as AvatarCount;
   const prompt = edit ? editing && route !== "comfyui" ? instruction : accumulated : originalPrompt;
@@ -352,7 +356,10 @@ async function runGalleryBatch(
       if (record.outputCount) markDelivered();
       const configured = configuredModels.find(({ model }) => model.id === candidate.model.id)!;
       return request(configured, count, false);
-    }, { cursor, signal, shouldRetry: imageModelFallbackFailure }) : request(configured, count, true),
+    }, {
+      cursor, signal,
+      shouldRetry: (error) => error instanceof AvatarInstructionTooLong || imageModelFallbackFailure(error, images.length > 0),
+    }) : request(configured, count, true),
   });
   const batch = (await withAvatarDraftWrite(address, () => readDraft(address))).batches.find(batch => batch.id === record.id);
   if (!batch) throw new Error("The gallery batch could not be restored");
@@ -404,7 +411,7 @@ export async function calibrateLoreGallery(target: LoreAvatarTarget, settings: L
     });
     const completed: GalleryBatch[] = [];
     const run = await runCalibration({
-      basePrompt: galleryPrompt(sources, draft, configured, galleryOutputSelection(configured.model.caps, draft.output)),
+      basePrompt: galleryPrompt(sources, draft, configured, galleryOutputSelection(configured.model.caps, draft.output), !isGroupSelection(draft.modelId)),
       maxRounds,
       signal: input.signal,
       generate: async (prompt) => {
