@@ -1,11 +1,12 @@
-import { canSeeImages } from "../../lib/ai/configDb";
+import { selectedModelGroup } from "../../lib/ai/modelGroups";
+import { canSeeImages, chatModels } from "../../lib/ai/configDb";
 import { useState, useRef, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle } from "lucide-react";
 import { useProjectFiles, useProjectStore, useTerms } from "../../stores/projectStore";
 import { useAiStore } from "../../stores/aiStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions } from "../../lib/ai/conn";
+import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { slugifyEntityId, uniqueEntityId, readEntityFile, type CategoryId } from "../../lib/lore";
 import { categoryLabel, defaultCategoryId, loreCategories } from "../../lib/profile";
 import { readImageBytes } from "../../lib/fs/images";
@@ -25,7 +26,6 @@ import { loadApiKey } from "../../lib/keyStore";
 import { useImeGuard } from "../../lib/ime";
 import { Select } from "../common/Select";
 import styles from "./LoreGenerator.module.css";
-import { providerFor } from "../../lib/ai/routes";
 
 interface Props {
   onClose: () => void;
@@ -44,7 +44,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
   const isZh = i18n.language.startsWith("zh");
   const { projectPath } = useProjectStore();
   const terms = useTerms();
-  const { models, providers, activeModelId, prompts } = useAiStore();
+  const { models, modelGroups, providers, activeModelId, prompts } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const { createNewEntity, scanProject } = useLoreStore();
@@ -115,9 +115,12 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
 
   // ── Generate ─────────────────────────────────────────────────────────────
   const handleGenerate = async () => {
-    const model = models.find((m) => m.id === modelId);
-    const provider = model ? providerFor(model, providers) : null;
-    if (!model || !provider) { setError(t("ai.errors.noModel")); return; }
+    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
+    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
+      chatModels([candidate]).length > 0
+      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
+    if (!resolved.ok) { setError(resolved.error); return; }
+    const { model, provider } = resolved;
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -152,7 +155,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
           ? attached.filter((a): a is AttachedImage => a.kind === "image").map((a) => ({ dataUrl: a.dataUrl }))
           : [],
         textAttachments: [...loreRefs, ...fileRefs],
-        ...connOptions({ provider, model, apiKey }),
+        ...connOptions({ ...resolved, apiKey }),
         onProgress: () => {}, // raw JSON stays hidden — the progress card speaks instead
         onEvent: onRunEvent,  // reasoning stream + token totals (设计稿 03a 屏 17)
         signal: ctrl.signal,
@@ -308,7 +311,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
                   {t("lore.generator.resultHead", { defaultValue: "提取结果" })}
                 </span>
                 <RunStatusLine state="running" elapsedSec={elapsedSec}
-                  model={models.find((m) => m.id === modelId)?.name} />
+                  model={(selectedModelGroup(modelId, modelGroups)?.name ?? models.find((m) => m.id === modelId)?.name)} />
               </div>
               <LoreRunSteps steps={genSteps} />
               <ThinkingPanel text={reasoning} running />

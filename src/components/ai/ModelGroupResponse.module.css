@@ -1,0 +1,7 @@
+.response {
+  display: block;
+  margin-block: var(--space-1);
+  color: var(--color-text-soft);
+  font: var(--font-size-xs) / 1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}

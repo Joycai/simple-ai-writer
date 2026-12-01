@@ -1,7 +1,9 @@
 import { resolveVisionConn } from "../agent/subagentModel";
-import { imageCostFor, type ImageCaps } from "../ai/configDb";
+import { canAutoSelectAsChat, imageCostFor, type ImageCaps } from "../ai/configDb";
 import { connOptions, resolveConn } from "../ai/conn";
-import { generateImage, imageConnOf, isEditUnsupportedError, MINIMAX_IMAGE_PROMPT_LIMIT, type ImageResult } from "../ai/image";
+import { generateImage, imageConnOf, imageModelFallbackFailure, isEditUnsupportedError, MINIMAX_IMAGE_PROMPT_LIMIT, type ImageResult } from "../ai/image";
+import { runModelGroup } from "../ai/modelGroupRun";
+import { isGroupSelection } from "../ai/modelGroups";
 import { imageOutputSpec, imageSelection, type ImageParamSelection } from "../ai/imageDialects";
 import { isComfyUiEnabled } from "../comfy/flag";
 import { statPath } from "../fs/fileio";
@@ -16,7 +18,7 @@ import {
   subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, withLoreImageDestination, writeAvatarBatch, writeAvatarSettings,
   type AvatarAddress, type AvatarBatch, type AvatarBatchRecord, type AvatarCandidate, type AvatarCount, type AvatarDraftSettings,
 } from "./avatarDraft";
-import { configuredLoreImageModel, configuredLoreImageModels, type LoreAvatarModelSettings } from "./avatarGeneration";
+import { configuredLoreImageModel, configuredLoreImageModels, configuredLoreImageGroup, type LoreAvatarModelSettings } from "./avatarGeneration";
 import { readAvatarSources, requireAvatarEntry, withoutResourceUrls, AvatarInstructionTooLong, type LoreAvatarSources, type LoreAvatarTarget } from "./avatarSources";
 import { addGeneratedLoreImage, AVATAR_EXTS, fillGeneratedLoreDescription, readGeneratedGallery, writeEntityAvatar } from "./gallery";
 import { writeLoreImageBatch } from "./loreImageBatch";
@@ -199,7 +201,7 @@ interface PromptArgs {
 }
 
 async function promptConnection(settings: LoreAvatarModelSettings, id: string) {
-  const resolved = resolveConn([...settings.models], [...settings.providers], id || null);
+  const resolved = resolveConn([...settings.models], [...settings.providers], id || null, settings.modelGroups, canAutoSelectAsChat);
   if (!resolved.ok) throw new Error(resolved.error);
   const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
   return connOptions({ ...resolved, apiKey });
@@ -220,12 +222,12 @@ export async function draftLoreGalleryPrompt(target: LoreAvatarTarget, settings:
   });
 }
 
-function galleryPrompt(sources: LoreAvatarSources, draft: GalleryDraftSettings, configured: ConfiguredModel, selection: ImageParamSelection): string {
+function galleryPrompt(sources: LoreAvatarSources, draft: GalleryDraftSettings, configured: ConfiguredModel, selection: ImageParamSelection, applyProviderLimit = true): string {
   const style = withoutResourceUrls(draft.style).trim();
   const negative = withoutResourceUrls(draft.negative).trim();
   const format = (prompt: string) => configured.route === "comfyui" ? [prompt, style].filter(Boolean).join("\n")
     : specToPrompt({ prompt, style, negative, aspect: selection.aspect ?? "", note: "" });
-  const limit = configured.route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : Infinity;
+  const limit = applyProviderLimit && configured.route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : Infinity;
   const authored = withoutResourceUrls(draft.prompt).trim();
   if (authored) {
     const prompt = format(authored);
@@ -251,16 +253,24 @@ interface GalleryRun {
 async function runGalleryBatch(
   address: AvatarAddress, settings: LoreAvatarModelSettings, { draft, edit, revisedPrompt, signal }: GalleryRun,
 ): Promise<GalleryBatch> {
-  const configured = configuredLoreImageModel(settings, draft.modelId, "gallery");
+  const grouped = isGroupSelection(draft.modelId);
+  const primary = configuredLoreImageModel(settings, draft.modelId, "gallery");
+  const configuredModels = configuredLoreImageModels(settings, "gallery");
+  const groupEdit = edit && primary && !canEdit(primary)
+    ? configuredLoreImageGroup(settings, draft.modelId, "gallery", canEdit)?.candidates[0]?.model.id : undefined;
+  const configured = configuredModels.find(({ model }) => model.id === groupEdit) ?? primary;
   if (!configured) throw new Error("No configured gallery image model was selected");
-  const { model, provider, route } = configured;
+  if (edit && grouped && !canEdit(configured)) {
+    throw new Error("No member of the selected model group supports editing this image");
+  }
+  const { model, route } = configured;
   const source = edit ? await findAvatarCandidate(address, edit.candidateId) : undefined;
   const parent = source ? await readAvatarBatch<GalleryBatchRecord>(address, source.id.split("/")[0]) : undefined;
   const instruction = edit ? withoutResourceUrls(edit.instruction).trim() : "";
   if (edit && (!source || !parent || !instruction)) throw new Error("The selected image or edit instruction is missing");
   const sources = edit ? undefined : await readAvatarSources(address, draft.facetFiles);
   const output = galleryOutputSelection(model.caps, draft.output);
-  const originalPrompt = revisedPrompt ?? (sources ? galleryPrompt(sources, draft, configured, output) : "");
+  const originalPrompt = revisedPrompt ?? (sources && !grouped ? galleryPrompt(sources, draft, configured, output) : "");
   const rootPrompt = parent?.rootPrompt ?? parent?.prompt ?? originalPrompt;
   const editChain = [...parent?.editChain ?? [], ...(edit ? [instruction] : [])];
   const accumulated = [rootPrompt, ...editChain].join("\n\n");
@@ -275,7 +285,14 @@ async function runGalleryBatch(
   if (layerMode(configured) && images.length !== 1) {
     throw new Error("Select exactly one reference image for Seedream layer decomposition");
   }
-  const conn = imageConnOf(model, provider, (await loadApiKey(provider.id)) ?? "");
+  const group = configuredLoreImageGroup(settings, draft.modelId, "gallery", (candidate) =>
+    layerMode(candidate) === layerMode(configured)
+    && (!editing || canEdit(candidate))
+    && (editing || candidate.referenceLimit >= images.length)
+    && (candidate.comfySlots === undefined || candidate.comfySlots === images.length),
+  );
+  if (grouped && !group) throw new Error("No member of the selected model group supports this image request");
+  const keys = new Map<string, string>();
   const requested = edit || revisedPrompt !== undefined ? 1 : Math.min(draft.count, maxCount(configured)) as AvatarCount;
   const prompt = edit ? editing && route !== "comfyui" ? instruction : accumulated : originalPrompt;
   const record: GalleryBatchRecord = {
@@ -287,45 +304,62 @@ async function runGalleryBatch(
   };
   const single = route === "chat" || route === "responses" || route === "gemini" || route === "midjourney"
     || route === "ark" && model.caps?.options?.seedreamMode !== "group";
-  const validateRequest = (text: string, attachments: string[]) => {
-    if (route === "minimax" && text.length > MINIMAX_IMAGE_PROMPT_LIMIT) throw new AvatarInstructionTooLong();
-    return imageRequestParams(model.caps, output, attachments.length
-      ? { edit: true, inputSize: inputImageSize(attachments[0]) } : undefined);
-  };
-  const selectedParams = validateRequest(prompt, images);
-  const request = async (
-    text: string, n: number, attachments: string[], trueEdit: boolean, params: ReturnType<typeof validateRequest>,
-  ) => {
-    record.prompt = text;
-    record.size = params.size ?? params.imageSize;
-    const settle = async (result: ImageResult) => {
-      const evidence = result.evidence?.spec ?? imageSelectedSpec(model.caps, output);
-      if (typeof evidence.size === "string") record.size = evidence.size;
-      await settleImageResult(address.projectPath, model, trueEdit ? "image-edit" : "image-gen", attachments.length, result);
-      record.outputCount = (record.outputCount ?? 0) + result.images.length;
-      record.costUsd = (record.costUsd ?? 0) + (result.evidence?.reportedCost
-        ?? imageCostFor(model, result.evidence?.generatedImages ?? result.images.length, result.usage, evidence, attachments.length));
+  const request = async (candidate: ConfiguredModel, count: number, allowRegeneration: boolean) => {
+    const { model, provider, route } = candidate;
+    const output = galleryOutputSelection(model.caps, draft.output);
+    const apiKey = keys.get(provider.id) ?? (await loadApiKey(provider.id)) ?? "";
+    keys.set(provider.id, apiKey);
+    const send = async (text: string, attachments: string[], trueEdit: boolean) => {
+      if (route === "minimax" && text.length > MINIMAX_IMAGE_PROMPT_LIMIT) throw new AvatarInstructionTooLong();
+      const params = imageRequestParams(model.caps, output, attachments.length
+        ? { edit: true, inputSize: inputImageSize(attachments[0]) } : undefined);
+      const settle = async (result: ImageResult) => {
+        const evidence = result.evidence?.spec ?? imageSelectedSpec(model.caps, output);
+        if (result.images.length) {
+          record.modelId = model.id;
+          record.modelName = model.modelId;
+          record.prompt = text;
+          record.aspect = output.aspect;
+          record.size = typeof evidence.size === "string" ? evidence.size : params.size ?? params.imageSize;
+        }
+        await settleImageResult(address.projectPath, model, trueEdit ? "image-edit" : "image-gen", attachments.length, result);
+        record.outputCount = (record.outputCount ?? 0) + result.images.length;
+        record.costUsd = (record.costUsd ?? 0) + (result.evidence?.reportedCost
+          ?? imageCostFor(model, result.evidence?.generatedImages ?? result.images.length, result.usage, evidence, attachments.length));
+      };
+      return generateImage(imageConnOf(model, provider, apiKey), {
+        prompt: text, n: count, ...params, signal,
+        ...(attachments.length ? { images: attachments, ...(!trueEdit ? { referenceOnly: true } : {}) } : {}),
+        ...(route === "comfyui" && draft.negative.trim() ? { negative: withoutResourceUrls(draft.negative).trim() } : {}),
+        onSettled: settle,
+      });
     };
-    return generateImage(conn, {
-      prompt: text, n, ...params, signal,
-      ...(attachments.length ? { images: attachments, ...(!trueEdit ? { referenceOnly: true } : {}) } : {}),
-      ...(route === "comfyui" && draft.negative.trim() ? { negative: withoutResourceUrls(draft.negative).trim() } : {}),
-      onSettled: settle,
-    });
+    const candidatePrompt = edit ? editing && route !== "comfyui" ? instruction : accumulated
+      : revisedPrompt ?? (sources ? galleryPrompt(sources, draft, candidate, output) : "");
+    try {
+      const result = await send(candidatePrompt, images, editing);
+      if (!edit) record.rootPrompt = candidatePrompt;
+      return result;
+    } catch (error) {
+      if (!allowRegeneration || !editing || !record.origin || layerMode(candidate) || !isEditUnsupportedError(error) || signal?.aborted) throw error;
+      record.origin.degraded = true;
+      return send(accumulated, [], false);
+    }
   };
+  const cursor = { index: 0 };
   await writeLoreImageBatch(address, record, {
-    perRequest: single ? 1 : requested,
+    perRequest: group || single ? 1 : requested,
     allOutputs: layerMode(configured),
+    stopOnRequestError: Boolean(group),
     signal,
-    request: async (count) => {
-      try {
-        return await request(prompt, count, images, editing, selectedParams);
-      } catch (error) {
-        if (!editing || !record.origin || layerMode(configured) || !isEditUnsupportedError(error) || signal?.aborted) throw error;
-        record.origin.degraded = true;
-        return request(accumulated, count, [], false, validateRequest(accumulated, []));
-      }
-    },
+    request: (count) => group ? runModelGroup(group, (candidate, _index, markDelivered) => {
+      if (record.outputCount) markDelivered();
+      const configured = configuredModels.find(({ model }) => model.id === candidate.model.id)!;
+      return request(configured, count, false);
+    }, {
+      cursor, signal,
+      shouldRetry: (error) => error instanceof AvatarInstructionTooLong || imageModelFallbackFailure(error, images.length > 0),
+    }) : request(configured, count, true),
   });
   const batch = (await withAvatarDraftWrite(address, () => readDraft(address))).batches.find(batch => batch.id === record.id);
   if (!batch) throw new Error("The gallery batch could not be restored");
@@ -349,7 +383,7 @@ type VisionInputs = {
 };
 
 function galleryVision(settings: LoreAvatarModelSettings, input: VisionInputs) {
-  return resolveVisionConn([...settings.models], [...settings.providers], input.activeModelId, input.subAgents, loadApiKey);
+  return resolveVisionConn([...settings.models], [...settings.providers], input.activeModelId, input.subAgents, loadApiKey, settings.modelGroups);
 }
 
 interface CalibrationInputs extends VisionInputs {
@@ -377,7 +411,7 @@ export async function calibrateLoreGallery(target: LoreAvatarTarget, settings: L
     });
     const completed: GalleryBatch[] = [];
     const run = await runCalibration({
-      basePrompt: galleryPrompt(sources, draft, configured, galleryOutputSelection(configured.model.caps, draft.output)),
+      basePrompt: galleryPrompt(sources, draft, configured, galleryOutputSelection(configured.model.caps, draft.output), !isGroupSelection(draft.modelId)),
       maxRounds,
       signal: input.signal,
       generate: async (prompt) => {
@@ -412,6 +446,7 @@ interface ApplyGalleryInput extends VisionInputs {
   description?: string;
   models: LoreAvatarModelSettings["models"];
   providers: LoreAvatarModelSettings["providers"];
+  modelGroups?: LoreAvatarModelSettings["modelGroups"];
   onDescriptionSaved?: () => void;
 }
 

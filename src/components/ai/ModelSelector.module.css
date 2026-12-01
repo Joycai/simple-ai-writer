@@ -51,6 +51,11 @@
 }
 .dotOn { background: var(--color-success); }
 
+.groupIcon {
+  flex-shrink: 0;
+  color: var(--color-accent-text);
+}
+
 /* The whole closed line is mono — a model id is data, not prose. The provider
    is context, not the subject: it stays quiet and yields space. */
 .triggerProvider {

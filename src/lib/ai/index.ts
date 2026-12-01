@@ -6,6 +6,10 @@
  */
 
 import { withAiActivity } from "../aiActivity";
+import { loadApiKey } from "../keyStore";
+import { admittedMediaOf, connOptions } from "./conn";
+import { runModelGroup } from "./modelGroupRun";
+import { recordRunOutcome } from "./modelHealth";
 import { carryScope, projectCarry } from "./carryScope";
 import { createStreamUsage } from "./streamUsage";
 import i18n from "../../i18n";
@@ -25,7 +29,7 @@ import {
   type MessageContent, type StreamMessage, type StreamOptions,
 } from "./types";
 import { imagePayload, MAX_REQUEST_IMAGE_CHARS } from "./imagePart";
-import { admitMedia } from "./mediaParts";
+import { admitMedia, partKind, type MediaKind } from "./mediaParts";
 
 export * from "./types";
 
@@ -141,7 +145,58 @@ interface StreamResult {
  * levels and JSON on three the loop ends within three retries.
  */
 export function streamCompletion(opts: StreamOptions): Promise<StreamResult> {
-  return withAiActivity(opts.signal, () => streamCompletionInner(opts));
+  return withAiActivity(opts.signal, () =>
+    opts.modelGroup ? streamGroup(opts, opts.modelGroup) : streamCompletionInner(opts),
+  );
+}
+
+function streamGroup(opts: StreamOptions, group: NonNullable<StreamOptions["modelGroup"]>): Promise<StreamResult> {
+  const requiredMedia = new Set<MediaKind>();
+  for (const message of opts.messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const kind = partKind(part);
+      if (kind) requiredMedia.add(kind);
+    }
+  }
+  return runModelGroup(group, async ({ model, provider }, index, markDelivered) => {
+    const primary = index === 0;
+    const transport = primary ? { ...opts, modelGroup: undefined } : connOptions({
+      model, provider,
+      apiKey: provider.id === group.candidates[0].provider.id ? opts.apiKey : (await loadApiKey(provider.id)) ?? "",
+    });
+    try {
+      opts.onModelGroupConnection?.({ model, provider, apiKey: transport.apiKey }, index);
+      const result = await streamCompletionInner({
+        ...opts, ...transport, ...opts.modelGroupOverrides,
+        accounting: opts.accounting && { ...opts.accounting, model },
+        // A caller can withhold endpoint tools (for example during finalization).
+        // On a new model retain only the tools the caller and that model both selected.
+        serverTools: primary ? opts.serverTools : opts.serverTools?.filter((tool) => transport.serverTools?.includes(tool)),
+        onChunk: (chunk) => {
+          if (("text" in chunk && chunk.text) || "toolCalls" in chunk || "serverTool" in chunk || "done" in chunk) markDelivered();
+          opts.onChunk(chunk);
+        },
+      });
+      recordRunOutcome(model.id, null);
+      return result;
+    } catch (error) {
+      if (!opts.signal?.aborted) recordRunOutcome(model.id, error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }, {
+    signal: opts.signal,
+    cursor: opts.modelGroupCursor,
+    onAttempt: opts.onModelGroupAttempt,
+    skipReason: ({ model, provider }) => {
+      const allowed = admittedMediaOf(model, provider);
+      if ([...requiredMedia].some((kind) => !allowed[kind])) return i18n.t("ai.modelGroupMediaUnsupported");
+      if (opts.requiredServerTools?.some((tool) => !model.serverTools?.includes(tool))) return i18n.t("ai.modelGroupToolsUnsupported");
+      if (opts.tools?.length && !planRequest({ ...opts, ...connOptions({ model, provider, apiKey: "" }) }).functionCalling) {
+        return i18n.t("ai.modelGroupFunctionCallingUnsupported");
+      }
+    },
+  });
 }
 
 async function streamCompletionInner(opts: StreamOptions): Promise<StreamResult> {
@@ -220,7 +275,7 @@ async function sendOnce(req: StreamOptions, plan: RequestPlan): Promise<boolean>
   let streamed = false;
   const watch = createStallWatch(req.signal, Math.max(firstChunkDeadlineMs(estimated), plan.gemini?.readTimeoutMs ?? 0),
     Math.max(STREAM_IDLE_MS, plan.gemini?.readTimeoutMs ?? 0));
-  const usage = createStreamUsage(req.accounting);
+  const usage = createStreamUsage(req.accounting, req.onModelGroupCost);
   let outcome: "complete" | "failed" | "cancelled" = "failed";
   const wrapped: StreamOptions = {
     ...req,

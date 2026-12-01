@@ -38,6 +38,8 @@ import common from "../settingsCommon.module.css";
 import css from "./SubAgents.module.css";
 import { providerFor, ROUTE_LONG } from "../../../lib/ai/routes";
 import { familyOf } from "../../../lib/ai/types";
+import { isGroupSelection, resolveModelSelection, selectedModelGroup } from "../../../lib/ai/modelGroups";
+import { modelGroupOptions } from "../../ai/modelSelectionOptions";
 
 /**
  * Binds each specialist subagent to a model and turns it on.
@@ -63,6 +65,7 @@ export function SubAgentsPane() {
   const [asrTimestamps, setAsrTimestamps] = useState(isAsrTimestampsEnabled());
   const [asrDiarization, setAsrDiarization] = useState(isAsrDiarizationDefault());
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
   const subAgents = useAiStore((s) => s.subAgents);
   const setSubAgent = useAiStore((s) => s.setSubAgent);
@@ -214,14 +217,18 @@ export function SubAgentsPane() {
   };
 
   /** The model the assistant itself is on — the one-click answer to an unbound writer. */
-  const assistantModel = proseCandidates.find((m) => m.id === activeModelId);
+  const assistantModel = resolveModelSelection(activeModelId, proseCandidates, modelGroups)[0];
+  const assistantModelName = selectedModelGroup(activeModelId, modelGroups)?.name ?? assistantModel?.name;
 
   const state = SUBAGENT_KINDS.map((kind) => {
     const cfg = subAgents[kind];
     const candidates = candidatesFor(kind);
-    const model = candidates.find((m) => m.id === cfg.modelId);
+    const groupCandidates = candidates.filter((model) => !warningFor(kind, model));
+    const model = isGroupSelection(cfg.modelId)
+      ? resolveModelSelection(cfg.modelId, groupCandidates, modelGroups)[0]
+      : candidates.find((m) => m.id === cfg.modelId);
     const warn = warningFor(kind, model);
-    return { kind, cfg, candidates, model, warn, broken: cfg.enabled && !!warn };
+    return { kind, cfg, candidates, groupCandidates, model, warn, broken: cfg.enabled && !!warn };
   });
 
   const enabled = state.filter((s) => s.cfg.enabled).length;
@@ -288,7 +295,7 @@ export function SubAgentsPane() {
 
           <div className={css.cards}>
             {group.kinds.map((kind) => {
-              const { cfg, candidates, model, warn, broken: bad } = state.find((s) => s.kind === kind)!;
+              const { cfg, candidates, groupCandidates, model, warn, broken: bad } = state.find((s) => s.kind === kind)!;
               const name = t(`systemSettings.subagents.${kind}`);
               const status = !cfg.enabled
                 ? t("systemSettings.subagents.statusOff")
@@ -331,8 +338,10 @@ export function SubAgentsPane() {
                         onChange={(v) => setSubAgent(kind, { modelId: v || null })}
                         options={[
                           { value: "", label: t("systemSettings.subagents.noModel") },
+                          ...modelGroupOptions(modelGroups, groupCandidates, t),
                           ...candidates.map((m) => ({ value: m.id, label: m.name })),
                         ]}
+                        placeholder={isGroupSelection(cfg.modelId) ? t("ai.modelPicker.modelGroupUnavailable") : undefined}
                         ariaLabel={`${t("systemSettings.subagents.runModel")} — ${name}`}
                       />
                       <span className={css.meta}>{metaFor(kind, model)}</span>
@@ -447,7 +456,7 @@ export function SubAgentsPane() {
                   {/* 写手绑空时给一条**行动**条而不是纯警告：这里有一步到位的
                       出路（借助手正在用的那个模型），而一条只说坏消息的横幅会
                       让作者去别处找答案。 */}
-                  {kind === "writer" && warn && !cfg.modelId && assistantModel ? (
+                  {kind === "writer" && warn && !cfg.modelId && assistantModel && activeModelId ? (
                     <div className={css.unbound}>
                       <span className={css.unboundText}>
                         {t("systemSettings.subagents.writerUnbound")}
@@ -455,9 +464,9 @@ export function SubAgentsPane() {
                       <button
                         type="button"
                         className={css.unboundAction}
-                        onClick={() => setSubAgent("writer", { modelId: assistantModel.id })}
+                        onClick={() => setSubAgent("writer", { modelId: activeModelId })}
                       >
-                        {t("systemSettings.subagents.writerUseAssistant", { model: assistantModel.name })}
+                        {t("systemSettings.subagents.writerUseAssistant", { model: assistantModelName })}
                       </button>
                     </div>
                   ) : warn && (

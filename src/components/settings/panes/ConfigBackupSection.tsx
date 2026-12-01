@@ -102,6 +102,9 @@ export function ConfigBackupSection({ connected }: { connected: boolean }) {
       if (staged.feeGroups.length > 0) {
         confirmMsg += `\n${t("systemSettings.backup.importFeeGroupsNote", { count: staged.feeGroups.length })}`;
       }
+      if (staged.modelGroups.length > 0) {
+        confirmMsg += `\n${t("settings.modelGroups.backupNote", { count: staged.modelGroups.length })}`;
+      }
       if (staged.prefs.length > 0) {
         confirmMsg += `\n${t("systemSettings.backup.importPrefsNote", { count: staged.prefs.length })}`;
       }

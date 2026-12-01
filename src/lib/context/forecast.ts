@@ -29,6 +29,7 @@
 
 import { DOCUMENT_CONTEXT_CHARS, DOCUMENT_RECAP_CHARS } from "./documentRetrievalPolicy";
 import type { Model, Provider } from "../ai/configDb";
+import type { ModelGroup } from "../ai/modelGroups";
 import { presetForTools, toolBriefingFor } from "../agent/presets";
 import { plannedToolTokens } from "../agent/toolCost";
 import type { SubAgentConfig, SubAgentKind } from "../agent/subagentModel";
@@ -100,6 +101,7 @@ export interface ForecastInput {
   models: Model[];
   /** Whether the search subagent is live depends on its model's platform — the run passes these too. */
   providers?: readonly Provider[];
+  modelGroups?: readonly ModelGroup[];
   systemPromptChars: number;
   instructionChars: number;
   /**
@@ -138,7 +140,7 @@ export interface ForecastInput {
 export function planForecast(input: ForecastInput): ContextForecast | null {
   const {
     runTask, contextSize, maxOutputTokens, utilization, loreBudgetTokens, subAgents,
-    models, providers, systemPromptChars, instructionChars, documentText, anchorOffset, memoryChars,
+    models, providers, modelGroups, systemPromptChars, instructionChars, documentText, anchorOffset, memoryChars,
   } = input;
   if (contextSize <= 0) return null;
 
@@ -147,7 +149,7 @@ export function planForecast(input: ForecastInput): ContextForecast | null {
   const isContinue = !!runTask.continuation;
   const supportsExtras = !!runTask.referenceWindow;
   const preset = presetForTools(runTask.tools);
-  const toolSchemaTokens = plannedToolTokens(preset, subAgents, models, { mcp: runTask.tools === "full", providers });
+  const toolSchemaTokens = plannedToolTokens(preset, subAgents, models, { mcp: runTask.tools === "full", providers, modelGroups });
 
   // 工具说明也在系统层里（`aiTaskStore` 把它接在 basePrompt 后面），read 层的那
   // 份将近 400 tokens——续写是用得最多的任务，漏掉它就等于每次都少算一点。

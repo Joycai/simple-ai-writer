@@ -1,3 +1,4 @@
+import { ProviderHttpError, ProviderRefusalError } from "./types";
 import { usageSnapshot } from "./streamUsage";
 /**
  * OpenAI Responses (and compatible) streaming adapter — `POST {base}/responses`
@@ -310,7 +311,7 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
 
   if (!res.ok) {
     const err = refusalText(await res.text());
-    throw new Error(`OpenAI Responses API error ${res.status} (${url}): ${err}`);
+    throw new ProviderHttpError(res.status, `OpenAI Responses API error ${res.status} (${url}): ${err}`);
   }
 
   const reader = res.body!.getReader();
@@ -358,7 +359,7 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
   const wireRewrites: { field: "reasoning.effort" | "temperature"; sent: string; echoed: string }[] = [];
 
   const finish = () => {
-    if (refusal) throw new Error(`OpenAI Responses: refusal: ${refusal}`);
+    if (refusal) throw new ProviderRefusalError(`OpenAI Responses: refusal: ${refusal}`);
     emitToolCalls();
     opts.onChunk({
       done: true, inputTokens, outputTokens,
@@ -428,9 +429,10 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
     // A relay can answer 200 and then deliver a failure as a plain error
     // object in the data line rather than as the protocol's `error` event.
     if (json.error && typeof json.type !== "string") {
-      const err = json.error as { message?: string } | string;
+      const err = json.error as { message?: string; code?: string; type?: string } | string;
       const msg = typeof err === "string" ? err : err?.message ?? JSON.stringify(json.error);
-      throw new Error(`OpenAI Responses: ${msg}`);
+      const code = typeof err === "string" ? json.code : err?.code ?? err?.type ?? json.code;
+      throw new ProviderHttpError(200, `OpenAI Responses: ${msg}`, typeof code === "string" ? code : undefined);
     }
     switch (json.type) {
       case "response.refusal.delta":
@@ -506,7 +508,7 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
         // Same treatment as Chat Completions' finish_reason: a filter stop is
         // the safety refusal it is, not a short answer.
         if (reason === "content_filter") {
-          throw new Error("OpenAI Responses: response was blocked (incomplete_details.reason: content_filter)");
+          throw new ProviderRefusalError("OpenAI Responses: response was blocked (incomplete_details.reason: content_filter)");
         }
         if (reason === "max_output_tokens") truncated = true;
         stopReason = typeof reason === "string" ? reason : "incomplete";
@@ -515,11 +517,11 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
       case "response.failed": {
         readTerminalUsage(json.response);
         const msg = json.response?.error?.message ?? json.response?.error?.code ?? "response.failed";
-        throw new Error(`OpenAI Responses: ${msg}`);
+        throw new ProviderHttpError(200, `OpenAI Responses: ${msg}`, json.response?.error?.code);
       }
       case "error": {
         const msg = json.message ?? json.code ?? "error";
-        throw new Error(`OpenAI Responses: ${msg}`);
+        throw new ProviderHttpError(200, `OpenAI Responses: ${msg}`, typeof json.code === "string" ? json.code : undefined);
       }
       default:
         // Lifecycle and structural events (created, in_progress,

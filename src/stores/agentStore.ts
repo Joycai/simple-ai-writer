@@ -103,7 +103,7 @@ import { isChatStashPath } from "../lib/agent/pasteImages";
 import type { ApprovalDecision, AskAnswer } from "../lib/agent/registry";
 import { fileExists } from "../lib/fs/fileio";
 import { loadApiKey } from "../lib/keyStore";
-import { canSeeImages } from "../lib/ai/configDb";
+import { canAutoSelectAsChat, canSeeImages } from "../lib/ai/configDb";
 import { canReadVideo, sentVideoFps } from "../lib/ai/videoInput";
 import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
 import { notify } from "../lib/notify";
@@ -845,8 +845,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // Resolved at *send* time and carried on the job: a queued question runs on
     // the model that was active when it was asked, not on whatever the header
     // says by the time a slot frees up.
-    const { models, providers, activeModelId } = useAiStore.getState();
-    const resolved = resolveConn(models, providers, activeModelId);
+    const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
+    const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
     const { projectPath } = useProjectStore.getState();
     // One atomic read of the focused document, held for the whole turn — see
     // openDocument.WritingFocus for why this must not be recomposed per use.
@@ -877,17 +877,17 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         projectPath,
         // Unchanged and deliberately narrow: base64 goes only to a model that
         // can read it. What widened is the *fallback* — see visionDelegate.
-        allowImages: canSeeImages(model),
+        allowImages: canSeeImages(model) || !!resolved.modelGroup?.candidates.some(({ model }) => canSeeImages(model)),
         visionDelegate: visionSubAgentModel(
-          useAiStore.getState().models, effectiveSubs,
+          useAiStore.getState().models, effectiveSubs, modelGroups,
         ) !== null,
         // Same rule as routing.ts's append: Beta on AND an `asr` binding —
         // a mentioned recording is pointed at the tool only when it is there.
         transcribe: isAsrEnabled()
-          && subAgentModel("asr", useAiStore.getState().models, effectiveSubs) !== null,
+          && subAgentModel("asr", useAiStore.getState().models, effectiveSubs, providers, modelGroups) !== null,
         // Declared on the model AND a wire with a `video_url` part — a clip on
         // any other wire is at best an empty answer (docs/feature/video-input.md).
-        allowVideo: canReadVideo(model, provider),
+        allowVideo: canReadVideo(model, provider) || !!resolved.modelGroup?.candidates.some(({ model, provider }) => canReadVideo(model, provider)),
         videoFps: sentVideoFps(model, provider),
       },
     );
@@ -920,7 +920,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     set((s) => ({
       chatQueue: [...s.chatQueue, {
         key, projectPath, focus, message, quoted, refs, opts,
-        model, provider, effectiveSubs, wireMessage, matchText, composed, imagePaths,
+        model, provider, modelGroup: resolved.modelGroup, effectiveSubs, wireMessage, matchText, composed, imagePaths,
         userTurnId: userTurn.id,
         assistantTurnId: assistantTurn.id,
       }],
@@ -1035,8 +1035,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       if (!chat.history || !chat.meta) return finish({ status: "skipped", reason: "nothing" });
       const { useAppStore } = await import("./appStore");
       if (!current()) return { status: "cancelled" };
-      const { models, providers, activeModelId } = useAiStore.getState();
-      const resolved = resolveConn(models, providers, activeModelId);
+      const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
+      const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
       if (!resolved.ok) return finish({ status: "failed", message: resolved.error });
       const { model, provider } = resolved;
       const effectiveSubs = withSessionOverrides(useAiStore.getState().subAgents, chat.disabledSubAgents);
@@ -1062,13 +1062,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         ? await updateSkillState({
             history, meta, ceilingTokens: messageCeiling,
             update: (input) => requestStateUpdate(
-              connOptions({ provider, model, apiKey }), input, controller.signal,
+              connOptions({ ...resolved, apiKey }), input, controller.signal,
             ),
           })
         : await compactChatHistory({
             history, meta, ceilingTokens: messageCeiling, force: true,
             summarize: (input) => summarizeForCompaction(
-              connOptions({ provider, model, apiKey }), input, controller.signal,
+              connOptions({ ...resolved, apiKey }), input, controller.signal,
             ),
           });
       if (!current()) return { status: "cancelled" };

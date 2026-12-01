@@ -4,18 +4,21 @@ import { useAiStore } from "../../../stores/aiStore";
 import { useLoreStore } from "../../../stores/loreStore";
 import { indexStatus, prepareIndex, type IndexProgress } from "../../../lib/context/semanticIndex";
 import { RetrievalError } from "../../../lib/ai/retrieval";
+import type { ModelGroup } from "../../../lib/ai/modelGroups";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import ui from "../settingsUi.module.css";
 import common from "../settingsCommon.module.css";
 import styles from "./SemanticRetrieval.module.css";
 
-export function SemanticIndexPanel({ project, modelId }: { project: string; modelId: string }) {
+export function SemanticIndexPanel({
+  project, modelId, modelGroups,
+}: { project: string; modelId: string; modelGroups?: readonly ModelGroup[] }) {
   const { t } = useTranslation();
   const models = useAiStore((s) => s.models);
   const providers = useAiStore((s) => s.providers);
   const index = useLoreStore((s) => s.index);
   const scope = useLoreStore((s) => s.scope);
-  const args = useMemo(() => ({ projectPath: project, models, providers }), [project, models, providers]);
+  const args = useMemo(() => ({ projectPath: project, models, providers, modelGroups }), [project, models, providers, modelGroups]);
   const active = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<IndexProgress | null>(null);
   const [busy, setBusy] = useState(false);

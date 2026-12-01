@@ -1,3 +1,4 @@
+import { useActiveChatModel } from "./useActiveChatModel";
 /**
  * The thinking dial, shared by the three surfaces that run a model: the task
  * panel, the conversational assistant, and 一致性检查.
@@ -85,7 +86,7 @@ function footerValueWord(
 
 export function ReasoningControls({ variant }: Props) {
   const { t } = useTranslation();
-  const model = useAiStore((s) => s.models.find((m) => m.id === s.activeModelId));
+  const model = useActiveChatModel();
   // Select the raw array and route outside the selector: `providerFor` builds a
   // fresh object on every call, and a selector that never returns the same
   // reference re-renders forever (React #185).

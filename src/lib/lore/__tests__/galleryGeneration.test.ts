@@ -128,6 +128,22 @@ beforeEach(async () => {
 afterEach(async () => rm(projectPath, { recursive: true, force: true }));
 
 describe("persistent lore gallery generation", () => {
+  it("uses a backup member that accepts the authored prompt length", async () => {
+    const first: Model = { ...imageModel, id: "mini", modelId: "image-01", caps: { route: "minimax" } };
+    const groupSettings = {
+      ...settings, models: [first, imageModel],
+      modelGroups: [{ id: "draw", name: "Draw", memberIds: [first.id, imageModel.id] }],
+    };
+    const prompt = "A keeper at sea. ".repeat(170).trim();
+    const batch = await generateLoreGalleryBatch(target(), groupSettings, {
+      modelId: "group:draw", prompt, referenceFiles: [],
+    });
+
+    expect(batch).toMatchObject({ status: "complete", modelId: imageModel.id });
+    expect(vi.mocked(generateImage)).toHaveBeenCalledWith(expect.objectContaining({ modelId: imageModel.modelId }),
+      expect.objectContaining({ prompt: expect.stringContaining(prompt) }));
+  });
+
   it("keeps the two entry drafts apart and sends only the chosen facets and references", async () => {
     await updateLoreAvatarDraft(target(), { instruction: "Square avatar" });
     const selection = { facetFiles: ["tools.md"], referenceFiles: ["side.png"] };

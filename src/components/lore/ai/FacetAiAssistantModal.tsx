@@ -1,3 +1,4 @@
+import { selectedModelGroup } from "../../../lib/ai/modelGroups";
 /**
  * AI assistant scoped to a SINGLE facet, launched from FacetEditModal.
  *
@@ -12,7 +13,7 @@
  * works even on an unsaved / brand-new facet.
  */
 
-import { canSeeImages } from "../../../lib/ai/configDb";
+import { canSeeImages, chatModels } from "../../../lib/ai/configDb";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle, PlusCircle, Wand2, Tags, Minimize2 } from "lucide-react";
@@ -97,7 +98,7 @@ export function FacetAiAssistantModal({
   const { projectPath } = useProjectStore();
   const shellCloseRef = useRef<(() => void) | null>(null);
   const requestClose = () => (shellCloseRef.current ?? onClose)();
-  const { models, providers, activeModelId } = useAiStore();
+  const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const index = useLoreStore((s) => s.index);
@@ -135,7 +136,10 @@ export function FacetAiAssistantModal({
   };
 
   const handleGenerate = async () => {
-    const resolved = resolveConn(models, providers, modelId);
+    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
+    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
+      chatModels([candidate]).length > 0
+      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
     if (!resolved.ok) { setError(resolved.error); return; }
     const { model, provider } = resolved;
 
@@ -172,8 +176,7 @@ export function FacetAiAssistantModal({
       ].filter(Boolean).join("\n");
 
       await runLoreAgentTask({
-        model,
-        provider,
+        ...resolved,
         apiKey,
         preset: FACET_ASSIST_PRESET,
         systemPrompt: SYSTEM_PROMPTS[kind],
@@ -299,7 +302,7 @@ export function FacetAiAssistantModal({
                   state={phase === "generating" ? "running" : "done"}
                   elapsedSec={elapsedSec}
                   tokens={phase === "result" ? usageTokens : null}
-                  model={phase === "generating" ? models.find((m) => m.id === modelId)?.name : undefined}
+                  model={phase === "generating" ? (selectedModelGroup(modelId, modelGroups)?.name ?? models.find((m) => m.id === modelId)?.name) : undefined}
                 />
               </label>
               {/* 建议触发词预览 (设计稿 03a 屏 10): 新词 diff 绿 */}

@@ -1,3 +1,4 @@
+import { canAutoSelectAsChat } from "../lib/ai/configDb";
 import { create } from "zustand";
 import i18n from "../i18n";
 import { streamCompletion } from "../lib/ai";
@@ -31,8 +32,8 @@ import { isSamePath } from "../lib/paths";
 
 /** Same model choice as story memory: the dedicated summary model, else active. */
 function resolveModel(): ConnResolution {
-  const { activeModelId, memoryModelId, models, providers } = useAiStore.getState();
-  return resolveConn(models, providers, memoryModelId ?? activeModelId);
+  const { activeModelId, memoryModelId, models, providers, modelGroups } = useAiStore.getState();
+  return resolveConn(models, providers, memoryModelId ?? activeModelId, modelGroups, canAutoSelectAsChat);
 }
 
 interface DigestState {
@@ -94,7 +95,7 @@ export const useDigestStore = create<DigestState>((set, get) => ({
       let summary = "";
       await streamCompletion({
         accounting: { projectPath, model, task: "digest" },
-        ...connOptions({ provider, model, apiKey }),
+        ...connOptions({ ...resolved, apiKey }),
         // Background summary, same as memoryStore: no server tools (search,
         // code interpreter) — they can only add cost to a digest of text in hand.
         serverTools: undefined,

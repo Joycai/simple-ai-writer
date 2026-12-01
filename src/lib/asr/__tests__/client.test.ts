@@ -112,6 +112,10 @@ describe("submit", () => {
     responses.push(json({ code: "InvalidParameter", message: "bad", request_id: "r" }));
     await expect(submitTranscription(conn, "oss://k", { diarization: false })).rejects.toMatchObject({ code: "InvalidParameter" });
   });
+  it("polls an accepted task ID even when the submit response carries an error status", async () => {
+    responses.push(json({ code: "blocked", output: { task_id: "already-accepted" } }, 429));
+    await expect(submitTranscription(conn, "oss://k", { diarization: false })).resolves.toBe("already-accepted");
+  });
   it("400「url error」改口成「模型 id 不是 filetrans」——实测那句话指向一个没错的文件路径", async () => {
     responses.push(json({ code: "InvalidParameter", message: "url error, please check url！ For details, see: https://help.aliyun.com/zh/model-studio/error-code#error-url" }, 400));
     const err = await submitTranscription({ ...conn, modelId: "qwen3-asr-flash-2026-02-10" }, "oss://k", { diarization: false }).catch((e) => e);

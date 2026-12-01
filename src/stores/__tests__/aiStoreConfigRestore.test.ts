@@ -89,6 +89,23 @@ describe("after a config restore", () => {
     expect(store.has("ai:subagent:writer:modelId")).toBe(false);
   });
 
+  it("preserves a removed group's recorded selection for explicit recovery", async () => {
+    store.set("ai:activeModelId", "group:removed");
+    store.set("ai:memoryModelId", "group:removed");
+    store.set("ai:imageModelId", "group:removed");
+    store.set("ai:subagent:writer:modelId", "group:removed");
+    useAiStore.getState().reloadSelections();
+    await useAiStore.getState().loadConfig();
+
+    const s = useAiStore.getState();
+    expect(s).toMatchObject({
+      activeModelId: "group:removed",
+      memoryModelId: "group:removed",
+      imageModelId: "group:removed",
+      subAgents: { writer: { modelId: "group:removed" } },
+    });
+  });
+
   it("drops a chat or summary pick that is an image model", async () => {
     store.set("ai:activeModelId", "seedream");
     store.set("ai:memoryModelId", "seedream");

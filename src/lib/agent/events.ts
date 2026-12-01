@@ -14,7 +14,7 @@ import type { LoreActivationReport } from "../context/loreSelect";
  */
 
 import { summarizeServerToolResult, type ServerToolEvent } from "../ai/serverTools";
-import type { WireRewrite } from "../ai/types";
+import type { ModelGroupAttempt, WireRewrite } from "../ai/types";
 import type { HandoffBrief } from "./handoff";
 import type { LorePlanStep } from "./plan";
 import type { BlockWindow, RewriteSummary } from "../diff/blocks";
@@ -260,6 +260,7 @@ interface AgentEventScope {
 }
 
 export type AgentEvent = AgentEventScope & (
+  | { kind: "model-group-attempt"; attempt: ModelGroupAttempt; round?: number; at: number }
   | {
       kind: "run-start";
       /** Task kind (continue / polish / …) — translated by the UI when known. */

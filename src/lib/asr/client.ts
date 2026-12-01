@@ -24,6 +24,7 @@ import { fetch as privacyFetch } from "../http";
 const fetch: typeof globalThis.fetch = (input, init) => privacyFetch(input, init, "audio");
 import { dashscopeNativeBase } from "../ai/image";
 import { logAsrEvent } from "../ai/apiLog";
+import { ProviderHttpError } from "../ai/types";
 import type { AsrFormat } from "../ai/configDb";
 import type { AsrRequestOptions } from "./cache";
 import { taskFailureOf, taskStatusOf, transcriptionUrlOf, type TaskOutput } from "./result";
@@ -32,6 +33,7 @@ export interface AsrConn {
   /** 供应商的 base（compatible-mode 或原生都行，`dashscopeNativeBase` 会归一）。 */
   baseUrl: string;
   apiKey: string;
+  providerId?: string;
   /** 模型 id——凭证和提交共用这一个。 */
   modelId: string;
   /** 走哪个接口；缺席＝录音文件识别（`run.ts` 按它分支）。 */
@@ -39,28 +41,50 @@ export interface AsrConn {
 }
 
 /** 端点报的错，结构化的部分留给代码分支，散文留给作者看。 */
-export class AsrHttpError extends Error {
-  /** HTTP 状态，或 200（错误在成功的 body 里）。 */
-  readonly status: number;
+export class AsrHttpError extends ProviderHttpError {
   readonly body: string;
   /** DashScope 的 `code`，有的话。 */
   readonly code?: string;
+  readonly billedSeconds: number | null;
 
-  constructor(label: string, status: number, body: string) {
+  constructor(label: string, status: number, body: string, billedSeconds?: number | null) {
     const parsed = parseErrorBody(body);
-    super(`${label} ${status}: ${parsed.message ?? body.slice(0, 400)}`);
+    super(status, `${label} ${status}: ${parsed.message ?? body.slice(0, 400)}`);
     this.name = "AsrHttpError";
-    this.status = status;
     this.body = body;
     this.code = parsed.code;
+    this.billedSeconds = billedSeconds ?? billedSecondsFromError(body);
+  }
+}
+
+export class AsrTaskFailedError extends AsrHttpError {
+  constructor(
+    code: string,
+    message: string,
+    billedSeconds: number | null,
+  ) {
+    super("Transcription failed", 200, JSON.stringify({ code, message }), billedSeconds);
+    this.name = "AsrTaskFailedError";
+  }
+}
+
+function billedSecondsFromError(body: string): number | null {
+  try {
+    const { usage } = JSON.parse(body) as { usage?: { duration?: unknown; seconds?: unknown } };
+    const billed = usage?.duration ?? usage?.seconds;
+    return typeof billed === "number" && Number.isFinite(billed) && billed >= 0 ? billed : null;
+  } catch {
+    return null;
   }
 }
 
 function parseErrorBody(body: string): { message?: string; code?: string } {
   try {
-    const json = JSON.parse(body) as { code?: string; message?: string; error?: { message?: string; code?: string } | string };
-    if (typeof json.error === "string") return { message: json.error };
-    if (json.error) return { message: json.error.message, code: json.error.code };
+    const json = JSON.parse(body) as { code?: string; message?: string; error?: { message?: string; code?: string; type?: string } | string };
+    if (typeof json.error === "string") {
+      return { message: json.error, code: /^[\w.-]+$/.test(json.error) ? json.error : undefined };
+    }
+    if (json.error) return { message: json.error.message, code: json.error.code ?? json.error.type };
     if (typeof json.code === "string" && json.code) return { message: json.message, code: json.code };
     if (typeof json.message === "string" && json.message) return { message: json.message };
   } catch {
@@ -205,6 +229,10 @@ export async function submitTranscription(
   if (!res.ok) {
     const body = await res.text();
     logAsrEvent("submit", { status: res.status, model: conn.modelId, fileUrl, body: body.slice(0, 300) });
+    // A response with a task ID may already have been accepted despite its
+    // status. Poll and checkpoint it instead of submitting elsewhere.
+    const accepted = submittedTaskId(body);
+    if (accepted) return accepted;
     // 实测（docs/api/qianwen-compat-plan.md §1.4）：凡是不带 `-filetrans` 的模型 id——
     // 对话模型、甚至同步版的 qwen-audio-3.0-asr-flash——提交到这个接口都答同一句
     // 「url error, please check url」，而取凭证和上传对任何模型名都成功。平台的错误码
@@ -226,11 +254,19 @@ export async function submitTranscription(
     throw new AsrHttpError("Transcription submit error", res.status, body);
   }
   const json = (await readJson(res, "Transcription submit error")) as { code?: string; output?: TaskOutput };
-  if (json.code) throw new AsrHttpError("Transcription submit error", 200, JSON.stringify(json));
   const taskId = json.output?.task_id;
-  if (!taskId) throw new AsrHttpError("Transcription submit error", 200, JSON.stringify(json).slice(0, 400));
+  if (typeof taskId !== "string" || !taskId) throw new AsrHttpError("Transcription submit error", 200, JSON.stringify(json));
   logAsrEvent("submit", { status: 200, model: conn.modelId, fileUrl, taskId, options });
   return taskId;
+}
+
+function submittedTaskId(body: string): string | undefined {
+  try {
+    const { output } = JSON.parse(body) as { output?: TaskOutput };
+    return typeof output?.task_id === "string" && output.task_id ? output.task_id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // ─── 轮询 ────────────────────────────────────────────────────────────────────
@@ -331,6 +367,10 @@ export async function pollTask(
       return { transcriptionUrl: url, billedSeconds: typeof billed === "number" ? billed : null };
     }
     logAsrEvent("poll", { taskId, status, polls, elapsedMs: now() - startedAt, code: json.output?.code, message: json.output?.message });
+    if (status === "FAILED") {
+      const billed = json.usage?.duration ?? json.usage?.seconds;
+      throw new AsrTaskFailedError(json.output?.code ?? status, taskFailureOf(json.output), typeof billed === "number" ? billed : null);
+    }
     throw new AsrHttpError("Transcription failed", 200, JSON.stringify({ code: json.output?.code ?? status, message: taskFailureOf(json.output) }));
   }
 }

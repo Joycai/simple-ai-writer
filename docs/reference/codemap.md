@@ -318,6 +318,11 @@ CommandPalette, onboarding flow, library view (文库: only what the author pick
 
 ### `src/lib/ai/`
 
+#### 模型组
+
+- `modelGroups.ts` 用 `group:<id>` 把组选项存进现有选择字段，按成员顺序解析实际可用模型。缺失、停用和能力不匹配的成员不参与请求。
+- `modelGroupDb.ts` 把成员顺序保存在全局 `model_groups` 的一行里。删除成员模型后保留该位置供作者修复。合并渠道时，同一事务改写受影响的成员 ID 并保留第一次出现的位置。组随 v4 配置备份迁移。
+
 #### 流式协议层
 - `carryScope.ts`：统一入口为跨轮载体标注端点、协议、模型及凭据来源摘要；来源不匹配或旧历史无来源时，仅投影发送副本，保留可见文本与裸工具配对。普通 Responses 回答轮也保存 output items；损坏工具调用恢复时丢弃原始载体、重建配对。依据与边界见 `docs/api/provider-layering.md` → 跨轮载体的来源与恢复。
 - streaming client (`index.ts` dispatch on `familyOf(standard)`, `openai.ts`/`responses.ts`/`gemini.ts`/`anthropic.ts`/`dashscope.ts` adapters — five protocol families (the fifth is DashScope's native `/api/v1`, which shares `chatParams` and the `chatDelta` choice reader with Chat Completions — docs/api/dashscope-native-plan.md), Responses being OpenAI's second one on the same base and Bearer, with `instructions` + `input` items instead of `messages`, typed stream events, and `store:false` on every request
@@ -691,7 +696,7 @@ markdown → .docx（Settings → AI 配置 → 实验室 的 Beta 开关，`fla
 - 音频转写（Settings → AI 配置 → 实验室 的 Beta 开关，`flag.ts`；两个入口：文件树右键「转写为文字稿…」→ 行下确认条 → `FileTree.handleTranscribe`，以及 L2 工具 `transcribe_audio`（`tool.ts` → `TranscribeProposal` 卡 → `lib/agent/proposalApply.ts`）——**卡在付费之前**而不是之后，和 `convert_document` 相反，因为转写本身就是计费的那一步；设计稿 02f，实现出入记在 `docs/feature/asr/02-ui-brief.md`）
 
 #### 双路径总览
-- 千问 / DashScope 语音识别，**两条路，由绑定的模型行选**（`asrFormat`，不在两个模型之间自动路由）
+- 千问 / DashScope 语音识别有两条路。转写模型组按文件能力筛选，并只尝试符合本次审批所列传输方式和产物规格的成员（`asrFormat`）。
 
 #### 异步与同步转写
 - 异步那条——`client.ts` 拿临时上传凭证 → OSS 表单上传（`file` 字段必须最后）→ `oss://` 提交 → 轮询 `/tasks/{id}` → 取结果 JSON；filetrans 接口**只收公网 URL**，所以上传不是优化是唯一入口

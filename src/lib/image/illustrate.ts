@@ -9,7 +9,10 @@ import { withImageFamily } from "../ai/imageFamily";
  */
 
 import i18n from "../../i18n";
-import { generateImage, imageConnOf, isEditUnsupportedError, type ImageProgress, type ImageResult } from "../ai/image";
+import { resolveConn, type ConnPair } from "../ai/conn";
+import { groupSelectionId } from "../ai/modelGroups";
+import { runModelGroup } from "../ai/modelGroupRun";
+import { generateImage, imageConnOf, imageModelFallbackFailure, isEditUnsupportedError, type ImageProgress, type ImageResult } from "../ai/image";
 import type { ToolProgress } from "../agent/events";
 import { imageCostFor } from "../ai/configDb";
 import type { IllustrateProposal } from "../agent/registry";
@@ -92,91 +95,99 @@ export async function runIllustration(
   onProgress?: (p: ToolProgress) => void,
 ): Promise<IllustrationOutcome> {
   const { models, providers } = settings;
-  const storedModel = models.find((m) => m.id === proposal.modelId);
-  const model = storedModel && withImageFamily(storedModel);
-  const provider = model ? providerFor(model, providers) : null;
-  if (!model || !provider) {
-    throw new Error("The image model this proposal was made with is no longer configured.");
-  }
-
-  const apiKey = (await loadApiKey(provider.id)) ?? "";
-  const conn = imageConnOf(model, provider, apiKey);
-  // The model's declared dialect turns the proposal's aspect into whatever
-  // fields its endpoint actually takes (Gemini ratio, GPT-Image pixel size…).
-  // Edits get their own resolution: several dialects speak a narrower size
-  // vocabulary there — see ImageDialectSpec.params.
-  // The aspect stays absent when the proposal never named one — on an edit
-  // that is the difference between "recompose" and "follow the input image".
-  const sel = {
-    aspect: proposal.aspect,
-    resolution: proposal.resolution,
-    quality: proposal.quality,
-  };
-  // The proposal only carries a negative when it was made against a comfyui
-  // model (see proposeIllustration), and only comfyImage reads the field — but
-  // the binding can change between the card and the approval, so the route is
-  // re-checked here against the model actually about to draw.
-  const negative = model.caps?.route === "comfyui" && proposal.negative?.trim()
-    ? { negative: proposal.negative.trim() }
-    : {};
+  const approvedGroup = proposal.modelGroup;
+  const selected = approvedGroup
+    ? resolveConn(models, providers, groupSelectionId(approvedGroup.id), [{
+      id: approvedGroup.id, name: approvedGroup.name, memberIds: approvedGroup.members.map(({ id }) => id),
+    }], (model) => model.type === "image")
+    : resolveConn(models, providers, proposal.modelId);
+  if (!selected.ok) throw new Error(selected.error);
   const progress = onProgress ? { onProgress: (p: ImageProgress) => onProgress(imageWaitProgress(p)) } : {};
-  const settle = (inputImages: number) => (result: ImageResult) => settleImageResult(projectPath, model,
-    proposal.sourcePath ? "image-edit" : "image-gen", inputImages, result);
-  const req = { onSettled: settle(0), prompt: proposal.prompt, n: 1, ...negative, ...imageRequestParams(model.caps, sel), signal, ...progress };
-
-  // Input images: the picture being edited, plus any references a generation
-  // leans on. Either kind makes the call image-conditioned, so both ride the
-  // same field and the same capability gate.
-  const inputPaths = [
-    ...(proposal.sourcePath ? [proposal.sourcePath] : []),
-    ...(proposal.refPaths ?? []),
-  ];
-
-  // Same two-layer fallback the interactive session uses: a model that
-  // declares no edit support doesn't get a wasted call, and one that turns out
-  // not to support it is retried as a plain generation rather than failing.
-  let degraded = false;
-  let result;
-  let sentParams = imageRequestParams(model.caps, sel);
-  if (inputPaths.length && model.caps?.edit !== false) {
-    const images: string[] = [];
-    for (const p of inputPaths) images.push((await imageForModel(p)).dataUrl);
-    // Resolved only now: the first input (the source, or the first reference
-    // when there is none) is what a dialect keeps the framing of when the
-    // proposal named no aspect — the same rule the interactive session uses.
-    // Always passed: a dialect handed no size may have to omit it, and on
-    // qwen-image an omitted size bills the 2K tier.
-    const editParams = imageRequestParams(model.caps, sel, { edit: true, inputSize: inputImageSize(images[0]) });
-    // Keep a transparent source's background transparent, unless the agent
-    // said the result needs a filled one: the mode promises a see-through
-    // background, so "add a sky behind it" gets the sky painted inside the
-    // subject and still bills (docs/api/landscape.md §7 第十三个样本,
-    // 2026-09-23). Edits only — generate_image has no way to say no, and a
-    // reference is a look to follow, not a picture to keep the background
-    // of. And a lone input: the endpoint refuses the mode with references.
-    const keepTransparent = !!proposal.sourcePath
-      && proposal.keepTransparency !== false
-      && keepsTransparentBackground(model.caps)
-      && images.length === 1
-      && mayBeTransparentPng(images[0]);
-    const editReq = {
-      onSettled: settle(images.length), prompt: proposal.prompt, n: 1, ...negative, ...editParams, signal, ...progress,
-      ...(keepTransparent ? { transparentBackground: true } : {}),
+  const inputPaths = [...(proposal.sourcePath ? [proposal.sourcePath] : []), ...(proposal.refPaths ?? [])];
+  const loadedImages = inputPaths.length ? () => Promise.all(inputPaths.map(async (path) => (await imageForModel(path)).dataUrl)) : undefined;
+  let inputImages: Promise<string[]> | undefined;
+  async function render(candidate: ConnPair, grouped: boolean) {
+    const model = withImageFamily(candidate.model);
+    const provider = providerFor(model, providers) ?? candidate.provider;
+    const apiKey = (await loadApiKey(provider.id)) ?? "";
+    const conn = imageConnOf(model, provider, apiKey);
+    // The model's declared dialect turns the proposal's aspect into whatever
+    // fields its endpoint actually takes (Gemini ratio, GPT-Image pixel size…).
+    // Edits get their own resolution: several dialects speak a narrower size
+    // vocabulary there — see ImageDialectSpec.params.
+    // The aspect stays absent when the proposal never named one — on an edit
+    // that is the difference between "recompose" and "follow the input image".
+    const sel = {
+      aspect: proposal.aspect,
+      resolution: proposal.resolution,
+      quality: proposal.quality,
     };
-    try {
-      sentParams = editParams;
-      result = await generateImage(conn, { ...editReq, images, referenceOnly: !proposal.sourcePath });
-    } catch (err) {
-      if (!isEditUnsupportedError(err)) throw err;
-      sentParams = imageRequestParams(model.caps, sel);
-      result = await generateImage(conn, req);
-      degraded = true;
-    }
-  } else {
-    result = await generateImage(conn, req);
-    degraded = inputPaths.length > 0;
-  }
+    // The proposal only carries a negative when it was made against a comfyui
+    // model (see proposeIllustration), and only comfyImage reads the field — but
+    // the binding can change between the card and the approval, so the route is
+    // re-checked here against the model actually about to draw.
+    const negative = model.caps?.route === "comfyui" && proposal.negative?.trim()
+      ? { negative: proposal.negative.trim() }
+      : {};
+    const settle = (inputImages: number) => (result: ImageResult) => settleImageResult(projectPath, model,
+      proposal.sourcePath ? "image-edit" : "image-gen", inputImages, result);
+    const req = { onSettled: settle(0), prompt: proposal.prompt, n: 1, ...negative, ...imageRequestParams(model.caps, sel), signal, ...progress };
 
+    // Same two-layer fallback the interactive session uses: a model that
+    // declares no edit support doesn't get a wasted call, and one that turns out
+    // not to support it is retried as a plain generation rather than failing.
+    let degraded = false;
+    let result;
+    let sentParams = imageRequestParams(model.caps, sel);
+    if (inputPaths.length && model.caps?.edit !== false) {
+      const images = await (inputImages ??= loadedImages!());
+      // Resolved only now: the first input (the source, or the first reference
+      // when there is none) is what a dialect keeps the framing of when the
+      // proposal named no aspect — the same rule the interactive session uses.
+      // Always passed: a dialect handed no size may have to omit it, and on
+      // qwen-image an omitted size bills the 2K tier.
+      const editParams = imageRequestParams(model.caps, sel, { edit: true, inputSize: inputImageSize(images[0]) });
+      // Keep a transparent source's background transparent, unless the agent
+      // said the result needs a filled one: the mode promises a see-through
+      // background, so "add a sky behind it" gets the sky painted inside the
+      // subject and still bills (docs/api/landscape.md §7 第十三个样本,
+      // 2026-09-23). Edits only — generate_image has no way to say no, and a
+      // reference is a look to follow, not a picture to keep the background
+      // of. And a lone input: the endpoint refuses the mode with references.
+      const keepTransparent = !!proposal.sourcePath
+        && proposal.keepTransparency !== false
+        && keepsTransparentBackground(model.caps)
+        && images.length === 1
+        && mayBeTransparentPng(images[0]);
+      const editReq = {
+        onSettled: settle(images.length), prompt: proposal.prompt, n: 1, ...negative, ...editParams, signal, ...progress,
+        ...(keepTransparent ? { transparentBackground: true } : {}),
+      };
+      try {
+        sentParams = editParams;
+        result = await generateImage(conn, { ...editReq, images, referenceOnly: !proposal.sourcePath });
+      } catch (err) {
+        if (grouped || !isEditUnsupportedError(err)) throw err;
+        sentParams = imageRequestParams(model.caps, sel);
+        result = await generateImage(conn, req);
+        degraded = true;
+      }
+    } else {
+      result = await generateImage(conn, req);
+      degraded = inputPaths.length > 0;
+    }
+
+    return { model, result, degraded, sentParams, sel };
+  }
+  const { model, result, degraded, sentParams, sel } = selected.modelGroup
+    ? await runModelGroup(selected.modelGroup, (candidate) => render(candidate, true), {
+      signal,
+      shouldRetry: (error) => imageModelFallbackFailure(error, inputPaths.length > 0),
+      skipReason: ({ model }) => inputPaths.length && (withImageFamily(model).caps?.edit === false ||
+        (withImageFamily(model).caps?.maxRefs ?? Infinity) < inputPaths.length) ? i18n.t("ai.modelGroupMediaUnsupported") : undefined,
+      onAttempt: (attempt) => onProgress?.({ label: `${attempt.modelName} · ${i18n.t(`ai.modelGroupAttempt.${attempt.state}`)}` }),
+    })
+    : await render(selected, false);
   const billedSpec = imageSelectedSpec(model.caps, sel);
   await recordImageUsage(projectPath, model, proposal.sourcePath ? "image-edit" : "image-gen",
     result.images.length, result.usage, billedSpec, degraded ? 0 : inputPaths.length, result.requestId, result.evidence);

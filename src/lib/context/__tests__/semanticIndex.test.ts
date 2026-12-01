@@ -2,7 +2,8 @@ import { recordUsage } from "../../ai/usageRow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareIndex, indexStatus, resolveIndexConnection, indexIdentity } from "../semanticIndex";
 import type { SemanticRequest } from "../semanticLore";
-import { embed } from "../../ai/retrieval";
+import { embed, RetrievalError } from "../../ai/retrieval";
+import { groupSelectionId } from "../../ai/modelGroups";
 import { hasAiActivity, subscribeAiActivity } from "../../aiActivity";
 import type { LoreEntity, LoreIndex } from "../../lore";
 import type { Model, Provider } from "../../ai/configDb";
@@ -115,6 +116,46 @@ describe("index preparation", () => {
     await prepareIndex(args, "e", all, null, new AbortController().signal, () => {});
     expect(vi.mocked(embed).mock.calls.map((c) => c[1].length)).toEqual([32, 8, 32, 8]);
   });
+  it("prepares a backup member after a group rejection and reports its ready index", async () => {
+    const groupId = groupSelectionId("embedding");
+    const grouped = {
+      ...args,
+      models: [...models, { ...models[0], id: "backup", modelId: "backup-embed" }],
+      modelGroups: [{ id: "embedding", name: "Embedding", memberIds: ["e", "backup"] }],
+      onModelGroupAttempt: vi.fn(),
+    };
+    vi.mocked(embed).mockRejectedValueOnce(new RetrievalError("http", 429))
+      .mockImplementation(async (_conn, texts) => texts.map(() => [1, 0]));
+
+    await prepareIndex(grouped, groupId, index, ["wanted"], new AbortController().signal, () => {});
+    expect(vi.mocked(embed).mock.calls.map(([conn]) => conn.modelId)).toEqual(["local-embed", "backup-embed"]);
+    expect(await indexStatus(grouped, groupId, index, ["wanted"])).toEqual({ ready: 1, total: 1 });
+    expect(grouped.onModelGroupAttempt.mock.calls.map(([attempt]) => attempt.state)).toEqual([
+      "trying", "failed", "trying", "completed",
+    ]);
+  });
+
+  it("allows a grouped explicit build to finish several healthy bounded batches", async () => {
+    vi.useFakeTimers();
+    const all = { custom: Array.from({ length: 40 }, (_, i) => entity(`slow-${i}`)) };
+    const grouped = {
+      ...args,
+      models: [...models, { ...models[0], id: "backup", modelId: "backup-embed" }],
+      modelGroups: [{ id: "embedding", name: "Embedding", memberIds: ["e", "backup"] }],
+    };
+    vi.mocked(embed).mockImplementation(async (_conn, texts) => {
+      await new Promise(resolve => setTimeout(resolve, 11_000));
+      return texts.map(() => [1, 0]);
+    });
+    const pending = prepareIndex(grouped, groupSelectionId("embedding"), all, null, new AbortController().signal, () => {});
+    await vi.advanceTimersByTimeAsync(22_001);
+    await pending;
+    expect(vi.mocked(embed).mock.calls.map(([conn, texts]) => [conn.modelId, texts.length])).toEqual([
+      ["local-embed", 32], ["local-embed", 8],
+    ]);
+    expect(await indexStatus(grouped, groupSelectionId("embedding"), all, null)).toEqual({ ready: 40, total: 40 });
+  });
+
   it("stops even if the service ignores cancellation", async () => {
     vi.useFakeTimers();
     vi.mocked(embed).mockImplementation(() => new Promise(() => {}));

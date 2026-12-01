@@ -20,7 +20,7 @@ import { estimateCost } from "./cost";
 import { probeDurationSeconds } from "./duration";
 import { isAsrDiarizationDefault } from "./flag";
 import { transcribeExtOf, ASR_EXT_LIST, syncRefusal, syncRefusalText } from "./formats";
-import { isAsrUnavailable, resolveAsrConn } from "./conn";
+import { asrGroupApproval, asrSelectionRate, isAsrUnavailable, resolveAsrConn } from "./conn";
 import { MAX_TRANSCRIBE_BYTES, transcriptTargetFor } from "./run";
 
 let proposalCounter = 0;
@@ -68,11 +68,6 @@ export async function transcribeAudioTool(
     return { toolCallId, content: `Error: there is no file at ${source}. Check the path with list_files.` };
   }
   if (!ctx.appState) return { toolCallId, content: "Error: this surface does not hand tools the author's AI settings — transcribe_audio cannot run here." };
-  const conn = await resolveAsrConn(ctx.appState.aiSettings());
-  if (isAsrUnavailable(conn)) {
-    return { toolCallId, content: `Error: ${conn.error}` };
-  }
-
   // 大小 + 能算出的时长 + 估价。整个文件**不读**：`readFileHead` 一次往返带回真实
   // 大小和前 64KB，一份 1.5GB 的视频不会为了画一张卡就整个穿过 IPC 进 webview 堆。
   // 上限也在这里拦——`transcribeFile` 里那道闸在批准**之后**，那时钱已经要花了。
@@ -99,6 +94,12 @@ export async function transcribeAudioTool(
         `${MAX_TRANSCRIBE_BYTES / 1024 / 1024}MB transcription limit. Ask the author to split or re-encode it.`,
     };
   }
+  const settings = ctx.appState.aiSettings();
+  const conn = await resolveAsrConn(settings, { ext, bytes, seconds });
+  if (isAsrUnavailable(conn)) {
+    return { toolCallId, content: `Error: ${conn.error}` };
+  }
+
   // A synchronous row: ≤10MB, ≤5 min (known only for WAV here), six formats.
   // Refused before the card, where nothing has been sent — the endpoint's own
   // 400 would come after the author approved. The fix is on the settings side,
@@ -117,7 +118,9 @@ export async function transcribeAudioTool(
     }
   }
   // 费率来自模型绑定的按秒计费组（lib/ai/feeGroup），不再是模型行上的一列。
-  const price = unitRateFor(conn.model, { seconds: seconds ?? undefined });
+  const price = conn.modelGroup
+    ? asrSelectionRate(conn, seconds)
+    : unitRateFor(conn.model, { seconds: seconds ?? undefined });
   const hints = (args.language_hints ?? []).filter((h): h is string => typeof h === "string" && !!h).slice(0, 4);
 
   const proposal: TranscribeProposal = {
@@ -138,6 +141,8 @@ export async function transcribeAudioTool(
     ...(hints.length ? { languageHints: hints } : {}),
     ...(sync ? { sync: true } : {}),
     modelName: conn.model.name,
+    selectionId: settings.subAgents.asr?.modelId ?? undefined,
+    ...(conn.modelGroup ? { modelGroup: asrGroupApproval(conn) } : {}),
     reason: args.reason,
   };
 

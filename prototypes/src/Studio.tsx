@@ -19,9 +19,11 @@ import { Workspace } from "./Workspace";
 import { SessionPermissionsReview } from "./SessionPermissionsReview";
 import { LoreImageGenerationReview } from "./LoreImageGenerationReview";
 import { LoreAvatarReview } from "./LoreAvatarReview";
+import { ModelGroupsReview } from "./ModelGroupsReview";
 import { themes } from "./fixtures";
 
 const pages = [
+  { id: "model-groups", label: "模型组", number: "12", icon: Layers },
   { id: "lore-image-generation", label: "条目配图与头像", number: "11", icon: BookOpen },
   { id: "lore-avatar", label: "生成条目头像", number: "10", icon: BookOpen },
   { id: "session-permissions-live", label: "会话权限验收", number: "09", icon: LayoutPanelLeft },
@@ -140,11 +142,12 @@ export function Studio() {
           id="studio-content"
           tabIndex={-1}
           className={
-            (page === "consistency-workspace" || page === "workspace" || page === "mcp" || page === "generate-workspace")
+            (page === "model-groups" || page === "consistency-workspace" || page === "workspace" || page === "mcp" || page === "generate-workspace")
               ? "studio-content workspace-content"
               : "studio-content"
           }
         >
+          {page === "model-groups" && <ModelGroupsReview key={revision} />}
           {page === "consistency-workspace" && <ConsistencyWorkspace key={revision} />}
           {page === "generate-workspace" && <GenerateWorkspace key={revision} />}
           {page === "context-ring-live" && <ContextRing key={revision} production />}

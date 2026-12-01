@@ -52,6 +52,11 @@ export function trackOutput(project: string, seed: Omit<OutputRecovery, "v" | "i
   const checkpoint = createOutputCheckpoint((value) => saveOutputRecovery(project, value), (e) => report(project, e));
   checkpoint.update(snapshot);
   return {
+    setModel(modelId: string) {
+      if (snapshot.modelId === modelId) return;
+      snapshot = { ...snapshot, modelId, updatedAt: Date.now() };
+      checkpoint.update(snapshot);
+    },
     update(text: string, request?: string) {
       snapshot = { ...snapshot, text, request: request ?? snapshot.request, updatedAt: Date.now() };
       checkpoint.update(snapshot);

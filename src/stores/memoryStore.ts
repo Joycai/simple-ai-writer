@@ -16,9 +16,9 @@ import {
   MEMORY_MIN_DOC_CHARS,
 } from "../lib/context/memory";
 import { readFile } from "../lib/fs/fileio";
-import { type Model, type Provider } from "../lib/ai/configDb";
+import { canAutoSelectAsChat, type Model, type Provider } from "../lib/ai/configDb";
 import { addReportedCost } from "../lib/ai/reportedCost";
-import { connOptions, plannedLimits, resolveConn, type ConnResolution } from "../lib/ai/conn";
+import { connOptions, plannedLimits, resolveConn, type ConnResolution, type ResolvedModelGroup } from "../lib/ai/conn";
 import { loadApiKey } from "../lib/keyStore";
 import { useAiStore } from "./aiStore";
 import { useProjectStore } from "./projectStore";
@@ -53,12 +53,13 @@ async function runMemoryGeneration(opts: {
   model: Model;
   provider: Provider;
   apiKey: string;
+  modelGroup?: ResolvedModelGroup;
   signal: AbortSignal;
   onProgress: (p: Progress) => void;
   /** Summarize even a below-threshold doc, covering the whole chapter (no tail). */
   force?: boolean;
 }): Promise<GenOutcome> {
-  const { projectPath, rel, content, existing, model, provider, apiKey, signal, onProgress, force } = opts;
+  const { projectPath, rel, content, existing, model, provider, apiKey, modelGroup, signal, onProgress, force } = opts;
 
   if (!force && content.length < MEMORY_MIN_DOC_CHARS) return { skipped: "short" };
   // Forced (e.g. a short chapter summarized from the outline) covers everything;
@@ -75,6 +76,7 @@ async function runMemoryGeneration(opts: {
   const startFrom = keep.length > 0 ? keep[keep.length - 1].to : 0;
   if (coverEnd - startFrom < (force ? 1 : 500)) return { skipped: "upToDate" };
 
+  const modelGroupCursor = modelGroup ? { index: 0 } : undefined;
   const ranges = splitRange(content, startFrom, coverEnd, segmentTargetChars(plannedLimits({ model, provider }).contextSize));
   onProgress({ done: 0, total: ranges.length });
 
@@ -104,7 +106,8 @@ async function runMemoryGeneration(opts: {
     let summary = "";
     await streamCompletion({
       accounting: { projectPath, model, task: "memory" },
-      ...connOptions({ provider, model, apiKey }),
+      ...connOptions({ provider, model, apiKey, modelGroup }),
+      modelGroupCursor,
       // A background summary of text already in hand: nothing to look up or
       // compute. The model's standing server tools would only add cost — the
       // code interpreter's instructions alone are ~800 input tokens a request,
@@ -146,8 +149,8 @@ async function runMemoryGeneration(opts: {
  * Prefers the dedicated memory model, falling back to the active model.
  */
 function resolveModel(): ConnResolution {
-  const { activeModelId, memoryModelId, models, providers } = useAiStore.getState();
-  return resolveConn(models, providers, memoryModelId ?? activeModelId);
+  const { activeModelId, memoryModelId, models, providers, modelGroups } = useAiStore.getState();
+  return resolveConn(models, providers, memoryModelId ?? activeModelId, modelGroups, canAutoSelectAsChat);
 }
 
 interface MemoryState {
@@ -232,7 +235,7 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
     if (!projectPath || !activeFilePath) return;
     const resolved = resolveModel();
     if (!resolved.ok) { set({ error: resolved.error }); return; }
-    const { model, provider } = resolved;
+    const { provider } = resolved;
 
     const rel = projectRelativePath(projectPath, activeFilePath);
     if (!rel) return;
@@ -249,7 +252,7 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       const outcome = await runMemoryGeneration({
-        projectPath, rel, content, existing, model, provider, apiKey,
+        projectPath, rel, content, existing, ...resolved, apiKey,
         signal: controller.signal,
         // Guarded like every set() below: abort() resets isGenerating/
         // abortController synchronously without waiting for this promise to
@@ -292,7 +295,7 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
     if (!projectPath) return;
     const resolved = resolveModel();
     if (!resolved.ok) { set({ error: resolved.error }); return; }
-    const { model, provider } = resolved;
+    const { provider } = resolved;
 
     const rel = projectRelativePath(projectPath, absFilePath);
     if (!rel) return;
@@ -319,7 +322,7 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
     try {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       const outcome = await runMemoryGeneration({
-        projectPath, rel, content, existing, model, provider, apiKey, force,
+        projectPath, rel, content, existing, ...resolved, apiKey, force,
         signal: controller.signal,
         // Guarded like every set() below — see the matching comment in
         // generate(); the abortChapterGen() counterpart resets state the

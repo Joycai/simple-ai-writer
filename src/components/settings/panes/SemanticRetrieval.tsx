@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useProjectStore, useTerms } from "../../../stores/projectStore";
 import { useAiStore } from "../../../stores/aiStore";
 import { semanticPrefs, saveSemanticPrefs, type SemanticPrefs } from "../../../lib/context/semanticPrefs";
+import { isGroupSelection, resolveModelSelection } from "../../../lib/ai/modelGroups";
+import { modelGroupOptions } from "../../ai/modelSelectionOptions";
 import { Select } from "../../common/Select";
 import { SemanticIndexPanel } from "./SemanticIndexPanel";
 import { Pane, PaneHeader, Row, Toggle } from "./bits";
@@ -23,17 +25,28 @@ function ProjectRetrieval({ project }: { project: string | null }) {
   const terms = useTerms();
   const [prefs, setPrefs] = useState(() => semanticPrefs(project));
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const providers = useAiStore((s) => s.providers);
   const update = (patch: Partial<SemanticPrefs>) => {
     const next = { ...semanticPrefs(project), ...patch }; setPrefs(next); saveSemanticPrefs(project, next);
   };
-  const options = (ranking: boolean, selected: string) => [
-    { value: "", label: t("semantic.none") },
-    ...models.filter((m) => m.enabled && providers.some((p) => p.id === m.providerId) && m.type === (ranking ? "rerank" : "embedding"))
-      .map((m) => ({ value: m.id, label: `${m.name} · ${providers.find((p) => p.id === m.providerId)?.name ?? t("semantic.unavailableChannel")}` })),
-    ...(selected && !models.some((m) => m.id === selected && m.enabled && providers.some((p) => p.id === m.providerId) && m.type === (ranking ? "rerank" : "embedding"))
-      ? [{ value: selected, label: t("semantic.unavailableModel") }] : []),
-  ];
+  const candidates = (ranking: boolean) => models.filter((m) =>
+    m.enabled && providers.some((p) => p.id === m.providerId) && m.type === (ranking ? "rerank" : "embedding"));
+  const options = (ranking: boolean, selected: string) => {
+    const available = candidates(ranking);
+    const choices = [
+      { value: "", label: t("semantic.none") },
+      ...modelGroupOptions(modelGroups, available, t),
+      ...available.map((m) => ({ value: m.id, label: `${m.name} · ${providers.find((p) => p.id === m.providerId)?.name ?? t("semantic.unavailableChannel")}` })),
+    ];
+    if (selected && !choices.some(({ value }) => value === selected)) {
+      choices.push({ value: selected, label: t(isGroupSelection(selected) ? "ai.modelPicker.modelGroupUnavailable" : "semantic.unavailableModel") });
+    }
+    return choices;
+  };
+  const indexModelId = isGroupSelection(prefs.embeddingModelId)
+    ? resolveModelSelection(prefs.embeddingModelId, candidates(false), modelGroups)[0]?.id
+    : prefs.embeddingModelId;
   return <>
     <section className={styles.group} aria-label={t(project ? "semantic.projectSettings" : "semantic.defaultSettings")}>
     <header className={styles.groupHeader}>
@@ -67,7 +80,7 @@ function ProjectRetrieval({ project }: { project: string | null }) {
             update({ [field]: value }); e.target.value = String(value);
           }} />
       </Row>)}
-      {project && prefs.enabled && prefs.embeddingModelId && <SemanticIndexPanel project={project} modelId={prefs.embeddingModelId} />}
+      {project && prefs.enabled && indexModelId && <SemanticIndexPanel project={project} modelId={prefs.embeddingModelId} modelGroups={modelGroups} />}
       {prefs.enabled && !prefs.embeddingModelId && !prefs.rerankerModelId && <p className={ui.rowWarn}>{t("semantic.chooseModel")}</p>}
       <p className={ui.rowDesc}>{t("semantic.transferHint", { entry: terms.entry })}</p>
     </div>

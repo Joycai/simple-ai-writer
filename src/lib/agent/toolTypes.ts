@@ -31,6 +31,7 @@ import type { AgentRunResult, AgentRuntimeOptions } from "./runtime";
 import type { TaskPreset } from "./presets";
 import { type SearchableTools, type ToolSearchHandle } from "./toolSearch";
 import type { AiConn } from "../ai/conn";
+import type { AsrGroupApproval } from "../asr/conn";
 
 
 type ToolAccess = "read" | "write-auto" | "write-approval";
@@ -322,6 +323,8 @@ export interface IllustrateProposal extends ProposalBase {
   modelId: string;
   /** Display name, so the card can say what is about to be paid for. */
   modelName: string;
+  /** Ordered physical choices approved with the proposal. */
+  modelGroup?: { id: string; name: string; members: { id: string; name: string; costUsd: number }[] };
   /** Estimated USD for this run. Zero when the model has no price configured. */
   costUsd: number;
   aspect?: string;
@@ -518,6 +521,9 @@ export interface TranscribeProposal extends ProposalBase {
   sync?: boolean;
   /** The bound model's display name. */
   modelName: string;
+  /** Ordered candidates and transport reviewed by the author. */
+  modelGroup?: AsrGroupApproval;
+  selectionId?: string;
 }
 
 /**

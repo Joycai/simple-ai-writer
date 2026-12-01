@@ -595,6 +595,21 @@ function AgentLogRow({ row, showTime, runStatus }: {
           </span>
         </li>
       );
+    case "model-group-attempt": {
+      const { groupName, modelName, position, state, reason } = event.attempt;
+      const label = t(`ai.modelGroupAttempt.${state}`);
+      const content = (
+        <>
+          <Marker state={state === "trying" ? "running" : state === "failed" ? "error" : state === "skipped" ? "pending" : "done"} />
+          <span className={styles.rowName}>{groupName}<span className={styles.rowArgs}> · {position}. {modelName} · {label}</span></span>
+          {roundChip}
+          {time}
+        </>
+      );
+      return reason
+        ? <ExpandableRow header={content} detail={<div className={styles.rowMetaText}>{reason}</div>} />
+        : <li className={styles.row}>{content}</li>;
+    }
     case "round-start":
       // Only reachable for an in-flight round with no row of its own yet.
       return (

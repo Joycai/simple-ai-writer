@@ -1,3 +1,4 @@
+import { selectedModelGroup } from "../../lib/ai/modelGroups";
 /**
  * 输入框上边那条线（设计稿 04d · 屏 5a / 8a）。
  *
@@ -51,6 +52,7 @@ export function WriterStrip({ composingSince }: {
   const { t } = useTranslation();
   const subAgents = useAiStore((s) => s.subAgents);
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const disabled = useActiveChat((c) => c.disabledSubAgents);
   const toggleSubAgent = useAgentStore((s) => s.toggleSubAgent);
   const openSettings = useAppStore((s) => s.openSettings);
@@ -62,8 +64,8 @@ export function WriterStrip({ composingSince }: {
   if (!cfg?.enabled) return null;
 
   const offThisSession = disabled.includes("writer");
-  const live = subAgentModel("writer", models, withSessionOverrides(subAgents, disabled)) !== null;
-  const bound = subAgentModel("writer", models, subAgents);
+  const live = subAgentModel("writer", models, withSessionOverrides(subAgents, disabled), undefined, modelGroups) !== null;
+  const bound = subAgentModel("writer", models, subAgents, undefined, modelGroups);
 
   if (offThisSession) {
     return (
@@ -122,7 +124,7 @@ export function WriterStrip({ composingSince }: {
     <div className={styles.strip}>
       <span className={styles.stripTick} />
       <span className={styles.stripLabel}>{t("ai.writer.stripOn")}</span>
-      <span className={styles.stripModel}>{bound.name}</span>
+      <span className={styles.stripModel}>{selectedModelGroup(cfg.modelId, modelGroups)?.name ?? bound.name}</span>
       {/* 代价写在这里，常驻，一句陈述——不是一个需要点掉的警告横幅。 */}
       <span className={styles.stripCost}>{t("ai.writer.twoRequests")}</span>
       <span className={styles.stripFill} />
@@ -148,8 +150,9 @@ export function WriterIntro({ onDismiss }: { onDismiss: () => void }) {
   const { t } = useTranslation();
   const subAgents = useAiStore((s) => s.subAgents);
   const models = useAiStore((s) => s.models);
+  const modelGroups = useAiStore((s) => s.modelGroups);
   const toggleSubAgent = useAgentStore((s) => s.toggleSubAgent);
-  const bound = subAgentModel("writer", models, subAgents);
+  const bound = subAgentModel("writer", models, subAgents, undefined, modelGroups);
 
   return (
     <div className={styles.intro}>
@@ -166,7 +169,7 @@ export function WriterIntro({ onDismiss }: { onDismiss: () => void }) {
               {n === 1 ? (
                 <>
                   {t("ai.writer.intro1a")}
-                  <span className={styles.introMono}>{bound?.name ?? ""}</span>
+                  <span className={styles.introMono}>{selectedModelGroup(subAgents.writer.modelId, modelGroups)?.name ?? bound?.name ?? ""}</span>
                   {t("ai.writer.intro1b")}
                 </>
               ) : (

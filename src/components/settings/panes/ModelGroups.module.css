@@ -1,0 +1,389 @@
+.newGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.registry {
+  container-type: inline-size;
+  margin-top: var(--space-6);
+  border: 1px solid var(--stg-border);
+  background: var(--stg-card);
+}
+
+.registryHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--stg-border);
+  background: var(--stg-card-head);
+}
+
+.registryHeader h2 {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+
+.registryHeader h2 span {
+  margin-inline-start: var(--space-1);
+  color: var(--stg-text-secondary);
+  font: var(--font-size-xs) var(--font-mono);
+}
+
+.registryHeader .groupSearch {
+  min-width: 0;
+  flex: 0 1 220px;
+}
+
+.groupList,
+.memberList,
+.candidateList {
+  list-style: none;
+}
+
+.groupList > li + li {
+  border-top: 1px solid var(--stg-line-section);
+}
+
+.groupRow {
+  display: grid;
+  grid-template-columns: 32px minmax(107px, 0.75fr) minmax(130px, 2fr) 16px;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  transition: background var(--transition-fast);
+}
+
+.groupRow:hover {
+  background: var(--stg-stat);
+}
+
+.groupIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--stg-accent);
+  background: var(--color-accent-tint);
+}
+
+.groupIdentity,
+.memberIdentity {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.groupIdentity strong {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.groupIdentity small,
+.memberIdentity small,
+.candidateRow > small {
+  color: var(--stg-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.order,
+.orderStep,
+.orderModel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.order {
+  flex-wrap: wrap;
+}
+
+.orderModel {
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--stg-border-soft);
+  background: var(--stg-bg-input);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.orderModel[data-unavailable] {
+  border-style: dashed;
+  color: var(--stg-text-secondary);
+}
+
+.orderStep > svg,
+.editArrow {
+  flex: none;
+  color: var(--stg-text-secondary);
+}
+
+.number {
+  color: var(--stg-accent);
+  font: var(--font-size-xs) var(--font-mono);
+}
+
+.empty {
+  display: grid;
+  min-height: 180px;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.empty > svg {
+  color: var(--stg-accent);
+}
+
+.empty p {
+  color: var(--stg-text-secondary);
+}
+
+.notice {
+  min-height: 1.4em;
+  margin-top: var(--space-3);
+  color: var(--stg-ok);
+  font-size: var(--font-size-sm);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: flex;
+  justify-content: flex-end;
+  background: var(--stg-overlay);
+  animation: fadeIn 180ms var(--ease-out);
+  font-family: var(--font-serif-settings);
+  color: var(--stg-text);
+
+  /* ModalShell portals to body, outside SettingsPage's settings palette. */
+  --color-bg-base: var(--stg-bg);
+  --color-bg-elevated: var(--stg-card-head);
+  --color-text-primary: var(--stg-text);
+  --color-text-secondary: var(--stg-text-secondary);
+  --color-text-muted: var(--stg-text-desc);
+  --color-border: var(--stg-border);
+}
+
+.drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(490px, 100%);
+  min-width: 0;
+  height: 100%;
+  border-inline-start: 1px solid var(--stg-border);
+  background: var(--stg-bg);
+  box-shadow: var(--shadow-drawer);
+  animation: slideInRight 220ms var(--ease-out);
+}
+
+.overlay:global(.modal-closing) {
+  animation: fadeOut 160ms var(--ease-out) forwards;
+}
+
+.overlay:global(.modal-closing) .drawer {
+  animation: slideOutRight 160ms var(--ease-out) forwards;
+}
+
+.drawerHeaderText {
+  min-width: 0;
+  flex: 1;
+}
+
+.drawerHeaderText p,
+.memberHeading p {
+  margin-top: var(--space-1);
+  color: var(--stg-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+.memberHeading {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--stg-border);
+}
+
+.memberHeading h3 {
+  font-size: var(--font-size-md);
+}
+
+.memberRow,
+.candidateRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--stg-line-section);
+  background: var(--stg-card);
+}
+
+.memberNumber {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 25px;
+  min-height: 25px;
+  padding-inline: var(--space-1);
+  background: var(--stg-stat);
+}
+
+.memberIdentity strong {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+
+.memberActions {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: var(--stg-text-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.iconButton:hover:not(:disabled, [aria-disabled="true"]),
+.addToggle:hover:not(:disabled) {
+  background: var(--stg-stat);
+  color: var(--stg-accent);
+}
+
+.iconButton:disabled,
+.iconButton[aria-disabled="true"],
+.addToggle:disabled,
+.deleteLink:disabled {
+  color: var(--stg-text-faint);
+  cursor: default;
+}
+
+.emptyMembers {
+  padding: var(--space-4) var(--space-2);
+  color: var(--stg-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.addToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  text-align: start;
+  color: var(--stg-accent);
+  font-weight: 600;
+}
+
+.addToggle svg:last-child {
+  margin-inline-start: auto;
+}
+
+.addToggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.candidates {
+  padding: var(--space-2);
+  border: 1px solid var(--stg-border);
+  background: var(--stg-card);
+}
+
+.candidateList {
+  max-height: 248px;
+  margin-top: var(--space-2);
+  overflow-y: auto;
+}
+
+.candidateRow {
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.candidateRow:last-child {
+  border-bottom: 0;
+}
+
+.candidateRow > button,
+.candidateRow > small {
+  flex: none;
+}
+
+.drawerFoot {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.deleteLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.deleteLink:hover:not(:disabled) {
+  background: var(--stg-warn-bg);
+}
+
+.deleteMessage {
+  flex-basis: 100%;
+  color: var(--stg-text-secondary);
+}
+
+.drawerFoot .deleteButton {
+  color: var(--color-error);
+  border-color: var(--stg-border-warn);
+  background: var(--stg-warn-bg);
+}
+
+.error {
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 550px) {
+  .groupRow {
+    grid-template-columns: 32px minmax(0, 1fr) 16px;
+  }
+
+  .order {
+    grid-area: 2 / 2 / auto / span 2;
+  }
+}
+
+@media (max-width: 560px) {
+  .newGroup {
+    white-space: normal;
+    padding-inline: var(--space-3);
+  }
+}

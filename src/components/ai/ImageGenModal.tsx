@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { X, Sparkles, Image as ImageIcon, Wand2, UserRound } from "lucide-react";
 import { ModalShell } from "../common/ModalShell";
 import { Combobox } from "../common/Combobox";
-import { canSeeImages, chatModels, imageCostFor } from "../../lib/ai/configDb";
+import { canSeeImages, chatModels, conversationalModels, imageCostFor } from "../../lib/ai/configDb";
 import { effectiveImageRoute } from "../../lib/ai/imageRoute";
 import { imageDialect, imageOutputSpec, imageSelection, validateImageSelection, ImageOutputValidationError, type ImageSizingMode } from "../../lib/ai/imageDialects";
 import { imageToDataUrl } from "../../lib/fs/images";
@@ -30,6 +30,8 @@ import {
   specToPrompt,
 } from "../../lib/image";
 import { connOptions, resolveConn } from "../../lib/ai/conn";
+import { isGroupSelection, resolveModelSelection } from "../../lib/ai/modelGroups";
+import { modelGroupOptions } from "./modelSelectionOptions";
 import { resolveVisionConn } from "../../lib/agent/subagentModel";
 import { isComfyUiEnabled } from "../../lib/comfy/flag";
 import {
@@ -68,14 +70,16 @@ const COMMON_SIZES = ["1024x1024", "1024x1536", "1536x1024", "2048x2048"];
 export function ImageGenModal({ target, onClose }: Props) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
-  const { models, providers, activeModelId, imageModelId, setImageModel, subAgents } = useAiStore();
+  const { models, modelGroups, providers, activeModelId, imageModelId, setImageModel, subAgents } = useAiStore();
 
-  const imageModels = useMemo(() => models.filter((m) => m.type === "image"), [models]);
+  const imageModels = useMemo(() => conversationalModels(models).filter((m) => m.type === "image"), [models]);
   // Fall back to the first configured image model rather than leaving the
   // select empty: with exactly one image model — the common case — the author
   // should never have to choose it.
   const effectiveImageModelId = imageModelId ?? imageModels[0]?.id ?? "";
-  const storedImageModel = imageModels.find((m) => m.id === effectiveImageModelId);
+  const storedImageModel = isGroupSelection(effectiveImageModelId)
+    ? resolveModelSelection(effectiveImageModelId, imageModels, modelGroups, (model) => !!providerFor(model, providers))[0]
+    : imageModels.find((m) => m.id === effectiveImageModelId);
   const imageModel = useMemo(() => storedImageModel ? withImageFamily(storedImageModel) : null, [storedImageModel]);
   const imageProvider = imageModel ? providerFor(imageModel, providers) ?? null : null;
   /**
@@ -115,6 +119,10 @@ export function ImageGenModal({ target, onClose }: Props) {
   const [promptModelId, setPromptModelId] = useState(
     () => activeModelId ?? textModels[0]?.id ?? "",
   );
+  const promptModelOptions = [
+    ...modelGroupOptions(modelGroups, textModels, t),
+    ...textModels.map((m) => ({ value: m.id, label: m.name })),
+  ];
 
   const [direction, setDirection] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -168,7 +176,7 @@ export function ImageGenModal({ target, onClose }: Props) {
   // survives branching back to an earlier round, and is what PR4's agent tools
   // will drive instead of this component.
   const {
-    turns, running, begin, generate, edit, end, goTo, choose, annotateTurn,
+    turns, running, modelAttempts, begin, generate, edit, end, goTo, choose, annotateTurn,
     currentTurn: getCurrentTurn, currentImagePath, instructionChain,
   } = useImageStore();
   const storeError = useImageStore((s) => s.error);
@@ -218,7 +226,7 @@ export function ImageGenModal({ target, onClose }: Props) {
   const estimatedCost = imageModel ? imageCostFor(imageModel, effectiveCount, undefined, estimateSpec) : 0;
 
   const handleBuildPrompt = async () => {
-    const resolved = resolveConn(models, providers, promptModelId);
+    const resolved = resolveConn(textModels, providers, promptModelId, modelGroups);
     if (!resolved.ok) { setError(resolved.error); return; }
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -240,7 +248,7 @@ export function ImageGenModal({ target, onClose }: Props) {
         // The model's whole configuration, as every other request here takes
         // it — the platform and the relay upstream included, which decide
         // whether the structured task may force its tool at all.
-        ...connOptions({ provider: resolved.provider, model: resolved.model, apiKey }),
+        ...connOptions({ ...resolved, apiKey }),
         signal: ctrl.signal,
       });
       setPrompt(spec.prompt);
@@ -261,12 +269,15 @@ export function ImageGenModal({ target, onClose }: Props) {
   /** Everything a store run needs from the current form + model selection. */
   const runContext = async (ctrl: AbortController): Promise<RunContext | null> => {
     if (!imageModel || !imageProvider) return null;
+    const selection = resolveConn(imageModels, providers, effectiveImageModelId, modelGroups);
+    if (!selection.ok) throw new Error(selection.error);
     const provider = imageProvider;
     return {
       projectPath: projectPath ?? "",
       model: imageModel,
       provider,
-      apiKey: (await loadApiKey(provider.id)) ?? "",
+      apiKey: selection.modelGroup ? "" : (await loadApiKey(provider.id)) ?? "",
+      modelGroup: selection.modelGroup,
       n: effectiveCount,
       // Raw choices — the store resolves them per call (an edit and a
       // generation resolve differently on several dialects).
@@ -276,6 +287,7 @@ export function ImageGenModal({ target, onClose }: Props) {
       quality,
       size,
       ...(comfyRoute && negative.trim() ? { negative: negative.trim() } : {}),
+      ...(!comfyRoute && negative.trim() ? { negativeInPrompt: true } : {}),
       signal: ctrl.signal,
     };
   };
@@ -347,18 +359,18 @@ export function ImageGenModal({ target, onClose }: Props) {
       // The reviewer: the vision subagent when usable, else a multimodal
       // active model — resolveVisionConn is the one answer to "who reads
       // images here", same as the gallery's AI 描述.
-      const vision = await resolveVisionConn(models, providers, activeModelId, subAgents, loadApiKey);
+      const vision = await resolveVisionConn(models, providers, activeModelId, subAgents, loadApiKey, modelGroups);
       if ("error" in vision) { setError(vision.error); return; }
       const visionConn = connOptions(vision);
 
       // The checklist builder: the same model that drafts prompts here.
-      const resolved = resolveConn(models, providers, promptModelId);
+      const resolved = resolveConn(textModels, providers, promptModelId, modelGroups);
       if (!resolved.ok) { setError(resolved.error); return; }
       const checklistKey = (await loadApiKey(resolved.provider.id)) ?? "";
 
       setCalibrateStatus(t("lore.imageGen.calibrateChecklist"));
       const checklist = await buildImageChecklist({
-        ...connOptions({ provider: resolved.provider, model: resolved.model, apiKey: checklistKey }),
+        ...connOptions({ ...resolved, apiKey: checklistKey }),
         subject: target.subject,
         subjectKind: target.subjectKind,
         material: await target.material(),
@@ -368,6 +380,7 @@ export function ImageGenModal({ target, onClose }: Props) {
 
       const ctx = await runContext(ctrl);
       if (!ctx) { setError(t("ai.errors.noModel")); return; }
+      ctx.modelGroupCursor = { index: 0 };
 
       // Round → turn id, for jumping to the best round when the loop ends.
       const roundTurnIds: string[] = [];
@@ -456,16 +469,16 @@ export function ImageGenModal({ target, onClose }: Props) {
         path: savedPath,
         prompt: chain.prompt,
         edits: chain.edits,
-        model: imageModel?.modelId ?? "",
+        model: currentTurn.groupResponse?.modelId ?? imageModel?.modelId ?? "",
         // The size that actually went to the wire — a dialect computes it, so
         // the empty size box must not record as "no size".
-        size: imageModel
+        size: currentTurn.groupResponse ? currentTurn.groupResponse.size : imageModel
           ? imageRequestParams(imageModel.caps, { aspect, resolution, quality, size, sizingMode }).size
           : size.trim() || undefined,
-        aspect,
+        aspect: currentTurn.groupResponse?.aspect ?? aspect,
         ...(currentTurn.degraded ? { degraded: true } : {}),
         createdAt: Date.now(),
-        costUsd: imageModel ? imageCostFor(imageModel, 1, undefined, estimateSpec) : 0,
+        costUsd: currentTurn.groupResponse?.estimatedCost ?? (imageModel ? imageCostFor(imageModel, 1, undefined, estimateSpec) : 0),
       });
 
       // Saving does not end the session: the usual next move is to keep
@@ -512,8 +525,9 @@ export function ImageGenModal({ target, onClose }: Props) {
                 className={styles.modelSelect}
                 value={promptModelId}
                 onChange={(v) => setPromptModelId(v)}
-                disabled={busy || textModels.length === 0}
-                options={textModels.map((m) => ({ value: m.id, label: m.name }))}
+                disabled={busy || promptModelOptions.length === 0}
+                options={promptModelOptions}
+                placeholder={isGroupSelection(promptModelId) ? t("ai.modelPicker.modelGroupUnavailable") : undefined}
                 ariaLabel={t("lore.imageGen.promptModelLabel")}
               />
             </label>
@@ -714,8 +728,23 @@ export function ImageGenModal({ target, onClose }: Props) {
                     state="running"
                     label={t("lore.imageGen.generatingShort", { defaultValue: "生成中" })}
                     elapsedSec={genElapsed}
+                    model={modelAttempts[modelAttempts.length - 1]?.modelName}
                   />
                 </div>
+              )}
+
+              {modelAttempts.length > 0 && (
+                <details>
+                  <summary className={gen.hint}>{t("ai.modelPicker.modelGroupImageAttempts", { group: modelAttempts[0].groupName })}</summary>
+                  <ol className={gen.hint}>
+                    {modelAttempts.map((attempt) => (
+                      <li key={attempt.position}>
+                        {t(`ai.modelPicker.modelGroupImageAttempt.${attempt.state}`, { model: attempt.modelName })}
+                        {attempt.reason && <span> · {attempt.reason}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
               )}
 
               {generating && streamPreview && (
@@ -724,6 +753,7 @@ export function ImageGenModal({ target, onClose }: Props) {
               {currentTurn && (
                 <div className={styles.section}>
                   <label className={styles.label}>{t("lore.imageGen.resultsLabel")}</label>
+                  {currentTurn.groupResponse && <p className={gen.hint}>{t("ai.modelPicker.modelGroupImageResult", { model: currentTurn.groupResponse.modelName })}</p>}
                   <div className={gen.grid}>
                     {currentTurn.candidates.map((path, i) => (
                       <button

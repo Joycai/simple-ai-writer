@@ -203,8 +203,10 @@ function insertValues(r: UsageRowValues): unknown[] {
 export async function recordUsage(
   projectPath: string | null,
   input: RecordedUsage,
+  onCost?: (costUsd: number) => void,
 ): Promise<void> {
   const row = buildUsageRow(input);
+  onCost?.(row.costUsd);
   const values = [...insertValues(row), input.requestId ?? crypto.randomUUID(), input.usageEvidence ? JSON.stringify({ ...input.usageEvidence, tokenPrices: feeOf(input.model).imageTokenPrices }) : null,
     row.usageIncomplete ? 1 : 0, row.costIncomplete ? 1 : 0, row.usageKnown, input.searchUnits ?? null];
   await enqueueUsage(projectPath, values);

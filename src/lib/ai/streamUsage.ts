@@ -33,7 +33,7 @@ export function usageSnapshot(family: ProtocolFamily, raw: unknown, cost?: numbe
   return Object.fromEntries(Object.entries(values).filter(([, n]) => n !== undefined));
 }
 
-export function createStreamUsage(accounting: StreamAccounting | undefined) {
+export function createStreamUsage(accounting: StreamAccounting | undefined, onCost?: (costUsd: number) => void) {
   // Snapshot the fee before an asynchronous request can outlive model edits.
   const context = accounting && { ...accounting, model: structuredClone(accounting.model) };
   let current: { id: string; usage: ReportedUsage; complete: boolean } | undefined;
@@ -46,14 +46,15 @@ export function createStreamUsage(accounting: StreamAccounting | undefined) {
     if (!context) return;
     const evidence = Object.keys(attempt.usage).length > 0;
     // Even without usage, retain an unknown attempt rather than imply it was free.
-    writes.push(recordUsage(context.projectPath, {
+    const input = {
       model: context.model, task: context.task,
       promptTokens: attempt.usage.inputTokens, completionTokens: attempt.usage.outputTokens,
       cachedTokens: attempt.usage.cachedTokens, reportedCost: attempt.usage.reportedCost ?? null,
       requests: outcome === "complete" ? 1 : 0,
       requestId: attempt.id,
       usageEvidence: { outcome, source: evidence ? "reported" : "unreported", fields: attempt.usage },
-    }));
+    } as const;
+    writes.push(onCost ? recordUsage(context.projectPath, input, onCost) : recordUsage(context.projectPath, input));
   }
   return {
     start() {

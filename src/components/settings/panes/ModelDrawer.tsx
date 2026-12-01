@@ -253,7 +253,7 @@ interface Props {
 
 export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, onConfirmationChange }: Props) {
   const { t } = useTranslation();
-  const { providers, models, feeGroups, addModel, updateModel, fetchAndImportModels } = useAiStore();
+  const { providers, models, modelGroups, feeGroups, addModel, updateModel, fetchAndImportModels } = useAiStore();
   const feeWords = useFeeLabelWords();
   // Re-render when the learned store changes — a probe run from this drawer
   // forgets what the endpoint refused, and the note and the matrix read it.
@@ -949,7 +949,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
       };
       if (existing) {
         const next = { ...existing, ...shared };
-        const warning = retrievalModelWarning(existing, next, semanticPrefs(projectPath));
+        const warning = retrievalModelWarning(existing, next, semanticPrefs(projectPath), modelGroups);
         if (warning && !confirmed) {
           setRetrievalWarning(t(`semantic.modelChange${warning === "current" ? "Current" : "Other"}`));
           return;

@@ -11,7 +11,7 @@ import { newChannelEndpoints, normalizeChannel, routeProvider } from "../routes"
 import { platformOrigin } from "../platforms";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
-  dashscopeNativeBase, imageConnOf, generateImage, ImageHttpError, isEditUnsupportedError, NoImageError,
+  dashscopeNativeBase, imageConnOf, generateImage, ImageHttpError, imageModelFallbackFailure, isEditUnsupportedError, NoImageError,
   type ImageProgress,
 } from "../image";
 
@@ -54,6 +54,37 @@ afterEach(() => vi.unstubAllGlobals());
 /** Base64 whose leading bytes carry a real signature — what mime sniffing keys on. */
 import { PNG_B64, JPEG_B64 } from "./imageFixtures";
 
+describe("image model group refusals", () => {
+  it.each([
+    { choices: [{ finish_reason: "content_filter", message: {} }] },
+    { choices: [{ message: { refusal: "The provider refused this image." } }] },
+  ])("recognizes structured refusals from Chat Completions", async (payload) => {
+    mockJson(payload);
+    const error = await generateImage({ ...OPENAI, route: "chat" }, { prompt: "a cat" }).catch((error: unknown) => error);
+    expect(imageModelFallbackFailure(error)).toBe(true);
+  });
+
+  it("recognizes a blocked Responses image request", async () => {
+    mockJson({ status: "incomplete", incomplete_details: { reason: "content_filter" } });
+    const error = await generateImage({ ...OPENAI, route: "responses", options: { responsesModel: "driver" } }, { prompt: "a cat" })
+      .catch((error: unknown) => error);
+    expect(imageModelFallbackFailure(error)).toBe(true);
+  });
+
+  it("does not classify a failed download of a generated Chat image as a reason to switch models", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        choices: [{ message: { images: ["https://fixture.invalid/generated.png"] } }],
+      })))
+      .mockRejectedValue(new Error("fetch failed"));
+    vi.stubGlobal("fetch", fetch);
+
+    const error = await generateImage({ ...OPENAI, route: "chat" }, { prompt: "a cat" }).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(imageModelFallbackFailure(error)).toBe(false);
+  });
+});
 
 describe("generateImage · OpenAI shape", () => {
   it("turns b64_json into a data URL and reports token usage", async () => {

@@ -11,6 +11,8 @@ import { normalizeChannel, routeProvider } from "../lib/ai/routes";
 import { attachFees } from "../lib/ai/configDb";
 import { feeGroupDeleteStatements, feeGroupUpsert, listFeeGroups } from "../lib/ai/feeGroupDb";
 import type { FeeGroup } from "../lib/ai/feeGroup";
+import { listModelGroups, modelGroupRemapStatements, modelGroupUpsert } from "../lib/ai/modelGroupDb";
+import { isGroupSelection, parseModelGroup, remapModelGroup, type ModelGroup } from "../lib/ai/modelGroups";
 import { mergeStatements, planMerge, type MergePlan } from "../lib/ai/channelMerge";
 import { remapUsageModelIds } from "../lib/ai/usage";
 import type { ProtocolFamily } from "../lib/ai/types";
@@ -166,6 +168,7 @@ interface AiState {
    * `attachFees` 挂上——所以改一个组，绑着它的模型下一次请求就按新价算。
    */
   feeGroups: FeeGroup[];
+  modelGroups: ModelGroup[];
   activeModelId: string | null;
   activePromptId: string | null;
   /** Model used for Story-Memory summarization; falls back to activeModelId. */
@@ -214,6 +217,9 @@ interface AiState {
    */
   removeFeeGroup: (id: string) => Promise<void>;
 
+  saveModelGroup: (group: ModelGroup) => Promise<void>;
+  deleteModelGroup: (id: string) => Promise<void>;
+
   addModel: (m: Omit<Model, "id">) => Promise<void>;
   updateModel: (m: Model) => Promise<void>;
   removeModel: (id: string) => Promise<void>;
@@ -239,6 +245,7 @@ export const useAiStore = create<AiState>((set, get) => ({
   models: [],
   prompts: [],
   feeGroups: [],
+  modelGroups: [],
   activeModelId: readSelection("activeModelId"),
   activePromptId: readSelection("activePromptId"),
   memoryModelId: readSelection("memoryModelId"),
@@ -251,15 +258,16 @@ export const useAiStore = create<AiState>((set, get) => ({
     set({ isLoading: true });
     try {
       const d = await db();
-      const [providers, models, prompts, feeGroups] = await Promise.all([
+      const [providers, models, prompts, feeGroups, modelGroups] = await Promise.all([
         listProviders(d),
         listModels(d),
         listPrompts(d),
         listFeeGroups(d),
+        listModelGroups(d),
       ]);
       // `listModels` 已经把组解析进 `Model.fee` 了（同一个库、同一次读），
       // 所以这里不用再 attach 一遍。
-      set({ providers, models, prompts, feeGroups });
+      set({ providers, models, prompts, feeGroups, modelGroups });
       // A restored selection can outlive what it pointed at: the model may
       // have been deleted on another launch, or the config replaced by an
       // import from a different machine, where the ids are all different.
@@ -267,12 +275,16 @@ export const useAiStore = create<AiState>((set, get) => ({
       const modelIds = new Set(models.map((m) => m.id));
       const promptIds = new Set(prompts.map((p) => p.id));
       const s = get();
-      const liveModel = (id: string | null) => (id && modelIds.has(id) ? id : null);
+      // A tagged selection can remain stale until the author picks another
+      // target. Silently selecting a default here sends the next request to
+      // a model the author did not choose.
+      const liveModel = (id: string | null) => (id && (isGroupSelection(id) || modelIds.has(id)) ? id : null);
       // The chat and summary bindings must also still be chat models: an
       // image / video row picked before the pickers stopped listing them would
       // otherwise keep running every turn (and failing) behind a trigger that
       // can no longer show it.
       const liveChatModel = (id: string | null) => {
+        if (isGroupSelection(id)) return id;
         const m = id ? models.find((x) => x.id === id) : undefined;
         return m && canAutoSelectAsChat(m) ? m.id : null;
       };
@@ -368,7 +380,10 @@ export const useAiStore = create<AiState>((set, get) => ({
     const plan = planMerge(keep, absorb, cur.models);
     if (isTauri) {
       await db();
-      await sqlTransaction(await getGlobalDbPath(), mergeStatements(plan, absorbId));
+      await sqlTransaction(await getGlobalDbPath(), [
+        ...mergeStatements(plan, absorbId),
+        ...modelGroupRemapStatements(plan.remap),
+      ]);
     }
     const re = (id: string | null) => (id && plan.remap[id]) || id;
     set((s) => {
@@ -383,6 +398,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       return {
         providers: s.providers.filter((p) => p.id !== absorbId).map((p) => (p.id === keepId ? plan.channel : p)),
         models: s.models.filter((m) => !gone.has(m.id)).map((m) => upserted.get(m.id) ?? m),
+        modelGroups: s.modelGroups.map((group) => remapModelGroup(group, plan.remap)),
         activeModelId: re(s.activeModelId),
         memoryModelId: re(s.memoryModelId),
         imageModelId: re(s.imageModelId),
@@ -464,6 +480,29 @@ export const useAiStore = create<AiState>((set, get) => ({
       );
       return { feeGroups, providers, models: attachFees(models, feeGroups) };
     });
+  },
+
+  saveModelGroup: async (draft) => {
+    const group = parseModelGroup(draft);
+    if (!group?.memberIds.length) throw new Error("invalid-model-group");
+    if (isTauri) {
+      const d = await db();
+      const { sql, values } = modelGroupUpsert(group);
+      await d.execute(sql, values);
+    }
+    set((s) => ({
+      modelGroups: s.modelGroups.some((item) => item.id === group.id)
+        ? s.modelGroups.map((item) => item.id === group.id ? group : item)
+        : [...s.modelGroups, group],
+    }));
+  },
+
+  deleteModelGroup: async (id) => {
+    if (isTauri) {
+      const d = await db();
+      await d.execute("DELETE FROM model_groups WHERE id = ?", [id]);
+    }
+    set((s) => ({ modelGroups: s.modelGroups.filter((group) => group.id !== id) }));
   },
 
   addModel: async (m) => {

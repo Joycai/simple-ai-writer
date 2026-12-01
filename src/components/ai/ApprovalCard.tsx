@@ -1267,6 +1267,9 @@ function IllustrateBody({ proposal }: { proposal: IllustrateProposal }) {
           destination: proposal.destination,
           model: proposal.modelName,
         })}
+        {proposal.modelGroup && (
+          <div>{t("ai.approval.imageGroupOrder", { models: proposal.modelGroup.members.map(({ name }) => name).join(" → ") })}</div>
+        )}
         {/* The framing/tier being paid for — quality tiers differ in price by
             an order of magnitude, so they belong on the card, not in a log. */}
         {(() => {
@@ -1532,6 +1535,11 @@ function TranscribeBody({ proposal }: { proposal: TranscribeProposal }) {
       };
   const rows: { k: string; v: string; sub?: string; dash?: boolean }[] = [
     { k: t("ai.approval.transcribeFile", { defaultValue: "文件" }), v: proposal.sourceLabel, sub: sizeLine },
+    ...(proposal.modelGroup ? [{
+      k: t("ai.modelPicker.modelGroups"),
+      v: proposal.modelGroup.name,
+      sub: t("ai.approval.transcribeGroupPlan", { models: proposal.modelGroup.candidates.map(({ name }) => name).join(" → ") }),
+    }] : []),
     { k: t("ai.approval.transcribeEstimate", { defaultValue: "估价" }), ...estimate },
     {
       k: t("ai.approval.transcribeGoesTo", { defaultValue: "去处" }),

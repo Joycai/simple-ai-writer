@@ -1,3 +1,4 @@
+import { ProviderHttpError, ProviderRefusalError } from "./types";
 import { usageSnapshot } from "./streamUsage";
 /**
  * Anthropic streaming adapter — the Messages API (`POST /v1/messages`, SSE),
@@ -679,7 +680,7 @@ export async function streamAnthropic(opts: StreamOptions): Promise<void> {
       // third-party endpoint is a base URL that resolves somewhere unintended,
       // and a bare "404: <html>" gives the author nothing to compare against the
       // address they pasted.
-      throw new Error(`Anthropic API error ${res.status} (${url}): ${err}`);
+      throw new ProviderHttpError(res.status, `Anthropic API error ${res.status} (${url}): ${err}`);
     }
 
     const reader = res.body!.getReader();
@@ -774,8 +775,8 @@ export async function streamAnthropic(opts: StreamOptions): Promise<void> {
           // HTTP 200 followed by an in-band failure — overloaded_error and
           // rate-limit mid-stream both arrive this way. Left unhandled the stream
           // would end with whatever text arrived first, reported as a success.
-          const err = json.error as { message?: string } | undefined;
-          throw new Error(`Anthropic: ${err?.message ?? JSON.stringify(json.error)}`);
+          const err = json.error as { message?: string; type?: string } | undefined;
+          throw new ProviderHttpError(200, `Anthropic: ${err?.message ?? JSON.stringify(json.error)}`, err?.type);
         }
         case "message_start": {
           const message = json.message as Record<string, unknown> | undefined;
@@ -885,7 +886,7 @@ export async function streamAnthropic(opts: StreamOptions): Promise<void> {
           const stop = (json.delta as { stop_reason?: string } | undefined)?.stop_reason;
           if (stop) stopReason = stop;
           if (stop && ANTHROPIC_REFUSAL_STOP_REASONS.has(stop)) {
-            throw new Error(
+            throw new ProviderRefusalError(
               `Anthropic declined this response (stop_reason: ${stop}). The content may have triggered a safety classifier — try a different model or provider.`,
             );
           }

@@ -254,7 +254,7 @@ function retryFacetImageCandidates(reports: readonly FacetImageReport[], loreInd
  */
 async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   const {
-    key, projectPath, focus, message, quoted, refs, model, provider, effectiveSubs,
+    key, projectPath, focus, message, quoted, refs, model, provider, modelGroup, effectiveSubs,
     opts, wireMessage, matchText, composed, assistantTurnId,
   } = job;
   const { useAppStore } = await import("../appStore");
@@ -272,9 +272,9 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   const expandForRetrieval = async (intent: string, signal: AbortSignal): Promise<string[]> => {
     const cfg = effectiveSubs.retrieval;
     if (!cfg?.enabled || !cfg.modelId || !intent.trim()) return [];
-    const { models: allModels, providers: allProviders } = useAiStore.getState();
+    const { models: allModels, providers: allProviders, modelGroups } = useAiStore.getState();
     const conn = await resolveSubAgentConn(
-      "retrieval", allModels, allProviders, effectiveSubs, loadApiKey,
+      "retrieval", allModels, allProviders, effectiveSubs, loadApiKey, modelGroups,
     );
     if ("error" in conn) return [];
     return expandAuthorIntent({
@@ -335,7 +335,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   // The slot is already ours (pump took it); the controller is what 停止 and
   // the card queues know this run by.
   const controller = new AbortController();
-  const semantic = { projectPath, models: useAiStore.getState().models, providers: useAiStore.getState().providers, signal: controller.signal,
+  const semantic = { projectPath, models: useAiStore.getState().models, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups, signal: controller.signal,
     onProgress: (retrievalProgress: RetrievalProgress | null) => {
       if (get().chatAborts[key] === controller && !controller.signal.aborted) patchChat(set, key, { retrievalProgress });
     } };
@@ -395,7 +395,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
 
   try {
     const apiKey = (await loadApiKey(provider.id)) ?? "";
-    const conn = connOptions({ provider, model, apiKey });
+    const conn = connOptions({ provider, model, apiKey, modelGroup });
     const rules = await loadWorkspaceInstructions(projectPath, workspaceInit);
 
     // ── History: seed on first turn, append afterwards ──
@@ -426,7 +426,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       : messageCeilingFor(
           contextWindow, contextUtilization, chatPreset, effectiveSubs, useAiStore.getState().models,
           // Include the handoff, pack and MCP schemas this turn may carry.
-          { handoff: true, packs: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
+          { handoff: true, packs: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups },
         );
     const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling);
     const historyCeiling = Math.max(1, messageCeiling - estimateTextTokens(workspaceInstructions));
@@ -602,7 +602,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           ceilingTokens: historyCeiling,
           update: (input) =>
             requestStateUpdate(
-              connOptions({ provider, model, apiKey }),
+              connOptions({ provider, model, apiKey, modelGroup }),
               input,
               controller.signal,
             ),
@@ -628,7 +628,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           }).tokens,
           summarize: (input) =>
             summarizeForCompaction(
-              connOptions({ provider, model, apiKey }),
+              connOptions({ provider, model, apiKey, modelGroup }),
               input,
               controller.signal,
             ),
@@ -760,7 +760,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       : routeTools(
           chatPreset, effectiveSubs, tw, useAiStore.getState().models,
           // Chat renders question, command and pack approval cards.
-          { handoff: true, askAuthor: true, packs: true, commands: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers },
+          { handoff: true, askAuthor: true, packs: true, commands: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups },
         );
     const effectivePreset = {
       ...(workspaceInit ? WORKSPACE_INIT_PRESET : chatPreset),
@@ -790,7 +790,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     const { loreOrganizer } = await import("../projectStore");
 
     recoveryContext = recoveryRequest(history);
-    const { inputTokens, outputTokens, cachedTokens, reportedCost, outcome } = await runAgent({
+    const { inputTokens, outputTokens, cachedTokens, reportedCost, modelGroupCost, outcome } = await runAgent({
       accounting: { projectPath, model, task: "chat" },
       ...conn,
       // Never undefined: without a ceiling the tool loop's history trimming
@@ -869,12 +869,12 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         // ...unlike the workspace, which is per SESSION — see chatTaskWorkspace.
         taskWorkspace: tw,
         resolveSubAgent: (k) => {
-          const { models: allModels, providers: allProviders } = useAiStore.getState();
-          return resolveSubAgentConn(k, allModels, allProviders, effectiveSubs, loadApiKey);
+          const { models: allModels, providers: allProviders, modelGroups } = useAiStore.getState();
+          return resolveSubAgentConn(k, allModels, allProviders, effectiveSubs, loadApiKey, modelGroups);
         },
         // The run's own conn + the author's utilization setting, for
         // run_pack's nested run (packs run the parent's model — D1).
-        selfConn: { provider, model, apiKey },
+        selfConn: { provider, model, apiKey, modelGroup },
         contextUtilization,
       },
       signal: controller.signal,
@@ -903,6 +903,9 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // made the context bar re-walk the entire wire history (a CJK regex
       // over every message) dozens of times per second while a model thought.
       onEvent: (event) => {
+        if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
+          recovery.setModel(event.attempt.modelId);
+        }
         if (event.kind === "reasoning") {
           // Latest-wins per (parentStep, round) — a fragment for a *new*
           // stream must not overwrite a buffered one from the previous, so
@@ -957,7 +960,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       }
     }
 
-    const cost = costFor(model, inputTokens, outputTokens, cachedTokens, reportedCost);
+    const cost = modelGroupCost ?? costFor(model, inputTokens, outputTokens, cachedTokens, reportedCost);
     patchChat(set, key, (c) => ({
       usage: {
         inputTokens: (c.usage?.inputTokens ?? 0) + inputTokens,
@@ -973,14 +976,14 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     // event fired, so the bar would otherwise sit one message behind until
     // the next turn.
     bumpContext();
-    recordRunOutcome(model.id, null);
+    if (!modelGroup) recordRunOutcome(model.id, null);
   } catch (e) {
     // Whatever streamed before the failure is still the author's to read.
     stream.flush();
     if ((e as Error).name !== "AbortError" && get().chatAborts[key] === controller) {
       const msg = String(e);
       patchChat(set, key, { error: msg });
-      recordRunOutcome(model.id, msg);
+      if (!modelGroup) recordRunOutcome(model.id, msg);
       patchAssistant((tn) => ({
         ...tn,
         log: appendAgentEventTo(tn.log, { kind: "run-error", message: msg, at: Date.now() }),

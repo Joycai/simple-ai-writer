@@ -1,3 +1,4 @@
+import type { ModelGroup } from "../ai/modelGroups";
 /**
  * Dynamic tool routing based on active subagents.
  *
@@ -114,6 +115,7 @@ export interface RouteOptions {
    * as `getToolDefinitions`' widest catalogue) — never shorten a real run's.
    */
   providers?: readonly Provider[];
+  modelGroups?: readonly ModelGroup[];
 }
 
 /**
@@ -189,7 +191,7 @@ function route(
   // web_search would otherwise take the main model's own browsing away
   // (serverTools: "off") and give nothing back — strictly worse than leaving
   // the switch alone.
-  const live = (k: SubAgentKind) => subAgentModel(k, models, subs, options?.providers) !== null;
+  const live = (k: SubAgentKind) => subAgentModel(k, models, subs, options?.providers, options?.modelGroups) !== null;
 
   // Vision takes over reading images: strip local image reading tools from main agent.
   if (live("vision")) {
@@ -292,7 +294,7 @@ function route(
   const finishPolicy: FinishPolicy =
     options?.handoff && live("writer") ? "handoff" : preset.finishPolicy;
 
-  const searchModel = subAgentModel("search", models, subs, options?.providers);
+  const searchModel = subAgentModel("search", models, subs, options?.providers, options?.modelGroups);
   const readsPages = searchModel === null ? false
     : options?.providers
       ? searchReadsPages(searchModel, providerFor(searchModel, options.providers))

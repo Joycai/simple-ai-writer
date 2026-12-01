@@ -40,6 +40,7 @@ import { clampVideoFps } from "./videoInput";
 import { admittedMediaOf } from "./conn";
 import { ensureFeeGroupSchema, listFeeGroups, migrateModelPricesToFeeGroups } from "./feeGroupDb";
 import { ensureUsageSchema } from "./usageSchema";
+import { ensureModelGroupSchema } from "./modelGroupDb";
 import { migrateLegacyThinking } from "./legacyThinking";
 import {
   costOf, feeConfigOf, priceSpec, totalOf, ZERO_BILLED, ZERO_FEE,
@@ -851,6 +852,7 @@ async function addColumn(
 
 export async function ensureAiSchema(db: Awaited<ReturnType<typeof Database.load>>) {
   await ensureFeeGroupSchema(db);
+  await ensureModelGroupSchema(db);
   // 总体用量：跨项目、比任何一个项目活得久（lib/ai/usageRow.ts 的两处 sink）。
   await ensureUsageSchema(db, "global");
   // 端点学到的降级（learnedDb.ts）：不是作者的配置，备份与同步都不带它。

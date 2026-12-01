@@ -1,11 +1,12 @@
-import { canSeeImages } from "../../lib/ai/configDb";
+import { selectedModelGroup, resolveModelSelection } from "../../lib/ai/modelGroups";
+import { canSeeImages, chatModels } from "../../lib/ai/configDb";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle, Check } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions } from "../../lib/ai/conn";
+import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { imagePart, imagesWithinBudget } from "../../lib/ai/imagePart";
 import {
   assignableCategories, readEntityFile, saveEntityMetaAndBody,
@@ -30,7 +31,6 @@ import { Select } from "../common/Select";
 import styles from "./LoreImproveModal.module.css";
 import extra from "./LoreMetaImproveModal.module.css";
 import { baseName } from "../../lib/paths";
-import { providerFor } from "../../lib/ai/routes";
 
 interface Props {
   entity: LoreEntity;
@@ -48,7 +48,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const { projectPath } = useProjectStore();
-  const { models, providers, activeModelId } = useAiStore();
+  const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
   const { scanProject, refreshEntity } = useLoreStore();
@@ -82,12 +82,10 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   }, [entity.dirPath]);
 
   const handleGenerate = async () => {
-    const model = models.find((m) => m.id === modelId);
-    const provider = model ? providerFor(model, providers) : null;
-    if (!model || !provider) {
-      setError(t("ai.errors.noModel", { defaultValue: "请先在设置中选择模型" }));
-      return;
-    }
+    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
+      chatModels([candidate]).length > 0);
+    if (!resolved.ok) { setError(resolved.error); return; }
+    const { model, provider } = resolved;
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -196,7 +194,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
       // Unified structured-output path: forced tool_choice with JSON fallback
       // for models that reject it — see lib/agent/structured.ts.
       const toolArgs = await runStructuredTask({
-        ...connOptions({ provider, model, apiKey }),
+        ...connOptions({ ...resolved, apiKey }),
         systemPrompt: systemBase,
         toolInstruction: "Call the update_lore_metadata tool exactly once with the refined fields.",
         jsonInstruction: `Respond with ONLY a JSON object — no markdown fences, no prose — with exactly these keys: {"name": string, "aliases": string[], "category": one of [${catIds.join(", ")}], "summary": string}.`,
@@ -261,7 +259,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const removeAlias = (i: number) =>
     setPAliases(pAliases.filter((_, x) => x !== i));
 
-  const activeModel = models.find((m) => m.id === modelId);
+  const [activeModel] = resolveModelSelection(modelId, chatModels(models), modelGroups);
   const imageCount = (entity.avatarPath ? 1 : 0) + entity.images.length;
   const willSendImages = !!activeModel && canSeeImages(activeModel) && imageCount > 0;
 
@@ -361,7 +359,7 @@ summary: ${entity.summary}
               <div className={styles.label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {t("lore.meta.suggestionLabel", { defaultValue: "AI 建议" })}
                 <RunStatusLine state="running" elapsedSec={elapsedSec}
-                  model={models.find((m) => m.id === modelId)?.name} />
+                  model={(selectedModelGroup(modelId, modelGroups)?.name ?? models.find((m) => m.id === modelId)?.name)} />
               </div>
               <LoreRunSteps steps={metaSteps} />
               <ThinkingPanel text={reasoning} running />

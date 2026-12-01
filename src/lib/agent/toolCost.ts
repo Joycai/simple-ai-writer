@@ -109,7 +109,7 @@ export function plannedToolTokens(
   const routed = routePlannedTools(preset, subs, models, options);
   const { resident, searchable } = partitionByGroup(routed.tools, preset.residentGroups);
   return (
-    toolTokensOf(resident, searchable, routed.searchReadsPages, subAgentModel("imagegen", models, subs)) +
+    toolTokensOf(resident, searchable, routed.searchReadsPages, subAgentModel("imagegen", models, subs, options?.providers, options?.modelGroups)) +
     (routed.finishPolicy === "handoff" ? handoffToolTokens() : 0)
   );
 }

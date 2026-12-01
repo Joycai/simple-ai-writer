@@ -6,6 +6,9 @@ import { selectLore } from "../loreSelect";
 import { embed, rerank, RetrievalError } from "../../ai/retrieval";
 import type { LoreEntity, LoreIndex } from "../../lore";
 import type { Model, Provider } from "../../ai/configDb";
+import { groupSelectionId } from "../../ai/modelGroups";
+import { loadApiKey } from "../../keyStore";
+import { indexStatus, prepareIndex } from "../semanticIndex";
 
 const cache = vi.hoisted(() => new Map<string, Map<string, { entry: string; hash: string; vector: number[] }>>());
 vi.mock("../embeddingCache", () => ({
@@ -21,7 +24,10 @@ vi.mock("../embeddingCache", () => ({
 const prefs = vi.hoisted(() => new Map<string, string>());
 vi.mock("../../prefs", () => ({ SEMANTIC_LORE_PREFIX: "lore:semantic:", readPref: (k: string) => prefs.get(k), writePref: (k: string, v: string) => prefs.set(k, v) }));
 vi.mock("../../keyStore", () => ({ loadApiKey: vi.fn(async () => "") }));
-vi.mock("../../ai/routes", async (original) => ({ ...await original<typeof import("../../ai/routes")>(), providerFor: (_m: Model, ps: Provider[]) => ps[0] }));
+vi.mock("../../ai/routes", async (original) => ({
+  ...await original<typeof import("../../ai/routes")>(),
+  providerFor: (model: Model, providers: Provider[]) => providers.find((provider) => provider.id === model.providerId) ?? providers[0],
+}));
 vi.mock("../../ai/usageRow", () => ({ recordUsage: vi.fn(async () => {}) }));
 vi.mock("../../ai/retrieval", async (original) => ({ ...await original<typeof import("../../ai/retrieval")>(), embed: vi.fn(), rerank: vi.fn() }));
 vi.mock("../../fs/fileio", () => ({ readFile: vi.fn(async () => "A short body.") }));
@@ -33,7 +39,7 @@ const models = [
 ] as Model[];
 const args: SemanticRequest = { projectPath: "/p", models, providers: [{ id: "p", baseUrl: "http://localhost:8000" }] as Provider[] };
 const enable = (embeddingModelId = "", rerankerModelId = "r") => saveSemanticPrefs("/p", { enabled: true, embeddingModelId, rerankerModelId, minScore: 0.5 });
-beforeEach(() => { prefs.clear(); cache.clear(); vi.clearAllMocks(); });
+beforeEach(() => { prefs.clear(); cache.clear(); vi.clearAllMocks(); vi.mocked(loadApiKey).mockResolvedValue(""); });
 afterEach(() => vi.useRealTimers());
 
 describe("semantic catalog retrieval", () => {
@@ -133,6 +139,76 @@ describe("semantic catalog retrieval", () => {
     enable(); vi.mocked(rerank).mockRejectedValue(new RetrievalError("http", 404));
     const { report } = await retrieveSemantic("sneak", index, null, new Set(), args);
     expect(report).toMatchObject({ status: "unavailable", failure: { code: "http", status: 404 } });
+  });
+  it("retries the entire grouped embedding index and query under the next member", async () => {
+    const id = groupSelectionId("embedding-backup");
+    enable(id, "");
+    vi.mocked(loadApiKey).mockImplementation(async (account) => account);
+    const request = {
+      ...args,
+      models: [
+        { ...models[0], id: "e", providerId: "p" },
+        { ...models[0], id: "backup", providerId: "q" },
+      ],
+      // Same endpoint, same wire model, different credential/account. Grouped
+      // vectors still belong only to one physical entry.
+      providers: [args.providers[0], { ...args.providers[0], id: "q" }],
+      modelGroups: [{ id: "embedding-backup", name: "Embeddings", memberIds: ["e", "backup"] }],
+      onModelGroupAttempt: vi.fn(),
+    };
+    vi.mocked(embed).mockImplementation(async (conn, texts) => {
+      if (conn.apiKey === "p" && texts[0] === "query") throw new RetrievalError("http", 429);
+      return texts.map(() => conn.apiKey === "p" ? [1, 0] : [0, 1, 0]);
+    });
+
+    await prepareIndex(request, id, index, ["wanted"], new AbortController().signal, () => {});
+    expect(await indexStatus(request, id, index, ["wanted"])).toEqual({ ready: 1, total: 1 });
+    request.onModelGroupAttempt.mockClear();
+    const result = await retrieveSemantic("query", index, ["wanted"], new Set(), request);
+
+    expect(result.matches.map(({ entity }) => entity.name)).toEqual(["Compass"]);
+    expect(vi.mocked(embed).mock.calls.map(([conn, texts]) => [conn.apiKey, texts])).toEqual([
+      ["p", [catalogText(index.custom[0])]], ["p", ["query"]],
+      ["q", [catalogText(index.custom[0])]], ["q", ["query"]],
+    ]);
+    expect(cache.size).toBe(2);
+    expect(request.onModelGroupAttempt.mock.calls.map(([event]) => event.state)).toEqual([
+      "trying", "failed", "trying", "completed",
+    ]);
+  });
+  it("tries an eligible reranker on refusal and stops on a shared request error", async () => {
+    const id = groupSelectionId("reranker-backup");
+    enable("", id);
+    const request = {
+      ...args,
+      models: [...models, { ...models[1], id: "rank-backup", modelId: "backup-rank" }],
+      modelGroups: [{ id: "reranker-backup", name: "Ranking", memberIds: ["e", "r", "rank-backup"] }],
+    };
+    vi.mocked(rerank).mockRejectedValueOnce(new RetrievalError("response", undefined, "blocked"))
+      .mockResolvedValueOnce([{ index: 0, score: 0.8 }]);
+    expect((await retrieveSemantic("query", index, ["wanted"], new Set(), request)).matches).toHaveLength(1);
+    expect(vi.mocked(rerank).mock.calls.map(([conn]) => conn.modelId)).toEqual(["rank", "backup-rank"]);
+    vi.mocked(rerank).mockClear().mockRejectedValueOnce(new RetrievalError("http", 400, "request"));
+    const result = await retrieveSemantic("query", index, ["wanted"], new Set(), request);
+    expect(result.report?.failure).toEqual({ code: "http", status: 400 });
+    expect(rerank).toHaveBeenCalledTimes(1);
+    expect(embed).not.toHaveBeenCalled();
+  });
+  it("moves to the next member when a grouped reranker exceeds its attempt deadline", async () => {
+    vi.useFakeTimers();
+    const id = groupSelectionId("ranking");
+    enable("", id);
+    const request = { ...args,
+      models: [...models, { ...models[1], id: "backup", modelId: "backup-rank" }],
+      modelGroups: [{ id: "ranking", name: "Ranking", memberIds: ["r", "backup"] }],
+    };
+    vi.mocked(rerank).mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce([{ index: 0, score: 0.8 }]);
+    const pending = retrieveSemantic("query", index, ["wanted"], new Set(), request);
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect((await pending).matches).toHaveLength(1);
+    expect(rerank).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(rerank).mock.calls[0][3].aborted).toBe(true);
   });
   it("bounds even a service that ignores cancellation", async () => {
     vi.useFakeTimers(); enable(); vi.mocked(rerank).mockImplementation(() => new Promise(() => {}));

@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { useTranslation } from "react-i18next";
 import { Check, ChevronRight, ImageIcon, LoaderCircle, Sparkles, Wand2, X, ZoomIn } from "lucide-react";
 import { chatModels } from "../../../lib/ai/configDb";
+import { isGroupSelection, resolveModelSelection } from "../../../lib/ai/modelGroups";
+import { modelGroupOptions } from "../../ai/modelSelectionOptions";
 import { imageOutputSpec, validateImageSelection, type ImageParamSelection } from "../../../lib/ai/imageDialects";
 import { isComfyUiEnabled } from "../../../lib/comfy/flag";
 import type { LoreEntity } from "../../../lib/lore";
@@ -91,13 +93,15 @@ function ImageGenerationPanel({
   const category = findCategory(entity.category);
   const subjectKind = category ? categoryLabel(category, i18n.language.startsWith("zh")) : entity.category;
   const models = useAiStore((store) => store.models);
+  const modelGroups = useAiStore((store) => store.modelGroups);
   const providers = useAiStore((store) => store.providers);
   const preferredModelId = useAiStore((store) => store.imageModelId);
   const activeModelId = useAiStore((store) => store.activeModelId);
   const subAgents = useAiStore((store) => store.subAgents);
-  const settings = useMemo(() => ({ models, providers, preferredModelId }), [models, providers, preferredModelId]);
+  const settings = useMemo(() => ({ models, modelGroups, providers, preferredModelId }), [models, modelGroups, providers, preferredModelId]);
   const galleryOptions = useMemo(() => gallery ? listLoreGalleryModels(settings) : [], [gallery, settings]);
   const options = useMemo(() => gallery ? galleryOptions : listLoreAvatarModels(settings), [gallery, galleryOptions, settings]);
+  const imageCandidates = useMemo(() => models.filter((model) => options.some((option) => option.id === model.id)), [models, options]);
   const textModels = useMemo(() => gallery ? chatModels(models).filter(model => model.enabled) : [], [gallery, models]);
   const entryDir = entity.dirPath;
   const target = useMemo(() => ({ projectPath, entryDir }), [projectPath, entryDir]);
@@ -133,12 +137,19 @@ function ImageGenerationPanel({
   const formRef = useRef<PanelForm | null>(null);
   const isMounted = useRef(false);
 
-  const modelId = form?.modelId ?? (options.find((model) => model.id === preferredModelId) ?? options[0])?.id ?? null;
-  const hasModel = options.some((model) => model.id === modelId);
-  const galleryModel = galleryOptions.find(option => option.id === modelId);
+  const modelId = form?.modelId
+    ?? (isGroupSelection(preferredModelId) || resolveModelSelection(preferredModelId, imageCandidates, modelGroups).length
+      ? preferredModelId : options[0]?.id) ?? null;
+  const selectedImageModels = resolveModelSelection(modelId, imageCandidates, modelGroups);
+  const selectedImageModel = selectedImageModels[0];
+  const hasModel = !!selectedImageModel;
+  const galleryModel = galleryOptions.find(option => option.id === selectedImageModel?.id);
+  const groupCannotEdit = isGroupSelection(modelId)
+    && !selectedImageModels.some(model => galleryOptions.some(option => option.id === model.id && option.canEdit));
   const promptModelId = form?.promptModelId
-    ?? (textModels.find(model => model.id === activeModelId) ?? textModels[0])?.id ?? null;
-  const hasPromptModel = textModels.some(model => model.id === promptModelId);
+    ?? (isGroupSelection(activeModelId) || resolveModelSelection(activeModelId, textModels, modelGroups).length
+      ? activeModelId : textModels[0]?.id) ?? null;
+  const hasPromptModel = resolveModelSelection(promptModelId, textModels, modelGroups).length > 0;
   const batches: GalleryBatch[] = draft?.batches ?? [];
   const candidates = batches.flatMap((batch) => batch.candidates);
   const thumbnails = useImageThumbnails(candidates.map((candidate) => candidate.path), 640);
@@ -343,7 +354,7 @@ function ImageGenerationPanel({
       if (gallery) {
         const result = await applyLoreGalleryCandidate(target, selectedId, {
           asAvatar, description: formRef.current.descriptions?.[selectedId], language: i18n.language,
-          models, providers, activeModelId, subAgents, onDescriptionSaved: () => onSaved({ avatarChanged: false }),
+          models, modelGroups, providers, activeModelId, subAgents, onDescriptionSaved: () => onSaved({ avatarChanged: false }),
         });
         onSaved({ avatarChanged: result.avatarChanged });
         if (isMounted.current) {
@@ -453,10 +464,13 @@ function ImageGenerationPanel({
               <Select
                 className={styles.modelSelect}
                 value={modelId ?? ""}
-                options={options.map((model) => ({ value: model.id, label: `${model.name} · ${referenceLabels[model.referenceStatus]}` }))}
+                options={[
+                  ...modelGroupOptions(modelGroups, imageCandidates, t),
+                  ...options.map((model) => ({ value: model.id, label: `${model.name} · ${referenceLabels[model.referenceStatus]}` })),
+                ]}
                 onChange={(value) => void persist(gallery ? { modelId: value, output: {} } : { modelId: value })}
                 ariaLabel={t("lore.avatarGen.model")}
-                placeholder={t("lore.avatarGen.chooseModel")}
+                placeholder={t(isGroupSelection(modelId) ? "ai.modelPicker.modelGroupUnavailable" : "lore.avatarGen.chooseModel")}
                 disabled={inputsLocked || !options.length}
                 searchable={options.length > 8}
               />
@@ -503,7 +517,11 @@ function ImageGenerationPanel({
                     <div className={styles.field}>
                       <span className={styles.label}>{t("lore.imageGen.promptModelLabel")}</span>
                       <Select className={styles.modelSelect} value={promptModelId ?? ""}
-                        options={textModels.map(model => ({ value: model.id, label: model.name }))}
+                        options={[
+                          ...modelGroupOptions(modelGroups, textModels, t),
+                          ...textModels.map(model => ({ value: model.id, label: model.name })),
+                        ]}
+                        placeholder={isGroupSelection(promptModelId) ? t("ai.modelPicker.modelGroupUnavailable") : undefined}
                         ariaLabel={t("lore.imageGen.promptModelLabel")} disabled={inputsLocked || !textModels.length}
                         onChange={(value) => void persist({ promptModelId: value })} searchable={textModels.length > 8} />
                     </div>
@@ -648,13 +666,14 @@ function ImageGenerationPanel({
               <label className={styles.label} htmlFor={editId}>{t("lore.imageGen.continueEditing")}</label>
               <div className={styles.editRow}>
                 <input id={editId} className={galleryStyles.input} value={editInstruction}
-                  placeholder={t("lore.imageGen.editPlaceholder")} disabled={working || !hasModel}
+                  placeholder={t("lore.imageGen.editPlaceholder")} disabled={working || !hasModel || groupCannotEdit}
                   onChange={event => void persist({ edits: { [selected.candidate.id]: event.target.value } })} />
-                <button type="button" className={styles.later} disabled={working || !hasModel || !editInstruction.trim() || Boolean(outputError)}
+                <button type="button" className={styles.later} disabled={working || !hasModel || groupCannotEdit || !editInstruction.trim() || Boolean(outputError)}
                   onClick={() => void generate({ candidateId: selected.candidate.id, instruction: editInstruction.trim() })}>
-                  {t(galleryModel?.canEdit ? "lore.imageGen.editFromImage" : "lore.imageGen.regenerateFromInstructions")}
+                  {t(isGroupSelection(modelId) || galleryModel?.canEdit ? "lore.imageGen.editFromImage" : "lore.imageGen.regenerateFromInstructions")}
                 </button>
               </div>
+              {groupCannotEdit && <p className={styles.message}>{t("lore.imageGen.modelGroupNoEditor")}</p>}
               {!savedToGallery && (
                 <label className={styles.field} htmlFor={descriptionId}>
                   <span className={styles.label}>{t("lore.imageGen.noteLabel")}</span>

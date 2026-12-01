@@ -364,8 +364,16 @@ async function applyApprovedProposal(
       // through `onProgress` so the tool row shows where the wait is
       // (docs/feature/asr/01-execution-plan.md §5).
       const asr = await import("../asr");
-      const conn = await asr.resolveAsrConn(deps.aiSettings());
+      const settings = deps.aiSettings();
+      if (proposal.selectionId && settings.subAgents.asr?.modelId !== proposal.selectionId) {
+        throw new Error(i18n.t("ai.approval.transcribeGroupChanged"));
+      }
+      const conn = await asr.resolveAsrConn(settings, proposal, proposal.modelGroup);
       if (asr.isAsrUnavailable(conn)) throw new Error(conn.error);
+      if ((conn.format === "dashscope-sync") !== !!proposal.sync || (conn.modelGroup && !proposal.modelGroup)) {
+        throw new Error(i18n.t("ai.approval.transcribeGroupChanged"));
+      }
+      let runningModel = "";
       const { formatBytes, formatClock } = asr;
       const label = (p: import("../asr").TranscribeProgress): string => {
         switch (p.phase) {
@@ -376,7 +384,7 @@ async function applyApprovedProposal(
           case "downloading": return "取回结果";
         }
       };
-      const outcome = await asr.transcribeFile({
+      const request: import("../asr").TranscribeRequest = {
         projectPath: deps.projectPath() ?? "",
         sourcePath: proposal.sourcePath,
         conn,
@@ -385,16 +393,24 @@ async function applyApprovedProposal(
           ...(proposal.speakerCount ? { speakerCount: proposal.speakerCount } : {}),
           ...(proposal.languageHints?.length ? { languageHints: proposal.languageHints } : {}),
         },
-        onProgress: (p) => onProgress?.({ label: label(p) }),
+        onProgress: (p) => onProgress?.({ label: runningModel ? `${runningModel} · ${label(p)}` : label(p) }),
         signal,
-      });
-      {
-        const projectPath = deps.projectPath();
-        if (projectPath) await asr.recordTranscriptionUsage(projectPath, conn.model, outcome);
-      }
+      };
+      const { conn: used, outcome } = conn.modelGroup
+        ? await asr.transcribeModelGroup({
+          ...request, conn,
+          onAttempt: ({ groupName, modelName, state }) => {
+            runningModel = modelName;
+            onProgress?.({ label: i18n.t("ai.approval.transcribeGroupProgress", {
+              group: groupName, model: modelName, state: i18n.t(`ai.modelGroupAttempt.${state}`),
+            }) });
+          },
+        })
+        : { conn, outcome: await asr.transcribeFile(request) };
+      if (request.projectPath) await asr.recordTranscriptionUsage(request.projectPath, used.model, outcome);
       const { isAsrTimestampsEnabled } = asr;
       const landed = await asr.writeTranscript(proposal.sourcePath, outcome.transcript, {
-        modelId: conn.modelId,
+        modelId: used.modelId,
         timestamps: isAsrTimestampsEnabled(),
         speakers: proposal.diarization,
       });
@@ -404,6 +420,7 @@ async function applyApprovedProposal(
         resultPath: landed,
         report: [
           `Transcribed ${proposal.sourcePath} to ${landed} (${formatClock(outcome.transcript.durationMs)}, ${outcome.transcript.sentences.length} sentences${outcome.transcript.speakers ? ", speakers labelled" : ""}). Read it with read_file.`,
+          ...(conn.modelGroup ? [`Model group ${conn.modelGroup.name} completed with ${used.model.name}.`] : []),
           outcome.cached ? "Served from the transcription cache — the file had been transcribed before with the same settings, so nothing was billed." : `Billed ${seconds} seconds of audio.`,
           ...(asr.speakersMissing(proposal.diarization, outcome.transcript)
             ? ["Speaker separation was requested, but the result carries no speaker labels — the endpoint ignored it. Tell the author the transcript is unlabelled; do not retry, the same request gets the same answer."]
