@@ -63,8 +63,7 @@ export function projectedFacetImageReport(
   });
 }
 
-/** Generic gallery notices belong to the entry. Linked images are disclosed
- * only with their owning facet, after its visibility and activation checks. */
+/** Keep all linked images out of generic notices, including display-only links. */
 export function unlinkedGalleryImages(entity: LoreEntity): LoreImage[] {
   const linked = new Set((entity.facets ?? []).flatMap((facet) => facet.imageIds ?? []));
   return (entity.images ?? []).filter((image) => !image.id || !linked.has(image.id));
@@ -76,9 +75,10 @@ export function facetImageCandidates(
   title = facet.title,
   entityLabel: string | null = entity.name,
 ): FacetImageCandidate[] {
-  if (!facet.imageIds?.length) return [];
+  if (!facet.modelImageIds?.length) return [];
   const byId = new Map(resolveFacetImages(entity, facet).map((image) => [image.id, image]));
-  return [...new Set(facet.imageIds)].map((imageId) => ({
+  const enabled = new Set(facet.modelImageIds);
+  return [...new Set(facet.imageIds)].filter(imageId => enabled.has(imageId)).map((imageId) => ({
     entityDir: entity.dirPath,
     entityLabel,
     facetFile: facet.file,

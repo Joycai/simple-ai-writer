@@ -98,7 +98,7 @@ beforeEach(() => {
 describe("facet gallery links", () => {
   it("publishes an ordered mix of legacy gallery photos and uploads with the facet", async () => {
     await saveEditedFacetWithImages(dir, facetFile, null, meta, body, null, undefined, [
-      { kind: "upload", requestedName: "front.png", bytes: png },
+      { kind: "upload", requestedName: "front.png", bytes: png, sendToModel: true },
       { kind: "existing", file: "front.png", expectedId: null },
     ]);
     expect(publish).toHaveBeenCalledTimes(1);
@@ -108,9 +108,26 @@ describe("facet gallery links", () => {
     const [back, front] = resolveFacetImages(entry, facet);
     expect([back.file, front.file]).toEqual(["front-2.png", "front.png"]);
     expect(facet.imageIds).toEqual([back.id, front.id]);
+    expect(facet.modelImageIds).toEqual([back.id]);
     expect(entry.images).toHaveLength(2);
     expect(front).toMatchObject({ slot: "outfit", desc: "Front view" });
     expect(files.get(path(back.file))).toEqual(png);
+
+    await saveEditedFacetWithImages(dir, facetFile, text(facetFile), meta, body, null, undefined, [
+      { kind: "id", id: back.id! },
+      { kind: "id", id: front.id!, sendToModel: true },
+    ]);
+    const updated = await entity();
+    expect(updated.facets[0].modelImageIds).toEqual([front.id]);
+    expect(resolveFacetImages(updated, updated.facets[0]).map(image => image.id)).toEqual([back.id, front.id]);
+  });
+
+  it("loads older links as display-only and ignores send IDs outside the linked images", () => {
+    const legacy = '---\nfacet: Dress\nimageIds: ["front", "back"]\n---\n';
+    expect(parseFacetMeta(legacy, facetFile)).toMatchObject({ imageIds: ["front", "back"] });
+    expect(parseFacetMeta(legacy, facetFile)?.modelImageIds).toBeUndefined();
+    const updated = legacy.replace('facet: Dress\n', 'facet: Dress\nmodelImageIds: ["other", "back", "back"]\n');
+    expect(parseFacetMeta(updated, facetFile)?.modelImageIds).toEqual(["back"]);
   });
 
   it("keeps one identity through caption, gallery name and facet title edits, then unlinks without deleting", async () => {

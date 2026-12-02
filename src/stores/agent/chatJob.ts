@@ -233,15 +233,15 @@ export function pump(set: Set, get: Get): void {
   }
 }
 
-/** Keep the previous turn's selection order and re-read only still-linked IDs. */
+/** Keep the previous turn's selection order for IDs still enabled for sending. */
 function retryFacetImageCandidates(reports: readonly FacetImageReport[], loreIndex: LoreIndex): FacetImageCandidate[] {
   const byDir = new Map(Object.values(loreIndex).flat().map((entry) => [entry.dirPath, entry]));
-  return reports.map(({ entityDir, facetFile, facetTitle, imageId }) => {
+  return reports.flatMap(({ entityDir, facetFile, facetTitle, imageId }) => {
     const entity = byDir.get(entityDir);
     const facet = entity?.facets.find((item) => item.file === facetFile);
     const candidate = entity && facet && facetImageCandidates(entity, facet, facetTitle)
       .find((item) => item.imageId === imageId);
-    return candidate || { entityDir, entityLabel: entity?.name ?? null, facetFile, facetTitle, imageId };
+    return candidate ? [candidate] : [];
   });
 }
 

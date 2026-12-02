@@ -10,7 +10,7 @@ import gallery from "./LoreDetail.module.css";
 import styles from "./FacetImageEditor.module.css";
 
 export type FacetImageSelection = Exclude<FacetImageDraft, { kind: "upload" }>
-  | { kind: "upload"; key: string; file: File };
+  | { kind: "upload"; key: string; file: File; sendToModel?: boolean };
 
 type Preview = { name: string; desc?: string; path?: string; fallback?: string; upload?: File };
 
@@ -173,6 +173,20 @@ export function FacetImageEditor({
                     <X size={13} aria-hidden />
                   </button>
                 </div>
+                <label className={styles.sendOption}>
+                  <input
+                    type="checkbox"
+                    aria-label={t("lore.facetImages.sendToModelForImage", { file: name })}
+                    checked={item.sendToModel === true}
+                    onChange={(event) => {
+                      const sendToModel = event.currentTarget.checked;
+                      setSelections((current) => current.map((selection, i) =>
+                        i === index ? { ...selection, sendToModel } : selection));
+                    }}
+                    disabled={disabled}
+                  />
+                  {t("lore.facetImages.sendToModel")}
+                </label>
               </div>
             );
           })}

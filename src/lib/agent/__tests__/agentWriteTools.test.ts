@@ -477,19 +477,26 @@ describe("update_lore_file", () => {
     const file = `${PROJECT}/.ai-writer/lore/characters/ava/armor.md`;
     const ids = ["00000000-0000-0000-0000-000000000001"];
     const line = `imageIds: ${JSON.stringify(ids)}`;
-    fs.set(file, FACET_MD.replace("---\n", `---\n${line}\n`));
+    const sendLine = `modelImageIds: ${JSON.stringify(ids)}`;
+    fs.set(file, FACET_MD.replace("---\n", `---\n${line}\n${sendLine}\n`));
     const rewrite = "---\r\n  facet: Armor\r\n  keys: [armor]\r\n---\r\nPolished silver.";
     const blocked = await run("update_lore_file", {
       entity: "Ava", file: "armor.md", content: rewrite.replace("  keys:", "  imageIds: []\r\n  keys:"),
     }, ctx);
     expect(blocked.content).toContain("the author manages this facet's image links");
     expect(fs.get(file)).toContain(line);
+    const blockedSend = await run("update_lore_file", {
+      entity: "Ava", file: "armor.md", content: rewrite.replace("  keys:", "  modelImageIds: []\r\n  keys:"),
+    }, ctx);
+    expect(blockedSend.content).toContain("sending options");
 
     await run("update_lore_file", { entity: "Ava", file: "armor.md", content: rewrite }, ctx);
-    expect(fs.get(file)).toContain(`---\r\n  ${line}\r\n  facet: Armor`);
+    expect(fs.get(file)).toContain(`---\r\n  ${line}\r\n  ${sendLine}\r\n  facet: Armor`);
     await run("update_facet_meta", { entity: "Ava", file: "armor.md", title: "Silver armor" }, ctx);
     expect(fs.get(file)).toContain(line);
-    expect(ctx.loreIndex.characters[0].facets.find(facet => facet.file === "armor.md")?.imageIds).toEqual(ids);
+    expect(ctx.loreIndex.characters[0].facets.find(facet => facet.file === "armor.md")).toMatchObject({
+      imageIds: ids, modelImageIds: ids,
+    });
   });
 
   it("creates a brand-new attachment file without requiring a backup", async () => {

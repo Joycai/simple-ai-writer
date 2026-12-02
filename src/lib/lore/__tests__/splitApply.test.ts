@@ -93,12 +93,12 @@ describe("applying a reviewed split", () => {
 
   it("carries gallery links from an identified source to a renamed facet", async () => {
     const id = "00000000-0000-0000-0000-000000000001";
-    const linked = oldFacet.replace("---\n", `---\nimageIds: [${JSON.stringify(id)}]\n`);
+    const linked = oldFacet.replace("---\n", `---\nimageIds: [${JSON.stringify(id)}]\nmodelImageIds: [${JSON.stringify(id)}]\n`);
     files.set(dir + "/Look.md", linked);
     const snapshot = await readSplitSource(dir);
     const drafts = splitDraftsForReview(snapshot, [{ ...draft("Evening"), sourceFile: "Look.md" }, draft("Notes")]);
     await applyLoreSplit("/project", snapshot, "new", drafts);
-    expect(files.get(dir + "/evening.md")).toContain(id);
+    expect(files.get(dir + "/evening.md")).toContain(`modelImageIds: [${JSON.stringify(id)}]`);
     expect(files.get(dir + "/notes-2.md")).not.toContain(id);
   });
 

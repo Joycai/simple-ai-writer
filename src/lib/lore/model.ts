@@ -77,6 +77,8 @@ export interface LoreFacet {
   summary?: string;
   /** Image IDs from the same entry's gallery, in author-selected order. */
   imageIds?: string[];
+  /** Linked image IDs explicitly enabled for automatic model context. */
+  modelImageIds?: string[];
   /** Body length in chars (frontmatter excluded), for UI token estimates. */
   charCount: number;
 }
@@ -101,6 +103,8 @@ export interface FacetMeta {
   mode: "auto" | "always" | "manual";
   /** Omit on unrelated writes; an empty list clears all image links. */
   imageIds?: string[];
+  /** Omit on unrelated writes; an empty list turns off automatic sending. */
+  modelImageIds?: string[];
 }
 
 export const STATE_GROUP_PRESETS = ["outfit", "appearance"] as const;

@@ -58,13 +58,14 @@ const provider: Provider = {
   id: "provider", name: "Test Provider", baseUrl: "https://api.test/v1", apiStandard: "openai", createdAt: 0,
 };
 
-function gallery(file: string): LoreIndex {
+function gallery(file: string, sendToModel = true): LoreIndex {
   return { character: [{
     id: "rin", category: "character", dirPath: entryDir, name: "Rin",
     aliases: [], summary: "", collections: [], avatarPath: null, mdFiles: ["index.md", "dress.md"],
     facets: [{
       file: "dress.md", title: "Red dress", charCount: 30, keys: ["dress"],
       mode: "auto", slot: null, group: null, priority: 0, imageIds: ["red-dress"],
+      modelImageIds: sendToModel ? ["red-dress"] : undefined,
     }],
     images: [{ id: "red-dress", file, absPath: `${entryDir}/${file}`, desc: "Red fabric", slot: null }],
   } satisfies LoreEntity] };
@@ -81,7 +82,7 @@ afterEach(() => {
 });
 
 describe("retry chat with facet images", () => {
-  it("resolves the previous turn's image on a new model without appending its pixels to history", async () => {
+  it.each([true, false])("respects the current send option (%s) when retrying on a new model", async (sendToModel) => {
     useAiStore.setState({ models: [model], providers: [provider], activeModelId: model.id, prompts: [] });
     useLoreStore.setState({ index: gallery("old.png"), scope: null });
     useAgentStore.setState({
@@ -110,19 +111,25 @@ describe("retry chat with facet images", () => {
     const firstTrace = useAgentStore.getState().chats.retry.turns.slice(-1)[0].log.find((event) => event.kind === "context-seeded");
     expect(firstTrace?.facetImages).toMatchObject([{ imageId: "red-dress", status: "description-budget" }]);
 
-    useLoreStore.setState({ index: gallery("renamed.png") });
+    useLoreStore.setState({ index: gallery("renamed.png", sendToModel) });
     useAiStore.setState({ models: [{ ...model, type: "multimodal" }] });
     await useAgentStore.getState().retryChat("retry");
     await vi.waitFor(() => expect(requests).toHaveLength(2));
     await vi.waitFor(() => expect(useAgentStore.getState().runningChats).toEqual([]));
-    expect(imageForModel).toHaveBeenCalledExactlyOnceWith(`${entryDir}/renamed.png`, entryDir);
-    expect(requests[1].turnContextParts).toMatchObject([
-      { type: "text", text: expect.stringContaining("Rin / Red dress") }, { type: "image_url" },
-    ]);
+    if (sendToModel) {
+      expect(imageForModel).toHaveBeenCalledExactlyOnceWith(`${entryDir}/renamed.png`, entryDir);
+      expect(requests[1].turnContextParts).toMatchObject([
+        { type: "text", text: expect.stringContaining("Rin / Red dress") }, { type: "image_url" },
+      ]);
+    } else {
+      expect(imageForModel).not.toHaveBeenCalled();
+      expect(requests[1].turnContextParts ?? []).toEqual([]);
+    }
     const history = useAgentStore.getState().chats.retry.history;
     expect(JSON.stringify(history)).not.toContain("data:image/png");
     expect(JSON.stringify(history)).not.toContain("Red fabric");
     const trace = useAgentStore.getState().chats.retry.turns.slice(-1)[0].log.find((event) => event.kind === "context-seeded");
-    expect(trace?.facetImages).toMatchObject([{ imageId: "red-dress", status: "sent" }]);
+    if (sendToModel) expect(trace?.facetImages).toMatchObject([{ imageId: "red-dress", status: "sent" }]);
+    else expect(trace?.facetImages).toBeUndefined();
   });
 });

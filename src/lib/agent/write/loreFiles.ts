@@ -267,21 +267,24 @@ export async function updateLoreFileTool(
     }
   }
   if (sentFacet) {
-    const originalIds = previousFacet?.imageIds ?? [];
-    if ("imageIds" in parseFrontmatter(content).data) {
-      if (JSON.stringify(sentFacet.imageIds ?? []) !== JSON.stringify(originalIds)) {
-        return {
-          toolCallId,
-          content: "Error: the author manages this facet's image links. Leave the existing imageIds unchanged, or omit the field to keep them.",
-        };
-      }
-    } else if (originalIds.length) {
+    const fields = ["imageIds", "modelImageIds"] as const;
+    const { data } = parseFrontmatter(content);
+    const carry = fields.filter(field => !(field in data) && previousFacet?.[field]?.length);
+    if (carry.length) {
       const firstLine = content.indexOf("\n") + 1;
       const eol = content[firstLine - 2] === "\r" ? "\r\n" : "\n";
       const firstField = splitFrontmatter(content).head.split("\n").slice(1)
         .find(line => line.trim() && !line.trimStart().startsWith("#"));
       const indent = firstField?.match(/^[ \t]*/)?.[0] ?? "";
-      content = content.slice(0, firstLine) + `${indent}imageIds: ${JSON.stringify(originalIds)}${eol}` + content.slice(firstLine);
+      const lines = carry.map(field => `${indent}${field}: ${JSON.stringify(previousFacet?.[field])}${eol}`).join("");
+      content = content.slice(0, firstLine) + lines + content.slice(firstLine);
+    }
+    const rewritten = carry.length ? parseFacetMeta(content, file) : sentFacet;
+    if (fields.some(field => JSON.stringify(rewritten?.[field] ?? []) !== JSON.stringify(previousFacet?.[field] ?? []))) {
+      return {
+        toolCallId,
+        content: "Error: the author manages this facet's image links and sending options. Leave imageIds and modelImageIds unchanged, or omit them to keep them.",
+      };
     }
   }
 
@@ -1258,7 +1261,8 @@ export async function updateFacetMetaTool(
     group: current.group,
     priority: current.priority,
     mode: current.mode,
-    ...(current.imageIds?.length ? { imageIds: current.imageIds } : {}),
+    imageIds: current.imageIds,
+    modelImageIds: current.modelImageIds,
   };
   if ("slot" in args) {
     // "" clears the classification; anything else is normalised to the casing

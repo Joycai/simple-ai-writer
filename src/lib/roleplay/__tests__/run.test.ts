@@ -608,11 +608,11 @@ describe("prepareContinuedHistory — 绑定粒度", () => {
     const dir = "/lore/秘密目录/失踪的王室成员";
     const group = { id: "王室衣橱", name: "女王的伪装身份", description: "记录艾琳用魔法维持的伪装" };
     const outfit = { ...HERO_IDX.characters![0].facets[0], group: group.id, title: "约会洋装", file,
-      keys: ["黑裙", "宫廷密语"], summary: "礼裙来自王宫", imageIds: ["outfit-ref"] };
+      keys: ["黑裙", "宫廷密语"], summary: "礼裙来自王宫", imageIds: ["outfit-ref"], modelImageIds: ["outfit-ref"] };
     const bystander = { ...HERO_IDX.world![0], dirPath: dir, id: "失踪的王室成员", category: "秘密目录",
       name: "失踪女王艾琳", aliases: ["陌生访客", "陛下"], summary: "王位的唯一继承人", stateGroups: [group],
       refs: ["知情侍女"], images: [{ id: "outfit-ref", file: "王冠画像.png", slot: null, absPath: dir + "/王冠画像.png", desc: "玻璃珠缀在黑裙裙摆" }],
-      facets: [outfit, { ...outfit, imageIds: [], group: null, file: "other.md", title: "纹章", mode: "always" as const }] };
+      facets: [outfit, { ...outfit, imageIds: [], modelImageIds: [], group: null, file: "other.md", title: "纹章", mode: "always" as const }] };
     const index = { ...HERO_IDX, 秘密目录: [bystander, { ...HERO_IDX.world![0], dirPath: dir + "-aide",
       name: "知情侍女", summary: "从宫中带走她的人" }] };
     const body = "裙摆缀着三粒玻璃珠。";

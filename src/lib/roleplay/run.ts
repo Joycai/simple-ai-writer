@@ -44,17 +44,17 @@ import { loadTranscript } from "./transcript";
 
 // ─── 静态上下文 ──────────────────────────────────────────────────────────────
 
-/** Retry the same match, resolving its stable ID against the current gallery. */
+/** Retry the same match using the current send options and gallery IDs. */
 export function refreshRoleplayFacetImages(candidates: readonly FacetImageCandidate[], loreIndex: LoreIndex): FacetImageCandidate[] {
   const byDir = indexByDir(loreIndex);
-  return candidates.map((candidate) => {
+  return candidates.flatMap((candidate) => {
     const entity = byDir.get(candidate.entityDir);
     const facet = entity?.facets.find((item) => item.file === candidate.facetFile);
     const current = entity && facet
       ? facetImageCandidates(entity, facet, candidate.facetTitle, candidate.entityLabel)
           .find((item) => item.imageId === candidate.imageId)
       : undefined;
-    return current ?? { ...candidate, image: undefined };
+    return current ? [current] : [];
   });
 }
 

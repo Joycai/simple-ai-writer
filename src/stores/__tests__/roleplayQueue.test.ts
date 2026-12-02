@@ -84,7 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it.each(["request error", "missing model", "legacy cache", "stopped"] as const)(
+it.each(["request error", "image deselected", "missing model", "legacy cache", "stopped"] as const)(
   "retries the same roleplay turn after reopening a session with %s", async (failure) => {
     const { id } = agent;
     const state = useRoleplayStore.getState();
@@ -92,12 +92,13 @@ it.each(["request error", "missing model", "legacy cache", "stopped"] as const)(
     const message = "Tell me about the trip.";
     const quote = "We left in the rain.";
     const modelMissing = failure === "missing model";
-    const refs: AttachedItem[] = failure === "request error" ? ["map.png", "harbor.png"].map((name) => ({
+    const hasImages = failure === "request error" || failure === "image deselected";
+    const refs: AttachedItem[] = hasImages ? ["map.png", "harbor.png"].map((name) => ({
       kind: "image", file: { kind: "image", name, path: `/p/${name}` },
       dataUrl: "data:image/png;base64,original",
     })) : [];
-    if (failure === "request error") {
-      const facet = { ...hero.facets[0], group: null, keys: ["trip"], imageIds: ["trip-photo"] };
+    if (hasImages) {
+      const facet = { ...hero.facets[0], group: null, keys: ["trip"], imageIds: ["trip-photo"], modelImageIds: ["trip-photo"] };
       loreIndex = { people: [{
         ...hero, stateGroups: [], facets: [facet],
         images: [{ id: "trip-photo", file: "trip.png", absPath: `${hero.dirPath}/trip.png`, desc: "The harbor", slot: null }],
@@ -118,11 +119,12 @@ it.each(["request error", "missing model", "legacy cache", "stopped"] as const)(
     expect(expectedError).toBe(failure === "stopped" ? null
       : modelMissing ? "ai.errors.modelNotFound" : "Error: Connection lost");
     expect(files.get(sessionPath("/p", id))).not.toContain("base64,original");
-    if (failure === "request error") {
+    if (hasImages) {
       expect(vi.mocked(runAgent).mock.lastCall?.[0].turnContextParts).toEqual(
         expect.arrayContaining([expect.objectContaining({ type: "image_url" })]),
       );
     }
+    if (failure === "image deselected") loreIndex.people![0].facets[0].modelImageIds = undefined;
 
     if (failure === "legacy cache") {
       const cachePath = sessionPath("/p", id);
@@ -161,8 +163,9 @@ it.each(["request error", "missing model", "legacy cache", "stopped"] as const)(
       prompts.push(messages.map((m) => typeof m.content === "string" ? m.content
         : (m.content ?? []).flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")).join("\n"));
       withImages.push(messages.some(hasImageParts));
-      if (failure === "request error") {
-        expect(turnContextParts).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image_url" })]));
+      if (hasImages) {
+        if (failure === "image deselected") expect(turnContextParts ?? []).toEqual([]);
+        else expect(turnContextParts).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image_url" })]));
         const imageParts = messages.filter(hasImageParts).flatMap((m) =>
           Array.isArray(m.content) ? m.content.filter((part) => part.type === "image_url") : [],
         );
@@ -175,7 +178,7 @@ it.each(["request error", "missing model", "legacy cache", "stopped"] as const)(
     state.retry(id);
     await vi.waitFor(() => expect(useRoleplayStore.getState().running).toEqual([]));
     expect(prompts).toHaveLength(1);
-    expect(withImages).toEqual([failure === "request error"]);
+    expect(withImages).toEqual([hasImages]);
     expect(prompts[0].split(message)).toHaveLength(2);
     expect(prompts[0].includes(quote)).toBe(failure !== "legacy cache");
     const { turns } = await loadTranscript(path);
@@ -245,7 +248,7 @@ it("files bound gallery reports on their actual reply when another author turn q
   const boundFile = hero.facets[0].file;
   loreIndex = { people: [{
     ...hero,
-    facets: [{ ...hero.facets[0], mode: "manual", imageIds: ["dress"] }],
+    facets: [{ ...hero.facets[0], mode: "manual", imageIds: ["dress"], modelImageIds: ["dress"] }],
     images: [{ id: "dress", file: "dress.png", absPath: `${hero.dirPath}/dress.png`, desc: "Red fabric", slot: null }],
   }] };
   files.set(`${hero.dirPath}/${boundFile}`, "A red dress.");
