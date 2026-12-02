@@ -196,28 +196,31 @@ async function uniqueImageName(dirPath: string, requested: string, gallery: read
   return `${stem}-${crypto.randomUUID()}${ext}`;
 }
 
-export type FacetImageDraft =
+export type FacetImageDraft = (
   | { kind: "id"; id: string }
   | { kind: "existing"; file: string; expectedId: string | null }
-  | { kind: "upload"; requestedName: string; bytes: Uint8Array };
+  | { kind: "upload"; requestedName: string; bytes: Uint8Array }
+) & { sendToModel?: boolean };
+
+type FacetImageLink = { id: string; sendToModel?: boolean };
 
 /** Register new links while holding the same destination lock as imports,
  * captions and deletes. The caller commits images.md and the facet together. */
 export async function withFacetImageDrafts<T>(
   dirPath: string,
   drafts: readonly FacetImageDraft[],
-  publish: (ids: string[], gallery?: LoreFileChange) => Promise<T>,
+  publish: (links: readonly FacetImageLink[], gallery?: LoreFileChange) => Promise<T>,
 ): Promise<T> {
   return withGalleryWrite(dirPath, async () => {
     const selectionChanged = () => new Error(i18n.t("lore.facetImages.selectionChanged"));
     if (!await fileExists(dirPath)) throw selectionChanged();
     if (drafts.every(draft => draft.kind === "id")) {
-      return publish(drafts.map(draft => draft.id));
+      return publish(drafts);
     }
     const path = `${dirPath}/images.md`;
     const expected = await fileExists(path) ? await readFile(path, dirPath) : null;
     const entries = parseImagesMd(expected ?? "");
-    const ids: string[] = [];
+    const links: FacetImageLink[] = [];
     const written: string[] = [];
     let changed = false;
     const stage = async (file: string, id: string, bytes: Uint8Array) => {
@@ -231,7 +234,7 @@ export async function withFacetImageDrafts<T>(
     try {
       for (const draft of drafts) {
         if (draft.kind === "id") {
-          ids.push(draft.id);
+          links.push(draft);
         } else if (draft.kind === "existing") {
           const matching = entries.filter(entry => entry.file === draft.file);
           if (matching.length !== 1 || !isEntryImagePath(draft.file) || !isImagePath(draft.file)) throw selectionChanged();
@@ -253,7 +256,7 @@ export async function withFacetImageDrafts<T>(
             await stage(entry.file, entry.id, bytes);
             changed = true;
           }
-          ids.push(entry.id);
+          links.push({ id: entry.id, sendToModel: draft.sendToModel });
         } else {
           const dot = draft.requestedName.lastIndexOf(".");
           if (dot < 0 || !isImagePath(draft.requestedName) || !draft.bytes.length) throw selectionChanged();
@@ -263,11 +266,11 @@ export async function withFacetImageDrafts<T>(
           const id = crypto.randomUUID();
           await stage(file, id, draft.bytes);
           entries.push({ file, desc: "", slot: null, id });
-          ids.push(id);
+          links.push({ id, sendToModel: draft.sendToModel });
           changed = true;
         }
       }
-      return await publish([...new Set(ids)], {
+      return await publish(links, {
         file: "images.md",
         expected,
         content: changed ? serializeImagesMd(entries) : null,

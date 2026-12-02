@@ -272,6 +272,7 @@ export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
 
   const keys = coerceStringList(data.keys);
   const imageIds = [...new Set(coerceStringList(data.imageIds))];
+  const modelImageIds = selectedModelImageIds(imageIds, coerceStringList(data.modelImageIds));
   // Kept verbatim, never validated against the active schema: a slot whose pack
   // is disabled must still be there when the pack comes back (see LoreFacet.slot).
   const slot = typeof data.slot === "string" && data.slot.trim() ? data.slot.trim() : null;
@@ -288,9 +289,15 @@ export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
     priority: Number.isFinite(priority) ? priority : 0,
     mode,
     ...(imageIds.length ? { imageIds } : {}),
+    ...(modelImageIds.length ? { modelImageIds } : {}),
     ...(group && mode !== "manual" ? { summary: content.split(/\r?\n\s*\r?\n/, 1)[0].replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
     charCount: content.length,
   };
+}
+
+function selectedModelImageIds(imageIds: readonly string[] = [], modelImageIds: readonly string[] = []): string[] {
+  const enabled = new Set(modelImageIds);
+  return [...new Set(imageIds)].filter(id => enabled.has(id));
 }
 
 /**
@@ -311,6 +318,8 @@ export function serializeFacetFrontmatter(meta: FacetMeta): string {
   if (meta.priority !== 0) lines.push(`priority: ${meta.priority}`);
   if (meta.mode !== "auto") lines.push(`mode: ${meta.mode}`);
   if (meta.imageIds?.length) lines.push(`imageIds: ${JSON.stringify([...new Set(meta.imageIds)])}`);
+  const modelImageIds = selectedModelImageIds(meta.imageIds, meta.modelImageIds);
+  if (modelImageIds.length) lines.push(`modelImageIds: ${JSON.stringify(modelImageIds)}`);
   lines.push("---", "");
   return lines.join("\n");
 }
@@ -329,9 +338,11 @@ export async function saveFacetFile(
 ) {
   const path = `${dirPath}/${file}`;
   const original = expected === undefined ? (await fileExists(path) ? await readFile(path) : null) : expected;
-  const imageIds = meta.imageIds ?? (original ? parseFacetMeta(original, file)?.imageIds : undefined);
+  const previous = original ? parseFacetMeta(original, file) : null;
+  const imageIds = meta.imageIds ?? previous?.imageIds;
+  const modelImageIds = meta.modelImageIds ?? previous?.modelImageIds;
   return publishFacet(dirPath, file, meta.group,
-    serializeFacetFrontmatter({ ...meta, imageIds }) + "\n" + body.trimStart(), original);
+    serializeFacetFrontmatter({ ...meta, imageIds, modelImageIds }) + "\n" + body.trimStart(), original);
 }
 
 /** Save the editor's facet, its state-group changes and its gallery links. */
@@ -345,11 +356,13 @@ export function saveEditedFacetWithImages(
   original: LoreStateGroup | undefined,
   images: readonly FacetImageDraft[],
 ) {
-  return withFacetImageDrafts(dir, images, (imageIds, gallery) => saveEditedFacet(
-    dir, file, expected,
-    serializeFacetFrontmatter({ ...meta, imageIds }) + "\n" + body.trimStart(),
-    group, original, gallery,
-  ));
+  return withFacetImageDrafts(dir, images, (links, gallery) => {
+    const imageIds = links.map(({ id }) => id);
+    const modelImageIds = links.filter(link => link.sendToModel).map(({ id }) => id);
+    return saveEditedFacet(dir, file, expected,
+      serializeFacetFrontmatter({ ...meta, imageIds, modelImageIds }) + "\n" + body.trimStart(),
+      group, original, gallery);
+  });
 }
 
 /**

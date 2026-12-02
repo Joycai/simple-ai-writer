@@ -316,7 +316,9 @@ describe("selectLore — facet image references", () => {
     const index = makeIndex();
     const aria = index.characters![0] as LoreEntity;
     aria.facets[0].imageIds = ["armor"];
+    aria.facets[0].modelImageIds = ["armor"];
     aria.facets[1].imageIds = ["casual"];
+    aria.facets[1].modelImageIds = ["casual"];
     aria.images = [
       { id: "armor", file: "armor.png", desc: "A knight's armor", slot: null, absPath: `${ARIA}/armor.png` },
       { id: "casual", file: "casual.png", desc: "A linen dress", slot: null, absPath: `${ARIA}/casual.png` },
@@ -344,6 +346,19 @@ describe("selectLore — facet image references", () => {
       stateFacets: new Set([casual]), skipFacets: new Set([armor]),
     });
     expect(hidden.facetImages?.map((image) => image.imageId)).toEqual(["casual"]);
+  });
+
+  it("excludes display-only links even when their facet is admitted", async () => {
+    const index = withLinkedOutfits();
+    index.characters![0].facets[0].imageIds!.push("display");
+    index.characters![0].images!.push({
+      id: "display", file: "display.png", desc: "Display-only caption",
+      slot: null, absPath: `${ARIA}/display.png`,
+    });
+    const result = await selectLore("Aria walks to battle.", index, []);
+    expect(result.text).toContain("Silver plate armor.");
+    expect(result.text).not.toMatch(/display\.png|Display-only caption/);
+    expect(result.facetImages?.map((image) => image.imageId)).toEqual(["armor"]);
   });
 
   it("reuses the historical body only when the facet activates again", async () => {

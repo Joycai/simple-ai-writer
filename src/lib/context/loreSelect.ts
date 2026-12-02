@@ -712,7 +712,7 @@ export async function selectLore(
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "resident" });
         // The body may be deduplicated in history, but images are transient.
         // A resident facet must still activate now, independently of residence.
-        if (!facet.imageIds?.length || facet.mode === "manual") continue;
+        if (!facet.modelImageIds?.length || facet.mode === "manual") continue;
       }
       if (!pinned && facet.mode === "manual") {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "manual-only" });

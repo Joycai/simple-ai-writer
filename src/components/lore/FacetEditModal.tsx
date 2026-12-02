@@ -201,7 +201,8 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
           setGroup(meta.group && definitions.some((g) => g.id === meta.group) ? meta.group : "");
           setPriority(meta.priority);
           setMode(meta.mode);
-          setImageSelections((meta.imageIds ?? []).map((id) => ({ kind: "id", id })));
+          const modelImageIds = new Set(meta.modelImageIds);
+          setImageSelections((meta.imageIds ?? []).map((id) => ({ kind: "id", id, sendToModel: modelImageIds.has(id) })));
         } else {
           // Convert flow: seed the title from the filename.
           setTitle(file.replace(/\.md$/, ""));
@@ -257,7 +258,7 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
       const nextGroup = activeGroup && { ...activeGroup, name: activeGroup.name.trim(), description: activeGroup.description.trim() };
       const images = await Promise.all(imageSelections.map(async (item): Promise<FacetImageDraft> =>
         item.kind === "upload"
-          ? { kind: "upload", requestedName: item.file.name, bytes: new Uint8Array(await item.file.arrayBuffer()) }
+          ? { kind: "upload", requestedName: item.file.name, bytes: new Uint8Array(await item.file.arrayBuffer()), sendToModel: item.sendToModel }
           : item));
       await saveEditedFacetWithImages(entity.dirPath, savedFile, file ? openedContent.current : null,
         meta, body, nextGroup, definitions.find((g) => g.id === group), images);
