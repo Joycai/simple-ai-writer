@@ -4003,6 +4003,7 @@
       "sourcesFailed": "Could not preview sources.",
       "loadingSources": "Reading sources…",
       "referenceLimit": "References are limited to the number this model accepts.",
+      "referenceCapacity": "Reference image limit: {{count}}.",
       "referenceSkip": "This model will receive no reference images.",
       "instruction": "Additional instructions",
       "optional": "Optional",

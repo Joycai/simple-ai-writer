@@ -3,12 +3,13 @@ import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LoreEntity } from "../../../lib/lore";
 import { previewLoreAvatarSources, type LoreAvatarModelSettings } from "../../../lib/lore/avatarGeneration";
-import type { LoreAvatarTarget } from "../../../lib/lore/avatarSources";
+import { selectLoreReferenceImages, type LoreAvatarTarget } from "../../../lib/lore/avatarSources";
 import { previewLoreGallerySources } from "../../../lib/lore/galleryGeneration";
 import { useImageThumbnails } from "../useImageDataUrl";
 import styles from "./LoreAvatarModal.module.css";
 
-type SourcePreview = Awaited<ReturnType<typeof previewLoreAvatarSources>>;
+type SourcePreview = Awaited<ReturnType<typeof previewLoreAvatarSources | typeof previewLoreGallerySources>>;
+type SourceSelection = { facetFiles: string[]; referenceFiles: string[] | null };
 
 interface Props {
   target: LoreAvatarTarget;
@@ -37,23 +38,51 @@ export function LoreImageSourceFields({
   const [loading, setLoading] = useState(false);
   // Polling the persisted draft yields new arrays even when its selections
   // are unchanged. Refresh the source preview only when a selection changes.
-  const sourceSelection = JSON.stringify({ facetFiles: facetFiles ?? [], referenceFiles: referenceFiles ?? null });
-  const images = (gallery ? preview?.sources.images : preview?.references) ?? [];
+  const gallerySelection = gallery ? JSON.stringify({ facetFiles: facetFiles ?? [], referenceFiles: referenceFiles ?? null }) : null;
+  const images = preview?.referenceStatus === "supported" ? preview.sources.images : [];
   const thumbnails = useImageThumbnails(images.map(image => image.path), 96);
-  const sent = new Set(preview?.references.map(reference => reference.file));
-  const checked = referenceFiles ?? [...sent];
+  const avatarLimit = preview && "referenceLimit" in preview ? preview.referenceLimit : 0;
+  const sentFiles = (gallery ? preview?.references ?? []
+    : selectLoreReferenceImages(images, referenceFiles ?? null, avatarLimit)).map(reference => reference.file);
+  const sent = new Set(sentFiles);
+  const checked = gallery ? referenceFiles ?? sentFiles : sentFiles;
+  const showReferences = !failed && images.length > 0 && (gallery || avatarLimit > 0);
+  const references = showReferences && (
+    <details className={styles.references} open={!gallery || undefined}>
+      <summary>
+        <ChevronRight size={13} aria-hidden="true" />
+        {t("lore.imageGen.sendReferences", { count: sent.size })}
+      </summary>
+      {!gallery && <p>{t("lore.avatarGen.referenceCapacity", { count: avatarLimit })}</p>}
+      <ul className={styles.sourceList}>
+        {images.map(reference => {
+          const selected = checked.includes(reference.file);
+          const atCapacity = !gallery && avatarLimit > 1 && checked.length >= avatarLimit;
+          return (
+            <li key={reference.path}>
+              <label>
+                <input type="checkbox" checked={selected} disabled={disabled || (!gallery && loading) || (atCapacity && !selected)}
+                  onChange={() => onReferences(!gallery && avatarLimit === 1 && !selected
+                    ? [reference.file] : toggle(checked, reference.file))} />
+                {thumbnails[reference.path] && <img alt="" src={thumbnails[reference.path]} />}
+                <span>{reference.file}</span>
+                {sent.has(reference.file) && <small>{t("lore.imageGen.referenceSent")}</small>}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
 
   useEffect(() => {
     if (!ready) return;
     let alive = true;
     setLoading(true);
     setFailed(false);
-    const request = gallery
-      ? previewLoreGallerySources(target, modelId, settings, JSON.parse(sourceSelection) as {
-        facetFiles: string[];
-        referenceFiles: string[] | null;
-      })
-      : previewLoreAvatarSources(target, modelId, settings);
+    const request = gallerySelection === null
+      ? previewLoreAvatarSources(target, modelId, settings)
+      : previewLoreGallerySources(target, modelId, settings, JSON.parse(gallerySelection) as SourceSelection);
     void request.then(next => {
       if (alive) setPreview(next);
     }).catch(cause => {
@@ -64,7 +93,7 @@ export function LoreImageSourceFields({
       if (alive) setLoading(false);
     });
     return () => { alive = false; };
-  }, [target, modelId, settings, gallery, ready, entity, sourceSelection]);
+  }, [target, modelId, settings, ready, entity, gallerySelection]);
 
   return (
     <details className={styles.sources} open={gallery || undefined}>
@@ -73,11 +102,12 @@ export function LoreImageSourceFields({
         <span>{t("lore.avatarGen.sources")}</span>
         {preview && !failed && (
           <span className={styles.sourceCount}>
-            {t("lore.avatarGen.sourceCounts", { textCount: preview.sources.texts.length, imageCount: preview.references.length })}
+            {t("lore.avatarGen.sourceCounts", { textCount: preview.sources.texts.length, imageCount: sent.size })}
           </span>
         )}
       </summary>
       <div className={styles.sourceContent} aria-busy={loading}>
+        {!gallery && references}
         {failed ? <p role="status">{t("lore.avatarGen.sourcesFailed")}</p>
           : !preview ? <p>{t("lore.avatarGen.loadingSources")}</p>
           : <ul className={styles.sourceList}>
@@ -96,40 +126,9 @@ export function LoreImageSourceFields({
             </div>
           </fieldset>
         )}
-        {preview && !failed && (
-          gallery ? preview.referenceStatus === "supported" && images.length > 0 && (
-            <details className={styles.references}>
-              <summary>
-                <ChevronRight size={13} aria-hidden="true" />
-                {t("lore.imageGen.sendReferences", { count: preview.references.length })}
-              </summary>
-              <ul className={styles.sourceList}>
-                {images.map(reference => (
-                  <li key={reference.path}>
-                    <label>
-                      <input type="checkbox" checked={checked.includes(reference.file)} disabled={disabled}
-                        onChange={() => onReferences(toggle(checked, reference.file))} />
-                      {thumbnails[reference.path] && <img alt="" src={thumbnails[reference.path]} />}
-                      <span>{reference.file}</span>
-                      {sent.has(reference.file) && <small>{t("lore.imageGen.referenceSent")}</small>}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : images.length > 0 && (
-            <ul className={styles.sourceList}>
-              {images.map(reference => (
-                <li key={reference.path}>
-                  {thumbnails[reference.path] && <img alt="" src={thumbnails[reference.path]} />}
-                  <span>{reference.file}</span>
-                </li>
-              ))}
-            </ul>
-          )
-        )}
-        {preview && !failed && preview.sources.images.length > preview.references.length
-          && (preview.referenceStatus !== "supported" || !gallery || checked.length > preview.references.length) && (
+        {gallery && references}
+        {preview && !failed && preview.sources.images.length > sent.size
+          && (preview.referenceStatus !== "supported" || (gallery && checked.length > sent.size)) && (
           <p>{t(preview.referenceStatus === "supported" ? "lore.avatarGen.referenceLimit" : "lore.avatarGen.referenceSkip")}</p>
         )}
       </div>

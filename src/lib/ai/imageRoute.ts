@@ -11,9 +11,23 @@
  * declaration (docs/feature/image-route.md).
  */
 
-import { inferImageFamily } from "./imageFamily";
 import type { ImageDialect } from "./imageDialects";
 import { familyOf, type ApiStandard, type ImageRoute, type ProtocolFamily } from "./types";
+
+export function inferImageFamily(modelId: string): ImageDialect | undefined {
+  const id = modelId.toLowerCase();
+  if (/gpt[-_. ]image[-_. ]2[.-][56](?:\b|_)/.test(id)) return "gpt-image-2.5";
+  if (/gpt[-_. ]image[-_. ]2(?:\b|_)/.test(id)) return "gpt-image-2";
+  if (/nano[-_ ]?banana[-_ ]?2(?:\b|_)|gemini[-_.]3[.-]1[-_.]flash[-_.]image(?:\b|_)/.test(id)) return "nanobanana-2";
+  if (/nano[-_ ]?banana|gemini[-_.](?:2[.-]5[-_.]flash|3[-_.]pro)[-_.]image/.test(id)) return "nanobanana";
+  if (/grok[-_.]imagine[-_.]image/.test(id)) return "grok-imagine";
+  if (/seedream[-_.]5[.-]0[-_.](?:pro|flash)/.test(id)) return "seedream-5-pro";
+  if (/seedream[-_.]5[.-]0[-_.]lite/.test(id)) return "seedream-5-lite";
+  if (/seedream[-_.]4[.-][05]/.test(id)) return "seedream-4";
+  if (/wan2[.-]7[-_.]image/.test(id)) return "wan2.7";
+  if (/qwen[-_.]image[-_.][23][.-]0/.test(id)) return "qwen-image";
+  return undefined;
+}
 
 /** Protocol-only fallback when neither a declaration nor a model family decides. */
 type DerivedImageRoute = "images-api" | "gemini" | "dashscope";

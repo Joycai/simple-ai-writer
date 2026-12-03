@@ -31,6 +31,10 @@ export interface LoreAvatarSources {
   images: SourceImage[];
 }
 
+export function selectLoreReferenceImages(images: SourceImage[], files: readonly string[] | null, limit: number): SourceImage[] {
+  return (files === null ? images : images.filter(image => files.includes(image.file))).slice(0, limit);
+}
+
 function localImagePath(dir: string, file: string): string | null {
   if (/^(?:[/\\]|[a-z][a-z\d+.-]*:)/i.test(file) || !isImagePath(file)) return null;
   const path = resolveRelativePath(dir, file);

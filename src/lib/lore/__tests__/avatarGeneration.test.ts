@@ -146,6 +146,40 @@ describe("knowledge-base avatar generation", () => {
     expect(vi.mocked(generateImage).mock.lastCall?.[1]).not.toHaveProperty("images");
   });
 
+  it("shows alternatives to the default reference and sends the saved replacement with a one-image model", async () => {
+    const singleRef = { ...settings, models: [{ ...model, caps: { edit: true, maxRefs: 1 } }] };
+    const preview = await previewLoreAvatarSources(target(), model.id, singleRef);
+    expect(preview.referenceLimit).toBe(1);
+    expect(preview.sources.images.map(image => image.file)).toEqual(["gallery.png", "assets/Sea Mist.png"]);
+    expect(preview.references.map(image => image.file)).toEqual(["gallery.png"]);
+
+    const referenceFiles = ["assets/Sea Mist.png"];
+    await updateLoreAvatarDraft(target(), { referenceFiles });
+    expect((await readLoreAvatarDraft(target())).settings.referenceFiles).toEqual(referenceFiles);
+    vi.mocked(generateImage).mockResolvedValue(output(PNG));
+    expect((await generateLoreAvatarBatch(target(), singleRef)).referenceFiles).toEqual(referenceFiles);
+    expect(imageForModel).toHaveBeenCalledExactlyOnceWith(join(entryDir, referenceFiles[0]), projectPath);
+    expect(vi.mocked(generateImage).mock.lastCall?.[1].images).toEqual([IMAGE.dataUrl]);
+
+    vi.mocked(imageForModel).mockClear();
+    await updateLoreAvatarDraft(target(), { referenceFiles: [] });
+    expect((await generateLoreAvatarBatch(target(), singleRef)).referenceFiles).toEqual([]);
+    expect(imageForModel).not.toHaveBeenCalled();
+    expect(vi.mocked(generateImage).mock.lastCall?.[1]).not.toHaveProperty("images");
+  });
+
+  it("uses the GPT Image 2.6 Images API limit for existing models without a saved limit", async () => {
+    const gptImage = { ...model, modelId: "gpt-image-2.6-sunburst", caps: { edit: true } };
+    const gptSettings = { ...settings, models: [gptImage] };
+    const preview = await previewLoreAvatarSources(target(), model.id, gptSettings);
+    const referenceFiles = ["gallery.png", "assets/Sea Mist.png"];
+    expect(preview.referenceLimit).toBe(16);
+    expect(preview.references.map(image => image.file)).toEqual(referenceFiles);
+    vi.mocked(generateImage).mockResolvedValue(output(PNG));
+    expect((await generateLoreAvatarBatch(target(), gptSettings)).referenceFiles).toEqual(referenceFiles);
+    expect(vi.mocked(generateImage).mock.lastCall?.[1].images).toHaveLength(2);
+  });
+
   it("keeps previous batches, persists partial output and selection, and rejects duplicate submissions", async () => {
     const chat = { ...settings, models: [{ ...model, caps: { edit: false, route: "chat" as const } }] };
     vi.mocked(generateImage).mockResolvedValueOnce(output(PNG));

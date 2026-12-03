@@ -42,6 +42,11 @@ describe("image model families", () => {
     expect(effectiveImageRoute("openai_compat", { dialect: "nanobanana-2", route: "images-api" })).toBe("images-api");
     expect(draftRoute("openai_compat", { route: "", dialect: "", modelId: "wan2.7-image" })).toBe("dashscope");
   });
+  it("defaults GPT Image 2.6 to the Images API reference limit and preserves declared overrides", () => {
+    expect(resolvedImageCaps("gpt-image-2.6-sunburst")?.maxRefs).toBe(16);
+    expect(resolvedImageCaps("gpt-image-2.6-flare", { route: "images-api", maxRefs: 4 })?.maxRefs).toBe(4);
+    expect(resolvedImageCaps("gpt-image-2.6-sunburst", { route: "chat" })?.maxRefs).toBeUndefined();
+  });
   it("Nano Banana 2 supports its own resolution menu", () => {
     expect(imageRequestParams({ dialect: "nanobanana-2" }, { resolution: "512", aspect: "1:4" })).toEqual({ imageSize: "512", aspect: "1:4" });
     expect(() => imageRequestParams({ dialect: "nanobanana-2" }, { sizingMode: "exact", size: "1024x1024" })).toThrow();

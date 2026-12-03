@@ -18,7 +18,10 @@ import {
   subscribeToAvatarDraft, withAvatarDraftWrite, withAvatarOperation, writeAvatarSettings,
   type AvatarAddress, type AvatarBatch, type AvatarBatchRecord, type AvatarDraftSettings, type LoreAvatarDraft,
 } from "./avatarDraft";
-import { AvatarInstructionTooLong, avatarPrompt, readAvatarSources, requireAvatarEntry, type LoreAvatarTarget } from "./avatarSources";
+import {
+  AvatarInstructionTooLong, avatarPrompt, readAvatarSources, requireAvatarEntry, selectLoreReferenceImages,
+  type LoreAvatarSources, type LoreAvatarTarget,
+} from "./avatarSources";
 import { setEntityAvatar } from "./gallery";
 import { writeLoreImageBatch } from "./loreImageBatch";
 
@@ -91,12 +94,19 @@ function avatarModelForSources(settings: LoreAvatarModelSettings, modelId: strin
   return configuredLoreImageModels(settings, "avatar").find(({ model }) => model.id === group?.candidates[0]?.model.id);
 }
 
+function avatarReferenceSelection(
+  sources: LoreAvatarSources, settings: LoreAvatarModelSettings, modelId: string | null, files: readonly string[] | null,
+) {
+  const configured = avatarModelForSources(settings, modelId, sources.images.length);
+  const referenceLimit = configured?.referenceLimit ?? 0;
+  return { configured, referenceLimit, references: selectLoreReferenceImages(sources.images, files, referenceLimit) };
+}
+
 export async function previewLoreAvatarSources(target: LoreAvatarTarget, modelId: string | null, settings: LoreAvatarModelSettings) {
   const sources = await readAvatarSources(avatarAddress(target));
-  const configured = avatarModelForSources(settings, modelId, sources.images.length);
+  const { configured, referenceLimit, references } = avatarReferenceSelection(sources, settings, modelId, null);
   return {
-    sources,
-    references: sources.images.slice(0, configured?.referenceLimit ?? 0),
+    sources, references, referenceLimit,
     referenceStatus: configured?.referenceStatus ?? "unconfigured" as const,
   };
 }
@@ -129,7 +139,7 @@ export async function updateLoreAvatarDraft(target: LoreAvatarTarget, patch: Par
       next.selectedId = patch.selectedId === current.selectedId ? null : current.selectedId;
     }
     const changed = next.modelId !== current.modelId || next.instruction !== current.instruction
-      || next.count !== current.count || next.selectedId !== current.selectedId;
+      || next.count !== current.count || next.selectedId !== current.selectedId || next.referenceFiles !== current.referenceFiles;
     if (changed) await writeAvatarSettings(address, next);
     return next;
   });
@@ -152,15 +162,14 @@ export async function generateLoreAvatarBatch(
     avatarDraftChanged(address);
 
     const sources = await readAvatarSources(address);
-    const configured = avatarModelForSources(settings, draft.modelId, sources.images.length);
+    const { configured, references } = avatarReferenceSelection(sources, settings, draft.modelId, draft.referenceFiles);
     if (!configured) throw new Error("No configured avatar image model was selected");
-    const { model, provider, route, referenceLimit, comfySlots } = configured;
+    const { model, provider, route, comfySlots } = configured;
     const singlePrompt = isGroupSelection(draft.modelId) ? undefined
       : avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
     const images: string[] = [];
     const referenceFiles: string[] = [];
-    for (const reference of sources.images) {
-      if (images.length >= referenceLimit) break;
+    for (const reference of references) {
       const image = await imageForModel(reference.path, address.projectPath);
       if (image.bytes.length > MAX_IMAGE_BYTES) throw new Error("An avatar reference image exceeds the upload limit");
       images.push(image.dataUrl);
@@ -168,7 +177,7 @@ export async function generateLoreAvatarBatch(
     }
     // Unfilled graph slots would load the workflow's saved source images.
     if (comfySlots !== undefined && comfySlots !== images.length) {
-      throw new Error(`This workflow requires ${comfySlots} local reference image(s), but the entry has ${images.length}`);
+      throw new Error(`This workflow requires ${comfySlots} local reference image(s), but ${images.length} were selected`);
     }
 
     const group = configuredLoreImageGroup(settings, draft.modelId, "avatar", (candidate) =>
