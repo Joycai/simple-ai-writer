@@ -180,6 +180,35 @@ describe("knowledge-base avatar generation", () => {
     expect(vi.mocked(generateImage).mock.lastCall?.[1].images).toHaveLength(2);
   });
 
+  it.each([
+    ["a two-slot ComfyUI workflow", {
+      route: "comfyui", comfy: { workflow: JSON.stringify({
+        "1": { class_type: "LoadImage", inputs: { image: "first.png" } },
+        "2": { class_type: "LoadImage", inputs: { image: "second.png" } },
+      }) },
+    }, 2],
+    ["a text-only model", { edit: false }, 0],
+  ] as const)("uses a compatible model group member when the selection cannot run on %s", async (_label, caps, automaticCount) => {
+    const first: Model = { ...model, id: "first", modelId: "first-image", caps };
+    const groupSettings = {
+      ...settings, models: [first, model],
+      modelGroups: [{ id: "draw", name: "Draw", memberIds: [first.id, model.id] }],
+    };
+    const modelId = "group:draw";
+    const preview = await previewLoreAvatarSources(target(), modelId, groupSettings);
+    expect(preview).toMatchObject({ referenceStatus: "supported", referenceLimit: 2 });
+    expect(preview.references).toHaveLength(automaticCount);
+
+    const referenceFiles = ["assets/Sea Mist.png"];
+    await updateLoreAvatarDraft(target(), { modelId, referenceFiles });
+    vi.mocked(generateImage).mockResolvedValue(output(PNG));
+    expect(await generateLoreAvatarBatch(target(), groupSettings)).toMatchObject({ modelId: model.id, referenceFiles });
+    expect(vi.mocked(generateImage)).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ modelId: model.modelId }),
+      expect.objectContaining({ images: [IMAGE.dataUrl] }),
+    );
+  });
+
   it("keeps previous batches, persists partial output and selection, and rejects duplicate submissions", async () => {
     const chat = { ...settings, models: [{ ...model, caps: { edit: false, route: "chat" as const } }] };
     vi.mocked(generateImage).mockResolvedValueOnce(output(PNG));

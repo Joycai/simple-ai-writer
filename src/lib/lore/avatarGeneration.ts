@@ -87,19 +87,25 @@ export function listLoreAvatarModels(settings: LoreAvatarModelSettings) {
   }));
 }
 
-function avatarModelForSources(settings: LoreAvatarModelSettings, modelId: string | null, referenceCount: number) {
-  if (!isGroupSelection(modelId)) return configuredLoreImageModel(settings, modelId, "avatar");
-  const group = configuredLoreImageGroup(settings, modelId, "avatar", ({ comfySlots }) =>
-    comfySlots === undefined || comfySlots <= referenceCount);
-  return configuredLoreImageModels(settings, "avatar").find(({ model }) => model.id === group?.candidates[0]?.model.id);
-}
-
 function avatarReferenceSelection(
   sources: LoreAvatarSources, settings: LoreAvatarModelSettings, modelId: string | null, files: readonly string[] | null,
 ) {
-  const configured = avatarModelForSources(settings, modelId, sources.images.length);
-  const referenceLimit = configured?.referenceLimit ?? 0;
-  return { configured, referenceLimit, references: selectLoreReferenceImages(sources.images, files, referenceLimit) };
+  if (!isGroupSelection(modelId)) {
+    const configured = configuredLoreImageModel(settings, modelId, "avatar");
+    const referenceLimit = configured?.referenceLimit ?? 0;
+    return { configured, referenceLimit, references: selectLoreReferenceImages(sources.images, files, referenceLimit) };
+  }
+
+  const available = configuredLoreImageGroup(settings, modelId, "avatar", ({ comfySlots }) =>
+    comfySlots === undefined || comfySlots <= sources.images.length);
+  const members = available?.candidates ?? [];
+  const modelsById = new Map(configuredLoreImageModels(settings, "avatar").map(candidate => [candidate.model.id, candidate]));
+  const configured = modelsById.get(members[0]?.model.id ?? "");
+  // Keep the default member's automatic selection, while letting an explicit
+  // selection use the capacity of any member that can run for this entry.
+  const referenceLimit = Math.max(0, ...members.map(({ model }) => modelsById.get(model.id)?.referenceLimit ?? 0));
+  const limit = files === null ? configured?.referenceLimit ?? 0 : referenceLimit;
+  return { configured, referenceLimit, references: selectLoreReferenceImages(sources.images, files, limit) };
 }
 
 export async function previewLoreAvatarSources(target: LoreAvatarTarget, modelId: string | null, settings: LoreAvatarModelSettings) {
@@ -107,7 +113,7 @@ export async function previewLoreAvatarSources(target: LoreAvatarTarget, modelId
   const { configured, referenceLimit, references } = avatarReferenceSelection(sources, settings, modelId, null);
   return {
     sources, references, referenceLimit,
-    referenceStatus: configured?.referenceStatus ?? "unconfigured" as const,
+    referenceStatus: referenceLimit > 0 ? "supported" as const : configured?.referenceStatus ?? "unconfigured" as const,
   };
 }
 
@@ -164,8 +170,18 @@ export async function generateLoreAvatarBatch(
     const sources = await readAvatarSources(address);
     const { configured, references } = avatarReferenceSelection(sources, settings, draft.modelId, draft.referenceFiles);
     if (!configured) throw new Error("No configured avatar image model was selected");
-    const { model, provider, route, comfySlots } = configured;
-    const singlePrompt = isGroupSelection(draft.modelId) ? undefined
+    const grouped = isGroupSelection(draft.modelId);
+    const group = configuredLoreImageGroup(settings, draft.modelId, "avatar", candidate =>
+      candidate.referenceLimit >= references.length && (candidate.comfySlots === undefined || candidate.comfySlots === references.length),
+    );
+    if (grouped && !group) throw new Error("No member of the selected model group supports this reference selection");
+    // Unfilled graph slots would load the workflow's saved source images.
+    if (!grouped && configured.comfySlots !== undefined && configured.comfySlots !== references.length) {
+      throw new Error(`This workflow requires ${configured.comfySlots} local reference image(s), but ${references.length} were selected`);
+    }
+    const { model, provider } = group?.candidates[0] ?? configured;
+    const route = effectiveImageRoute(provider.apiStandard, model.caps);
+    const singlePrompt = grouped ? undefined
       : avatarPrompt(sources, draft.instruction, route === "minimax" ? MINIMAX_IMAGE_PROMPT_LIMIT : undefined);
     const images: string[] = [];
     const referenceFiles: string[] = [];
@@ -175,14 +191,6 @@ export async function generateLoreAvatarBatch(
       images.push(image.dataUrl);
       referenceFiles.push(reference.file);
     }
-    // Unfilled graph slots would load the workflow's saved source images.
-    if (comfySlots !== undefined && comfySlots !== images.length) {
-      throw new Error(`This workflow requires ${comfySlots} local reference image(s), but ${images.length} were selected`);
-    }
-
-    const group = configuredLoreImageGroup(settings, draft.modelId, "avatar", (candidate) =>
-      candidate.referenceLimit >= images.length && (candidate.comfySlots === undefined || candidate.comfySlots === images.length),
-    );
     const record: AvatarBatchRecord = {
       id: crypto.randomUUID(), startedAt: Date.now(), modelId: model.id, instruction: draft.instruction,
       requested: draft.count, referenceFiles, status: "running",

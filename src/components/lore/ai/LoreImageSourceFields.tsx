@@ -42,8 +42,8 @@ export function LoreImageSourceFields({
   const images = preview?.referenceStatus === "supported" ? preview.sources.images : [];
   const thumbnails = useImageThumbnails(images.map(image => image.path), 96);
   const avatarLimit = preview && "referenceLimit" in preview ? preview.referenceLimit : 0;
-  const sentFiles = (gallery ? preview?.references ?? []
-    : selectLoreReferenceImages(images, referenceFiles ?? null, avatarLimit)).map(reference => reference.file);
+  const sentFiles = (gallery || referenceFiles == null ? preview?.references ?? []
+    : selectLoreReferenceImages(images, referenceFiles, avatarLimit)).map(reference => reference.file);
   const sent = new Set(sentFiles);
   const checked = gallery ? referenceFiles ?? sentFiles : sentFiles;
   const showReferences = !failed && images.length > 0 && (gallery || avatarLimit > 0);
