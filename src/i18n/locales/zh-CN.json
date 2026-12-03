@@ -3989,6 +3989,7 @@
       "sourcesFailed": "无法读取取材预览。",
       "loadingSources": "正在读取取材…",
       "referenceLimit": "已按模型上限选择参考图。",
+      "referenceCapacity": "参考图上限 {{count}} 张。",
       "referenceSkip": "当前模型不会收到参考图。",
       "instruction": "补充要求",
       "optional": "选填",

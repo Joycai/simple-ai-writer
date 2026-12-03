@@ -19,15 +19,13 @@ import {
   type AvatarAddress, type AvatarBatch, type AvatarBatchRecord, type AvatarCandidate, type AvatarCount, type AvatarDraftSettings,
 } from "./avatarDraft";
 import { configuredLoreImageModel, configuredLoreImageModels, configuredLoreImageGroup, type LoreAvatarModelSettings } from "./avatarGeneration";
-import { readAvatarSources, requireAvatarEntry, withoutResourceUrls, AvatarInstructionTooLong, type LoreAvatarSources, type LoreAvatarTarget } from "./avatarSources";
+import { readAvatarSources, requireAvatarEntry, selectLoreReferenceImages, withoutResourceUrls, AvatarInstructionTooLong, type LoreAvatarSources, type LoreAvatarTarget } from "./avatarSources";
 import { addGeneratedLoreImage, AVATAR_EXTS, fillGeneratedLoreDescription, readGeneratedGallery, writeEntityAvatar } from "./gallery";
 import { writeLoreImageBatch } from "./loreImageBatch";
 import { describeLoreImage } from "./vision";
 
 export interface GalleryDraftSettings extends AvatarDraftSettings {
   facetFiles: string[];
-  /** Null follows the current model's default reference selection. */
-  referenceFiles: string[] | null;
   promptModelId: string | null;
   prompt: string;
   style: string;
@@ -117,7 +115,7 @@ export function listLoreGalleryModels(settings: LoreAvatarModelSettings) {
 function selectedReferences(sources: LoreAvatarSources, configured: ConfiguredModel | undefined, files: string[] | null) {
   if (!configured) return [];
   const limit = layerMode(configured) ? 1 : configured.referenceLimit;
-  return sources.images.filter(image => !files || files.includes(image.file)).slice(0, limit);
+  return selectLoreReferenceImages(sources.images, files, limit);
 }
 
 export async function previewLoreGallerySources(

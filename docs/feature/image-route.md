@@ -123,6 +123,11 @@ Nano Banana 原生 Gemini 渠道默认 `gemini`，兼容渠道默认 `chat`；GP
 主题化 Select，并直接显示生效族和接口。运行时在副本上补全模型族和参考图上限，
 交互出图、agent 审批、实际执行与计费规格选择均使用解析后的能力，原模型 ID 原样发送。
 
+GPT Image 2、2.5 和 2.6 走 Images API 时默认最多传入 16 张参考图。
+显式声明的 `caps.maxRefs` 优先，中转是否接受该数量取决于实际接口，其他出图接口也各有约束。
+头像和配图读取同一份解析结果，因此已有模型未声明上限时也能使用该默认值。
+[OpenAI Images API 参考](https://developers.openai.com/api/reference/resources/images/methods/edit)
+
 Nano Banana 2 独立于通用 Nano Banana，支持 512 / 1K / 2K / 4K 与其额外画幅；依据
 [Google 官方文档](https://ai.google.dev/gemini-api/docs/generate-content/image-generation?hl=en)
 （2026-10-30 核对，未付费实测）。兼容 Chat 接口发送

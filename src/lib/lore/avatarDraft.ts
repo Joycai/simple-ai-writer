@@ -9,6 +9,8 @@ export interface AvatarDraftSettings {
   instruction: string;
   count: AvatarCount;
   selectedId: string | null;
+  /** Null follows the current model's default reference selection. */
+  referenceFiles: string[] | null;
 }
 
 export interface AvatarCandidate {
@@ -62,7 +64,7 @@ export function avatarAddress(target: LoreAvatarTarget, purpose: AvatarAddress["
 }
 
 const defaultAvatarSettings = (): AvatarDraftSettings => ({
-  modelId: null, instruction: "", count: 1, selectedId: null,
+  modelId: null, instruction: "", count: 1, selectedId: null, referenceFiles: null,
 });
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -174,7 +176,7 @@ export function writeAvatarCandidate(
 }
 
 export async function readAvatarSettings(address: AvatarAddress): Promise<AvatarDraftSettings> {
-  return await readJson<AvatarDraftSettings>(address, `${address.draftDir}/settings.json`) ?? defaultAvatarSettings();
+  return { ...defaultAvatarSettings(), ...await readJson<Partial<AvatarDraftSettings>>(address, `${address.draftDir}/settings.json`) };
 }
 
 export async function readGallerySettings<T extends AvatarDraftSettings>(address: AvatarAddress, defaults: T): Promise<T> {
