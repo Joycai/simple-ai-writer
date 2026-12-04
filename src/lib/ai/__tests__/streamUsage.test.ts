@@ -66,6 +66,23 @@ it("manual retry is a new billable attempt; successful usage is written only onc
   expect(rows.map((r) => r.completionTokens)).toEqual([3, 3]);
   expect(new Set(rows.map((r) => r.requestId)).size).toBe(2);
 });
+it("can hand ledger settlement to a task without delaying its transport result", async () => {
+  const frames = line({ usage: { prompt_tokens: 10, completion_tokens: 3 } }) + "data: [DONE]\n\n";
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(frames)));
+  let finishWrite: () => void = () => {};
+  vi.mocked(recordUsage).mockImplementationOnce(() => new Promise<void>((resolve) => { finishWrite = resolve; }));
+  const collectUsageSettlement = vi.fn<(pending: Promise<void>) => void>();
+  const transport = streamCompletion({ ...opts(), collectUsageSettlement });
+  try {
+    await vi.waitFor(() => expect(collectUsageSettlement).toHaveBeenCalledTimes(1));
+    await transport;
+    expect(recordUsage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(recordUsage).mock.calls[0][1]).toMatchObject({ requests: 1, usageEvidence: { outcome: "complete" } });
+  } finally {
+    finishWrite();
+    await Promise.allSettled([transport, ...collectUsageSettlement.mock.calls.map(([pending]) => pending)]);
+  }
+});
 it("records reported input when the author aborts before the terminal frame", async () => {
   const controller = new AbortController();
   vi.stubGlobal("fetch", vi.fn(async (_url, init: RequestInit) => new Response(new ReadableStream({ start(c) {

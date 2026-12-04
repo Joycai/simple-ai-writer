@@ -1,0 +1,140 @@
+.pw-models {
+  margin-bottom: 18px;
+}
+
+.pw-models .gw-section-title {
+  margin-bottom: 8px;
+}
+
+.pw-models > .gw-help {
+  margin: 5px 0 0;
+}
+
+.pw-model-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border-input);
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
+  text-align: left;
+  font-size: 12px !important;
+}
+
+.pw-model-trigger > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.pw-model-trigger:hover:not(:disabled),
+.pw-versions button:hover {
+  background: var(--color-bg-hover);
+}
+
+.pw-model-trigger:disabled {
+  cursor: default;
+}
+
+.pw-results {
+  min-height: 0;
+}
+
+.pw-versions {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pw-versions button {
+  flex: 0 1 128px;
+  min-width: 0;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.pw-versions button[aria-pressed="true"] {
+  background: var(--color-accent-tint);
+  border-color: var(--color-border-accent);
+  box-shadow: inset 0 -2px var(--color-accent);
+  color: var(--color-text-primary);
+}
+
+.pw-versions strong,
+.pw-apply strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pw-versions small,
+.pw-apply small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.pw-versions [data-status="failed"] {
+  color: var(--color-error);
+}
+
+.pw-results > .pw-output {
+  padding: 20px 24px;
+}
+
+.pw-output p,
+.pw-document p {
+  margin: 0 0 14px;
+  line-height: 1.9;
+}
+
+.pw-output .pw-output-status {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.pw-apply {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.gw-run.pw-stop {
+  background: transparent;
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
+}
+
+@container (min-width: 701px) {
+  .pw-experiment > .gw-layout {
+    height: clamp(450px, calc(100dvh - 420px), 660px);
+  }
+}
+
+@container (max-width: 440px) {
+  .pw-versions,
+  .pw-apply,
+  .pw-results > .pw-output {
+    padding-inline: 16px;
+  }
+
+  .pw-versions button {
+    flex: 1;
+  }
+}

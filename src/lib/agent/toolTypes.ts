@@ -14,7 +14,7 @@ import type { DocFormat, DocFormatPreset, SpecRow } from "../docx/format";
 import type { SheetSpec, SheetSummary } from "../xlsx/sheets";
 import type { FormatChange, FormatOrigin } from "../docx/resolve";
 import { type LoreEntityAddress, type LoreIndex, type LoreScope } from "../lore";
-import { type ToolCall, type ToolResult } from "./tools";
+import type { ToolCall, ToolResult, WritingFileSnapshot } from "./tools";
 import { type LorePlan, type PlanDecision, type PlanGate } from "./plan";
 import type { ShellInfo } from "../cli/shell";
 import type { DangerKind } from "../cli/command";
@@ -779,6 +779,8 @@ export interface ToolAppState {
 export interface ToolContext {
   projectPath: string;
   loreIndex: LoreIndex;
+  /** Keep the comparison's focused manuscript stable across later tool calls. */
+  writingFileSnapshot?: WritingFileSnapshot;
   /**
    * {@link ToolAppState}. Absent on surfaces whose presets carry none of the
    * tools that read it (lore modals, the splitter); a tool reached without it

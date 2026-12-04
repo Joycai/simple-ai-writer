@@ -23,6 +23,7 @@ import { ModelGroupsReview } from "./ModelGroupsReview";
 import { themes } from "./fixtures";
 
 const pages = [
+  { id: "parallel-writing", label: "多模型并行写作", number: "13", icon: Layers },
   { id: "model-groups", label: "模型组", number: "12", icon: Layers },
   { id: "lore-image-generation", label: "条目配图与头像", number: "11", icon: BookOpen },
   { id: "lore-avatar", label: "生成条目头像", number: "10", icon: BookOpen },
@@ -142,7 +143,7 @@ export function Studio() {
           id="studio-content"
           tabIndex={-1}
           className={
-            (page === "model-groups" || page === "consistency-workspace" || page === "workspace" || page === "mcp" || page === "generate-workspace")
+            (page === "model-groups" || page === "consistency-workspace" || page === "workspace" || page === "mcp" || page === "generate-workspace" || page === "parallel-writing")
               ? "studio-content workspace-content"
               : "studio-content"
           }
@@ -150,6 +151,7 @@ export function Studio() {
           {page === "model-groups" && <ModelGroupsReview key={revision} />}
           {page === "consistency-workspace" && <ConsistencyWorkspace key={revision} />}
           {page === "generate-workspace" && <GenerateWorkspace key={revision} />}
+          {page === "parallel-writing" && <GenerateWorkspace key={`parallel-${revision}`} parallelExperiment />}
           {page === "context-ring-live" && <ContextRing key={revision} production />}
           {page === "context-ring" && <ContextRing key={revision} />}
           {page === "mcp" && <McpManagement key={revision} />}

@@ -132,6 +132,13 @@ no project data, model requests or writes. Design: `docs/feature/agent/generate-
 It seeds in-memory stores, has no project, and replaces task execution and model updates
 with fixture actions. It exercises task selection, per-task drafts, entry/facet pins,
 forecast details, narrow layout and themes without model calls or author data.
+Select multiple writing models there to exercise the production result picker
+and apply an example draft to the in-memory document shown above the panel.
+
+`/#parallel-writing` reuses the generate workspace for a multi-model writing
+experiment. Select models, run continuation/rewrite/polish, switch between
+streaming drafts, and apply one completed draft to an in-memory sample document.
+The review controls can simulate one failed model and preview a narrow sidebar.
 
 ### Consistency workspace redesign
 

@@ -645,6 +645,7 @@ export interface AgentRuntimeOptions extends ConnOptions {
    * continuation round would carry the cue and the JSON fields too.
    */
   structured?: StreamOptions["structured"];
+  collectUsageSettlement?: StreamOptions["collectUsageSettlement"];
 
   // ── Task ───────────────────────────────────────────────────────────────────
   preset: TaskPreset;
@@ -1223,6 +1224,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       }
       await streamCompletion({
         accounting: opts.accounting,
+        collectUsageSettlement: opts.collectUsageSettlement,
         ...pickConnOptions(opts),
         modelGroupCursor,
         onModelGroupConnection: (conn, index) => {

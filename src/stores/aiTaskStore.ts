@@ -2,11 +2,12 @@ import type { RetrievalProgress } from "../lib/context/semanticLore";
 import { semanticPrefs } from "../lib/context/semanticPrefs";
 import { documentWindowLimit, DOCUMENT_RECAP_CHARS } from "../lib/context/documentRetrievalPolicy";
 import { trackOutput, recoveryRequest } from "./outputRecoveryStore";
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import i18n from "../i18n";
 import { streamCompletion } from "../lib/ai";
 import {
-  assembleContext, bundleToMessages, profileSystemPrompt, resolveAppendAnchor, resolveEditRange,
+  assembleContext, bundleToMessages, profileSystemPrompt, resolveAppendAnchor, resolveEditRange, resolveWritingComparisonRange,
   type TaskExtras,
 } from "../lib/context/rag";
 import { prepareTurnFacetImages } from "../lib/context/prepareTurnFacetImages";
@@ -32,14 +33,14 @@ import { toolAppState } from "./toolAppState";
 import { useMemoryStore } from "./memoryStore";
 import { prepareStateGroups } from "../lib/context/stateGroups";
 import { acceptedWritingPrefix } from "../lib/context/writingStateSource";
-import { panelDocumentOf, useComposerStore } from "./composerStore";
+import { panelDocumentOf, useComposerStore, type ContinueMode } from "./composerStore";
 import { resolveLorePins } from "../lib/lore/resolvePins";
 import type { LoreActivationReport } from "../lib/context/loreSelect";
 import type { StreamMessage } from "../lib/ai/types";
 import { useAgentStore } from "./agentStore";
 import { useAiStore } from "./aiStore";
-import { draftCountFor, totalUsage, type Draft } from "../lib/ai/drafts";
-import { canAutoSelectAsChat, canSeeImages, costFor } from "../lib/ai/configDb";
+import { draftCountFor, MAX_DRAFTS, supportsParallelWriting, totalUsage, type Draft } from "../lib/ai/drafts";
+import { canAutoSelectAsChat, canSeeImages, costFor, type Model } from "../lib/ai/configDb";
 import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
 import { useAppStore } from "./appStore";
 import { useLoreStore } from "./loreStore";
@@ -56,10 +57,11 @@ import {
   type TaskWorkspaceHandle,
 } from "../lib/agent/taskWorkspace";
 import { routeTools } from "../lib/agent/routing";
-import { plannedToolTokens } from "../lib/agent/toolCost";
+import { plannedToolTokens, toolTokensOf } from "../lib/agent/toolCost";
+import { isParallelSafeTool, partitionByGroup } from "../lib/agent/registry";
 import { resolveSubAgentConn } from "../lib/agent/subagentModel";
 import { expandAuthorIntent } from "../lib/context/expand";
-import { getWritingFocus } from "./openDocument";
+import { getWritingFocus, type WritingFocus } from "./openDocument";
 
 /**
  * A task id, as declared by the active profile's `tasks` (see lib/profile).
@@ -75,7 +77,7 @@ export type { AgentEvent, ToolStep };
 // The draft vocabulary lives in lib/ai/drafts (it has to be reachable from both
 // stores without a cycle); re-exported here so callers of the store don't have
 // to know about the split.
-export { MAX_DRAFTS, draftCountFor, totalUsage, type Draft, type TokenUsage } from "../lib/ai/drafts";
+export { MAX_DRAFTS, draftCountFor, supportsParallelWriting, totalUsage, type Draft, type TokenUsage } from "../lib/ai/drafts";
 
 /**
  * Monotonic run counter, so draft ids are unique across runs.
@@ -107,8 +109,25 @@ function patchDraft(set: SetState, id: string, patch: Partial<Draft>): void {
  *  mode). Null in preview mode where only rendered text is available. */
 export interface SelectionRange { from: number; to: number; }
 
+interface OutputEditTarget { selection: string; range: SelectionRange | null; }
+interface OutputContinueTarget extends OutputEditTarget { mode: ContinueMode; }
+
+interface RunTaskOptions {
+  /**
+   * A batch modal covers the panel; its runs cannot wait for mid-run cards.
+   * Kept on the caller to avoid a dependency on batchStore.
+   */
+  fromBatch?: boolean;
+  /** Let the batch own the exact dispatch and stop it before the first request. */
+  onBatchReady?: (controller: AbortController, draftIds: readonly string[]) => boolean;
+  /** Explicit concrete models, one candidate apiece. Omitted for normal runs. */
+  parallelModelIds?: readonly string[];
+  parallelContinueMode?: ContinueMode;
+}
+
 interface AiTaskState {
   retrievalProgress: RetrievalProgress | null;
+  isSettingUp: boolean;
   isRunning: boolean;
   /** This run's results, in request order. Empty before the first run. */
   drafts: Draft[];
@@ -130,6 +149,8 @@ interface AiTaskState {
    * so a marker being dropped can't wipe a selection the toolbar just made.
    */
   selectionSource: "marker" | "commit" | null;
+  /** Buffer at the time of a committed selection; live editor markers track their own offsets. */
+  selectionSourceText: string | null;
   /** Task the floating toolbar asked the panel to pre-select. Consumed + cleared by AiPanel. */
   requestedTask: TaskKind | null;
   /** Instruction to pre-fill alongside it — the toolbar's 自定义指令 box. */
@@ -169,7 +190,11 @@ interface AiTaskState {
    */
   sourceFilePath: string | null;
   /** Immutable rewrite target belonging to the result, independent of panel tabs/live selection. */
-  outputEditTarget: { selection: string; range: SelectionRange | null } | null;
+  outputEditTarget: OutputEditTarget | null;
+  outputContinueTarget: OutputContinueTarget | null;
+  /** The comparison's original buffer. Saved offsets are valid only against this text. */
+  outputSourceText: string | null;
+  adoptedDraftId: string | null;
 
   setSelection: (s: string, range?: SelectionRange | null, source?: "marker" | "commit") => void;
   /** Drop the committed target, but only if `source` is the one that set it. */
@@ -180,19 +205,193 @@ interface AiTaskState {
     customInstruction?: string,
     continueLength?: number,
     extras?: TaskExtras,
-    /**
-     * `fromBatch`: this run is one clause of a batch sweep (batchStore passes
-     * it). The batch modal covers the panel, so no mid-run card — ask_author,
-     * round cap, truncation — may block on it. A flag the caller sets rather
-     * than a read of `batchStore.running`, because batchStore imports this
-     * store (docs/feature/code-structure-plan.md P4).
-     */
-    opts?: { fromBatch?: boolean },
+    opts?: RunTaskOptions,
   ) => Promise<void>;
   abort: () => void;
   clearOutput: () => void;
   setActiveDraft: (id: string) => void;
+  markDraftAdopted: (id: string) => void;
   appendAgentEvent: (event: AgentEvent) => void;
+}
+
+type CandidateDetails = Pick<AiTaskState, "loreReport" | "contextAlloc" | "lastMessages" | "retrievalProgress">;
+const emptyCandidateDetails: CandidateDetails = {
+  loreReport: null, contextAlloc: null, lastMessages: null, retrievalProgress: null,
+};
+
+interface ParallelCandidateRun {
+  modelId: string;
+  focus: WritingFocus;
+  controller: AbortController;
+  queryTerms(load: () => Promise<string[]>): Promise<string[]>;
+}
+
+/** Reserve the entry point during the awaits before a run publishes its controller. */
+function guardTaskSetup(
+  get: () => AiTaskState,
+  set: (patch: Partial<AiTaskState>) => void,
+  run: (release: () => void, ...args: Parameters<AiTaskState["runTask"]>) => Promise<void>,
+): AiTaskState["runTask"] {
+  let lease: symbol | undefined;
+  return async (...args) => {
+    if (lease || get().isSettingUp || get().isRunning) return;
+    const ticket = Symbol();
+    lease = ticket;
+    set({ isSettingUp: true });
+    const release = () => {
+      if (lease !== ticket) return;
+      lease = undefined;
+      if (get().isSettingUp) set({ isSettingUp: false });
+    };
+    try {
+      await run(release, ...args);
+    } finally {
+      release();
+    }
+  };
+}
+
+function comparisonLabels(models: Model[], providerNames: Map<string, string>): string[] {
+  const labels = models.map((model) => model.name || model.modelId);
+  const withProvider = models.map((model, index) => labels.indexOf(labels[index]) === labels.lastIndexOf(labels[index])
+    ? labels[index]
+    : `${labels[index]} · ${providerNames.get(model.providerId) ?? model.providerId}`);
+  return withProvider.map((label, index) => withProvider.indexOf(label) === withProvider.lastIndexOf(label)
+    ? label
+    : `${label} · ${index + 1}`);
+}
+
+async function runWritingComparison(
+  store: StoreApi<AiTaskState>,
+  details: Map<string, CandidateDetails>,
+  kind: TaskKind,
+  customInstruction: string | undefined,
+  continueLength: number | undefined,
+  extras: TaskExtras | undefined,
+  opts: RunTaskOptions & { parallelModelIds: readonly string[] },
+): Promise<void> {
+  const { getState: get, setState: set } = store;
+  const projectPath = useProjectStore.getState().projectPath;
+  if (!projectPath) { set({ error: i18n.t("ai.errors.noProject") }); return; }
+  const task = findTask(kind);
+  if (!task || opts.fromBatch || !supportsParallelWriting(task)) {
+    set({ error: i18n.t("ai.panel.parallelUnavailable") });
+    return;
+  }
+
+  const { models, providers } = useAiStore.getState();
+  const ids = [...new Set(opts.parallelModelIds)];
+  if (ids.length === 0) { set({ error: i18n.t("ai.errors.noModel") }); return; }
+  if (ids.length > MAX_DRAFTS) {
+    set({ error: i18n.t("ai.panel.parallelModelLimit", { count: MAX_DRAFTS }) });
+    return;
+  }
+  const chosen: Model[] = [];
+  for (const id of ids) {
+    const model = models.find((item) => item.id === id && item.enabled && canAutoSelectAsChat(item));
+    if (!model) { set({ error: i18n.t("ai.errors.modelNotFound") }); return; }
+    const resolved = resolveConn(models, providers, id);
+    if (!resolved.ok) { set({ error: resolved.error }); return; }
+    chosen.push(model);
+  }
+
+  const focus = getWritingFocus();
+  if (!focus.settled || !focus.filePath) { set({ error: i18n.t("ai.errors.focusNotReady") }); return; }
+  const { selection, selectionRange, selectionSource, selectionSourceText } = get();
+  const target = { selection, range: selectionRange ? { ...selectionRange } : null };
+  const resolveSelectedRange = () => selectionSource === "marker"
+    ? resolveEditRange(focus.text, selection, target.range, "marker")
+    : resolveWritingComparisonRange(focus.text, selection, target.range, selectionSourceText);
+  const outputEditTarget = task.target === "replace" ? target : null;
+  let outputContinueTarget: OutputContinueTarget | null = null;
+  if (task.continuation) {
+    const mode = opts.parallelContinueMode ?? (
+      extras?.appendAnchor === 0 ? "opening"
+      : extras?.appendAnchor === focus.text.length ? "end"
+      : selection ? "expand" : "end"
+    );
+    const range = mode === "expand" ? resolveSelectedRange() : null;
+    const anchor = mode === "opening" ? 0 : mode === "end" ? focus.text.length : range?.to;
+    if (anchor === undefined) { set({ error: i18n.t("ai.panel.parallelTargetUnavailable") }); return; }
+    extras = { ...extras, appendAnchor: anchor };
+    target.range = range ?? target.range;
+    outputContinueTarget = { ...target, mode };
+  } else {
+    const range = resolveSelectedRange();
+    if (!range) { set({ error: i18n.t("ai.panel.parallelTargetUnavailable") }); return; }
+    target.range = range;
+  }
+
+  const names = comparisonLabels(chosen, new Map(providers.map((provider) => [provider.id, provider.name])));
+  const drafts: Draft[] = chosen.map((model, index) => ({
+    id: `${runSeq++}-${index}`,
+    index: index + 1,
+    text: "",
+    usage: null,
+    error: null,
+    done: false,
+    truncated: false,
+    parallelModel: { id: model.id, name: names[index] },
+    agentLog: [],
+  }));
+  const controller = new AbortController();
+  details.clear();
+  set({
+    ...emptyCandidateDetails,
+    drafts, activeDraftId: drafts[0].id, isSettingUp: false, isRunning: true, abortController: controller,
+    error: null, agentLog: [], taskWorkspace: null, adoptedDraftId: null,
+    sourceFilePath: focus.filePath, outputEditTarget, outputContinueTarget, outputSourceText: focus.text,
+  });
+
+  // The query expander is model-independent. Share that single request even
+  // when candidates budget and assemble their own context.
+  let expansion: Promise<string[]> | undefined;
+  const queryTerms: ParallelCandidateRun["queryTerms"] = (load) => expansion ??= load();
+  const current = () => get().abortController === controller;
+  await Promise.all(drafts.map(async (candidate, index) => {
+    const child = createStore<AiTaskState>()(createTaskState({ modelId: ids[index], focus, controller, queryTerms }));
+    child.setState({ selection, selectionRange: target.range, selectionSource });
+    const update = (state: AiTaskState, final = false, failure?: string) => {
+      if (!current()) return;
+      const draft = state.drafts[0];
+      const error = failure ?? draft?.error ?? state.error;
+      const snapshot = {
+        retrievalProgress: final ? null : state.retrievalProgress,
+        loreReport: state.loreReport, contextAlloc: state.contextAlloc, lastMessages: state.lastMessages,
+      };
+      details.set(candidate.id, snapshot);
+      set((s) => ({
+        ...(s.activeDraftId === candidate.id ? { ...snapshot, agentLog: state.agentLog } : {}),
+        drafts: s.drafts.map((previous) => previous.id === candidate.id ? {
+          ...candidate,
+          text: draft?.text ?? "",
+          usage: draft?.usage ?? null,
+          error: error ?? (final
+            ? !draft?.text.trim() ? i18n.t("ai.panel.parallelEmptyResult")
+              : !draft.done ? i18n.t("ai.panel.parallelInterrupted") : null
+            : null),
+          done: final || !!draft?.done || !!error,
+          truncated: draft?.truncated ?? false,
+          agentLog: state.agentLog,
+        } : previous),
+      }));
+    };
+    const unsubscribe = child.subscribe((state) => update(state));
+    try {
+      await child.getState().runTask(kind, customInstruction, continueLength, extras);
+      update(child.getState(), true);
+    } catch (error) {
+      update(child.getState(), true, String(error));
+    } finally {
+      unsubscribe();
+    }
+  }));
+
+  if (!current()) return;
+  const completed = get().drafts;
+  const failure = completed.every((draft) => draft.error) ? completed[0]?.error ?? null : null;
+  set({ isRunning: false, abortController: null, retrievalProgress: null, error: failure });
+  notifyRunFinished(kind, failure);
 }
 
 /**
@@ -212,8 +411,12 @@ function notifyRunFinished(kind: TaskKind, failure: string | null): void {
   );
 }
 
-export const useAiTaskStore = create<AiTaskState>((set, get) => ({
+const createTaskState = (
+  parallel?: ParallelCandidateRun,
+  comparisonDetails = new Map<string, CandidateDetails>(),
+): StateCreator<AiTaskState> => (set, get, api) => ({
   retrievalProgress: null,
+  isSettingUp: false,
   isRunning: false,
   drafts: [],
   activeDraftId: null,
@@ -221,6 +424,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
   selection: "",
   selectionRange: null,
   selectionSource: null,
+  selectionSourceText: null,
   requestedTask: null,
   requestedInstruction: null,
   abortController: null,
@@ -231,14 +435,22 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
   lastMessages: null,
   sourceFilePath: null,
   outputEditTarget: null,
+  outputContinueTarget: null,
+  outputSourceText: null,
+  adoptedDraftId: null,
 
-  setSelection: (s, range = null, source = "commit") =>
-    set({ selection: s, selectionRange: range, selectionSource: s ? source : null }),
+  setSelection: (s, range = null, source = "commit") => {
+    const focus = s && source === "commit" ? getWritingFocus() : null;
+    set({
+      selection: s, selectionRange: range, selectionSource: s ? source : null,
+      selectionSourceText: focus?.settled && focus.filePath ? focus.text : null,
+    });
+  },
 
   clearSelectionFrom: (source) =>
     set((state) =>
       state.selectionSource === source
-        ? { selection: "", selectionRange: null, selectionSource: null }
+        ? { selection: "", selectionRange: null, selectionSource: null, selectionSourceText: null }
         : state,
     ),
   setRequestedTask: (kind, instruction) =>
@@ -247,8 +459,15 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
   appendAgentEvent: (event) =>
     set((s) => ({ agentLog: appendAgentEventTo(s.agentLog, event) })),
 
-  runTask: async (kind, customInstruction, continueLength, extras, opts) => {
-    if (get().isRunning) return; // one task at a time — UI disables triggers, this guards races
+  runTask: guardTaskSetup(get, set, async (releaseSetup, kind, customInstruction, continueLength, extras, opts) => {
+    if (opts?.parallelModelIds !== undefined) {
+      const run = runWritingComparison(api, comparisonDetails, kind, customInstruction, continueLength, extras, {
+        ...opts, parallelModelIds: opts.parallelModelIds,
+      });
+      releaseSetup();
+      return run;
+    }
+    parallel?.controller.signal.throwIfAborted();
     const { activeModelId, activePromptId, models, providers, prompts, subAgents, modelGroups } = useAiStore.getState();
     const { projectPath } = useProjectStore.getState();
     const { index: loreIndex, scope: loreScope } = useLoreStore.getState();
@@ -260,7 +479,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // 多了几条别的设定）。
     extras = { ...extras, loreScope };
 
-    const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
+    const resolved = resolveConn(models, providers, parallel?.modelId ?? activeModelId, modelGroups, canAutoSelectAsChat);
     if (!resolved.ok) { set({ error: resolved.error }); return; }
     const { model, provider } = resolved;
 
@@ -276,11 +495,20 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // it, and the context budget measures that prompt.
     const preset = presetForTools(task.tools);
     const isAgentic = preset !== null;
+    // Keep read tools and their delegates, with independent lazy workspaces.
+    // Comparison candidates have no approval channel, so omit optional tools
+    // whose registry access can write (for example file translation / ASR).
+    const comparisonWorkspace = parallel && preset ? createTaskWorkspace(projectPath, model.id) : undefined;
+    const comparisonRoute = parallel && preset ? routeTools(preset, subAgents, comparisonWorkspace, models, { providers, modelGroups }) : null;
+    if (comparisonRoute) comparisonRoute.tools = comparisonRoute.tools.filter(isParallelSafeTool);
     // What this run's tool schemas will cost. Not part of `fixedChars` below:
     // that is a char count converted with the manuscript's own charsPerToken,
     // and the schemas are English JSON on a different ratio entirely — see
     // ContextBudgetInput.toolSchemaTokens.
-    const toolSchemaTokens = plannedToolTokens(
+    const toolSchemaTokens = comparisonRoute ? (() => {
+      const { resident, searchable } = partitionByGroup(comparisonRoute.tools, preset?.residentGroups);
+      return toolTokensOf(resident, searchable, comparisonRoute.searchReadsPages);
+    })() : plannedToolTokens(
       preset, useAiStore.getState().subAgents, models, { mcp: preset === AGENT_ASSIST_PRESET && opts?.fromBatch !== true, providers, modelGroups },
     );
 
@@ -304,7 +532,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // change the selection mid-setup. Use nothing else for the rest of the
     // run: file identity, text, and selection all come from this one atomic
     // read, never re-fetched via get(). (Lazy import — avoids a store cycle.)
-    const focus = getWritingFocus();
+    const focus = parallel?.focus ?? getWritingFocus();
     const documentText = focus.text;
     const activeFilePath = focus.filePath;
     const documentFile = activeFilePath ? projectRelativePath(projectPath, activeFilePath) ?? undefined : undefined;
@@ -325,6 +553,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     const memory = docs.memory && activeFilePath
       ? await loadMemory(projectPath, activeFilePath)
       : null;
+    parallel?.controller.signal.throwIfAborted();
 
     // ── Instruction ─────────────────────────────────────────────────────────
     // A user prompt template whose `scene` matches the task id replaces the
@@ -447,6 +676,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     const limits = plannedLimits({ model, provider });
     const messageBudget = Math.max(1, effectiveInputCeiling(limits.contextSize, contextUtilization, toolSchemaTokens) - toolSchemaTokens);
     const workspaceInstructions = workspaceInstructionsForBudget(await loadWorkspaceInstructions(projectPath), messageBudget);
+    parallel?.controller.signal.throwIfAborted();
     const retrievalPrefs = semanticPrefs(projectPath);
     const retrievalLimit = documentFile ? documentWindowLimit(retrievalPrefs) : undefined;
     const plan = planContextBudget({
@@ -504,12 +734,13 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         // best-effort — continuation still works without book context
       }
     }
+    parallel?.controller.signal.throwIfAborted();
     // Whatever 【全书前情】 didn't spend goes to 【前情提要】.
     const memoryBudgetChars = reflowMemoryBudget(plan, bookUsedChars);
 
     // How many independent completions to produce. Assembled context is shared,
     // so this only multiplies the sampling, not the context work.
-    const draftCount = draftCountFor(task, useAppStore.getState().draftCount);
+    const draftCount = parallel ? 1 : draftCountFor(task, useAppStore.getState().draftCount);
     const drafts: Draft[] = Array.from({ length: draftCount }, (_, i) => ({
       id: `${runSeq++}-${i}`,
       index: i + 1,
@@ -520,6 +751,8 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       truncated: false,
     }));
 
+    const controller = parallel?.controller ?? new AbortController();
+    if (opts?.fromBatch && opts.onBatchReady && !opts.onBatchReady(controller, drafts.map(({ id }) => id))) return;
     const recoveries = new Map(drafts.map((d) => [d.id, trackOutput(projectPath, {
       source: "task", modelId: model.id, request: instruction,
     })]));
@@ -527,18 +760,22 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     const recoveryDone = new Map<string, boolean>();
     let recoveryContext: string | undefined;
     const recoveryTruncated = new Set<string>();
-    const controller = new AbortController();
+    const usageSettlements: Promise<void>[] = [];
+    const collectUsageSettlement = parallel ? (pending: Promise<void>) => {
+      usageSettlements.push(pending.catch((error) => console.error("Writing usage settlement failed", error)));
+    } : undefined;
     extras = { ...extras, documentFile,
       semantic: { projectPath, models, providers, modelGroups, signal: controller.signal, prefs: retrievalPrefs,
         onProgress: (retrievalProgress) => {
           if (get().abortController === controller && !controller.signal.aborted) set({ retrievalProgress });
         } } };
+    comparisonDetails.clear();
     set({
-      retrievalProgress: null, isRunning: true, drafts, activeDraftId: drafts[0].id,
+      retrievalProgress: null, isSettingUp: false, isRunning: true, drafts, activeDraftId: drafts[0].id,
       // Cleared with the log it belongs to: until this run creates its own
       // workspace a few lines down, the previous run's plan is not this run's.
       error: null, agentLog: [], taskWorkspace: null, loreReport: null, lastMessages: null,
-      sourceFilePath: activeFilePath, outputEditTarget,
+      sourceFilePath: activeFilePath, outputEditTarget, outputContinueTarget: null, outputSourceText: null, adoptedDraftId: null,
       contextAlloc: {
         loreChars: plan.loreChars,
         memoryChars: memoryBudgetChars,
@@ -550,6 +787,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       },
       abortController: controller,
     });
+    releaseSetup();
 
     // 查询扩展：把作者这句话扩成知识库自己的词，并进同一个靶子。
     //
@@ -560,19 +798,15 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     // 三条防线，缺一条它就会从「锦上添花」变成「首字延迟涨了、还偶尔整次失败」：
     // 没绑模型就整段不跑（默认如此）、意图为空就不跑、超时和任何错误都退回上一行
     // 的行为。见 docs/feature/lore/lore-retrieval-plan.md §5.3
-    if (authorIntent && subAgents.retrieval?.enabled && subAgents.retrieval.modelId) {
+    const loadQueryTerms = async () => {
       const conn = await resolveSubAgentConn(
         "retrieval", models, providers, subAgents, loadApiKey, modelGroups,
       );
-      if (!("error" in conn)) {
-        const terms = await expandAuthorIntent({
-          intent: authorIntent, loreIndex, scope: loreScope, conn, signal: controller.signal,
-        });
-        if (terms.length > 0) {
-          extras = { ...extras, extraMatchText: `${authorIntent}\n${terms.join(" ")}` };
-        }
-      }
-    }
+      controller.signal.throwIfAborted();
+      return "error" in conn ? [] : expandAuthorIntent({
+        intent: authorIntent, loreIndex, scope: loreScope, conn, signal: controller.signal,
+      });
+    };
 
     const loreBudgetChars = plan.loreChars;
 
@@ -609,6 +843,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       }
       for (const [id, text] of recoveryTexts) recoveries.get(id)?.update(text, recoveryContext);
     });
+    if (parallel) controller.signal.addEventListener("abort", stream.flush, { once: true });
 
     // Only a task that can browse the project needs to know which file it is
     // looking at; for a toolless one the block is dead weight. Project-relative:
@@ -626,7 +861,13 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     });
 
     try {
+      if (authorIntent && subAgents.retrieval?.enabled && subAgents.retrieval.modelId) {
+        const terms = await (parallel ? parallel.queryTerms(loadQueryTerms) : loadQueryTerms());
+        if (terms.length > 0) extras = { ...extras, extraMatchText: `${authorIntent}\n${terms.join(" ")}` };
+      }
+      controller.signal.throwIfAborted();
       const apiKey = await loadApiKey(provider.id) ?? "";
+      controller.signal.throwIfAborted();
       const aiConn = { ...resolved, apiKey };
       const conn = connOptions(aiConn);
 
@@ -648,7 +889,9 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             followingText: range ? documentText.slice(range.to, range.to + plan.recentWindowChars) : undefined,
             loreIndex, scope: loreScope, explicitDirs: Array.from(pins.values(), (pin) => pin.entity.dirPath),
             conn: aiConn, signal: controller.signal, maxChars: loreBudgetChars,
+            persistAcceptedState: !parallel,
             isCurrent: () => {
+              if (parallel) return !controller.signal.aborted && useProjectStore.getState().projectPath === projectPath;
               const current = getWritingFocus();
               return current.settled && current.filePath === activeFilePath && current.text === documentText
                 && useProjectStore.getState().projectPath === projectPath && get().abortController === controller;
@@ -696,8 +939,8 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
 
         // Hoisted out of toolContext: the round-cap card and the paused
         // handler below both need to ask it whether anything was written.
-        const workspace = createTaskWorkspace(projectPath, model.id);
-        set({ taskWorkspace: workspace });
+        const workspace = comparisonWorkspace ?? createTaskWorkspace(projectPath, model.id);
+        if (!parallel) set({ taskWorkspace: workspace });
         const subAgents = useAiStore.getState().subAgents;
         // ask_author needs someone watching the panel: the full-tool Agent
         // mode outside a batch run. A batch covers the panel with its modal,
@@ -707,7 +950,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         const canAsk = preset === AGENT_ASSIST_PRESET && !inBatch;
         // commands: the same variable on purpose — a run that can show the
         // question card is exactly a run that can show a command's card.
-        const routed = routeTools(preset!, subAgents, workspace, models, { askAuthor: canAsk, commands: canAsk, mcp: canAsk, providers, modelGroups });
+        const routed = comparisonRoute ?? routeTools(preset!, subAgents, workspace, models, { askAuthor: canAsk, commands: canAsk, mcp: canAsk, providers, modelGroups });
         const effectivePreset = {
           ...preset!,
           tools: routed.tools,
@@ -716,6 +959,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
 
         const { inputTokens, outputTokens, cachedTokens, reportedCost, modelGroupCost, outcome } = await runAgent({
           accounting: { projectPath, model, task: kind },
+          collectUsageSettlement,
           ...conn,
           // The **message** ceiling: the tool schemas' share is already out of
           // it, and what the runtime trims is messages. 0 on a static plan
@@ -736,6 +980,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             projectPath,
             loreIndex,
             loreScope,
+            writingFileSnapshot: parallel && activeFilePath ? { path: activeFilePath, text: documentText } : undefined,
             organize: loreOrganizer(),
             multimodal: canSeeImages(model),
             appState: toolAppState,
@@ -764,7 +1009,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
             // 本次都批准 is keyed to the controller here, not to a conversation:
             // a panel task is one job start to finish, so the grant dies with
             // the run (agentStore.rejectAll clears it on every exit path).
-            requestApproval: (p, onApplyProgress) =>
+            requestApproval: parallel ? undefined : (p, onApplyProgress) =>
               useAgentStore.getState().requestApproval(p, controller, {
                 signal: controller.signal,
                 autoApproveKey: controller,
@@ -772,12 +1017,12 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
               }),
             // Lore changes are gated on an approved plan; the gate is per-run,
             // so each task starts with a clean slate.
-            requestPlanApproval: (p) =>
+            requestPlanApproval: parallel ? undefined : (p) =>
               useAgentStore.getState().requestPlanApproval(p, controller, controller),
             askAuthor: canAsk
               ? (q) => useAgentStore.getState().requestQuestion(q, controller)
               : undefined,
-            lorePlan: createPlanGate(),
+            lorePlan: parallel ? undefined : createPlanGate(),
             // Disk workspace for the scratchpad tools. Per-run here (a panel
             // task is one job, start to finish) rather than per-session as in
             // chat. Lazy: nothing is written unless the model actually files a
@@ -793,14 +1038,14 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
           // the panel can show the card, a batch run cannot, and a batch that
           // blocked on an invisible card would hang the whole sweep.
           onTruncationLimit: async (recoveries) => {
-            if (inBatch) return { action: "stop" };
+            if (inBatch || parallel) return { action: "stop" };
             return useAgentStore.getState().requestTruncationDecision(recoveries, controller);
           },
           // At the round cap, block on the AiPanel's 继续/收尾 card instead of
           // force-ending. Skipped during a batch run: the batch modal covers
           // the panel, and a card nobody can see would hang the whole sweep.
           onRoundLimit: async (roundsUsed) => {
-            if (inBatch) return { action: "finish" };
+            if (inBatch || parallel) return { action: "finish" };
             return useAgentStore
               .getState()
               .requestRoundExtension(
@@ -871,7 +1116,10 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         const cost = modelGroupCost ?? costFor(model, inputTokens, outputTokens, cachedTokens, reportedCost);
         recoveryDone.set(drafts[0].id, outcome !== "paused" && !controller.signal.aborted);
         if (outcome === "truncated") recoveryTruncated.add(drafts[0].id);
-        patchDraft(set, drafts[0].id, { usage: { inputTokens, outputTokens, cost }, done: true });
+        patchDraft(set, drafts[0].id, {
+          usage: { inputTokens, outputTokens, cost }, done: true,
+          ...(parallel && outcome === "truncated" ? { truncated: true } : {}),
+        });
         if (get().abortController === controller) {
           get().appendAgentEvent({ kind: "run-done", inputTokens, outputTokens, at: Date.now() });
         }
@@ -922,6 +1170,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
                 get().appendAgentEvent({ kind: "model-group-attempt", attempt, at: Date.now() });
               },
               accounting: { projectPath, model, task: kind },
+              collectUsageSettlement,
               ...conn,
               messages: wireMessages,
               signal: controller.signal,
@@ -953,7 +1202,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
                   const cost = resolved.modelGroup ? groupCost : costFor(model, inputTokens, outputTokens, cachedTokens ?? 0, reportedCost);
                   patchDraft(set, draft.id, {
                     usage: { inputTokens, outputTokens, cost },
-                    done: true,
+                    done: !parallel,
                     truncated: truncated ?? false,
                   });
                 } else if ("text" in chunk) {
@@ -980,11 +1229,19 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         // which is re-raised below so the existing error handling applies.
         const failures: string[] = [];
         results.forEach((result, i) => {
-          if (result.status !== "rejected") return;
+          const id = drafts[i].id;
+          if (result.status === "fulfilled") {
+            if (parallel && !controller.signal.aborted && recoveryDone.has(id)) patchDraft(set, id, { done: true });
+            return;
+          }
           const reason = result.reason as Error;
+          if (parallel) {
+            recoveryDone.delete(id);
+            recoveryTruncated.delete(id);
+          }
           if (reason?.name === "AbortError") return;
           failures.push(String(reason));
-          patchDraft(set, drafts[i].id, { error: String(reason), done: true });
+          patchDraft(set, id, { error: String(reason), done: true });
         });
         // Surface the run total once, for the execution log's closing line.
         // Guarded: a superseded run's allSettled can resolve after a new run
@@ -1017,7 +1274,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       // Only surface errors while this task is still the current one — after
       // abort() + a quick re-run, this stale rejection must not clobber the
       // new task's state.
-      if ((e as Error).name !== "AbortError" && get().abortController === controller) {
+      if ((e as Error).name !== "AbortError" && !controller.signal.aborted && get().abortController === controller) {
         set({ error: String(e) });
         get().appendAgentEvent({ kind: "run-error", message: String(e), at: Date.now() });
         // Remember a safety refusal against this model — the picker surfaces it
@@ -1025,39 +1282,79 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
         if (!resolved.modelGroup) recordRunOutcome(model.id, String(e));
       }
     } finally {
+      if (parallel) controller.signal.removeEventListener("abort", stream.flush);
       stream.flush();
-      await Promise.all([...recoveries].map(([id, recovery]) => recovery.finish(
-        recoveryTruncated.has(id) ? "truncated" : recoveryDone.get(id) ? "complete" : "interrupted",
-      )));
-      if (!resolved.modelGroup && !get().error) recordRunOutcome(model.id, null);
+      if (parallel && !controller.signal.aborted && !get().error && recoveryDone.get(drafts[0].id)) {
+        recordRunOutcome(model.id, null);
+      }
+      await Promise.all([
+        ...usageSettlements,
+        ...[...recoveries].map(([id, recovery]) => recovery.finish(
+          recoveryTruncated.has(id) ? "truncated" : recoveryDone.get(id) ? "complete" : "interrupted",
+        )),
+      ]);
+      if (!parallel && !resolved.modelGroup && !controller.signal.aborted && !get().error) recordRunOutcome(model.id, null);
       // Drain this run's own approvals — a dangling Promise here would wedge
       // the next run's tool executor, but an unrelated chat turn's pending
       // card must not be touched.
-      useAgentStore.getState().rejectAll("task ended", controller);
+      if (!parallel) useAgentStore.getState().rejectAll("task ended", controller);
       // Same guard: abort() already cleared state, and a newer task may own it now.
       if (get().abortController === controller) {
         set({ isRunning: false, abortController: null, retrievalProgress: null });
-        notifyRunFinished(kind, get().error);
+        if (!parallel) notifyRunFinished(kind, get().error);
       }
     }
-  },
+  }),
 
   abort: () => {
     const controller = get().abortController;
-    controller?.abort();
+    if (!controller) return;
+    controller.abort();
+    if (get().drafts.some((draft) => draft.parallelModel)) {
+      set((s) => ({
+        isRunning: false, abortController: null, retrievalProgress: null,
+        drafts: s.drafts.map((draft) => draft.done ? draft : { ...draft, done: true, stopped: true }),
+      }));
+      return;
+    }
     // Unblock a loop waiting on an approval card so the abort takes effect.
     useAgentStore.getState().rejectAll("aborted by user", controller);
     set({ isRunning: false, abortController: null, retrievalProgress: null });
   },
 
-  clearOutput: () =>
+  clearOutput: () => {
+    if (get().isRunning && get().drafts.some((draft) => draft.parallelModel)) return;
+    comparisonDetails.clear();
     set({
       drafts: [], activeDraftId: null, error: null, agentLog: [], taskWorkspace: null,
       loreReport: null, lastMessages: null, sourceFilePath: null, outputEditTarget: null,
-    }),
+      outputContinueTarget: null, outputSourceText: null, adoptedDraftId: null,
+    });
+  },
 
-  setActiveDraft: (id) => set({ activeDraftId: id }),
-}));
+  setActiveDraft: (id) => {
+    const { drafts, isRunning } = get();
+    const draft = drafts.find((item) => item.id === id);
+    if (!draft) return;
+    const details = comparisonDetails.get(id) ?? emptyCandidateDetails;
+    set({
+      ...(draft.parallelModel ? {
+        ...details,
+        retrievalProgress: isRunning ? details.retrievalProgress : null,
+        agentLog: draft.agentLog ?? [],
+      } : {}),
+      activeDraftId: id,
+    });
+  },
+  markDraftAdopted: (id) => set((s) => {
+    if (s.adoptedDraftId) return s;
+    const candidate = s.drafts.find((draft) => draft.id === id);
+    return candidate?.parallelModel && candidate.done && !candidate.error && !candidate.stopped && candidate.text.trim()
+      ? { adoptedDraftId: id } : s;
+  }),
+});
+
+export const useAiTaskStore = create<AiTaskState>()(createTaskState());
 
 /**
  * A committed selection belongs to the document it was made in.
@@ -1071,10 +1368,14 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
  * fixes all of those at once.
  */
 useProjectStore.subscribe((state, prev) => {
+  if (state.projectPath !== prev.projectPath && useAiTaskStore.getState().drafts.some((draft) => draft.parallelModel)) {
+    useAiTaskStore.getState().abort();
+    useAiTaskStore.getState().clearOutput();
+  }
   if (state.activeFilePath === prev.activeFilePath) return;
-  const { selection, selectionRange } = useAiTaskStore.getState();
-  if (selection || selectionRange) {
-    useAiTaskStore.setState({ selection: "", selectionRange: null, selectionSource: null });
+  const { selection, selectionRange, selectionSourceText } = useAiTaskStore.getState();
+  if (selection || selectionRange || selectionSourceText !== null) {
+    useAiTaskStore.setState({ selection: "", selectionRange: null, selectionSource: null, selectionSourceText: null });
   }
 });
 

@@ -62,7 +62,7 @@ A task is **a prompt plus a tool set**. The panel renders one segment per entry,
 
 The task `id` is load-bearing in three places, so renaming one is a breaking change: the `scene` of an overriding prompt template, the `task` column in `token_usage`, and the execution log's label.
 
-`draftCountFor` derives its rule from `tools`, not from a list of task names: **any tool-using task produces a single draft.** Every round of the loop reports into one shared `agentLog`, so parallel runs would interleave into an unreadable log; a `full` toolset additionally can't have concurrent runs touching one lore folder or racing approval cards. Stating it this way covers tasks nobody has written yet.
+`draftCountFor` derives ordinary draft count from `tools`: a tool-using run produces a single draft and reports to one execution log. Explicit multi-model writing uses `supportsParallelWriting` and gives each eligible candidate a separate run and log, with no concurrent write or approval tools. See the [generation workspace design](../feature/agent/generate-workspace-design.md#多模型并行写作实验).
 
 `DEFAULT_TASKS` is the app-level base menu (续写/改写/润色/总结/图示页面/自定义/agent) — domain-neutral and present in every project, so a pack declares only its *own* tasks (plus any base-id overrides; novel's three instruction re-points are the only built-in ones). Packs can no longer drop a base task — the menu is uniform, and 续写 in a copy project simply continues the open document. `TTRPG_PROFILE`'s pair shows how `tools` is the load-bearing choice:
 
@@ -956,7 +956,7 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
   - **手动归纳结果**：`compactFeedback` 是 LiveChat 的可选内存字段，关联请求 id 与 contextVersion，不进入会话序列化。`compactChatNow` 同步预留 busy 槽，合并克隆 history/meta 保持引用身份，取消或会话失效时丢弃结果；只有当前请求能释放自己的槽。返回类型在 `stores/agent/compactResult.ts`，供 UI 区分成功、失败、跳过和取消。
   - **拆分（P5，docs/feature/code-structure-plan.md）。** `agentStore.ts` 只留 store 本体（状态、动作、审批队列）；类型在 `stores/agent/types.ts`，一次聊天运行与多会话管线在 `stores/agent/chatJob.ts`（用 store 的 `set` / `get` 调，不 import store），给组件的纯读取在 `stores/agent/selectors.ts`，批准后的写盘在 `lib/agent/proposalApply.ts`（app 以 `ProposalApplyDeps` 传入，所以每一种提案都能单测）。这些名字由 `agentStore` 重新导出，组件的 import 一行不用改。**`stores/` 的子目录只放一个 store 的私有拆分**，以 store 名命名（`stores/agent/`），不放跨 store 的东西——跨 store 的编排是 `stores/` 根下的平铺文件（`projectLifecycle.ts`、`openDocument.ts`、`configImportRefresh.ts`、`toolAppState.ts`）。
 - **`navStore`** — 前进 / 后退历史，靠**观察**其他 store 记录——没有任何调用点登记什么。位置是作者真正在其间移动的那个三元组（哪个主视图 / 哪个文件 / 哪个条目）。
-- **`batchStore`** — 批处理（`batch: true` 的任务）：对拆出来的子句顺序循环调 `runTask`（带 `{ fromBatch: true }`——`aiTaskStore` 据此不出任何中途卡片，而不是反过来读 `batchStore.running`，那会成环），结果逐条追加进一个输出文件。
+- **`batchStore`** — 批处理（`batch: true` 的任务）：生成入口空闲时启动，对拆出的子句顺序调用 `runTask`，只把本条调用新产出的版本追加到输出文件。`{ fromBatch: true }` 使 `aiTaskStore` 省略中途卡片，保持依赖方向为批处理调用生成。
 - **`composerStore`** — 作者未发送的文字与 Generate 偏好。**文字按会话存，不持久化；任务和请求选项走 prefs**：AI 抽屉是 `AnimatePresence` 的子节点，关闭即卸载，原来放在 `useState` 里的半句话跟着一起死；而一句写了一半的指令属于作者，不属于正在显示它的那个界面。
 - **`memoryStore`** — 每份文档的故事记忆片段（`lib/context/memory`）：覆盖范围、新鲜度、以及那次做摘要的运行。
 - **`imageStore`** — 一次对话式的图像会话（初次生成，然后在其上编辑，每轮产出候选供作者挑）。轮次链是**树，不是线**——作者经常退回两轮再岔出去——并且每一轮都记下走的是哪条 provider 路径。

@@ -468,6 +468,12 @@ export interface StreamOptions extends Pick<ConnOptions, "retrieval" | "modelGro
   onModelGroupCost?: (costUsd: number) => void;
   /** Ledger context for each actual network request, including failed attempts. */
   accounting?: StreamAccounting;
+  /**
+   * Hand ledger flushes to a caller that owns final cleanup, so a settled
+   * response can be delivered while database I/O continues. Model groups
+   * still settle inline because the attempt cost is part of their result.
+   */
+  collectUsageSettlement?: (pending: Promise<void>) => void;
   /** Internal adapter evidence hooks, installed by streamCompletion. */
   _onUsage?: (usage: ReportedUsage) => void;
   _onUsageComplete?: () => void;

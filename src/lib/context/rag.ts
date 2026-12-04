@@ -347,6 +347,21 @@ export function resolveEditRange(
   return { from: first, to: first + selection.length };
 }
 
+/** Relocate a comparison target only when the original and latest text prove its identity. */
+export function resolveWritingComparisonRange(
+  documentText: string,
+  selection: string,
+  range: { from: number; to: number } | null,
+  originalText: string | null,
+): { from: number; to: number } | null {
+  if (originalText === null) return null;
+  if (originalText === documentText) return resolveEditRange(documentText, selection, range, "commit");
+  // A changed offset can now point at a different copy, including when the
+  // selected copy was deleted and only one other occurrence remains.
+  if (!resolveEditRange(originalText, selection, null, "commit")) return null;
+  return resolveEditRange(documentText, selection, null, "commit");
+}
+
 /**
  * Splice a generated continuation into the document at `at`.
  *

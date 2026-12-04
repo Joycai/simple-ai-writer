@@ -3,6 +3,8 @@ import { ModelGroupResponse } from "./ModelGroupResponse";
 import { ForecastRing } from "./ForecastRing";
 import { generateTaskExtras } from "./generateTaskExtras";
 import { GenerateDialog } from "./GenerateDialog";
+import { ParallelWritingPicker } from "./ParallelWritingPicker";
+import { resolveParallelWritingTarget } from "./parallelWritingTarget";
 import { RetrievalProgressText } from "./RetrievalProgressText";
 import { documentWindowLimit } from "../../lib/context/documentRetrievalPolicy";
 import { semanticPrefs, subscribeSemanticPrefs } from "../../lib/context/semanticPrefs";
@@ -58,9 +60,11 @@ import { docxBriefingSection } from "../../lib/docx/briefing";
 import {
   useAppStore, LORE_BUDGET_MIN, LORE_BUDGET_MAX, LORE_BUDGET_OPTIONS,
 } from "../../stores/appStore";
-import { MAX_DRAFTS } from "../../lib/ai/drafts";
+import { MAX_DRAFTS, supportsParallelWriting, type Draft } from "../../lib/ai/drafts";
+import { chatModels } from "../../lib/ai/configDb";
+import { resolveConn } from "../../lib/ai/conn";
 import { useEditorStore } from "../../stores/editorStore";
-import { useFocusBlock, useWritingFocus } from "../../stores/openDocument";
+import { getWritingFocus, useFocusBlock, useWritingFocus } from "../../stores/openDocument";
 import { useLoreStore } from "../../stores/loreStore";
 import { ScopeBand, ScopeMenu, type ScopeMenuAnchor } from "../lore/collections/ScopePicker";
 import { useMemoryStore } from "../../stores/memoryStore";
@@ -69,6 +73,7 @@ import {
   locateAppendAnchor,
   profileSystemPrompt,
   resolveEditRange,
+  resolveWritingComparisonRange,
   spliceContinuation,
 } from "../../lib/context/rag";
 import { clearTarget } from "../../lib/editor/aiTarget";
@@ -116,6 +121,13 @@ const DRAFT_COUNT_OPTIONS = Array.from({ length: MAX_DRAFTS }, (_, i) => i + 1);
 /** Verbatim window size used by tasks without a contextChars picker
  *  (continue/custom). Owned by lib/context/budget so it can't drift. */
 const DEFAULT_DETAIL_SPAN = RECENT_WINDOW_MIN_CHARS;
+const readyWritingDraft = (draft: Draft | null | undefined) =>
+  !!draft?.parallelModel && draft.done && !draft.error && !draft.stopped && !!draft.text.trim();
+
+function writingIsBusy() {
+  const { isSettingUp, isRunning } = useAiTaskStore.getState();
+  return isSettingUp || isRunning || useBatchStore.getState().running;
+}
 
 /**
  * Lore injection token-budget presets (see loreSelect / appStore). Presets cover
@@ -185,14 +197,17 @@ function SectionHead({
  * The number stays here because the bar is meaningless without it — this is
  * the ceiling every segment is competing for — but changing it is one hop away.
  */
-function ContextAllocation({ forecast }: { forecast: ContextForecast | null }) {
+function ContextAllocation({ forecast, contextSize, modelName }: {
+  forecast: ContextForecast | null; contextSize: number; modelName?: string;
+}) {
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
   const terms = useTerms();
   const contextUtilization = useAppStore((s) => s.contextUtilization);
   const openSettings = useAppStore((s) => s.openSettings);
-  const activeModel = useActiveChatModel();
-  const contextSize = usePlannedLimits(activeModel).contextSize ?? 0;
+  const title = modelName
+    ? t("ai.panel.parallel.modelForecast", { model: modelName })
+    : t("ai.panel.contextAllocation");
 
   const LEGEND: Record<ForecastSegmentKey, { labelKey: string; fallback: string }> = {
     // 与助手那条同名同色——它折进的东西也一样（工具 schema + 系统层）。
@@ -209,8 +224,8 @@ function ContextAllocation({ forecast }: { forecast: ContextForecast | null }) {
   return (
     <>
     <ForecastRing segments={forecast?.segments ?? null} open={open} onClick={() => setOpen(true)}
-      label={forecast ? `${t("ai.panel.contextAllocation")} · ${formatBudget(forecast.usedTokens)} / ${formatBudget(forecast.ceilingTokens)} tk` : t("ai.panel.contextAllocation")} />
-    {open && <GenerateDialog title={t("ai.panel.contextAllocation")} onClose={() => setOpen(false)}>
+      label={forecast ? `${title} · ${formatBudget(forecast.usedTokens)} / ${formatBudget(forecast.ceilingTokens)} tk` : title} />
+    {open && <GenerateDialog title={title} onClose={() => setOpen(false)}>
     <div className={styles.section}>
       <SectionHead
         label={t("ai.panel.contextAllocation", { defaultValue: "上下文分配" })}
@@ -876,15 +891,18 @@ export function AiPanel() {
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
   const [taskSearch, setTaskSearch] = useState("");
   const {
-    isRunning, retrievalProgress, drafts, activeDraftId, error, agentLog, taskWorkspace,
-    loreReport, sourceFilePath, outputEditTarget, lastMessages,
-    runTask, abort, clearOutput, setActiveDraft, selection, selectionRange, selectionSource,
+    isSettingUp, isRunning, retrievalProgress, drafts, activeDraftId, error, agentLog, taskWorkspace,
+    loreReport, sourceFilePath, outputSourceText, outputEditTarget, outputContinueTarget, adoptedDraftId, lastMessages,
+    runTask, abort, clearOutput, setActiveDraft, selection, selectionRange, selectionSource, selectionSourceText,
     clearSelectionFrom, requestedTask, requestedInstruction, setRequestedTask,
   } = useAiTaskStore();
   // The draft the pane shows and the insert actions target. A run always seeds
   // one, so `output` is empty only before the first run or after a clear.
   const activeDraft = drafts.find((d) => d.id === activeDraftId) ?? drafts[0] ?? null;
   const output = activeDraft?.text ?? "";
+  const parallelResult = !!activeDraft?.parallelModel;
+  const resultRunning = parallelResult ? !activeDraft?.done : isRunning;
+  const adoptedModel = drafts.find(d => d.id === adoptedDraftId)?.parallelModel?.name;
   const usage = totalUsage(drafts);
   const {
     models, modelGroups, providers, prompts, activeModelId, activePromptId, setActivePrompt, subAgents,
@@ -915,6 +933,10 @@ export function AiPanel() {
   const setLoreBudgetTokens = useAppStore((s) => s.setLoreBudgetTokens);
   const contextUtilization = useAppStore((s) => s.contextUtilization);
   const openModelPicker = useAppStore((s) => s.openModelPicker);
+  const [writingModels, setWritingModels] = useState<{
+    projectPath: string | null;
+    byTask: Record<string, readonly string[] | null>;
+  } | null>(null);
 
   // Story memory follows the active document; staleness re-checks are hashed
   // over the whole doc, so debounce them behind typing. Both are skipped when the
@@ -954,6 +976,7 @@ export function AiPanel() {
   // itself lives in batchStore and survives the modal being closed.
   const [showBatch, setShowBatch] = useState(false);
   const batchRunning = useBatchStore((s) => s.running);
+  const writingBusy = isSettingUp || isRunning || batchRunning;
 
   // ── Opening mode ──────────────────────────────────────────────────────────
   // A chapter with nothing in it has no 【近期内容】, so whatever bridge gets
@@ -1089,24 +1112,23 @@ export function AiPanel() {
   const pendingQuestions = cardsForSurface(useAgentStore((s) => s.pendingQuestions), null);
   const taskAbortController = useAiTaskStore((s) => s.abortController);
   const outputRef = useRef<HTMLDivElement>(null);
+  const viewedDraftId = useRef<string | null>(null);
+  const currentDraftId = activeDraft?.id ?? null;
 
   useEffect(() => {
     if (outputRef.current) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight;
+      const changeOfDraft = viewedDraftId.current !== currentDraftId;
+      outputRef.current.scrollTop = parallelResult && changeOfDraft ? 0 : outputRef.current.scrollHeight;
     }
-  }, [output]);
+    viewedDraftId.current = currentDraftId;
+  }, [currentDraftId, output, parallelResult]);
 
   // The floating toolbar opens the panel pre-selecting a task; consume + clear
   // it. Held while a run is in flight rather than consumed immediately: the
-  // bubble/shortcut that set it are themselves disabled while isRunning (see
-  // InlineAiBubble, useGlobalShortcuts), but this guard is the actual
-  // backstop — without it, a request landing here mid-stream would clearOutput()
-  // the live run's drafts out from under it, discarding whatever had streamed
-  // so far while the request kept running (and billing) invisibly in the
-  // background. isRunning is a dependency specifically so the request is
-  // honored the moment the current run finishes, instead of being dropped.
+  // request landing during setup or streaming must wait until the active run
+  // is done, since consuming it also clears the current drafts.
   useEffect(() => {
-    if (requestedTask && !isRunning) {
+    if (requestedTask && !writingBusy && !writingIsBusy()) {
       setSelectedTask(requestedTask);
       // The toolbar's 自定义指令 box types straight into the panel's own field,
       // so what runs is still whatever is on screen here — reviewable, and
@@ -1115,17 +1137,12 @@ export function AiPanel() {
       clearOutput();
       setRequestedTask(null);
     }
-  }, [requestedTask, requestedInstruction, isRunning, setRequestedTask, clearOutput]);
+  }, [requestedTask, requestedInstruction, writingBusy, setRequestedTask, clearOutput]);
 
   const docxPresets = useDocFormatStore((s) => s.presets);
   const docxDefaultId = useDocFormatStore((s) => s.defaultId);
 
-  const activeModel = useActiveChatModel();
-  const activeProvider = activeModel ? providerFor(activeModel, providers) : null;
-  // What the run will plan with (aiTaskStore.runTask reads the same), so the
-  // forecast describes the request that will be sent.
-  const limits = usePlannedLimits(activeModel);
-  const hasConfig = !!activeModel;
+  const globalModel = useActiveChatModel();
 
   const isContinue = !!task.continuation;
   const supportsExtras = !!task.referenceWindow;
@@ -1135,6 +1152,26 @@ export function AiPanel() {
   const agentTask = task.agentTaskId ? findTask(task.agentTaskId) : null;
   const runTaskDef = agentMode && agentTask ? agentTask : task;
   const runKind: TaskKind = runTaskDef.id;
+  const canPickWritingModels = supportsParallelWriting(runTaskDef);
+  const writingCandidates = useMemo(() => canPickWritingModels
+    ? chatModels(models).filter(model => model.enabled).flatMap(model => {
+      const resolved = resolveConn(models, providers, model.id);
+      return resolved.ok ? [{ model: resolved.model, provider: resolved.provider }] : [];
+    })
+    : [], [canPickWritingModels, models, providers]);
+  const parallelModelIds = canPickWritingModels && writingModels?.projectPath === projectPath
+    ? writingModels.byTask[runKind] ?? null
+    : null;
+  const selectedModelUnavailable = !!parallelModelIds?.some(id =>
+    !writingCandidates.some(({ model }) => model.id === id));
+  const activeModel = parallelModelIds
+    ? writingCandidates.find(({ model }) => model.id === parallelModelIds[0])?.model
+    : globalModel;
+  const activeProvider = activeModel ? providerFor(activeModel, providers) : null;
+  // Each selected model plans its own request. The named preview uses the first.
+  const limits = usePlannedLimits(activeModel);
+  const forecastModelName = parallelModelIds && activeModel ? activeModel.name || activeModel.modelId : undefined;
+  const hasConfig = !!globalModel || writingCandidates.length > 0 || !!parallelModelIds;
   // Ask the store's own rule what this task can do rather than re-deriving it —
   // part of that rule is a correctness limit, and two copies would drift.
   const maxDrafts = draftCountFor(runTaskDef, MAX_DRAFTS);
@@ -1155,12 +1192,21 @@ export function AiPanel() {
   // passage can't be located: this mode exists because the author pointed at a
   // spot, and quietly writing somewhere else is worse than refusing to run.
   const continueMode = pickedMode ?? defaultContinueMode(content, !!selection);
+  const parallelSelectionRange = parallelModelIds
+    && (runTaskDef.target === "replace" || (isContinue && continueMode === "expand"))
+    ? (selectionSource === "marker"
+      ? resolveEditRange(content, selection, selectionRange, "marker")
+      : resolveWritingComparisonRange(content, selection, selectionRange, selectionSourceText))
+    : null;
+  const targetSelectionRange = parallelModelIds ? parallelSelectionRange : selectionRange;
   const continueAnchor = !isContinue
     ? null
     : continueMode === "opening"
     ? 0
     : continueMode === "expand"
-    ? (selection ? locateAppendAnchor(content, selection, selectionRange) : null)
+    ? (parallelModelIds
+      ? parallelSelectionRange?.to ?? null
+      : selection ? locateAppendAnchor(content, selection, selectionRange) : null)
     : content.length;
 
   // The active draft's text was generated from *this* file's context — if the
@@ -1171,6 +1217,9 @@ export function AiPanel() {
   // so only a genuine, known mismatch blocks the apply actions.
   const outputMismatched =
     !!sourceFilePath && !!activeFilePath && !isSamePath(sourceFilePath, activeFilePath);
+  const parallelTarget = parallelResult
+    ? resolveParallelWritingTarget(focus, sourceFilePath, outputSourceText, outputEditTarget, outputContinueTarget)
+    : null;
 
   /**
    * Flash the just-landed span once CodeMirror actually shows it.
@@ -1181,14 +1230,37 @@ export function AiPanel() {
    * this call stack hasn't reached yet. Flashing before then would paint a
    * range on the *old* document. rAF runs after that effect has committed.
    */
-  const scheduleFlash = (from: number, to: number) => {
+  const scheduleFlash = (from: number, to: number, filePath?: string | null) => {
     requestAnimationFrame(() => {
-      const view = useEditorStore.getState().editorView;
-      if (view) flashInserted(view, from, to);
+      const editor = useEditorStore.getState();
+      if (editor.editorView && (!filePath || isSamePath(filePath, editor.filePath))) {
+        flashInserted(editor.editorView, from, to);
+      }
     });
   };
 
   const handleApply = () => {
+    if (useAiTaskStore.getState().isSettingUp || useBatchStore.getState().running) return;
+    if (parallelResult) {
+      const state = useAiTaskStore.getState();
+      const candidate = state.drafts.find(d => d.id === activeDraft?.id && state.activeDraftId === d.id);
+      const current = getWritingFocus();
+      const target = resolveParallelWritingTarget(
+        current, state.sourceFilePath, state.outputSourceText, state.outputEditTarget, state.outputContinueTarget,
+      );
+      if (state.adoptedDraftId || !candidate || !readyWritingDraft(candidate) || !target) return;
+      const { from, to, replace } = target;
+      state.markDraftAdopted(candidate.id);
+      if (useAiTaskStore.getState().adoptedDraftId !== candidate.id) return;
+      const before = current.text.slice(0, from);
+      const next = replace
+        ? before + candidate.text + current.text.slice(to)
+        : spliceContinuation(current.text, from, candidate.text);
+      useEditorStore.getState().setContent(next);
+      const lead = replace || !before || before.endsWith("\n\n") ? 0 : before.endsWith("\n") ? 1 : 2;
+      scheduleFlash(from + lead, from + lead + candidate.text.length, current.filePath);
+      return;
+    }
     if (outputMismatched) return;
     const { setContent } = useEditorStore.getState();
     if (replaceRange) {
@@ -1235,14 +1307,15 @@ export function AiPanel() {
   /** Put the caret back on the passage this task will edit. */
   const locateSelection = () => {
     const view = useEditorStore.getState().editorView;
-    if (!view || !selectionRange) return;
-    const to = Math.min(selectionRange.to, view.state.doc.length);
-    const from = Math.min(selectionRange.from, to);
+    if (!view || !targetSelectionRange) return;
+    const to = Math.min(targetSelectionRange.to, view.state.doc.length);
+    const from = Math.min(targetSelectionRange.from, to);
     view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
     view.focus();
   };
 
   const handleRun = () => {
+    if (writingIsBusy()) return;
     clearOutput();
     let extras = generateTaskExtras(runTaskDef, selectedLorePaths, requirement, contextChars);
     if (isContinue || runTaskDef.target === "replace") {
@@ -1272,7 +1345,12 @@ export function AiPanel() {
       runTaskDef.freeform ? customInstr : undefined,
       isContinue ? continueLength : undefined,
       extras,
+      parallelModelIds ? { parallelModelIds, parallelContinueMode: isContinue ? continueMode : undefined } : undefined,
     );
+  };
+
+  const clearIdleOutput = () => {
+    if (!writingIsBusy()) clearOutput();
   };
 
   // A task that acts *on* a passage can't run without one.
@@ -1284,6 +1362,8 @@ export function AiPanel() {
   // another channel, say), and deriving the gate would have let it run on
   // nothing.
   const needsSelection = !!task.needsSelection && !selection;
+  const invalidParallelSelection = !!parallelModelIds && runTaskDef.target === "replace"
+    && !parallelSelectionRange;
   // Expand was chosen because the author pointed at a passage. If that passage
   // is gone (or can no longer be found), refuse rather than quietly relocating
   // the continuation to the end of the chapter.
@@ -1327,8 +1407,8 @@ export function AiPanel() {
   // will actually be sent, not one built on an offset from another file.
   const anchorOffset =
     continueAnchor ??
-    (selectionRange && content.slice(selectionRange.from, selectionRange.to) === selection
-      ? selectionRange.to
+    (targetSelectionRange && content.slice(targetSelectionRange.from, targetSelectionRange.to) === selection
+      ? targetSelectionRange.to
       : content.length);
   // `runTaskDef`, never `task` — Agent 模式 runs a different task with a
   // different toolset, and the forecast has to describe the request that will
@@ -1377,7 +1457,8 @@ export function AiPanel() {
   // Forecast includes reserved (not necessarily present) book context. Only
   // the runtime can reject the assembled request; keep this estimate advisory.
   const canRun =
-    hasConfig && !isRunning && !needsSelection && !needsAnchor && !needsAsk && focus.settled;
+    !!activeModel && !writingBusy && !needsSelection && !needsAnchor && !needsAsk && focus.settled
+    && (!parallelModelIds || (!!activeFilePath && !selectedModelUnavailable && !invalidParallelSelection));
 
   // ── 换模型重试 ──
   // A safety refusal or a context overflow is not fixed by pressing 重试 again;
@@ -1400,6 +1481,7 @@ export function AiPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeModelId]);
   const switchModelAndRetry = () => {
+    if (writingIsBusy()) return;
     setRetryArmed(true);
     openModelPicker();
   };
@@ -1449,6 +1531,10 @@ export function AiPanel() {
 
   // Results pane shows something whenever a run is in flight or has produced output.
   const hasResults = isRunning || !!output || !!error || agentLog.length > 0 || !!usage;
+  const destination = outputEditTarget ? t("ai.panel.replaceSelection")
+    : outputContinueTarget?.mode === "opening" ? t("ai.panel.modeOpening")
+    : outputContinueTarget?.mode === "expand" ? t("ai.panel.modeExpand")
+    : t("ai.panel.modeEnd");
 
   const sectionVariants = useMotionPreset(panelFade);
 
@@ -1496,8 +1582,12 @@ export function AiPanel() {
                       return group?.pack ? profileLabel(group.pack, isZh) : t("ai.panel.generalTasks");
                     })()}</span>
                   </div>
-                  <button type="button" className={styles.chip} disabled={isRunning} aria-haspopup="dialog"
-                    onClick={() => { setTaskSearch(""); setTaskPickerOpen(true); }}>{t("ai.panel.changeTask")}</button>
+                  <button type="button" className={styles.chip} disabled={writingBusy} aria-haspopup="dialog"
+                    onClick={() => {
+                      if (writingIsBusy()) return;
+                      setTaskSearch("");
+                      setTaskPickerOpen(true);
+                    }}>{t("ai.panel.changeTask")}</button>
                 </div>
                 {taskPickerOpen && <GenerateDialog title={t("ai.panel.changeTask")} onClose={() => setTaskPickerOpen(false)}>
                   <input className={styles.searchInput} aria-label={t("ai.panel.searchTasks")} placeholder={t("ai.panel.searchTasks")}
@@ -1509,14 +1599,32 @@ export function AiPanel() {
                       <SectionHead label={name} />
                       {options.map(opt => <button type="button" key={opt.id}
                         className={`${styles.taskChoice} ${task.id === opt.id ? styles.chipActive : ""}`}
-                        aria-pressed={task.id === opt.id} disabled={isRunning}
-                        onClick={() => { setSelectedTask(opt.id); setTaskPickerOpen(false); }}>
+                        aria-pressed={task.id === opt.id} disabled={writingBusy}
+                        onClick={() => {
+                          if (writingIsBusy()) return;
+                          setSelectedTask(opt.id);
+                          setTaskPickerOpen(false);
+                        }}>
                         <strong>{taskLabel(opt, isZh, t)}</strong><span>{taskDesc(opt, isZh, t)}</span>
                       </button>)}
                     </section>;
                   })}
                   {!taskGroups.some(group => group.tasks.some(opt => `${group.pack ? profileLabel(group.pack, isZh) : t("ai.panel.generalTasks")} ${taskLabel(opt, isZh, t)} ${taskDesc(opt, isZh, t)}`.toLowerCase().includes(taskSearch.trim().toLowerCase()))) && <p>{t("ai.panel.noTasksFound")}</p>}
                 </GenerateDialog>}
+
+                {canPickWritingModels && <ParallelWritingPicker
+                  key={`writing-models-${runKind}`}
+                  candidates={writingCandidates}
+                  selected={parallelModelIds}
+                  disabled={writingBusy}
+                  onChange={ids => {
+                    if (writingIsBusy()) return;
+                    setWritingModels(prev => ({
+                      projectPath,
+                      byTask: { ...(prev?.projectPath === projectPath ? prev.byTask : {}), [runKind]: ids },
+                    }));
+                  }}
+                />}
 
                 {/* ── Target + instruction ──
                     Enter-only animation, deliberately: an AnimatePresence
@@ -1581,11 +1689,11 @@ export function AiPanel() {
                             : "ai.panel.targetSummary", {
                             defaultValue: "{{task}}选区 · 第 {{para}} 段, {{chars}} 字",
                             task: currentTaskLabel,
-                            para: paragraphIndexAt(content, selectionRange?.from ?? 0),
+                            para: paragraphIndexAt(content, targetSelectionRange?.from ?? 0),
                             chars: selection.length,
                           })}
                         </span>
-                        {selectionRange && (
+                        {targetSelectionRange && (
                           <button className={styles.linkBtn} onClick={locateSelection}>
                             <Crosshair size={10} strokeWidth={1.8} />
                             {t("ai.panel.locateSelection", { defaultValue: "在正文中定位" })}
@@ -1610,8 +1718,8 @@ export function AiPanel() {
                     {task.batch && (
                       <button
                         className={styles.batchBtn}
-                        disabled={!hasConfig || isRunning || batchRunning}
-                        onClick={() => setShowBatch(true)}
+                        disabled={!hasConfig || writingBusy}
+                        onClick={() => { if (!writingIsBusy()) setShowBatch(true); }}
                       >
                         <ListChecks size={12} strokeWidth={1.8} />
                         {batchRunning
@@ -1807,7 +1915,7 @@ export function AiPanel() {
                     Hidden for the tasks that can't fan out (agent writes to disk;
                     continue shares one execution log) rather than shown disabled —
                     a control that never applies is just noise. See draftCountFor. */}
-                {maxDrafts > 1 && (
+                {maxDrafts > 1 && !parallelModelIds && (
                   <div className={styles.controlRow}>
                     <span className={styles.controlLabel}>
                       {t("ai.panel.draftCount", { defaultValue: "生成版本" })}
@@ -1892,7 +2000,11 @@ export function AiPanel() {
                         </ExtraSection>
                 )}
 
-                <div className={styles.generateHeader}><span className={styles.sectionLabel}>{t("ai.panel.runtimeSettings")}</span><ReasoningControls variant="footer" /></div>
+                <div className={styles.generateHeader}>
+                  <span className={styles.sectionLabel}>{t("ai.panel.runtimeSettings")}</span>
+                  {parallelModelIds ? <span className={styles.hintLine}>{t("ai.panel.parallel.runtimeSettings")}</span>
+                    : <ReasoningControls variant="footer" />}
+                </div>
                 {prompts.some(p => p.scene === "system") && <details className={styles.runtimeDetails}><summary>{t("ai.panel.advancedSettings")}</summary>
                 {/* System-prompt override lives at the bottom: set once, rarely touched. */}
                 {prompts.some((p) => p.scene === "system") && (
@@ -1936,14 +2048,19 @@ export function AiPanel() {
             </div>
           )}
 
-          {forecast?.over && <div className={styles.focusNotice} role="alert">{t("ai.panel.forecastOver", {
-            used: formatBudget(forecast.usedTokens), ceiling: formatBudget(forecast.ceilingTokens),
-          })}</div>}
+          {invalidParallelSelection && <div className={styles.focusNotice} role="status">{t("ai.panel.parallelTargetUnavailable")}</div>}
+          {forecast?.over && <div className={styles.focusNotice} role="alert">
+            {forecastModelName && <strong>{forecastModelName} · </strong>}
+            {t("ai.panel.forecastOver", {
+              used: formatBudget(forecast.usedTokens), ceiling: formatBudget(forecast.ceilingTokens),
+            })}
+          </div>}
           {/* Sticky action footer — cost forecast + Run/Stop, always reachable */}
-          {hasConfig && (
+          {(hasConfig || isRunning || isSettingUp) && (
             <div className={styles.configFooter}>
-              <ContextAllocation forecast={forecast} />
+              <ContextAllocation forecast={forecast} contextSize={limits.contextSize ?? 0} modelName={forecastModelName} />
               <div className={styles.estimate}>
+                {forecastModelName && <span className={styles.estimateModel} title={forecastModelName}>{forecastModelName}</span>}
                 <span>
                   {t("ai.panel.estInput", { defaultValue: "预计输入" })}{" "}
                   <strong>{forecast ? `${formatBudget(forecast.usedTokens)} tk` : "—"}</strong>
@@ -1961,10 +2078,16 @@ export function AiPanel() {
                   <Square size={11} fill="currentColor" />
                   {t("ai.panel.stop")}
                 </button>
+              ) : isSettingUp ? (
+                <button className={styles.runBtn} disabled>
+                  <span role="status">{t("ai.panel.settingUp")}</span>
+                </button>
               ) : (
                 <button className={styles.runBtn} disabled={!canRun} onClick={handleRun}>
                   <Play size={12} fill="currentColor" />
-                  {t("ai.panel.runTask", { defaultValue: "执行{{task}}", task: currentTaskLabel })}
+                  {parallelModelIds && parallelModelIds.length > 1
+                    ? t("ai.panel.parallel.run", { task: currentTaskLabel })
+                    : t("ai.panel.runTask", { defaultValue: "执行{{task}}", task: currentTaskLabel })}
                   <kbd className={styles.runKbd}>{MOD_KEY === "⌘" ? "⌘↵" : "Ctrl ↵"}</kbd>
                 </button>
               )}
@@ -2014,13 +2137,13 @@ export function AiPanel() {
             )}
 
             {/* Execution log: run lifecycle, rounds, tool calls */}
-            {(agentLog.length > 0 || error) && (
+            {(agentLog.length > 0 || (!parallelResult && error)) && (
               <div className={styles.resultSection}>
                 <SectionHead
                   label={t("ai.panel.runSection", { defaultValue: "运行" })}
                   meta={t("ai.panel.runCount", { defaultValue: "{{n}} 条", n: agentLog.length })}
                 />
-                {agentLog.length > 0 && <AgentLog log={agentLog} isRunning={isRunning} flat />}
+                {agentLog.length > 0 && <AgentLog log={agentLog} isRunning={resultRunning} flat />}
                 {/* Band ④ — the plan, when the agent split the work. Read off
                     disk (see TaskPanel.tsx), so it also shows a task resumed
                     from an earlier session. */}
@@ -2030,11 +2153,11 @@ export function AiPanel() {
                   revision={taskDocRevision([agentLog])}
                   tokens={sumTokens([agentLog])}
                 />
-                {error && (
+                {!parallelResult && error && (
                   <ErrorBlock
                     message={error}
                     onRetry={canRun ? handleRun : null}
-                    onSwitchModel={switchModelAndRetry}
+                    onSwitchModel={parallelModelIds ? undefined : switchModelAndRetry}
                     messages={lastMessages}
                   />
                 )}
@@ -2042,7 +2165,7 @@ export function AiPanel() {
             )}
 
             {/* Waiting for the first token */}
-            {isRunning && !output && !agentLog.some((e) => e.kind === "tool-step") && (
+            {resultRunning && !output && !agentLog.some((e) => e.kind === "tool-step") && (
               <div className={styles.thinking}>
                 <span className={styles.spinner} />
                 {retrievalProgress ? <RetrievalProgressText progress={retrievalProgress} /> : t("ai.panel.thinking")}
@@ -2053,15 +2176,22 @@ export function AiPanel() {
             <div className={`${styles.resultSection} ${styles.resultSectionGrow}`}>
               <SectionHead
                 label={t("ai.panel.resultSection", { defaultValue: "结果" })}
-                action={output ? (
+                meta={parallelResult && <span role="status">
+                  {t("ai.panel.parallel.completedCount", { done: drafts.filter(readyWritingDraft).length, total: drafts.length })}
+                </span>}
+                action={parallelResult ? (
+                  <button className={styles.btnSecondary} disabled={writingBusy} onClick={clearIdleOutput}>
+                    {t("ai.panel.clear")}
+                  </button>
+                ) : output ? (
                   <span className={styles.resultActions}>
-                    <button className={styles.btnSecondary} onClick={clearOutput}>
+                    <button className={styles.btnSecondary} disabled={writingBusy} onClick={clearIdleOutput}>
                       {t("ai.panel.clear")}
                     </button>
                     <button
                       className={styles.btnPrimary}
                       onClick={handleApply}
-                      disabled={outputMismatched}
+                      disabled={outputMismatched || isSettingUp || batchRunning}
                       title={outputMismatched ? t("ai.panel.outputMismatchedTitle") : undefined}
                     >
                       {replaceRange ? t("ai.panel.replaceSelection") : t("ai.panel.insertToDoc")}
@@ -2069,10 +2199,10 @@ export function AiPanel() {
                   </span>
                 ) : undefined}
               />
-              {drafts.length === 1 && <ModelGroupResponse log={agentLog} running={isRunning} />}
+              {!parallelResult && drafts.length === 1 && <ModelGroupResponse log={agentLog} running={isRunning} />}
               {/* Draft tabs — only when there is a choice to make. A single-draft
                   run keeps the pane exactly as it was. */}
-              {drafts.length > 1 && (
+              {!parallelResult && drafts.length > 1 && (
                 <div className={styles.draftTabs} role="tablist">
                   {drafts.map((d) => (
                     <button
@@ -2095,28 +2225,70 @@ export function AiPanel() {
                   ))}
                 </div>
               )}
-              {activeDraft?.error ? (
+              {parallelResult && (
+                <div className={`${styles.draftTabs} ${styles.writingDraftTabs}`} role="group" aria-label={t("ai.panel.parallel.versions")}>
+                  {drafts.map(d => {
+                    const status = adoptedDraftId === d.id ? "adopted"
+                      : d.stopped ? "stopped"
+                      : d.error ? "failed"
+                      : !d.done ? "generating"
+                      : readyWritingDraft(d) ? "completed" : "empty";
+                    return (
+                      <button type="button" key={d.id}
+                        className={`${styles.draftTab} ${styles.writingDraftTab} ${d.id === activeDraft?.id ? styles.draftTabActive : ""}`}
+                        aria-pressed={d.id === activeDraft?.id}
+                        onClick={() => setActiveDraft(d.id)}
+                        title={d.parallelModel?.name}
+                      >
+                        <strong>{d.parallelModel?.name}</strong>
+                        <span className={status === "failed" ? styles.draftTabFailed : styles.hintLine}>
+                          {t(`ai.panel.parallel.status.${status}`)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeDraft?.error && (
                 <ErrorBlock
+                  key={activeDraft.id}
                   message={activeDraft.error}
-                  onRetry={canRun ? handleRun : null}
-                  onSwitchModel={switchModelAndRetry}
+                  onRetry={!parallelResult && canRun ? handleRun : null}
+                  onSwitchModel={parallelResult || parallelModelIds ? undefined : switchModelAndRetry}
                   messages={lastMessages}
                 />
-              ) : output ? (
+              )}
+              {(!activeDraft?.error || parallelResult) && (output ? (
                 <div className={styles.output} ref={outputRef} key={activeDraft?.id}>
                   {output}
-                  {isRunning && !activeDraft?.done && <span className={styles.cursor}>▌</span>}
+                  {resultRunning && !activeDraft?.done && <span className={styles.cursor}>▌</span>}
                 </div>
-              ) : (
+              ) : !activeDraft?.error && (
                 <div className={styles.resultEmpty}>
-                  <span>{t("ai.panel.resultsPlaceholder")}</span>
-                  <span className={styles.resultEmptySub}>
+                  <span>{parallelResult && activeDraft?.done
+                    ? t(activeDraft.stopped ? "ai.panel.parallel.status.stopped" : "ai.panel.parallel.status.empty")
+                    : t("ai.panel.resultsPlaceholder")}</span>
+                  {!parallelResult && <span className={styles.resultEmptySub}>
                     {t("ai.panel.resultsPlaceholderSub", {
                       defaultValue: "可对比、替换或插入到文档",
                     })}
-                  </span>
+                  </span>}
                 </div>
-              )}
+              ))}
+              {parallelResult && <div className={styles.writingResultActions}>
+                <div className={styles.section}>
+                  {sourceFilePath && <span className={styles.destination}>
+                    {t("ai.panel.parallel.destination", { file: basename(sourceFilePath), target: destination })}
+                  </span>}
+                  {!!adoptedModel && <span className={styles.hintLine} role="status">
+                    {t("ai.panel.parallel.adoptedModel", { model: adoptedModel })}
+                  </span>}
+                </div>
+                {!adoptedModel && <button type="button" className={styles.btnPrimary} onClick={handleApply}
+                  disabled={!parallelTarget || !readyWritingDraft(activeDraft) || isSettingUp || batchRunning}>
+                  {t("ai.panel.parallel.adopt")}
+                </button>}
+              </div>}
             </div>
 
             {/* The model hit its max-output length rather than finishing on its
@@ -2128,10 +2300,13 @@ export function AiPanel() {
             {/* This result was generated against a different document than the
                 one now open — applying it here would splice one chapter's
                 output into another. Switch back to insert it. */}
-            {outputMismatched && sourceFilePath && (
+            {outputMismatched && sourceFilePath && !adoptedModel && (
               <div className={styles.truncatedNotice}>
                 {t("ai.panel.outputMismatched", { file: basename(sourceFilePath) })}
               </div>
+            )}
+            {parallelResult && !parallelTarget && !outputMismatched && !adoptedModel && (
+              <div className={styles.truncatedNotice}>{t("ai.panel.parallelTargetUnavailable")}</div>
             )}
 
             {/* Token usage for the finished run */}

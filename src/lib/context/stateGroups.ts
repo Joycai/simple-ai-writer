@@ -30,6 +30,8 @@ export interface StateGroupRequest {
   signal?: AbortSignal;
   maxChars?: number;
   isCurrent?: () => boolean;
+  /** Comparison candidates may read the accepted prefix without updating its checkpoint. */
+  persistAcceptedState?: boolean;
 }
 
 interface StateGroupResult {
@@ -173,7 +175,8 @@ export async function prepareStateGroups(args: StateGroupRequest): Promise<State
     // Earlier checkpoints could discard a member explicitly named by an end event.
     const [rosterHash, version] = await Promise.all([digest(JSON.stringify([5, roster])), digest(texts.accepted)]);
     const requestKey = await digest(JSON.stringify([args.projectPath, args.timeline, rosterHash, version,
-      texts.turn, texts.instruction, texts.rewrite, texts.following, args.conn.provider.id, args.conn.model.id, available, pruned]));
+      texts.turn, texts.instruction, texts.rewrite, texts.following, args.conn.provider.id, args.conn.model.id, available, pruned,
+      args.persistAcceptedState !== false]));
     const recent = recentRequests.get(requestKey);
     checkActive(args);
     if (recent) return render(relevant, recent.value, maxChars, recent.degraded);
@@ -224,7 +227,7 @@ export async function prepareStateGroups(args: StateGroupRequest): Promise<State
     });
     checkActive(args);
     const { accepted, current } = applyJudgement(JSON.parse(json), relevant, baseline, fit.texts, fit.offsets);
-    if (fit.texts.accepted.length > 0) {
+    if (fit.texts.accepted.length > 0 && args.persistAcceptedState !== false) {
       await saveState(args.projectPath, args.timeline, rosterHash, texts.accepted, version, readFrom, accepted);
     }
     checkActive(args);
