@@ -198,11 +198,13 @@ function RecordForm({ agentId, record, missing, onDone }: {
 }
 
 export function MemoryPanel({
-  agentId, onClose, onJump, onDirtyChange,
+  agentId, onClose, onJump, onDirtyChange, onBrowseArea, areaOpen = false,
 }: {
   agentId: string;
   onClose?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onBrowseArea?: (meta: AreaMeta) => void;
+  areaOpen?: boolean;
   onJump?: (turn: number) => void;
 }) {
   const { t } = useTranslation();
@@ -230,7 +232,7 @@ export function MemoryPanel({
   const agentName = useRoleplayStore((s) => s.agents[agentId]?.name ?? null);
   const [areaItems, setAreaItems] = useState<LoreEntity[]>([]);
   useEffect(() => {
-    if (browsing) return;
+    if (browsing || areaOpen) return;
     setAreaMeta(null);
     setAreaItems([]);
     if (!projectPath || !areaId) return;
@@ -241,7 +243,7 @@ export function MemoryPanel({
     void loadAreaMeta(projectPath, areaId).then((m) => { if (alive) setAreaMeta(m); }).catch(() => {});
     return () => { alive = false; };
     // 换场、切换绑定区或从浏览器返回时重新读取。
-  }, [projectPath, areaId, sceneNo, browsing]);
+  }, [projectPath, areaId, sceneNo, browsing, areaOpen]);
 
   // Keep the focused draft outside mutable kind/status groups. A model can
   // reclassify the record while the author is editing its text.
@@ -384,7 +386,10 @@ export function MemoryPanel({
               <button
                 type="button"
                 className={styles.browseAll}
-                onClick={() => setBrowsing(true)}
+                onClick={() => {
+                  if (onBrowseArea && areaMeta) onBrowseArea(areaMeta);
+                  else setBrowsing(true);
+                }}
               >
                 {t("roleplay.memory.browseAll", {
                   n: areaItems.length, defaultValue: `浏览全部 ${areaItems.length} 条`,

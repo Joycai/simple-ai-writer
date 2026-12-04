@@ -47,10 +47,14 @@ function Avatar({ agent, active }: { agent: RoleplayAgent; active: boolean }) {
   );
 }
 
-function Row({ agent }: { agent: RoleplayAgent }) {
+function Row({ agent, onSelect, canRemove }: {
+  agent: RoleplayAgent;
+  onSelect: (id: string) => void;
+  canRemove: boolean;
+}) {
   const { t } = useTranslation();
   const {
-    activeAgentId, running, queue, unread, stale, sessions, select,
+    activeAgentId, running, queue, unread, stale, sessions,
   } = useRoleplayStore();
   const [removeError, setRemoveError] = useState("");
   const removeAgent = useRoleplayStore((s) => s.removeAgent);
@@ -101,7 +105,7 @@ function Row({ agent }: { agent: RoleplayAgent }) {
     <button
       type="button"
       className={`${styles.row} ${selected ? styles.rowSelected : ""}`}
-      onClick={() => void select(agent.id)}
+      onClick={() => onSelect(agent.id)}
       // 窄面板收成头像轨时名字整个消失，只剩这一个悬停能认人的地方。
       title={agent.name}
     >
@@ -121,7 +125,7 @@ function Row({ agent }: { agent: RoleplayAgent }) {
         {statusRow}
       </div>
       {unread[agent.id] && !selected && <span className={styles.unread} aria-hidden />}
-      {primaryGone && (
+      {primaryGone && canRemove && (
         <span
           className={styles.removeBtn}
           role="button"
@@ -138,7 +142,11 @@ function Row({ agent }: { agent: RoleplayAgent }) {
   );
 }
 
-export function RoleplayRoster({ onNew }: { onNew: () => void }) {
+export function RoleplayRoster({ onNew, onSelect, canRemove }: {
+  onNew: () => void;
+  onSelect: (id: string) => void;
+  canRemove: boolean;
+}) {
   const { t } = useTranslation();
   const { order, agents, running, queue } = useRoleplayStore();
   const [query, setQuery] = useState("");
@@ -178,7 +186,7 @@ export function RoleplayRoster({ onNew }: { onNew: () => void }) {
         {narrators.length > 0 && (
           <>
             <div className={styles.groupLabel}>{t("roleplay.kind.narrator", { defaultValue: "旁白" })}</div>
-            {narrators.map((a) => <Row key={a.id} agent={a} />)}
+            {narrators.map((a) => <Row key={a.id} agent={a} onSelect={onSelect} canRemove={canRemove} />)}
           </>
         )}
         {characters.length > 0 && (
@@ -187,7 +195,7 @@ export function RoleplayRoster({ onNew }: { onNew: () => void }) {
               {t("roleplay.kind.character", { defaultValue: "角色" })}
               <span className={styles.groupCount}>{characters.length}</span>
             </div>
-            {characters.map((a) => <Row key={a.id} agent={a} />)}
+            {characters.map((a) => <Row key={a.id} agent={a} onSelect={onSelect} canRemove={canRemove} />)}
           </>
         )}
       </div>

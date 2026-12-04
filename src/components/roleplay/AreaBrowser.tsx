@@ -9,10 +9,10 @@
  * 知识库的入口。
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Plus, Search, X } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useRoleplayStore } from "../../stores/roleplayStore";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
@@ -41,11 +41,18 @@ interface AreaDraft {
   scene: number;
 }
 
-export function AreaBrowser({ meta, holderName, onClose }: {
+export interface AreaBrowserNavigation {
+  dirty: boolean;
+  busy: boolean;
+  requestClose: () => void;
+}
+
+export function AreaBrowser({ meta, holderName, onClose, navigationRef }: {
   meta: AreaMeta;
   /** 当前绑定它的角色名。`null` = 空闲。 */
   holderName: string | null;
   onClose: () => void;
+  navigationRef?: RefObject<AreaBrowserNavigation | null>;
 }) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
@@ -64,6 +71,14 @@ export function AreaBrowser({ meta, holderName, onClose }: {
     draft.body !== original.body || draft.keys.length !== original.keys.length ||
     draft.keys.some((key, i) => key !== original.keys[i])));
   const canLeave = () => !dirty || window.confirm(t("common.unsavedConfirm"));
+  const requestClose = () => { if (!busy && canLeave()) onClose(); };
+  const backButton = useRef<HTMLButtonElement>(null);
+  const inline = navigationRef !== undefined;
+  useLayoutEffect(() => {
+    if (navigationRef) navigationRef.current = { dirty, busy, requestClose };
+    return () => { if (navigationRef) navigationRef.current = null; };
+  });
+  useLayoutEffect(() => { if (inline) backButton.current?.focus(); }, [inline]);
 
   const reload = async () => {
     if (!projectPath) return;
@@ -162,11 +177,11 @@ export function AreaBrowser({ meta, holderName, onClose }: {
   const totalTokens = items.reduce(
     (n, e) => n + estimateTextTokens(`${e.name}${e.summary}${e.aliases.join("")}`), 0);
 
-  return (
-    <ModalShell overlayClassName={styles.scrim} focusScopeLabel={meta.name} onClose={onClose}
-      isDirty={dirty} closeOnBackdrop={!busy} closeOnEscape={!busy}>
-      <div className={styles.surface}>
+  const content = (
+      <section className={inline ? styles.inline : styles.surface} aria-label={inline ? meta.name : undefined}>
         <header className={styles.head}>
+          {inline && <button type="button" ref={backButton} className={styles.iconBtn} disabled={busy}
+            onClick={requestClose} aria-label={t("roleplay.editor.backToNotebook")}><ArrowLeft size={16}/></button>}
           <div className={styles.headMain}>
             <div className={styles.titleRow}>
               <span className={styles.title}>{meta.name}</span>
@@ -213,9 +228,9 @@ export function AreaBrowser({ meta, holderName, onClose }: {
               placeholder={t("roleplay.areaBrowser.search", { defaultValue: "搜条目或关键字" })}
             />
           </div>
-          <button type="button" className={styles.iconBtn} disabled={busy} onClick={() => { if (canLeave()) onClose(); }} aria-label={t("common.close")}>
+          {!inline && <button type="button" className={styles.iconBtn} disabled={busy} onClick={requestClose} aria-label={t("common.close")}>
             <X size={15} strokeWidth={1.8} />
-          </button>
+          </button>}
         </header>
 
         {/* 区隔标记。斜纹是这一屏唯一张扬的东西——它要说的就是「这里不是知识库」。 */}
@@ -358,7 +373,14 @@ export function AreaBrowser({ meta, holderName, onClose }: {
             )}
           </div>
         </div>
-      </div>
+      </section>
+  );
+
+  if (inline) return content;
+  return (
+    <ModalShell overlayClassName={styles.scrim} focusScopeLabel={meta.name} onClose={onClose}
+      isDirty={dirty} closeOnBackdrop={!busy} closeOnEscape={!busy}>
+      {content}
     </ModalShell>
   );
 }

@@ -477,6 +477,8 @@ Presets live in `src/lib/motion.ts` (`springScreen`/`springPanel`/`springDrawer`
 
 **Onboarding step changes** are a narrow native **Web Animations API** exception: pointer clicks (`detail > 0`) fade the new step's existing content nodes from opacity 0 to 1 over 200ms with `--ease-out`; keyboard/assistive/programmatic clicks switch immediately. The trigger is captured before asynchronous provider saves or folder selection. Animating existing nodes avoids keyed form remounts and extra wrappers that would disrupt the flex layout. Navigation, spacers and the final start button stay immediate; there is no exit, transform, stagger or initial-show content animation. Each step change or unmount cancels the preceding animations, with fill mode `none` so opacity returns to its normal style. Reduced motion keeps this pure fade. This does not authorize WAAPI for hovers, buttons or lists.
 
+**扮演的角色编辑切页**保留外层抽屉与花名册的布局。指针点击对话顶栏的编辑和编辑页返回箭头时，右栏新页分别从右、左轻推 12px 并淡入，160ms 用 `--ease-out`。减弱动态效果时只淡入 100ms。键盘和程序跳转即时完成，焦点和滚动无需等待动效。播放过程中再次操作会结束当前动效，避免定位菜单时使用移动中的坐标。
+
 **Theme (light/dark) crossfade** is *not* Motion — it uses the native **View Transitions API** (`document.startViewTransition`) in `appStore.applyThemeAnimated`, so the whole UI cross-dissolves on a theme flip (CSS vars change instantly, so only a full-page snapshot can crossfade everything). Timing is tuned via `::view-transition-old/new(root)` in `global.css`; it no-ops on webviews without the API and is skipped under `prefers-reduced-motion`.
 
 ### 长输出恢复入口

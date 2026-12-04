@@ -4967,6 +4967,9 @@
       "failed": "Couldn’t save the entry. Try again."
     },
     "editor": {
+      "backToConversation": "Back to conversation",
+      "backToNotebook": "Back to notebook",
+      "saveRole": "Save role",
       "loadFailed": "Could not read the role instructions: {{error}}",
       "finishNote": "Save or cancel the open notebook record first.",
       "settings": "Role settings",

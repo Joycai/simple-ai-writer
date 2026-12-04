@@ -18,7 +18,7 @@ import {
   type Combo,
 } from "./lib/shortcuts";
 import { navBack, navForward } from "./stores/navStore";
-import { screenNeedsProject, useAppStore } from "./stores/appStore";
+import { handleAiDrawerEscape, screenNeedsProject, useAppStore } from "./stores/appStore";
 import { useEditorStore } from "./stores/editorStore";
 import { closeDocument, saveDocument } from "./stores/openDocument";
 import { useProjectStore } from "./stores/projectStore";
@@ -79,6 +79,7 @@ export function useGlobalShortcuts() {
       if (matchesCombo(e, { key: "Escape" })) {
         if (e.defaultPrevented || hasOpenModal() || imeOwnsKey(e, composition, performance.now())) return;
         setShowCommandPalette(false);
+        if (showAiDrawer && handleAiDrawerEscape(showCommandPalette)) return;
         setShowAiDrawer(false);
         return;
       }

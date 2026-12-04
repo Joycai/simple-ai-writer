@@ -5,7 +5,7 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 62;
+  z-index: 120;
   background: var(--color-bg-overlay);
 }
 
@@ -14,14 +14,36 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 63;
   width: 1180px;
   max-width: 96vw;
+  border-left: 1px solid var(--color-border-panel);
+  box-shadow: var(--shadow-xl);
+}
+
+.surface, .inline {
   display: flex;
   flex-direction: column;
   background: var(--rp-canvas);
-  border-left: 1px solid var(--color-border-panel);
-  box-shadow: var(--shadow-xl);
+}
+
+.inline {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container: rp-area / inline-size;
+}
+.inline .head { padding: 12px 16px; flex-wrap: wrap; align-items: center; }
+.inline .title { font-size: var(--font-size-xl); overflow-wrap: anywhere; }
+.inline .searchBox { width: min(200px, 100%); }
+.inline .marker { margin: 12px 16px 0; }
+.inline .body { padding: 12px 16px; gap: 12px; }
+.inline .list { width: clamp(140px, 34%, 280px); }
+.inline .detailHead, .inline .detailMeta, .inline .field { padding-inline: 16px; }
+
+@container rp-area (max-width: 560px) {
+  .inline .body { flex-direction: column; overflow: auto; }
+  .inline .list { width: auto; flex: 0 0 auto; max-height: 180px; }
+  .inline .detail { flex: 1 0 auto; min-height: 180px; }
 }
 
 /* ── 头 ──────────────────────────────────────────────────────────────────── */

@@ -621,6 +621,26 @@ const packDownloads = new Map<FontPackId, Promise<void>>();
 /** A removal in flight — a download of the same pack waits for it rather than racing it on the same folder. */
 const packRemovals = new Map<FontPackId, Promise<void>>();
 
+interface AiDrawerNavigation {
+  canLeave: () => boolean;
+  escape: () => void;
+}
+
+let aiDrawerNavigation: AiDrawerNavigation | undefined;
+
+export function registerAiDrawerNavigation(navigation: AiDrawerNavigation) {
+  aiDrawerNavigation = navigation;
+  return () => {
+    if (aiDrawerNavigation === navigation) aiDrawerNavigation = undefined;
+  };
+}
+
+export function handleAiDrawerEscape(paletteWasOpen: boolean): boolean {
+  if (!aiDrawerNavigation) return false;
+  if (!paletteWasOpen) aiDrawerNavigation.escape();
+  return true;
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   ...prefBackedState(),
   fontPacks: initialFontPacks(),
@@ -1086,11 +1106,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Omitting `mode` means "just open it" — the drawer comes back on whichever
   // tab was last used. Only the mode-specific entry points (Ctrl+J/Ctrl+L, the
   // command palette, the inline bubble) name a tab, and naming one remembers it.
-  setShowAiDrawer: (v, mode) =>
+  setShowAiDrawer: (v, mode) => {
+    const { showAiDrawer, aiDrawerMode } = get();
+    if (showAiDrawer && (!v || (mode && mode !== aiDrawerMode)) &&
+        aiDrawerNavigation && !aiDrawerNavigation.canLeave()) return;
     set((s) => {
       if (mode && mode !== s.aiDrawerMode) writePref(AI_DRAWER_MODE_KEY, mode);
       return { showAiDrawer: v, aiDrawerMode: mode ?? s.aiDrawerMode };
-    }),
+    });
+  },
   openModelPicker: () => set((s) => ({ modelPickerNonce: s.modelPickerNonce + 1 })),
   setShowOnboarding: (v) => set({ showOnboarding: v }),
   openSettings: (tab) => set({ showSettings: true, settingsTab: tab ?? "general" }),
