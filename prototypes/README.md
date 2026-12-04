@@ -138,6 +138,9 @@ with fixture actions. It exercises task selection, per-task drafts, entry/facet 
 forecast details, narrow layout and themes without model calls or author data.
 Select multiple writing models there to exercise the production result picker
 and apply an example draft to the in-memory document shown above the panel.
+`/generate-live.html?parallel` starts with a long completed draft, a failed draft,
+and a model waiting to stream. Use the review controls to reset the sample,
+start its simulated stream, or switch to the narrow layout.
 
 `/#parallel-writing` reuses the generate workspace for a multi-model writing
 experiment. Select models, run continuation/rewrite/polish, switch between
