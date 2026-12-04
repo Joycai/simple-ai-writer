@@ -169,6 +169,7 @@ function streamGroup(opts: StreamOptions, group: NonNullable<StreamOptions["mode
       opts.onModelGroupConnection?.({ model, provider, apiKey: transport.apiKey }, index);
       const result = await streamCompletionInner({
         ...opts, ...transport, ...opts.modelGroupOverrides,
+        collectUsageSettlement: undefined,
         accounting: opts.accounting && { ...opts.accounting, model },
         // A caller can withhold endpoint tools (for example during finalization).
         // On a new model retain only the tools the caller and that model both selected.
@@ -347,6 +348,8 @@ async function sendOnce(req: StreamOptions, plan: RequestPlan): Promise<boolean>
     return true;
   } finally {
     watch.done();
-    await usage.finish(outcome);
+    const settlement = usage.finish(outcome);
+    if (req.collectUsageSettlement) req.collectUsageSettlement(settlement);
+    else await settlement;
   }
 }

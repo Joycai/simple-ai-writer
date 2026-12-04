@@ -10,11 +10,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   written: [] as { path: string; content: string }[],
   appended: [] as { path: string; content: string }[],
+  waitForHeader: null as (() => Promise<void>) | null,
 }));
 
 vi.mock("../../lib/fs/fileio", () => ({
   writeFile: async (path: string, content: string) => {
     h.written.push({ path, content });
+    await h.waitForHeader?.();
   },
   appendFile: async (path: string, content: string) => {
     h.appended.push({ path, content });
@@ -48,13 +50,14 @@ function stubRunTask(results: Array<{ text?: string; error?: string; runError?: 
     drafts: [],
     activeDraftId: null,
     abort: () => {},
-    runTask: async () => {
+    runTask: async (_task, _instruction, _length, _extras, opts) => {
       seenSelections.push(useAiTaskStore.getState().selection);
       const r = results[Math.min(call++, results.length - 1)];
       const draft: Draft = {
         id: `d${call}`, index: 1, text: r.text ?? "", usage: null,
         error: r.error ?? null, done: true, truncated: false,
       };
+      if (opts?.onBatchReady && !opts.onBatchReady(new AbortController(), [draft.id])) return;
       useAiTaskStore.setState({
         drafts: [draft], activeDraftId: draft.id, error: r.runError ?? null,
       });
@@ -66,10 +69,11 @@ function stubRunTask(results: Array<{ text?: string; error?: string; runError?: 
 beforeEach(() => {
   h.written.length = 0;
   h.appended.length = 0;
+  h.waitForHeader = null;
   useBatchStore.setState({
     running: false, taskId: null, items: [], outputPath: null, stopRequested: false,
   });
-  useAiTaskStore.setState({ selection: "", selectionRange: null, selectionSource: null });
+  useAiTaskStore.setState({ isSettingUp: false, selection: "", selectionRange: null, selectionSource: null, selectionSourceText: null });
 });
 
 describe("batch run", () => {
@@ -145,5 +149,52 @@ describe("batch run", () => {
     useAiTaskStore.setState({ isRunning: false });
     await useBatchStore.getState().start("respond", [], "out/x.md", "标书");
     expect(h.written).toHaveLength(0);
+  });
+
+  it("refuses to open an output file while another task is preparing", async () => {
+    const selections = stubRunTask([{ text: "应答" }]);
+    useAiTaskStore.setState({ isSettingUp: true });
+    await useBatchStore.getState().start("respond", CLAUSES, "out/x.md", "标书");
+    expect(h.written).toHaveLength(0);
+    expect(selections).toHaveLength(0);
+  });
+
+  it("checks again after the header write and never appends a prior task's output", async () => {
+    const selections = stubRunTask([{ text: "应答" }]);
+    let releaseHeader: () => void = () => {};
+    h.waitForHeader = () => new Promise<void>((resolve) => { releaseHeader = resolve; });
+    const run = useBatchStore.getState().start("respond", CLAUSES, "out/x.md", "标书");
+    const old: Draft = { id: "old", index: 1, text: "previous output", usage: null, error: null, done: true, truncated: false };
+    useAiTaskStore.setState({ isSettingUp: true, drafts: [old], activeDraftId: old.id });
+    releaseHeader();
+    await run;
+    expect(selections).toHaveLength(0);
+    expect(useBatchStore.getState().items.map(({ status }) => status)).toEqual(["failed", "failed"]);
+    expect(h.appended.every(({ content }) => !content.includes(old.text))).toBe(true);
+  });
+
+  it("never consumes unowned output even if its ID was created after the call", async () => {
+    const other: Draft = { id: "other", index: 1, text: "other task output", usage: null, error: null, done: true, truncated: false };
+    useAiTaskStore.setState({
+      isRunning: false, error: null, drafts: [], activeDraftId: null,
+      runTask: async () => { useAiTaskStore.setState({ drafts: [other], activeDraftId: other.id }); },
+    });
+    await useBatchStore.getState().start("respond", CLAUSES, "out/x.md", "标书");
+    expect(useBatchStore.getState().items.map(({ status }) => status)).toEqual(["failed", "failed"]);
+    expect(h.appended.every(({ content }) => !content.includes(other.text))).toBe(true);
+  });
+
+  it("does not abort an unrelated task while the batch is writing its header", async () => {
+    stubRunTask([{ text: "应答" }]);
+    let releaseHeader: () => void = () => {};
+    h.waitForHeader = () => new Promise<void>((resolve) => { releaseHeader = resolve; });
+    const run = useBatchStore.getState().start("respond", CLAUSES, "out/x.md", "标书");
+    const abort = vi.fn();
+    useAiTaskStore.setState({ abort, abortController: new AbortController(), isRunning: true });
+    useBatchStore.getState().stop();
+    expect(abort).not.toHaveBeenCalled();
+    releaseHeader();
+    await run;
+    expect(useBatchStore.getState().items.map(({ status }) => status)).toEqual(["skipped", "skipped"]);
   });
 });

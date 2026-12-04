@@ -171,7 +171,7 @@ export const READ_TOOLS = {
     },
     execute: async (call, ctx) => {
       const args = JSON.parse(call.arguments || "{}") as { folder?: string };
-      return listWritingFiles(call.id, ctx.projectPath, args.folder);
+      return listWritingFiles(call.id, ctx.projectPath, args.folder, ctx.writingFileSnapshot);
     },
   },
 
@@ -203,7 +203,7 @@ export const READ_TOOLS = {
     execute: async (call, ctx) => {
       const args = JSON.parse(call.arguments || "{}") as { path?: string; start_line?: number };
       if (!args.path) return { toolCallId: call.id, content: "Error: 'path' argument is required." };
-      return readWritingFile(call.id, args.path, ctx.projectPath, cursorArg(args.start_line), ctx.allowedTools);
+      return readWritingFile(call.id, args.path, ctx.projectPath, cursorArg(args.start_line), ctx.allowedTools, ctx.writingFileSnapshot);
     },
   },
 
@@ -235,7 +235,7 @@ export const READ_TOOLS = {
     execute: async (call, ctx) => {
       const args = JSON.parse(call.arguments || "{}") as { path?: string; start_slide?: number };
       if (!args.path) return { toolCallId: call.id, content: "Error: 'path' argument is required." };
-      return readSlidesFile(call.id, args.path, ctx.projectPath, args.start_slide);
+      return readSlidesFile(call.id, args.path, ctx.projectPath, args.start_slide, ctx.writingFileSnapshot);
     },
   },
 
@@ -326,6 +326,7 @@ export const READ_TOOLS = {
         loreIndex: ctx.loreIndex,
         loreScope: ctx.loreScope,
         onProgress: ctx.onProgress,
+        writingFileSnapshot: ctx.writingFileSnapshot,
       });
     },
   },

@@ -290,6 +290,7 @@ export async function executeDelegate(
         // ——而那正是「委派」最不该有的副作用。
         loreScope: ctx.loreScope,
         multimodal: canSeeImages(conn.model),
+        writingFileSnapshot: ctx.writingFileSnapshot,
         // Threaded through so this stays correct if a delegate preset ever
         // gains a lore write tool (none has one today). runAgent clones the
         // index per run, so a child's writes reach disk and the app but not the

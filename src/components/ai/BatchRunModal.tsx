@@ -13,6 +13,7 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ListChecks, Square, X } from "lucide-react";
 import { splitClauses } from "../../lib/batch/clauses";
+import { useAiTaskStore } from "../../stores/aiTaskStore";
 import { useBatchStore, type BatchItem } from "../../stores/batchStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useProjectStore } from "../../stores/projectStore";
@@ -50,6 +51,7 @@ export function BatchRunModal({ taskId, taskLabel, onClose }: Props) {
   const setActiveFilePath = useProjectStore((s) => s.setActiveFilePath);
   const refreshFileTree = useProjectStore((s) => s.refreshFileTree);
   const { running, items, outputPath, start, stop, reset } = useBatchStore();
+  const writingBusy = useAiTaskStore(s => s.isSettingUp || s.isRunning);
 
   // Split once per open — the author reviews *this* snapshot, and edits made
   // mid-review shouldn't silently reshuffle what the checkboxes point at.
@@ -71,7 +73,8 @@ export function BatchRunModal({ taskId, taskLabel, onClose }: Props) {
   const requestClose = () => (shellCloseRef.current ?? handleClose)();
 
   const handleStart = () => {
-    if (!filePath || running || selected.length === 0) return;
+    const task = useAiTaskStore.getState();
+    if (!filePath || running || task.isSettingUp || task.isRunning || selected.length === 0) return;
     const { dir, stem } = splitPath(filePath);
     const name = outputName.trim() || `${stem}-${t("ai.batch.outputSuffix")}.md`;
     void start(taskId, selected, `${dir}/${name}`, stem).then(() => {
@@ -179,7 +182,7 @@ export function BatchRunModal({ taskId, taskLabel, onClose }: Props) {
               />
               <button
                 className={styles.primaryBtn}
-                disabled={!filePath || selected.length === 0}
+                disabled={!filePath || writingBusy || selected.length === 0}
                 onClick={handleStart}
               >
                 {t("ai.batch.run", { count: selected.length })}

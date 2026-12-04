@@ -24,12 +24,13 @@ import {
   baseName,
   decodeLinkSegments,
   isPathWithin,
+  isSamePath,
   resolveRelativePath,
   resolveWorkspacePath,
 } from "../paths";
 import { extractHeadings } from "../fs/markdown";
 import { readDirRecursive, type FileNode } from "../project";
-import { isFolderNoteFile, readFolderNote, type FolderNote } from "../fs/folderNote";
+import { FOLDER_NOTE_FILE, isFolderNoteFile, parseFolderNote, readFolderNote, type FolderNote } from "../fs/folderNote";
 import { numberLines } from "./lineEcho";
 import type { ChangeRecord, PlanRecord, ToolProgress } from "./events";
 import i18n from "../../i18n";
@@ -38,6 +39,20 @@ export interface ToolCall {
   id: string;
   name: string;
   arguments: string;
+}
+
+export interface WritingFileSnapshot {
+  path: string;
+  text: string;
+}
+
+function readWritingText(path: string, snapshot?: WritingFileSnapshot): Promise<string> {
+  return snapshot && isSamePath(path, snapshot.path) ? Promise.resolve(snapshot.text) : readFile(path);
+}
+
+function readWritingFolderNote(dir: string, snapshot?: WritingFileSnapshot): Promise<FolderNote | null> {
+  return snapshot && isSamePath(`${dir}/${FOLDER_NOTE_FILE}`, snapshot.path)
+    ? Promise.resolve(parseFolderNote(snapshot.text)) : readFolderNote(dir);
 }
 
 export interface ToolResult {
@@ -818,9 +833,10 @@ async function collectListings(
   dir: string,
   out: DirListing[],
   explicit: boolean,
+  snapshot?: WritingFileSnapshot,
 ): Promise<void> {
   const files = nodes.filter((n) => !n.is_dir).map((n) => n.name);
-  const note = files.some(isFolderNoteFile) ? await readFolderNote(dir) : null;
+  const note = files.some(isFolderNoteFile) ? await readWritingFolderNote(dir, snapshot) : null;
   if (note?.status === "deprecated" && !explicit) {
     out.push({ dir, files: [], note, collapsed: true, hidden: countFiles(nodes) });
     return;
@@ -830,7 +846,7 @@ async function collectListings(
 
   const subdirs = nodes.filter((n) => n.is_dir);
   subdirs.sort((a, b) => naturalCompare(a.name, b.name));
-  for (const sub of subdirs) await collectListings(sub.children ?? [], sub.path, out, false);
+  for (const sub of subdirs) await collectListings(sub.children ?? [], sub.path, out, false, snapshot);
 }
 
 /**
@@ -869,6 +885,7 @@ export async function listWritingFiles(
   toolCallId: string,
   projectPath: string,
   folder?: string,
+  writingFileSnapshot?: WritingFileSnapshot,
 ): Promise<ToolResult> {
   // The folder argument is model-controlled — reject `../` escapes and the
   // app's own .ai-writer data; relative and absolute spellings both resolve,
@@ -882,7 +899,7 @@ export async function listWritingFiles(
   let listings: DirListing[];
   try {
     listings = [];
-    await collectListings(await readDirRecursive(target), target, listings, true);
+    await collectListings(await readDirRecursive(target), target, listings, true, writingFileSnapshot);
   } catch (e) {
     return { toolCallId, content: `Error listing files: ${String(e)}` };
   }
@@ -1234,9 +1251,10 @@ async function collectChapterFiles(
   out: string[],
   skipped: SkippedByNote,
   explicit: boolean,
+  snapshot?: WritingFileSnapshot,
 ): Promise<void> {
   if (!explicit && nodes.some((n) => !n.is_dir && isFolderNoteFile(n.name))) {
-    const note = await readFolderNote(dir);
+    const note = await readWritingFolderNote(dir, snapshot);
     if (note?.status === "deprecated") {
       skipped.dirs++;
       skipped.files += countSearchable(nodes);
@@ -1244,7 +1262,7 @@ async function collectChapterFiles(
     }
   }
   for (const n of nodes) {
-    if (n.is_dir) await collectChapterFiles(n.children ?? [], n.path, out, skipped, false);
+    if (n.is_dir) await collectChapterFiles(n.children ?? [], n.path, out, skipped, false, snapshot);
     else if (isSearchableFile(n.name)) out.push(n.path);
   }
 }
@@ -1308,6 +1326,7 @@ interface SearchOptions {
   loreScope?: LoreScope;
   /** `ToolContext.onProgress` — see `throttledProgress` for the rate. */
   onProgress?: (p: ToolProgress) => void;
+  writingFileSnapshot?: WritingFileSnapshot;
 }
 
 export async function searchWritingFiles(
@@ -1331,7 +1350,7 @@ export async function searchWritingFiles(
   const files: string[] = [];
   const skipped: SkippedByNote = { files: 0, dirs: 0 };
   try {
-    await collectChapterFiles(await readDirRecursive(target), target, files, skipped, true);
+    await collectChapterFiles(await readDirRecursive(target), target, files, skipped, true, opts.writingFileSnapshot);
   } catch (e) {
     return { toolCallId, content: `Error searching: ${String(e)}` };
   }
@@ -1362,7 +1381,7 @@ export async function searchWritingFiles(
   for (const path of files) {
     let text: string;
     try {
-      text = await readFile(path);
+      text = await readWritingText(path, opts.writingFileSnapshot);
     } catch {
       tick();
       continue; // unreadable file — skip rather than fail the whole search
@@ -1627,6 +1646,7 @@ export async function readWritingFile(
   startLine?: number,
   /** This run's tool set, so a refusal can point at a tool only when it is there. */
   allowedTools?: readonly string[],
+  writingFileSnapshot?: WritingFileSnapshot,
 ): Promise<ToolResult> {
   // The path argument is model-controlled. A plain startsWith check would
   // accept `../` traversal (`/project/../etc/x`) and prefix siblings
@@ -1675,7 +1695,7 @@ export async function readWritingFile(
 
   let raw: string;
   try {
-    raw = await readFile(path);
+    raw = await readWritingText(path, writingFileSnapshot);
   } catch (e) {
     return { toolCallId, content: `Error reading file: ${String(e)}` };
   }
@@ -1761,6 +1781,7 @@ export async function readSlidesFile(
   rawPath: string,
   projectPath: string,
   startSlide?: number,
+  writingFileSnapshot?: WritingFileSnapshot,
 ): Promise<ToolResult> {
   const path = resolveWorkspacePath(projectPath, rawPath);
   if (!path) {
@@ -1775,7 +1796,7 @@ export async function readSlidesFile(
   if (isHtmlPath(path)) {
     let html: string;
     try {
-      html = await readFile(path);
+      html = await readWritingText(path, writingFileSnapshot);
     } catch (e) {
       return { toolCallId, content: `Error reading file: ${String(e)}` };
     }

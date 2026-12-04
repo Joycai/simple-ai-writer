@@ -16,6 +16,11 @@ type Chunk =
 
 interface StreamArgs {
   accounting?: import("../../lib/ai/streamUsage").StreamAccounting;
+  modelId: string;
+  baseUrl: string;
+  apiKey: string;
+  contextSize?: number;
+  collectUsageSettlement?: (pending: Promise<void>) => void;
   messages: unknown;
   signal: AbortSignal;
   onChunk: (chunk: Chunk) => void;
@@ -29,7 +34,7 @@ const h = vi.hoisted(() => ({
   manuscript: "document body",
   prepareStates: vi.fn(async (_opts: unknown) => ({ text: "now: gown", facetKeys: new Set(), degraded: false, omitted: false })),
   /** Every streamCompletion call, in fire order. */
-  streams: [] as Pick<StreamArgs, "signal" | "accounting">[],
+  streams: [] as Pick<StreamArgs, "signal" | "accounting" | "modelId" | "baseUrl" | "apiKey" | "contextSize">[],
   /** Per-call-index behaviour; default is "emit some text and finish". */
   behaviour: null as null | ((index: number, args: StreamArgs) => Promise<void>),
   persisted: [] as { inTokens: number; cachedTokens: number; outTokens: number }[],
@@ -40,7 +45,8 @@ const h = vi.hoisted(() => ({
 vi.mock("../../lib/ai", () => ({
   streamCompletion: async (args: StreamArgs) => {
     const index = h.streams.length;
-    h.streams.push({ signal: args.signal, accounting: args.accounting });
+    const { signal, accounting, modelId, baseUrl, apiKey, contextSize } = args;
+    h.streams.push({ signal, accounting, modelId, baseUrl, apiKey, contextSize });
     if (h.behaviour) return h.behaviour(index, args);
     args.onChunk({ text: `draft-${index}` });
     args.onChunk({ done: true, inputTokens: 10, outputTokens: 5 });
@@ -104,7 +110,7 @@ vi.mock("../../lib/context/bookContext", () => ({
 // prompt edit a test failure).
 vi.mock("../../i18n", () => ({ default: { t: (key: string) => key } }));
 
-vi.mock("../../lib/keyStore", () => ({ loadApiKey: vi.fn(async () => "key") }));
+vi.mock("../../lib/keyStore", () => ({ loadApiKey: vi.fn(async (_providerId: string) => "key") }));
 vi.mock("../../lib/ai/modelHealth", () => ({ recordRunOutcome: vi.fn() }));
 // 一次请求记两处（lib/ai/usageRow）：项目库与 appDataDir 的总账。这里只
 // 收集项目那一处——两处写的是同一行，重复断言不会多守住什么。
@@ -171,8 +177,13 @@ vi.mock("../appStore", () => ({
 }));
 
 import { useAiTaskStore } from "../aiTaskStore";
-import { resolveEditRange } from "../../lib/context/rag";
-import { MAX_DRAFTS, draftCountFor, totalUsage, type Draft } from "../../lib/ai/drafts";
+import { assembleContext, resolveEditRange } from "../../lib/context/rag";
+import { loadApiKey } from "../../lib/keyStore";
+import { recordRunOutcome } from "../../lib/ai/modelHealth";
+import { loadMemory } from "../../lib/context/memory";
+import type { AgentRuntimeOptions } from "../../lib/agent/runtime";
+import { isParallelSafeTool } from "../../lib/agent/registry";
+import { MAX_DRAFTS, draftCountFor, supportsParallelWriting, totalUsage, type Draft } from "../../lib/ai/drafts";
 import { DEFAULT_TASKS, type TaskDef } from "../../lib/profile/model";
 import { useAiStore } from "../aiStore";
 
@@ -180,7 +191,7 @@ import { useAiStore } from "../aiStore";
 // 的 `attachFees`）；旧的 price_* 列不再被任何算钱的路径读。
 const MODEL = {
   id: "m1", providerId: "p1", modelId: "gpt-x", name: "GPT-X",
-  contextSize: 8000, priceIn: 1, priceCachedIn: 0, priceOut: 2, type: "text", prefix: "",
+  contextSize: 8000, priceIn: 1, priceCachedIn: 0, priceOut: 2, type: "text", prefix: "", enabled: true,
   feeGroupId: "fg1",
   fee: {
     billingMode: "token" as const,
@@ -205,8 +216,10 @@ beforeEach(() => {
   h.pinDir = "/proj/lore/Aria";
   h.manuscript = "document body";
   useAiTaskStore.setState({
-    drafts: [], activeDraftId: null, error: null, isRunning: false,
-    selection: "", selectionRange: null, agentLog: [], abortController: null,
+    drafts: [], activeDraftId: null, error: null, isRunning: false, isSettingUp: false,
+    selection: "", selectionRange: null, selectionSource: null, selectionSourceText: null,
+    agentLog: [], abortController: null,
+    outputContinueTarget: null, adoptedDraftId: null,
   });
 });
 
@@ -279,6 +292,299 @@ describe("runTask — single draft", () => {
     expect(drafts()).toHaveLength(1);
     expect(drafts()[0].text).toBe("agent text");
   });
+});
+
+describe("runTask — parallel writing", () => {
+  const store = useAiTaskStore;
+  const comparison = { parallelModelIds: ["m1", "m2"] } as const;
+
+  beforeEach(() => {
+    useAiStore.setState({
+      models: [
+        MODEL as never,
+        { ...MODEL, id: "m2", providerId: "p2", modelId: "other", contextSize: 20000 } as never,
+      ],
+      providers: [
+        PROVIDER as never,
+        { ...PROVIDER, id: "p2", name: "Other", baseUrl: "https://other.test/v1" } as never,
+      ],
+      activeModelId: "group:default",
+    });
+    store.getState().setSelection("body", { from: 9, to: 13 });
+  });
+
+  it("derives eligibility from capabilities and keeps write/batch/detached tasks out", () => {
+    expect(supportsParallelWriting(taskById("continue"))).toBe(true);
+    expect(supportsParallelWriting(taskById("rewrite"))).toBe(true);
+    expect(supportsParallelWriting(taskById("polish"))).toBe(true);
+    expect(supportsParallelWriting(taskById("summary"))).toBe(false);
+    expect(supportsParallelWriting({ ...taskById("continue"), tools: "write" })).toBe(false);
+    expect(supportsParallelWriting({ ...taskById("rewrite"), batch: true })).toBe(false);
+  });
+
+  it("runs each concrete model concurrently with its own connection, usage and one adoption", async () => {
+    h.draftCount = MAX_DRAFTS;
+    vi.mocked(loadApiKey).mockImplementationOnce(async (provider) => `key-${provider}`)
+      .mockImplementationOnce(async (provider) => `key-${provider}`);
+    const releases = new Map<string, () => void>();
+    h.behaviour = async (_index, args) => {
+      await new Promise<void>((resolve) => { releases.set(args.modelId, resolve); });
+      args.onChunk({ text: args.modelId });
+      args.onChunk({ done: true, inputTokens: 10, outputTokens: 5 });
+    };
+    const run = store.getState().runTask("rewrite", undefined, undefined, undefined, {
+      parallelModelIds: ["m1", "m2", "m1"],
+    });
+    await vi.waitFor(() => expect(releases.size).toBe(2));
+    expect(h.streams.map(({ modelId, baseUrl, apiKey, contextSize, accounting }) =>
+      [modelId, baseUrl, apiKey, contextSize, accounting?.model.id])).toEqual([
+      ["gpt-x", "https://api.test/v1", "key-p1", 8000, "m1"],
+      ["other", "https://other.test/v1", "key-p2", 20000, "m2"],
+    ]);
+    expect(drafts().map((draft) => draft.parallelModel?.name)).toEqual(["GPT-X · P", "GPT-X · Other"]);
+    expect(useAiStore.getState().activeModelId).toBe("group:default");
+
+    releases.get("other")!();
+    await vi.waitFor(() => expect(drafts()[1].done).toBe(true));
+    store.getState().setActiveDraft(drafts()[1].id);
+    store.getState().markDraftAdopted(drafts()[1].id);
+    expect(store.getState().isRunning).toBe(true);
+    expect(store.getState().adoptedDraftId).toBe(drafts()[1].id);
+    expect(store.getState().outputEditTarget).toEqual({ selection: "body", range: { from: 9, to: 13 } });
+    releases.get("gpt-x")!();
+    await run;
+    expect(drafts().map((draft) => draft.text)).toEqual(["gpt-x", "other"]);
+    expect(totalUsage(drafts())).toEqual({ inputTokens: 20, outputTokens: 10, cost: 0.00004 });
+    expect(store.getState().activeDraftId).toBe(drafts()[1].id);
+    store.getState().markDraftAdopted(drafts()[0].id);
+    expect(store.getState().adoptedDraftId).toBe(drafts()[1].id);
+  });
+
+  it("keeps failed and empty results independent of a completed model", async () => {
+    h.behaviour = async (_index, args) => {
+      if (args.modelId === "other") throw new Error("provider rejected this model");
+      args.onChunk({ text: "usable" });
+      args.onChunk({ done: true, inputTokens: 4, outputTokens: 1 });
+    };
+    await store.getState().runTask("polish", undefined, undefined, undefined, comparison);
+    expect(store.getState().error).toBeNull();
+    expect(drafts()[0]).toMatchObject({ done: true, text: "usable", error: null });
+    expect(drafts()[1]).toMatchObject({ done: true, error: expect.stringContaining("provider rejected") });
+    store.getState().markDraftAdopted(drafts()[1].id);
+    expect(store.getState().adoptedDraftId).toBeNull();
+
+    h.behaviour = async (_index, args) => { args.onChunk({ done: true, inputTokens: 4, outputTokens: 0 }); };
+    await store.getState().runTask("polish", undefined, undefined, undefined, comparison);
+    expect(drafts().every((draft) => draft.error === "ai.panel.parallelEmptyResult")).toBe(true);
+    expect(store.getState().error).toBe("ai.panel.parallelEmptyResult");
+  });
+
+  it("retains partial text but cannot adopt a stream that closes before completion", async () => {
+    h.behaviour = async (_index, args) => { args.onChunk({ text: "partial" }); };
+    await store.getState().runTask("rewrite", undefined, undefined, undefined, comparison);
+    expect(drafts()[0]).toMatchObject({ done: true, text: "partial", error: "ai.panel.parallelInterrupted" });
+    store.getState().markDraftAdopted(drafts()[0].id);
+    expect(store.getState().adoptedDraftId).toBeNull();
+  });
+
+  it("keeps a terminal chunk provisional if the transport rejects afterward", async () => {
+    h.behaviour = async (_index, args) => {
+      args.onChunk({ text: "provisional" });
+      args.onChunk({ done: true, inputTokens: 4, outputTokens: 1 });
+      expect(drafts().some((draft) => draft.done && !draft.error)).toBe(false);
+      throw new Error("transport failed after its terminal chunk");
+    };
+    await store.getState().runTask("rewrite", undefined, undefined, undefined, comparison);
+    expect(drafts().every((draft) => draft.error?.includes("transport failed after its terminal chunk"))).toBe(true);
+  });
+
+  it("keeps continuation tools, log streams and the original manuscript isolated", async () => {
+    const launches: AgentRuntimeOptions[] = [];
+    let releaseSecondKey: (key: string) => void = () => {};
+    vi.mocked(loadApiKey).mockImplementationOnce(async () => "one").mockImplementationOnce(() =>
+      new Promise<string>((resolve) => { releaseSecondKey = resolve; }),
+    );
+    const finish = async (input: unknown) => {
+      const options = input as AgentRuntimeOptions;
+      launches.push(options);
+      options.onOutputText(`${options.modelId} prose`);
+      options.onEvent({ kind: "turn-resumed", round: 1, leg: options.modelId === "gpt-x" ? 1 : 2, final: true, at: 1 });
+      return { inputTokens: 10, outputTokens: 5, cachedTokens: 0 };
+    };
+    h.runAgent.mockImplementationOnce(finish).mockImplementationOnce(finish);
+    const run = store.getState().runTask("continue", undefined, undefined, undefined, {
+      ...comparison, parallelContinueMode: "expand",
+    });
+    await vi.waitFor(() => expect(drafts()[0].done).toBe(true));
+    store.getState().markDraftAdopted(drafts()[0].id);
+    h.manuscript = "document body\n\ngpt-x prose";
+    store.getState().setSelection("prose", null);
+    releaseSecondKey("two");
+    await run;
+    expect(launches.map((options) => options.toolContext.writingFileSnapshot)).toEqual([
+      { path: "/proj/writing/a.md", text: "document body" },
+      { path: "/proj/writing/a.md", text: "document body" },
+    ]);
+    expect(vi.mocked(assembleContext).mock.calls.map((args) => [args[2], args[5]?.appendAnchor])).toEqual([
+      ["document body", 13], ["document body", 13],
+    ]);
+    expect(store.getState().outputContinueTarget).toEqual({ mode: "expand", selection: "body", range: { from: 9, to: 13 } });
+    expect(launches.every((options) => options.preset.tools.includes("read_file")
+      && options.preset.tools.every(isParallelSafeTool)
+      && !options.preset.tools.includes("ask_author")
+      && options.toolContext.requestApproval === undefined)).toBe(true);
+    expect(await launches[0].onRoundLimit?.(7)).toEqual({ action: "finish" });
+    expect(drafts().map((draft) => draft.agentLog?.flatMap((event) => event.kind === "turn-resumed" ? [event.leg] : []))).toEqual([[1], [2]]);
+    store.getState().setActiveDraft(drafts()[1].id);
+    expect(store.getState().agentLog).toEqual(drafts()[1].agentLog);
+  });
+
+  it("cancels during credential lookup without dispatching or recording a success", async () => {
+    let releaseKey: (key: string) => void = () => {};
+    vi.mocked(loadApiKey).mockImplementationOnce(() => new Promise<string>((resolve) => { releaseKey = resolve; }));
+    const run = store.getState().runTask("rewrite", undefined, undefined, undefined, { parallelModelIds: ["m1"] });
+    await vi.waitFor(() => expect(loadApiKey).toHaveBeenCalled());
+    store.getState().abort();
+    expect(store.getState().isRunning).toBe(false);
+    expect(drafts()[0]).toMatchObject({ done: true, stopped: true, error: null });
+    releaseKey("late");
+    await run;
+    expect(h.streams).toHaveLength(0);
+    expect(recordRunOutcome).not.toHaveBeenCalled();
+  });
+
+  it("stops only pending candidates and leaves their partial text available for inspection", async () => {
+    h.behaviour = async (_index, args) => {
+      if (args.modelId === "gpt-x") {
+        args.onChunk({ text: "finished" });
+        args.onChunk({ done: true, inputTokens: 4, outputTokens: 1 });
+        return;
+      }
+      args.onChunk({ text: "pending" });
+      await new Promise<void>((resolve) => args.signal.addEventListener("abort", () => resolve(), { once: true }));
+      args.signal.throwIfAborted();
+    };
+    const run = store.getState().runTask("rewrite", undefined, undefined, undefined, comparison);
+    await vi.waitFor(() => {
+      expect(h.streams).toHaveLength(2);
+      expect(drafts()[0].done).toBe(true);
+    });
+    store.getState().abort();
+    await run;
+    expect(drafts().map(({ text, stopped }) => [text, !!stopped])).toEqual([
+      ["finished", false], ["pending", true],
+    ]);
+    expect(recordRunOutcome).not.toHaveBeenCalledWith("m2", null);
+    store.getState().markDraftAdopted(drafts()[0].id);
+    expect(store.getState().adoptedDraftId).toBe(drafts()[0].id);
+  });
+
+  it.each(["rewrite", "continue"])("keeps a completed %s candidate when stopped during its ledger settlement", async (kind) => {
+    let finishWrite: () => void = () => {};
+    const pending = new Promise<void>((resolve) => { finishWrite = resolve; });
+    const record = (opts: { collectUsageSettlement?: (promise: Promise<void>) => void }) => {
+      expect(opts.collectUsageSettlement).toBeTypeOf("function");
+      opts.collectUsageSettlement?.(pending);
+    };
+    if (kind === "rewrite") {
+      h.behaviour = async (_index, args) => {
+        args.onChunk({ text: "settled prose" });
+        args.onChunk({ done: true, inputTokens: 4, outputTokens: 1 });
+        record(args);
+      };
+    } else {
+      h.runAgent.mockImplementationOnce(async (input) => {
+        const options = input as AgentRuntimeOptions;
+        options.onOutputText("settled prose");
+        record(options);
+        return { inputTokens: 4, outputTokens: 1, cachedTokens: 0 };
+      });
+    }
+
+    let finalized = false;
+    const run = store.getState().runTask(kind, undefined, undefined, undefined, {
+      parallelModelIds: ["m1"],
+    }).then(() => { finalized = true; });
+    try {
+      await vi.waitFor(() => expect(drafts()[0]).toMatchObject({ done: true, text: "settled prose", error: null }));
+      expect(finalized).toBe(false);
+      store.getState().abort();
+      expect(drafts()[0].stopped).toBeUndefined();
+      expect(recordRunOutcome).toHaveBeenCalledWith("m1", null);
+      store.getState().markDraftAdopted(drafts()[0].id);
+      expect(store.getState().adoptedDraftId).toBe(drafts()[0].id);
+    } finally {
+      finishWrite();
+      await run;
+    }
+  });
+
+  it.each(["xxxxxxxsame - same", "same - replaced"])(
+    "rejects before sending when text changed after selecting one of two matches (%s)",
+    async (latest) => {
+      h.manuscript = "same - same";
+      store.getState().setSelection("same", { from: 7, to: 11 });
+      h.manuscript = latest;
+      await store.getState().runTask("rewrite", undefined, undefined, undefined, comparison);
+      expect(store.getState().error).toBe("ai.panel.parallelTargetUnavailable");
+      await store.getState().runTask("continue", undefined, undefined, undefined, {
+        ...comparison, parallelContinueMode: "expand",
+      });
+      expect(store.getState().error).toBe("ai.panel.parallelTargetUnavailable");
+      expect(h.streams).toHaveLength(0);
+      expect(h.runAgent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("relocates one exact committed passage and clears its source proof with the selection", async () => {
+    // The committed selection in beforeEach came from "document body".
+    h.manuscript = "edited document body";
+    await store.getState().runTask("rewrite", undefined, undefined, undefined, comparison);
+    expect(h.streams).toHaveLength(2);
+    expect(store.getState().outputEditTarget).toEqual({ selection: "body", range: { from: 16, to: 20 } });
+    store.getState().clearSelectionFrom("marker");
+    expect(store.getState().selectionSourceText).toBe("document body");
+    store.getState().clearSelectionFrom("commit");
+    expect(store.getState().selectionSourceText).toBeNull();
+  });
+
+  it("preflights the exact target and prevents a normal run's setup from being overtaken", async () => {
+    store.getState().setSelection("missing", null);
+    await store.getState().runTask("continue", undefined, undefined, undefined, { ...comparison, parallelContinueMode: "expand" });
+    expect(store.getState().error).toBe("ai.panel.parallelTargetUnavailable");
+    expect(h.runAgent).not.toHaveBeenCalled();
+
+    useAiStore.setState({ activeModelId: "m1" });
+    store.getState().setSelection("body", { from: 9, to: 13 });
+    let releaseMemory: (memory: null) => void = () => {};
+    vi.mocked(loadMemory).mockImplementationOnce(() => new Promise<null>((resolve) => { releaseMemory = resolve; }));
+    const first = store.getState().runTask("rewrite");
+    expect(store.getState().isSettingUp).toBe(true);
+    expect(store.getState().isRunning).toBe(false);
+    await store.getState().runTask("rewrite", undefined, undefined, undefined, comparison);
+    releaseMemory(null);
+    await first;
+    expect(h.streams).toHaveLength(1);
+    expect(drafts()[0].parallelModel).toBeUndefined();
+    expect(store.getState().isSettingUp).toBe(false);
+  });
+});
+
+it("lets an already accepted batch cancel an item during setup before dispatch", async () => {
+  let releaseMemory: (memory: null) => void = () => {};
+  vi.mocked(loadMemory).mockImplementationOnce(() => new Promise<null>((resolve) => { releaseMemory = resolve; }));
+  let shouldStart = true;
+  const run = useAiTaskStore.getState().runTask("rewrite", undefined, undefined, undefined, {
+    fromBatch: true,
+    onBatchReady: () => shouldStart,
+  });
+  expect(useAiTaskStore.getState().isSettingUp).toBe(true);
+  shouldStart = false;
+  releaseMemory(null);
+  await run;
+  expect(h.streams).toHaveLength(0);
+  expect(loadApiKey).not.toHaveBeenCalled();
+  expect(useAiTaskStore.getState().isSettingUp).toBe(false);
 });
 
 describe("runTask — rewrite result target", () => {

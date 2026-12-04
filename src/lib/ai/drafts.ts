@@ -10,6 +10,7 @@
  */
 
 import type { TaskDef } from "../profile/model";
+import type { AgentEvent } from "../agent/events";
 
 export interface TokenUsage {
   inputTokens: number;
@@ -46,6 +47,12 @@ export interface Draft {
   /** True when the provider cut the response short on max-tokens rather than
    *  the model finishing on its own — the text is real, just possibly incomplete. */
   truncated: boolean;
+  /** The explicitly selected model in a writing comparison. */
+  parallelModel?: { id: string; name: string };
+  /** A canceled candidate keeps its partial text for inspection. */
+  stopped?: boolean;
+  /** Tool rounds belong to one candidate, even when both use the same preset. */
+  agentLog?: AgentEvent[];
 }
 
 /**
@@ -55,6 +62,14 @@ export interface Draft {
  * the author is spending real money on results they won't read.
  */
 export const MAX_DRAFTS = 5;
+
+/** Compare prose-only edits and continuations whose tools can run read-only. */
+export function supportsParallelWriting(task: TaskDef): boolean {
+  return !task.batch && (
+    (task.target === "replace" && task.tools === "none") ||
+    (task.target === "append" && !!task.continuation && (task.tools === "none" || task.tools === "read"))
+  );
+}
 
 /** Sum of every draft's usage — what the run as a whole cost. */
 export function totalUsage(drafts: Draft[]): TokenUsage | null {

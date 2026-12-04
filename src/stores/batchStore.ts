@@ -19,7 +19,7 @@ import { create } from "zustand";
 import i18n from "../i18n";
 import { appendFile, writeFile } from "../lib/fs/fileio";
 import type { Clause } from "../lib/batch/clauses";
-import { useAiTaskStore } from "./aiTaskStore";
+import { useAiTaskStore, type Draft } from "./aiTaskStore";
 import { muteRunFinished, notify } from "../lib/notify";
 
 type BatchItemStatus = "pending" | "running" | "done" | "failed" | "skipped";
@@ -67,6 +67,11 @@ function patchItem(
 }
 
 let batchSeq = 0;
+let activeItemController: AbortController | null = null;
+
+function taskBusy(task = useAiTaskStore.getState()): boolean {
+  return task.isSettingUp || task.isRunning;
+}
 
 export const useBatchStore = create<BatchState>((set, get) => ({
   running: false,
@@ -76,8 +81,7 @@ export const useBatchStore = create<BatchState>((set, get) => ({
   stopRequested: false,
 
   start: async (taskId, clauses, outputPath, sourceTitle) => {
-    const aiTask = useAiTaskStore.getState();
-    if (get().running || aiTask.isRunning || clauses.length === 0) return;
+    if (get().running || taskBusy() || clauses.length === 0) return;
 
     const items: BatchItem[] = clauses.map((c, i) => ({
       id: `${batchSeq++}-${i}`,
@@ -88,6 +92,7 @@ export const useBatchStore = create<BatchState>((set, get) => ({
       chars: 0,
     }));
     set({ running: true, taskId, items, outputPath, stopRequested: false });
+    let batchSelection: string | null = null;
 
     // One job, one notification: each clause is a full `runTask`, and 40
     // clauses must not arrive as 40 "task finished" pings. Released in the
@@ -106,28 +111,48 @@ export const useBatchStore = create<BatchState>((set, get) => ({
         }
         patchItem(set, item.id, { status: "running" });
 
-        // The clause becomes the committed selection — exactly what a manual
-        // per-clause run would send, so needsSelection tasks run unchanged.
-        useAiTaskStore.getState().setSelection(item.text, null, "commit");
-        await useAiTaskStore.getState().runTask(taskId, undefined, undefined, undefined, { fromBatch: true });
+        // Writing the file header and previous clause yields to other callers.
+        // Only consume output from the draft IDs owned by this clause.
+        let failure: string | null = null;
+        let draft: Draft | undefined;
+        if (taskBusy()) {
+          failure = i18n.t("ai.batch.taskBusy");
+        } else {
+          useAiTaskStore.getState().setSelection(item.text, null, "commit");
+          batchSelection = item.text;
+          const before = useAiTaskStore.getState();
+          if (taskBusy(before)) {
+            failure = i18n.t("ai.batch.taskBusy");
+          } else {
+            const previousIds = new Set(before.drafts.map(({ id }) => id));
+            let ownedIds: readonly string[] = [];
+            try {
+              await before.runTask(taskId, undefined, undefined, undefined, {
+                fromBatch: true,
+                onBatchReady: (controller, ids) => {
+                  if (get().stopRequested) return false;
+                  activeItemController = controller;
+                  ownedIds = ids;
+                  return true;
+                },
+              });
+            } finally {
+              activeItemController = null;
+            }
 
-        const after = useAiTaskStore.getState();
-        const draft =
-          after.drafts.find((d) => d.id === after.activeDraftId) ?? after.drafts[0];
-        const failure =
-          after.error ??
-          draft?.error ??
-          (get().stopRequested
-            ? i18n.t("ai.batch.aborted")
-            : !draft?.text.trim()
-              ? i18n.t("ai.batch.emptyResult")
-              : null);
+            const after = useAiTaskStore.getState();
+            const owned = after.drafts.filter(({ id }) => ownedIds.includes(id) && !previousIds.has(id));
+            draft = owned.find(({ id }) => id === after.activeDraftId) ?? owned[0];
+            failure = get().stopRequested ? i18n.t("ai.batch.aborted") : after.error ?? draft?.error ?? null;
+          }
+        }
 
-        if (failure) {
-          patchItem(set, item.id, { status: "failed", error: String(failure) });
+        if (failure || !draft?.text.trim()) {
+          const error = failure ?? i18n.t("ai.batch.emptyResult");
+          patchItem(set, item.id, { status: "failed", error });
           await appendFile(
             outputPath,
-            `## ${item.title}\n\n> ⚠️ ${i18n.t("ai.batch.itemFailed", { error: String(failure) })}\n\n---\n\n`,
+            `## ${item.title}\n\n> ⚠️ ${i18n.t("ai.batch.itemFailed", { error })}\n\n---\n\n`,
           );
           continue;
         }
@@ -137,7 +162,8 @@ export const useBatchStore = create<BatchState>((set, get) => ({
     } finally {
       // The batch owned the committed selection; leaving the last clause
       // committed would quietly target the next manual run at it.
-      useAiTaskStore.getState().clearSelectionFrom("commit");
+      const task = useAiTaskStore.getState();
+      if (batchSelection !== null && task.selection === batchSelection) task.clearSelectionFrom("commit");
       unmute();
       const finished = get().items;
       const done = finished.filter((it) => it.status === "done").length;
@@ -156,7 +182,8 @@ export const useBatchStore = create<BatchState>((set, get) => ({
   stop: () => {
     if (!get().running) return;
     set({ stopRequested: true });
-    useAiTaskStore.getState().abort();
+    const task = useAiTaskStore.getState();
+    if (activeItemController && task.abortController === activeItemController) task.abort();
   },
 
   reset: () => {

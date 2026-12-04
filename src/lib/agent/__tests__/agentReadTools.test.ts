@@ -298,6 +298,42 @@ describe("list_files", () => {
 });
 
 describe("read_file", () => {
+  it("reads and searches the focused run snapshot while other documents stay live", async () => {
+    const path = `${PROJECT}/writing/current.md`;
+    fs.set(path, "adopted competitor output");
+    fs.set(`${PROJECT}/writing/reference.md`, "adopted competitor output");
+    const over = { writingFileSnapshot: { path, text: "original manuscript" } };
+
+    const current = await callFull("read_file", { path: "writing/current.md" }, over);
+    expect(current.content).toContain("original manuscript");
+    expect(current.content).not.toContain("adopted competitor output");
+    const search = await callFull("search_text", { query: "adopted competitor output" }, over);
+    expect(search.content).toContain("reference.md");
+    expect(search.content).not.toContain("current.md");
+    expect((await callFull("search_text", { query: "original manuscript" }, over)).content).toContain("current.md");
+
+    const outside = await callFull("read_file", { path: "/outside.md" }, {
+      writingFileSnapshot: { path: "/outside.md", text: "private" },
+    });
+    expect(outside.content).toContain("outside the project");
+    expect(outside.content).not.toContain("private");
+  });
+
+  it("lists and searches folder contents according to the focused run snapshot of its note", async () => {
+    const path = `${PROJECT}/writing/index.md`;
+    fs.set(path, "---\nstatus: deprecated\n---\n\nAdopted note.");
+    fs.set(`${PROJECT}/writing/ch1.md`, "A searchable passage.");
+    const over = { writingFileSnapshot: { path, text: "---\nstatus: draft\n---\n\nOriginal note." } };
+
+    const listed = await callFull("list_files", {}, over);
+    expect(listed.content).toContain("index.md: draft — Original note.");
+    expect(listed.content).toContain("ch1.md");
+    expect(listed.content).not.toContain("Adopted note.");
+    const searched = await callFull("search_text", { query: "searchable passage" }, over);
+    expect(searched.content).toContain("ch1.md");
+    expect(searched.content).not.toContain("deprecated");
+  });
+
   // The line numbers are the whole point of the contract rewrite_lines and
   // propose_edit depend on (docs/feature/agent/edit-loop-plan.md §4.1): a model
   // that has to COUNT lines in 4000 unnumbered characters cannot name a region,

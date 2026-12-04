@@ -44,7 +44,7 @@ export function InlineAiBubble() {
   const isZh = i18n.language.startsWith("zh");
   const setSelection = useAiTaskStore((s) => s.setSelection);
   const setRequestedTask = useAiTaskStore((s) => s.setRequestedTask);
-  const isRunning = useAiTaskStore((s) => s.isRunning);
+  const writingBusy = useAiTaskStore((s) => s.isSettingUp || s.isRunning);
   const setShowAiDrawer = useAppStore((s) => s.setShowAiDrawer);
   const setMainView = useAppStore((s) => s.setMainView);
   const requestExtract = useLoreStore((s) => s.requestExtract);
@@ -127,7 +127,8 @@ export function InlineAiBubble() {
 
   /** Hand the passage to the 生成 drawer, optionally with a typed brief. */
   const openWithTask = (task: string, brief?: string) => {
-    if (isRunning) return; // buttons are disabled for this too — see below
+    const state = useAiTaskStore.getState();
+    if (state.isSettingUp || state.isRunning) return;
     commit();
     setRequestedTask(task, brief);
     setShowAiDrawer(true, "generate");
@@ -205,8 +206,8 @@ export function InlineAiBubble() {
             key={a.id}
             className={styles.action}
             onClick={() => openWithTask(a.id)}
-            disabled={isRunning}
-            title={isRunning ? t("ai.panel.busyTitle") : undefined}
+            disabled={writingBusy}
+            title={writingBusy ? t("ai.panel.busyTitle") : undefined}
           >
             <span className={styles.actionIcon}>{a.icon}</span>
             <span className={styles.actionLabel}>{a.label}</span>
@@ -242,7 +243,7 @@ export function InlineAiBubble() {
               className={styles.customInput}
               value={instruction}
               placeholder={t("ai.bubble.customPlaceholder", { defaultValue: "自定义指令…" })}
-              disabled={isRunning}
+              disabled={writingBusy}
               onChange={(e) => setInstruction(e.target.value)}
               // The bubble swallows mousedown to protect the selection; the
               // input needs it to place its own caret.
