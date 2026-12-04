@@ -52,6 +52,7 @@ function Row({ agent }: { agent: RoleplayAgent }) {
   const {
     activeAgentId, running, queue, unread, stale, sessions, select,
   } = useRoleplayStore();
+  const [removeError, setRemoveError] = useState("");
   const removeAgent = useRoleplayStore((s) => s.removeAgent);
   const loreIndex = useLoreStore((s) => s.index);
 
@@ -116,6 +117,7 @@ function Row({ agent }: { agent: RoleplayAgent }) {
                 </span>
               )}
         </div>
+        {removeError && <div role="alert" className={styles.gone}>{removeError}</div>}
         {statusRow}
       </div>
       {unread[agent.id] && !selected && <span className={styles.unread} aria-hidden />}
@@ -124,7 +126,10 @@ function Row({ agent }: { agent: RoleplayAgent }) {
           className={styles.removeBtn}
           role="button"
           tabIndex={-1}
-          onClick={(e) => { e.stopPropagation(); void removeAgent(agent.id); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            void removeAgent(agent.id).catch(cause => setRemoveError(t("roleplay.editor.deleteFailed", { error: String(cause) })));
+          }}
         >
           {t("roleplay.roster.remove", { defaultValue: "移除" })}
         </span>

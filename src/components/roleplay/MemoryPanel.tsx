@@ -17,12 +17,13 @@
  * 一个赭石），靠的是把它们整组折起来。
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { useRoleplayStore } from "../../stores/roleplayStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { areaEntities, loadAreaMeta, scanArea, type AreaMeta } from "../../lib/roleplay/area";
+import { useImeGuard } from "../../lib/ime";
 import { AreaBrowser } from "./AreaBrowser";
 import type { LoreEntity } from "../../lib/lore/model";
 import { MEMORY_KINDS, hasDoneState, kindLabel } from "../../lib/roleplay/memory";
@@ -30,16 +31,26 @@ import type { MemoryKind, MemoryRecord } from "../../lib/roleplay/model";
 import styles from "./MemoryPanel.module.css";
 
 function Record({
-  agentId, record, sceneNo, onJump,
+  agentId, record, sceneNo, onJump, onEdit,
 }: {
   agentId: string;
   record: MemoryRecord;
+  onEdit?: () => void;
   /** 当前这一场的号，用来判断这条记忆是不是本场记的。 */
   sceneNo: number;
-  onJump: (turn: number) => void;
+  onJump?: (turn: number) => void;
 }) {
   const { t } = useTranslation();
   const reviseMemory = useRoleplayStore((s) => s.reviseMemory);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function setStatus(status: MemoryRecord["status"]) {
+    setSaving(true);
+    setFailed(false);
+    try { await reviseMemory(agentId, record.id, { status }); }
+    catch { setFailed(true); }
+    finally { setSaving(false); }
+  }
   const closed = record.status !== "open";
   // 场号是 0（改动之前记的）时按「本场」处理，维持原来的行为——那时还没有场号，
   // 猜一个「它来自别处」只会把一批本来能用的跳转按钮关掉。
@@ -56,7 +67,7 @@ function Record({
           <span className={styles.sceneTag}>
             {t("roleplay.memory.fromScene", { n: record.scene, defaultValue: `第 ${record.scene} 场` })}
           </span>
-        ) : record.turn > 0 && (
+        ) : onJump && record.turn > 0 && (
           <button type="button" className={styles.turnLink} onClick={() => onJump(record.turn)}>
             {t("roleplay.memory.jumpToTurn", { n: record.turn, defaultValue: `第 ${record.turn} 轮` })}
           </button>
@@ -69,7 +80,7 @@ function Record({
           <button
             type="button"
             className={styles.action}
-            onClick={() => void reviseMemory(agentId, record.id, { status: "open" })}
+            disabled={saving} onClick={() => void setStatus("open")}
           >
             {t("roleplay.memory.reopen", { defaultValue: "重新生效" })}
           </button>
@@ -79,7 +90,7 @@ function Record({
               <button
                 type="button"
                 className={styles.action}
-                onClick={() => void reviseMemory(agentId, record.id, { status: "done" })}
+                disabled={saving} onClick={() => void setStatus("done")}
               >
                 {t("roleplay.memory.markDone", { defaultValue: "已兑现" })}
               </button>
@@ -87,40 +98,67 @@ function Record({
             <button
               type="button"
               className={styles.action}
-              onClick={() => void reviseMemory(agentId, record.id, { status: "void" })}
+              disabled={saving} onClick={() => void setStatus("void")}
             >
               {t("roleplay.memory.markVoid", { defaultValue: "已作废" })}
             </button>
           </>
         )}
         <div className={styles.spacer} />
+        <button type="button" disabled={saving || !onEdit} className={styles.action} onClick={onEdit} aria-label={t("roleplay.notebookEditor.edit", { defaultValue: "编辑记录" }) + " · " + record.title}>
+          <Pencil size={13} />
+        </button>
         <span className={styles.id}>{record.id}</span>
       </div>
+      {failed && <p role="alert">{t("roleplay.notebookEditor.failed", { defaultValue: "记录保存失败，请重试。" })}</p>}
     </div>
   );
 }
 
-function AddForm({ agentId, onDone }: { agentId: string; onDone: () => void }) {
+function RecordForm({ agentId, record, missing, onDone }: {
+  agentId: string; record?: MemoryRecord; missing: boolean; onDone: () => void;
+}) {
   const { t } = useTranslation();
+  const ime = useImeGuard();
   const addMemory = useRoleplayStore((s) => s.addMemory);
-  const [kind, setKind] = useState<MemoryKind>("pact");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const reviseMemory = useRoleplayStore((s) => s.reviseMemory);
+  const [kind, setKind] = useState<MemoryKind>(record?.kind ?? "pact");
+  const [title, setTitle] = useState(record?.title ?? "");
+  const [body, setBody] = useState(record?.body ?? "");
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const submit = () => {
-    if (!title.trim()) return;
-    void addMemory(agentId, { kind, title: title.trim(), body: body.trim(), subject: null });
-    onDone();
+  const submit = async () => {
+    if (!title.trim() || saving || missing) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      if (record) {
+        await reviseMemory(agentId, record.id, {
+          ...(title.trim() !== record.title && { title: title.trim() }),
+          ...(body.trim() !== record.body && { body: body.trim() }),
+          ...(kind !== record.kind && { kind }),
+        });
+      } else {
+        await addMemory(agentId, { kind, title: title.trim(), body: body.trim(), subject: null });
+      }
+      onDone();
+    } catch {
+      setFailed(true);
+      setSaving(false);
+    }
   };
-
   return (
     <div className={styles.form}>
+      {missing && <p role="alert">{t("roleplay.notebookEditor.removed")}</p>}
       <div className={styles.kindRow}>
         {MEMORY_KINDS.map((k) => (
           <button
             key={k}
             type="button"
             className={`${styles.kindChip} ${kind === k ? styles.kindChipOn : ""}`}
+            aria-pressed={kind === k}
+            disabled={saving || (record?.status === "done" && !hasDoneState(k))}
             onClick={() => setKind(k)}
           >
             {kindLabel(k)}
@@ -131,22 +169,28 @@ function AddForm({ agentId, onDone }: { agentId: string; onDone: () => void }) {
         className={styles.input}
         value={title}
         autoFocus
+        disabled={saving}
+        aria-label={t("roleplay.transition.fieldTitle")}
         onChange={(e) => setTitle(e.target.value)}
         placeholder={t("roleplay.memory.titlePlaceholder", { defaultValue: "一行话" })}
-        onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+        {...ime.imeProps}
+        onKeyDown={(e) => { if (e.key === "Enter" && !ime.isComposing(e)) void submit(); }}
       />
       <textarea
         className={styles.textarea}
+        disabled={saving}
+        aria-label={t("roleplay.memory.bodyPlaceholder")}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         placeholder={t("roleplay.memory.bodyPlaceholder", { defaultValue: "细节" })}
       />
+      {failed && <p role="alert">{t("roleplay.notebookEditor.failed", { defaultValue: "记录保存失败，请重试。" })}</p>}
       <div className={styles.formFoot}>
-        <button type="button" className={styles.ghost} onClick={onDone}>
+        <button type="button" className={styles.ghost} disabled={saving} onClick={onDone}>
           {t("roleplay.memory.cancel", { defaultValue: "取消" })}
         </button>
-        <button type="button" className={styles.primary} onClick={submit} disabled={!title.trim()}>
-          {t("roleplay.memory.save", { defaultValue: "记下" })}
+        <button type="button" className={styles.primary} onClick={submit} disabled={saving || missing || !title.trim()}>
+          {record ? t("roleplay.notebookEditor.save", { defaultValue: "保存记录" }) : t("roleplay.memory.save", { defaultValue: "记下" })}
         </button>
       </div>
     </div>
@@ -154,17 +198,22 @@ function AddForm({ agentId, onDone }: { agentId: string; onDone: () => void }) {
 }
 
 export function MemoryPanel({
-  agentId, onClose, onJump,
+  agentId, onClose, onJump, onDirtyChange,
 }: {
   agentId: string;
-  onClose: () => void;
-  onJump: (turn: number) => void;
+  onClose?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onJump?: (turn: number) => void;
 }) {
   const { t } = useTranslation();
   const session = useRoleplayStore((s) => s.sessions[agentId]);
   const compacting = useRoleplayStore((s) => s.compacting.includes(agentId));
   const refreshMemory = useRoleplayStore((s) => s.refreshMemory);
-  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<MemoryRecord | "new" | null>(null);
+  useLayoutEffect(() => {
+    onDirtyChange?.(form !== null);
+    return () => onDirtyChange?.(false);
+  }, [form, onDirtyChange]);
   const [browsing, setBrowsing] = useState(false);
   const [areaMeta, setAreaMeta] = useState<AreaMeta | null>(null);
   const [showClosed, setShowClosed] = useState(false);
@@ -181,18 +230,29 @@ export function MemoryPanel({
   const agentName = useRoleplayStore((s) => s.agents[agentId]?.name ?? null);
   const [areaItems, setAreaItems] = useState<LoreEntity[]>([]);
   useEffect(() => {
-    if (!projectPath || !areaId) { setAreaItems([]); return; }
+    if (browsing) return;
+    setAreaMeta(null);
+    setAreaItems([]);
+    if (!projectPath || !areaId) return;
     let alive = true;
     void scanArea(projectPath, areaId)
       .then((idx) => { if (alive) setAreaItems(areaEntities(idx)); })
       .catch(() => { if (alive) setAreaItems([]); });
-    void loadAreaMeta(projectPath, areaId).then((m) => { if (alive) setAreaMeta(m); });
+    void loadAreaMeta(projectPath, areaId).then((m) => { if (alive) setAreaMeta(m); }).catch(() => {});
     return () => { alive = false; };
-    // 转场之后条目会多出来一批——`turnCount` 归零正是那一刻。
-  }, [projectPath, areaId, session?.turns.length]);
+    // 换场、切换绑定区或从浏览器返回时重新读取。
+  }, [projectPath, areaId, sceneNo, browsing]);
 
+  // Keep the focused draft outside mutable kind/status groups. A model can
+  // reclassify the record while the author is editing its text.
+  const original = form && form !== "new" ? form : undefined;
+  const missing = !!original && !records.some(record => record.id === original.id);
+  const renderRecord = (record: MemoryRecord) => record.id === original?.id ? null : (
+    <Record key={record.id} agentId={agentId} record={record} sceneNo={sceneNo}
+      onJump={onJump} onEdit={form === null ? () => setForm(record) : undefined} />
+  );
   return (
-    <aside className={styles.panel}>
+    <aside className={onClose ? styles.panel : styles.embedded}>
       <header className={styles.head}>
         <span className={styles.title}>{t("roleplay.memory.title", { defaultValue: "记事本" })}</span>
         <span className={styles.count}>
@@ -202,15 +262,17 @@ export function MemoryPanel({
         <button
           type="button"
           className={styles.iconBtn}
-          onClick={() => setAdding((v) => !v)}
+          disabled={!session || form !== null} onClick={() => setForm("new")}
           title={t("roleplay.memory.add", { defaultValue: "手动记一条" })}
         >
           <Plus size={13} strokeWidth={1.8} />
+          {!onClose && t("roleplay.memory.add")}
         </button>
-        <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="Close">
+        {onClose && <button type="button" className={styles.iconBtn} onClick={onClose} aria-label={t("common.close")}>
           <X size={13} strokeWidth={1.8} />
-        </button>
+        </button>}
       </header>
+      {!onClose && <p className={styles.independent}>{t("roleplay.notebookEditor.immediate", { defaultValue: "记事本中的修改单独保存。" })}</p>}
 
       {session?.memoryStale && (
         <div className={styles.staleBar}>
@@ -229,9 +291,10 @@ export function MemoryPanel({
       )}
 
       <div className={styles.scroll}>
-        {adding && <AddForm agentId={agentId} onDone={() => setAdding(false)} />}
+        {form && <RecordForm key={original?.id ?? "new"} agentId={agentId} record={original} missing={missing} onDone={() => setForm(null)} />}
 
-        {records.length === 0 && !adding && (
+        {!session && <p role="status" className={styles.emptyHint}>{t("common.loading")}</p>}
+        {session && records.length === 0 && !form && (
           <div className={styles.empty}>
             <div className={styles.emptyTitle}>
               {t("roleplay.memory.empty", { defaultValue: "还没有记下任何东西。" })}
@@ -264,9 +327,7 @@ export function MemoryPanel({
           return (
             <section key={kind} className={styles.group}>
               <div className={styles.groupLabel}>{kindLabel(kind)}</div>
-              {group.map((r) => (
-                <Record key={r.id} agentId={agentId} record={r} sceneNo={sceneNo} onJump={onJump} />
-              ))}
+              {group.map(renderRecord)}
             </section>
           );
         })}
@@ -282,9 +343,7 @@ export function MemoryPanel({
                 ? t("roleplay.memory.hideClosed", { defaultValue: "收起已了结的" })
                 : t("roleplay.memory.showClosed", { n: closed.length, defaultValue: `看已了结的（${closed.length}）` })}
             </button>
-            {showClosed && closed.map((r) => (
-              <Record key={r.id} agentId={agentId} record={r} sceneNo={sceneNo} onJump={onJump} />
-            ))}
+            {showClosed && closed.map(renderRecord)}
           </section>
         )}
 
@@ -321,7 +380,7 @@ export function MemoryPanel({
                 })}
               </div>
             )}
-            {areaItems.length > 0 && (
+            {areaMeta && (
               <button
                 type="button"
                 className={styles.browseAll}

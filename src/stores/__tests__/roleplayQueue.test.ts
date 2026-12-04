@@ -9,7 +9,8 @@ import * as chatRefs from "../../lib/agent/chatRefs";
 import { runAgent } from "../../lib/agent/runtime";
 import { runStructuredTask } from "../../lib/agent/structured";
 import { appendTurn, loadTranscript } from "../../lib/roleplay/transcript";
-import { listArchives, rosterPath, sessionPath, transcriptPath } from "../../lib/roleplay/store";
+import { parseMemory, renderMemory } from "../../lib/roleplay/memory";
+import { agentDir, listArchives, memoryPath, rosterPath, sessionPath, transcriptPath } from "../../lib/roleplay/store";
 import { useRoleplayStore } from "../roleplayStore";
 import { useAiStore } from "../aiStore";
 
@@ -22,16 +23,29 @@ vi.mock("../../lib/fs/fileio", () => ({
   ).map((path) => ({ path, name: path.slice(dir.length + 1), isDirectory: false })),
   fileExists: async (path: string) => files.has(path) || dirs.has(path),
   renamePath: async (from: string, to: string) => {
+    if (dirs.has(from)) {
+      for (const path of [...dirs]) if (path === from || path.startsWith(from + "/")) {
+        dirs.add(to + path.slice(from.length)); dirs.delete(path);
+      }
+      for (const [path, contents] of [...files]) if (path.startsWith(from + "/")) {
+        files.set(to + path.slice(from.length), contents); files.delete(path);
+      }
+      return;
+    }
     if (!files.has(from)) throw new Error("missing " + from);
     files.set(to, files.get(from)!);
     files.delete(from);
+  },
+  removeDir: async (dir: string) => {
+    for (const path of [...dirs]) if (path === dir || path.startsWith(dir + "/")) dirs.delete(path);
+    for (const path of [...files.keys()]) if (path.startsWith(dir + "/")) files.delete(path);
   },
   removeFile: async (path: string) => { files.delete(path); },
   readFile: async (path: string) => files.get(path) ?? "",
   writeFile: async (path: string, text: string) => { files.set(path, text); },
   appendFile: async (path: string, text: string) => { files.set(path, (files.get(path) ?? "") + text); },
 }));
-vi.mock("../../i18n", () => ({ default: { t: (key: string) => key, language: "zh-CN" } }));
+vi.mock("../../i18n", () => ({ default: { t: (key: string, values?: { name?: string }) => key === "roleplay.area.defaultName" ? values?.name + "的旧事" : key, language: "zh-CN" } }));
 vi.mock("../../lib/keyStore", () => ({ loadApiKey: async () => "" }));
 vi.mock("../../lib/agent/runtime", () => ({ runAgent: vi.fn(), repairToolCallPairing: vi.fn() }));
 vi.mock("../../lib/image/normalize", () => ({
@@ -486,3 +500,207 @@ it.each(["continue", "fresh", "reopen fresh"] as const)(
     expect(formal[0].includes("narrativeState.now=红裙")).toBe(continued);
   },
 );
+
+it("keeps both notebook writes and patches only the edited fields", async () => {
+  const state = useRoleplayStore.getState();
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  await state.load("/p");
+  await state.select(agent.id);
+  const item = { kind: "scene" as const, body: "正文", subject: "灯塔", keys: ["归航"] };
+  await Promise.all([
+    state.addMemory(agent.id, { ...item, title: "甲" }),
+    state.addMemory(agent.id, { ...item, title: "乙" }),
+  ]);
+  await Promise.all([
+    state.reviseMemory(agent.id, "m1", { title: "新标题" }),
+    state.reviseMemory(agent.id, "m1", { body: "新正文" }),
+  ]);
+  const path = memoryPath("/p", agent.id);
+  const records = parseMemory(files.get(path)!).records;
+  expect(records.map(r => r.title)).toEqual(["新标题", "乙"]);
+  expect(records[0]).toMatchObject({ id: "m1", kind: "scene", body: "新正文", subject: "灯塔", keys: ["归航"], scene: 1, turn: 0 });
+  const beforeFailure = files.get(path);
+  vi.spyOn(fileio, "fileExists").mockResolvedValueOnce(false);
+  const read = vi.spyOn(fileio, "readFile").mockRejectedValueOnce(new Error("disk unavailable"));
+  await expect(state.addMemory(agent.id, { ...item, title: "重试" })).rejects.toThrow("disk unavailable");
+  expect(files.get(path)).toBe(beforeFailure);
+  read.mockRestore();
+  await state.addMemory(agent.id, { ...item, title: "重试" });
+  expect(parseMemory(files.get(path)!).records.map(r => r.id)).toEqual(["m1", "m2", "m3"]);
+});
+it("leaves the transcript intact when rewind cannot read the notebook", async () => {
+  const state = useRoleplayStore.getState();
+  const path = transcriptPath("/p", agent.id);
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  await appendTurn(path, agent.id, { index: 1, at: 0, speaker: "author", speakerName: "", text: "雾还没散。" });
+  await state.load("/p");
+  await state.select(agent.id);
+  await state.addMemory(agent.id, { kind: "note", title: "灯", body: "仍亮着", subject: null });
+  const before = files.get(path);
+  vi.spyOn(fileio, "readFile").mockRejectedValueOnce(new Error("notebook unavailable"));
+  expect(await state.rewind(agent.id, 1)).toBeNull();
+  expect(files.get(path)).toBe(before);
+  expect(useRoleplayStore.getState().sessions[agent.id].turns).toHaveLength(1);
+});
+
+it("excludes overlapping scene writes and restores the transcript when a rewind write fails", async () => {
+  const state = useRoleplayStore.getState();
+  const tPath = transcriptPath("/p", agent.id), mPath = memoryPath("/p", agent.id);
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  await appendTurn(tPath, agent.id, { index: 1, at: 0, speaker: "author", speakerName: "", text: "原话" });
+  files.set(mPath, renderMemory(agent.id, { next: 2, records: [{ id: "m1", kind: "pact", title: "原记录",
+    body: "", turn: 1, scene: 1, subject: null, status: "open", keys: [], updatedAt: 0 }] }));
+  await state.load("/p");
+  await state.select(agent.id);
+  const transcript = files.get(tPath), memory = files.get(mPath);
+  let proceed!: () => void, reached!: () => void;
+  const paused = new Promise<void>(resolve => { reached = resolve; });
+  const release = new Promise<void>(resolve => { proceed = resolve; });
+  const write = fileio.writeFile;
+  let fail = true;
+  vi.spyOn(fileio, "writeFile").mockImplementation(async (path, value) => {
+    if (path === mPath && fail) {
+      fail = false;
+      reached();
+      await release;
+      throw new Error("memory write failed");
+    }
+    await write(path, value);
+  });
+  const rewind = state.rewind(agent.id, 1);
+  await paused;
+  expect(state.canChangeScene(agent.id)).toBe(false);
+  await state.send(agent.id, "不应落盘", []);
+  expect(await state.rewind(agent.id, 1)).toBeNull();
+  expect(await state.newSession(agent.id, { mode: "fresh" })).toBe(false);
+  proceed();
+  expect(await rewind).toBeNull();
+  expect(files.get(tPath)).toBe(transcript);
+  expect(files.get(mPath)).toBe(memory);
+  expect(useRoleplayStore.getState().sessions[agent.id].turns).toHaveLength(1);
+  expect(await state.rewind(agent.id, 1)).toBe("原话");
+  expect(parseMemory(files.get(mPath)!).records).toEqual([]);
+});
+it("keeps the current transcript and notebook when archive fails and allows one clean retry", async () => {
+  const { id } = agent;
+  const state = useRoleplayStore.getState();
+  const path = transcriptPath("/p", id);
+  const recap = { title: "归航", body: "雾散时出港。", keys: ["潮时"] };
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  await appendTurn(path, id, { index: 1, speaker: "author", speakerName: "", at: 0, text: "等潮来。" });
+  await state.load("/p");
+  await state.select(id);
+  const rename = vi.spyOn(fileio, "renamePath").mockRejectedValueOnce(new Error("archive busy"));
+  expect(await state.newSession(id, { mode: "continue", recap })).toBe(false);
+  expect(files.get(path)).toContain("等潮来。");
+  expect(files.has(memoryPath("/p", id))).toBe(false);
+  expect(useRoleplayStore.getState().sessions[id].sceneNo).toBe(1);
+  rename.mockRestore();
+  expect(await state.newSession(id, { mode: "continue", recap })).toBe(true);
+  expect(useRoleplayStore.getState().sessions[id].memory.map(record => record.title)).toEqual(["归航"]);
+});
+
+it("only publishes durable roster edits and retries create, update, area binding and removal without duplicates", async () => {
+  const store = useRoleplayStore.getState();
+  await store.load("/p");
+  const draft = {kind: "character" as const, primaryDirPath: hero.dirPath, name: hero.name, modelId: null,
+    boundPaths: [], instruction: "守灯", areaId: null};
+  let rejectRoster = true;
+  const rename = fileio.renamePath;
+  vi.spyOn(fileio, "renamePath").mockImplementation((from, to) => {
+    if (rejectRoster && to === rosterPath("/p")) return Promise.reject(new Error("roster is read-only"));
+    return rename(from, to);
+  });
+  await expect(store.createAgent(draft)).rejects.toThrow("read-only");
+  expect(useRoleplayStore.getState().order).toEqual([]);
+  expect([...files.keys()].filter(path => path.endsWith("agent.md"))).toEqual([]);
+
+  rejectRoster = false;
+  const id = (await store.createAgent(draft))!;
+  expect(useRoleplayStore.getState().order).toEqual([id]);
+  const card = agentDir("/p", id) + "/agent.md";
+  const before = "---\r\nkind: character\r\ncustom: true\r\n---\r\n守灯\r\n";
+  files.set(card, before);
+  const roster = files.get(rosterPath("/p"));
+  rejectRoster = true;
+  await expect(store.updateAgent(id, {...draft, name: "新名字", instruction: "离岗"})).rejects.toThrow("read-only");
+  expect(files.get(card)).toBe(before);
+  expect(files.get(rosterPath("/p"))).toBe(roster);
+  expect(useRoleplayStore.getState().agents[id].name).toBe(hero.name);
+
+  await expect(store.bindArea(id, "new")).rejects.toThrow("read-only");
+  expect(useRoleplayStore.getState().agents[id].areaId).toBeNull();
+  expect([...files.keys()].filter(path => path.endsWith("/meta.json"))).toEqual([]);
+  rejectRoster = false;
+  await store.bindArea(id, "new");
+  const area = useRoleplayStore.getState().agents[id].areaId;
+  expect(area).toBeTruthy();
+  const areaMeta = "/p/.ai-writer/roleplay/areas/" + area + "/meta.json";
+  expect(JSON.parse(files.get(areaMeta)!).boundTo).toBe(id);
+  await store.updateAgent(id, {...draft, name: "新名字", instruction: "离岗"});
+  expect(useRoleplayStore.getState().agents[id].name).toBe("新名字");
+  expect(files.get(card)).toContain("离岗");
+
+  rejectRoster = true;
+  await expect(store.removeAgent(id)).rejects.toThrow("read-only");
+  expect(useRoleplayStore.getState().order).toEqual([id]);
+  expect(files.get(card)).toContain("离岗");
+  expect(JSON.parse(files.get(areaMeta)!).boundTo).toBe(id);
+  rejectRoster = false;
+  await store.removeAgent(id);
+  expect(useRoleplayStore.getState().order).toEqual([]);
+  expect(files.has(card)).toBe(false);
+  expect([...files.keys()].some(path => path.includes("/backups/") && path.endsWith("/agent.md"))).toBe(true);
+  expect(JSON.parse(files.get(areaMeta)!)).toMatchObject({boundTo: null, formerName: "新名字"});
+  expect(JSON.parse(files.get(rosterPath("/p"))!).agents).toEqual([]);
+});
+
+it("commits role fields and area ownership together for editor create and edit", async () => {
+  const store = useRoleplayStore.getState();
+  await store.load("/p");
+  const draft = {kind: "character" as const, primaryDirPath: hero.dirPath, name: hero.name, modelId: null,
+    boundPaths: [], instruction: "守灯"};
+  const write = fileio.writeFile;
+  let rejectOwner = true;
+  vi.spyOn(fileio, "writeFile").mockImplementation((path, data) => {
+    if (rejectOwner && path.endsWith("/meta.json") && JSON.parse(data).boundTo) {
+      return Promise.reject(new Error("area is read-only"));
+    }
+    return write(path, data);
+  });
+  await expect(store.createAgent(draft, "new")).rejects.toThrow("area is read-only");
+  expect(useRoleplayStore.getState().order).toEqual([]);
+  expect([...files.keys()]).toEqual([]);
+
+  rejectOwner = false;
+  const id = (await store.createAgent(draft, "new"))!;
+  const original = useRoleplayStore.getState().agents[id];
+  const oldAreaMeta = "/p/.ai-writer/roleplay/areas/" + original.areaId + "/meta.json";
+  const previousMeta = files.get(oldAreaMeta);
+  const previousCard = files.get(agentDir("/p", id) + "/agent.md");
+  const previousRoster = files.get(rosterPath("/p"));
+  const next = {...draft, name: "新角色", modelId: "different-model", instruction: "离岗"};
+  // Fail only the *new* owner write; undo must be free to restore the previous owner.
+  vi.mocked(fileio.writeFile).mockImplementation((path, data) => {
+    if (path.endsWith("/meta.json") && path !== oldAreaMeta && JSON.parse(data).boundTo) {
+      return Promise.reject(new Error("area is read-only"));
+    }
+    return write(path, data);
+  });
+  await expect(store.updateAgent(id, next, "new")).rejects.toThrow("area is read-only");
+  expect(useRoleplayStore.getState().agents[id]).toEqual(original);
+  expect(files.get(rosterPath("/p"))).toBe(previousRoster);
+  expect(files.get(agentDir("/p", id) + "/agent.md")).toBe(previousCard);
+  expect(files.get(oldAreaMeta)).toBe(previousMeta);
+  expect([...files.keys()].filter(path => path.endsWith("meta.json"))).toEqual([oldAreaMeta]);
+
+  vi.mocked(fileio.writeFile).mockImplementation(write);
+  await store.updateAgent(id, next, "new");
+  const updated = useRoleplayStore.getState().agents[id];
+  expect(updated).toMatchObject({ name: next.name, modelId: next.modelId });
+  expect(updated.areaId).not.toBe(original.areaId);
+  expect(JSON.parse(files.get(oldAreaMeta)!)).toMatchObject({ boundTo: null, formerName: draft.name });
+  const newAreaMeta = "/p/.ai-writer/roleplay/areas/" + updated.areaId + "/meta.json";
+  expect(JSON.parse(files.get(newAreaMeta)!)).toMatchObject({ boundTo: id, name: next.name + "的旧事" });
+  expect(JSON.parse(files.get(rosterPath("/p"))!).agents).toEqual([updated]);
+});

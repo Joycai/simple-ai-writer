@@ -41,7 +41,7 @@ function areasRoot(projectPath: string): string {
   return `${projectPath}/.ai-writer/roleplay/areas`;
 }
 
-function areaDir(projectPath: string, areaId: string): string {
+export function areaDir(projectPath: string, areaId: string): string {
   if (!isValidAreaId(areaId)) throw new Error(`invalid area id: ${areaId}`);
   return `${areasRoot(projectPath)}/${areaId}`;
 }
@@ -73,10 +73,11 @@ function coerceMeta(id: string, raw: unknown): AreaMeta {
   };
 }
 
-export async function loadAreaMeta(projectPath: string, areaId: string): Promise<AreaMeta> {
+export async function loadAreaMeta(projectPath: string, areaId: string, strict = false): Promise<AreaMeta> {
   try {
     return coerceMeta(areaId, JSON.parse(await readFile(metaPath(projectPath, areaId))));
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     // meta 读不出来不是致命的：条目都还在，名字退回 id。
     return coerceMeta(areaId, null);
   }

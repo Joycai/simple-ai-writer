@@ -4949,7 +4949,35 @@
     "cfgRestoreFeeGroupsNote": "It also carries {{count}} fee group(s) (what your models cost); ones with the same ID are replaced."
   },
   "roleplay": {
+    "bindPicker": {
+      "search": "Search {{entries}}, facets, or collections",
+      "allCollections": "All collections",
+      "allCategories": "All categories",
+      "onlyBound": "Bound only",
+      "selected": "Bound items ({{n}})",
+      "unbind": "Unbind {{name}}",
+      "clearFilters": "Clear filters",
+      "noMatch": "No matching {{entries}}."
+    },
+    "notebookEditor": {
+      "removed": "This entry has left the notebook. You can copy your draft before cancelling.",
+      "immediate": "Notebook changes are saved separately.",
+      "edit": "Edit entry",
+      "save": "Save entry",
+      "failed": "Couldn’t save the entry. Try again."
+    },
+    "editor": {
+      "loadFailed": "Could not read the role instructions: {{error}}",
+      "finishNote": "Save or cancel the open notebook record first.",
+      "settings": "Role settings",
+      "editTitle": "Edit character",
+      "deleteTitle": "Delete {{name}}?",
+      "noMatches": "No matching {{entries}}",
+      "saveFailed": "Could not save character: {{error}}",
+      "deleteFailed": "Could not delete character: {{error}}"
+    },
     "areaBrowser": {
+      "ioError": "Could not complete the memory area operation: {{error}}",
       "count": "{{n}} entries · memory area",
       "boundTo": "held by {{name}}",
       "free": "free · can be inherited",
@@ -4998,6 +5026,8 @@
       "untitled": "The scene before"
     },
     "transition": {
+      "archiving": "Archiving this scene…",
+      "couldNotArchive": "Could not archive this scene. Please try again.",
       "alsoMemory": "Also clear the earlier memories",
       "open": "New scene",
       "title": "New scene",

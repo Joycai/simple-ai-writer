@@ -38,12 +38,27 @@ vi.mock("../../fs/fileio", () => ({
 }));
 
 import { createSessionMeta } from "../../agent/compact";
+import { readDir, readFile } from "../../fs/fileio";
 import type { StreamMessage } from "../../ai/types";
 import {
-  loadRoster, loadSession, rosterPath, saveSession, sessionPath, type RoleplaySession,
+  loadPersonaCard, loadRoster, loadSession, rosterPath, saveSession, sessionPath, type RoleplaySession,
 } from "../store";
 
 const AGENT_ID = "rp-test-0001";
+
+describe("editable persona card", () => {
+  it("reports errors instead of presenting an unreadable card as an empty draft", async () => {
+    const path = "/p/.ai-writer/roleplay/" + AGENT_ID + "/agent.md";
+    files.set(path, "---\nname: 澄\n---\n原指令");
+    vi.mocked(readFile).mockRejectedValueOnce(new Error("access denied"));
+    await expect(loadPersonaCard("/p", AGENT_ID, { strict: true })).rejects.toThrow("access denied");
+    await expect(loadPersonaCard("/p", AGENT_ID, { strict: true })).resolves.toBe("原指令");
+    files.delete(path);
+    vi.mocked(readDir).mockRejectedValueOnce(new Error("directory unreadable"));
+    await expect(loadPersonaCard("/p", AGENT_ID, { strict: true })).rejects.toThrow("directory unreadable");
+    await expect(loadPersonaCard("/p", AGENT_ID, { strict: true })).resolves.toBe("");
+  });
+});
 
 function fixture(): { session: RoleplaySession; history: StreamMessage[] } {
   const system: StreamMessage = { role: "system", content: "人设。" };

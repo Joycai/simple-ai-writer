@@ -6,11 +6,11 @@
  * ——从「有兴趣」到「开始」之间不该再隔一层菜单。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { useRoleplayStore } from "../../stores/roleplayStore";
+import { useRoleplayStore, type AgentDraft } from "../../stores/roleplayStore";
 import { RoleplayRoster } from "./RoleplayRoster";
 import { RoleplayChat } from "./RoleplayChat";
 import { AgentComposer } from "./AgentComposer";
@@ -21,15 +21,23 @@ import styles from "./RoleplayPanel.module.css";
 const SAMPLE = "*推开门，屋里没有点灯。*\n「你还在等？」";
 
 export function RoleplayPanel() {
-  const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
+  return <ProjectRoleplayPanel key={projectPath} projectPath={projectPath} />;
+}
+
+function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
+  const { t } = useTranslation();
   const loreIndex = useLoreStore((s) => s.index);
   const {
     loaded, rosterError, order, agents, activeAgentId, load, reset, checkBindings, createAgent,
   } = useRoleplayStore();
 
   const [editing, setEditing] = useState<RoleplayAgent | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
+  const [initialPage, setInitialPage] = useState<"bindings">();
+  const jumpFromNotebook = useRef<((turn: number) => void) | null>(null);
 
   useEffect(() => {
     if (projectPath) void load(projectPath);
@@ -56,11 +64,22 @@ export function RoleplayPanel() {
 
   if (!loaded) return <div className={styles.blank} />;
 
-  const openNew = () => { setEditing(null); setComposerOpen(true); };
+  async function quickCreate(draft: AgentDraft) {
+    if (creating) return;
+    setCreating(true);
+    setCreateError("");
+    try { await createAgent(draft); }
+    catch (cause) { setCreateError(t("roleplay.editor.saveFailed", { error: String(cause) })); }
+    finally { setCreating(false); }
+  }
 
-  if (order.length === 0) {
-    return (
-      <>
+  const openNew = () => { setInitialPage(undefined); setEditing(null); setComposerOpen(true); };
+
+  return (
+    <>
+      {createError && <div role="alert" className={styles.rosterError}>{createError}</div>}
+      {rosterError && <div className={styles.rosterError}>{rosterError}</div>}
+      {order.length === 0 ? (
         <div className={styles.empty}>
           <div className={styles.emptyInner}>
             <div className={styles.emptyTitle}>
@@ -88,7 +107,7 @@ export function RoleplayPanel() {
               <button
                 type="button"
                 className={styles.ghostBtn}
-                onClick={() => void createAgent({
+                disabled={creating} onClick={() => void quickCreate({
                   kind: "narrator",
                   name: t("roleplay.kind.narrator", { defaultValue: "旁白" }),
                   primaryDirPath: null,
@@ -116,7 +135,7 @@ export function RoleplayPanel() {
                       key={e.dirPath}
                       type="button"
                       className={styles.readyChip}
-                      onClick={() => void createAgent({
+                      disabled={creating} onClick={() => void quickCreate({
                         kind: "character",
                         name: e.name,
                         primaryDirPath: e.dirPath,
@@ -139,30 +158,34 @@ export function RoleplayPanel() {
             )}
           </div>
         </div>
-        {composerOpen && <AgentComposer editing={null} onClose={() => setComposerOpen(false)} />}
-      </>
-    );
-  }
-
-  return (
-    <>
-      {rosterError && <div className={styles.rosterError}>{rosterError}</div>}
-      <div className={styles.split}>
-        <RoleplayRoster onNew={openNew} />
-        {active ? (
-          <RoleplayChat
-            key={active.id}
-            agent={active}
-            onEdit={() => { setEditing(active); setComposerOpen(true); }}
-          />
-        ) : (
-          <div className={styles.pickPrompt}>
-            {t("roleplay.pickAgent", { defaultValue: "从左边挑一个 agent 开始说话。" })}
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className={styles.split}>
+          <RoleplayRoster onNew={openNew} />
+          {active ? (
+            <RoleplayChat
+              key={active.id}
+              agent={active}
+              onEdit={(jump, page) => { jumpFromNotebook.current = jump; setInitialPage(page); setEditing(active); setComposerOpen(true); }}
+            />
+          ) : (
+            <div className={styles.pickPrompt}>
+              {t("roleplay.pickAgent", { defaultValue: "从左边挑一个 agent 开始说话。" })}
+            </div>
+          )}
+        </div>
+      )}
       {composerOpen && (
-        <AgentComposer editing={editing} onClose={() => { setComposerOpen(false); setEditing(null); }} />
+        <AgentComposer
+          key={editing?.id ?? "new"}
+          editing={editing}
+          initialPage={initialPage}
+          onClose={() => { setComposerOpen(false); setEditing(null); }}
+          onJump={editing && activeAgentId === editing.id ? (turn) => {
+            setComposerOpen(false);
+            setEditing(null);
+            jumpFromNotebook.current?.(turn);
+          } : undefined}
+        />
       )}
     </>
   );

@@ -110,6 +110,14 @@ describe("parseMemory / renderMemory", () => {
     expect(() => parseMemory("### [] · · ·\n## 乱七八糟")).not.toThrow();
   });
 
+  it.each(["done", "void", "turn 9", "scene 1", "keys=雾港", "灯塔"])(
+    "keeps an editable title separate from notebook metadata (%s)", title => {
+      const source = doc([rec({ title, subject: "灯塔", status: "open", scene: 3, turn: 5, keys: ["归航"] })], 2);
+      expect(parseMemory(renderMemory(AGENT, source)).records[0]).toMatchObject({
+        title, subject: "灯塔", status: "open", scene: 3, turn: 5, keys: ["归航"],
+      });
+    },
+  );
   it("reads an empty file as an empty notebook", () => {
     expect(parseMemory("")).toEqual({ records: [], next: 1 });
   });
@@ -250,31 +258,38 @@ describe("kinds", () => {
  * 一条诞生于已被撤销的对话的约定，留着会让角色言之凿凿地提起一件没发生过的事。
  */
 describe("dropRecordsFrom", () => {
+  it("keeps earlier scenes and unattributed legacy records when turn numbers repeat", () => {
+    const before = doc([
+      rec({ id: "m1", scene: 1, turn: 7 }), rec({ id: "m2", scene: 2, turn: 7 }),
+      rec({ id: "m3", scene: 0, turn: 7 }), rec({ id: "m4", scene: 2, turn: 6 }),
+    ], 5);
+    expect(dropRecordsFrom(before, 7, 2).doc.records.map(r => r.id)).toEqual(["m1", "m3", "m4"]);
+  });
   it("丢掉轮号 >= 目标的，留下更早的", () => {
     const before = doc([
       rec({ id: "m1", turn: 3 }), rec({ id: "m2", turn: 7 }), rec({ id: "m3", turn: 12 }),
     ], 4);
-    const { doc: after, dropped } = dropRecordsFrom(before, 7);
+    const { doc: after, dropped } = dropRecordsFrom(before, 7, 1);
     expect(after.records.map((r) => r.id)).toEqual(["m1"]);
     expect(dropped.map((r) => r.id)).toEqual(["m2", "m3"]);
   });
 
   it("作者自己写的（turn: 0）永远不动——它不属于任何一轮", () => {
     const before = doc([rec({ id: "m1", turn: 0 }), rec({ id: "m2", turn: 9 })], 3);
-    const { doc: after } = dropRecordsFrom(before, 1);
+    const { doc: after } = dropRecordsFrom(before, 1, 1);
     expect(after.records.map((r) => r.id)).toEqual(["m1"]);
   });
 
   it("没有可丢的就原样返回同一个对象", () => {
     const before = doc([rec({ id: "m1", turn: 3 })], 2);
-    const { doc: after, dropped } = dropRecordsFrom(before, 20);
+    const { doc: after, dropped } = dropRecordsFrom(before, 20, 1);
     expect(after).toBe(before);
     expect(dropped).toEqual([]);
   });
 
   it("next 不回退——id 只增不重用", () => {
     const before = doc([rec({ id: "m9", turn: 9 })], 10);
-    expect(dropRecordsFrom(before, 1).doc.next).toBe(10);
+    expect(dropRecordsFrom(before, 1, 1).doc.next).toBe(10);
   });
 });
 

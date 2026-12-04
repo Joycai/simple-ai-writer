@@ -389,3 +389,5 @@
   color: var(--color-text-soft);
 }
 .keyInput::placeholder { color: var(--color-text-label); }
+.feedback, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 24px; }
+.feedback { color: var(--color-error-text-strong); }

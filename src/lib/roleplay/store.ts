@@ -38,13 +38,13 @@ function roleplayDir(projectPath: string): string {
   return `${projectPath}/.ai-writer/roleplay`;
 }
 
-function agentDir(projectPath: string, agentId: string): string {
+export function agentDir(projectPath: string, agentId: string): string {
   if (!isValidAgentId(agentId)) throw new Error(`invalid agent id: ${agentId}`);
   return `${roleplayDir(projectPath)}/${agentId}`;
 }
 
 export const rosterPath = (p: string) => `${roleplayDir(p)}/agents.json`;
-const personaPath = (p: string, id: string) => `${agentDir(p, id)}/agent.md`;
+export const personaPath = (p: string, id: string) => `${agentDir(p, id)}/agent.md`;
 export const transcriptPath = (p: string, id: string) => `${agentDir(p, id)}/transcript.md`;
 export const summaryPath = (p: string, id: string) => `${agentDir(p, id)}/summary.md`;
 export const memoryPath = (p: string, id: string) => `${agentDir(p, id)}/memory.md`;
@@ -185,7 +185,14 @@ async function rebuildRoster(projectPath: string): Promise<RoleplayAgent[]> {
 export async function saveRoster(projectPath: string, roster: Roster): Promise<void> {
   await makeDir(roleplayDir(projectPath));
   const data = { v: 1, authorPersona: roster.authorPersona, agents: roster.agents };
-  await writeFile(rosterPath(projectPath), `${JSON.stringify(data, null, 2)}\n`);
+  const path = rosterPath(projectPath);
+  const temporary = path + "." + crypto.randomUUID() + ".tmp";
+  try {
+    await writeFile(temporary, JSON.stringify(data, null, 2) + "\n");
+    await renamePath(temporary, path);
+  } finally {
+    await removeFile(temporary).catch(() => {});
+  }
 }
 
 // ─── 人设卡 ──────────────────────────────────────────────────────────────────
@@ -208,15 +215,25 @@ function parsePersonaFrontmatter(md: string): PersonaMeta {
   return meta;
 }
 
-/** 人设卡正文（frontmatter 之后的一切）。读不到就是空指令，不是错误。 */
-export async function loadPersonaCard(projectPath: string, agentId: string): Promise<string> {
+/** Keep the original text (including author frontmatter) for a failed editor commit. */
+export async function readPersonaSource(projectPath: string, agentId: string, strict: boolean): Promise<string | null> {
+  const path = personaPath(projectPath, agentId);
+  if (!(await fileExists(path))) {
+    // fs_exists may return false on access errors. A writer may accept a blank
+    // card only after verifying the file is absent in a readable directory.
+    if (!strict || !(await readDir(agentDir(projectPath, agentId))).some(e => e.name === "agent.md")) return null;
+  }
+  return readFile(path);
+}
+
+/** Runtime context can omit an unreadable card. An editor that will write it back must surface read errors. */
+export async function loadPersonaCard(projectPath: string, agentId: string, options?: { strict: boolean }): Promise<string> {
   try {
-    const path = personaPath(projectPath, agentId);
-    if (!(await fileExists(path))) return "";
-    const md = await readFile(path);
+    const md = (await readPersonaSource(projectPath, agentId, options?.strict ?? false)) ?? "";
     const m = md.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
     return (m ? md.slice(m[0].length) : md).trim();
   } catch (e) {
+    if (options?.strict) throw e;
     console.warn(`[roleplay] persona card unreadable for ${agentId}:`, e);
     return "";
   }
