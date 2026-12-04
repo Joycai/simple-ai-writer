@@ -4,6 +4,8 @@ import { ForecastRing } from "./ForecastRing";
 import { generateTaskExtras } from "./generateTaskExtras";
 import { GenerateDialog } from "./GenerateDialog";
 import { ParallelWritingPicker } from "./ParallelWritingPicker";
+import { ParallelWritingDetails } from "./ParallelWritingDetails";
+import { useParallelDraftScroll } from "./useParallelDraftScroll";
 import { resolveParallelWritingTarget } from "./parallelWritingTarget";
 import { RetrievalProgressText } from "./RetrievalProgressText";
 import { documentWindowLimit } from "../../lib/context/documentRetrievalPolicy";
@@ -668,8 +670,8 @@ function LoreSection({
 
 /** Post-assembly transparency: what got injected, what was dropped and why. */
 function LoreReportSection({
-  report, charsPerToken, onRaiseBudget,
-}: { report: LoreActivationReport; charsPerToken: number; onRaiseBudget: () => void }) {
+  report, charsPerToken, onRaiseBudget, collapseDropped = false,
+}: { report: LoreActivationReport; charsPerToken: number; onRaiseBudget: () => void; collapseDropped?: boolean }) {
   const { t } = useTranslation();
   const terms = useTerms();
   const estTk = (chars: number) => Math.ceil(chars / charsPerToken);
@@ -682,6 +684,28 @@ function LoreReportSection({
 
   const overBudget = report.entities.some((e) =>
     e.droppedFacets.some((d) => d.reason === "budget"));
+
+  const droppedRows = (entity: LoreActivationReport["entities"][number]) =>
+    (["no-key", "manual-only", "resident", "budget"] as const).map((reason) => {
+      const facets = entity.droppedFacets.filter((d) => d.reason === reason);
+      const images = reason === "budget" ? entity.droppedImages : 0;
+      if (facets.length === 0 && !images) return null;
+      return (
+        <div key={reason} className={styles.chipRow}>
+          <span className={styles.droppedLabel}>{dropReason(reason)}</span>
+          {facets.map((d) => (
+            <span key={`drop-${d.file}`} className={styles.droppedChip} title={dropReason(d.reason)}>
+              {d.title}
+            </span>
+          ))}
+          {images ? (
+            <span className={styles.droppedChip} title={dropReason("budget")}>
+              {`${t("ai.panel.loreGallery")} ×${images}`}
+            </span>
+          ) : null}
+        </div>
+      );
+    });
 
   return (
     <div className={styles.resultSection}>
@@ -744,30 +768,12 @@ function LoreReportSection({
                 </span>
               ))}
             </div>
-            {(["no-key", "manual-only", "resident", "budget"] as const).map((reason) => {
-              const facets = e.droppedFacets.filter((d) => d.reason === reason);
-              const images = reason === "budget" ? e.droppedImages : 0;
-              if (facets.length === 0 && !images) return null;
-              return (
-                <div key={reason} className={styles.chipRow}>
-                  <span className={styles.droppedLabel}>{dropReason(reason)}</span>
-                  {facets.map((d) => (
-                    <span
-                      key={`drop-${d.file}`}
-                      className={styles.droppedChip}
-                      title={dropReason(d.reason)}
-                    >
-                      {d.title}
-                    </span>
-                  ))}
-                  {images ? (
-                    <span className={styles.droppedChip} title={dropReason("budget")}>
-                      {`${t("ai.panel.loreGallery")} ×${images}`}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            })}
+            {collapseDropped && (e.droppedFacets.length > 0 || !!e.droppedImages) ? (
+              <details>
+                <summary>{t("ai.panel.parallel.excluded")}</summary>
+                <div className={styles.section}>{droppedRows(e)}</div>
+              </details>
+            ) : droppedRows(e)}
           </div>
         ))
       )}
@@ -902,6 +908,9 @@ export function AiPanel() {
   const output = activeDraft?.text ?? "";
   const parallelResult = !!activeDraft?.parallelModel;
   const resultRunning = parallelResult ? !activeDraft?.done : isRunning;
+  const writingBatchId = parallelResult ? drafts[0]?.id : undefined;
+  const [configBatchId, setConfigBatchId] = useState<string>();
+  const showWritingConfig = parallelResult && configBatchId === writingBatchId;
   const adoptedModel = drafts.find(d => d.id === adoptedDraftId)?.parallelModel?.name;
   const usage = totalUsage(drafts);
   const {
@@ -1112,16 +1121,14 @@ export function AiPanel() {
   const pendingQuestions = cardsForSurface(useAgentStore((s) => s.pendingQuestions), null);
   const taskAbortController = useAiTaskStore((s) => s.abortController);
   const outputRef = useRef<HTMLDivElement>(null);
-  const viewedDraftId = useRef<string | null>(null);
-  const currentDraftId = activeDraft?.id ?? null;
+  const { ref: parallelOutputRef, onScroll: onParallelOutputScroll } =
+    useParallelDraftScroll(parallelResult ? activeDraft.id : null, output, resultRunning, writingBatchId ?? null);
 
   useEffect(() => {
-    if (outputRef.current) {
-      const changeOfDraft = viewedDraftId.current !== currentDraftId;
-      outputRef.current.scrollTop = parallelResult && changeOfDraft ? 0 : outputRef.current.scrollHeight;
+    if (!parallelResult && outputRef.current) {
+      outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
-    viewedDraftId.current = currentDraftId;
-  }, [currentDraftId, output, parallelResult]);
+  }, [activeDraft?.id, output, parallelResult]);
 
   // The floating toolbar opens the panel pre-selecting a task; consume + clear
   // it. Held while a run is in flight rather than consumed immediately: the
@@ -1566,7 +1573,19 @@ export function AiPanel() {
       {/* 两栏在带子**下面**一层：骑缝带横跨整个面板，而 `.panel` 因此是列。
           直接把带子塞进行 flex 里，它的 width:100% 会变成第三个栏位，把真正的
           两栏挤出 overflow:hidden——面板上就只剩一条带子。 */}
-      <div className={styles.cols}>
+      {parallelResult && (
+        <div className={styles.writingViewSwitch} role="group" aria-label={t("ai.panel.parallel.resultViews")}>
+          <button type="button" className={styles.writingDraftTab}
+            aria-pressed={showWritingConfig} onClick={() => setConfigBatchId(writingBatchId)}>
+            {t("ai.panel.taskConfiguration")}
+          </button>
+          <button type="button" className={styles.writingDraftTab}
+            aria-pressed={!showWritingConfig} onClick={() => setConfigBatchId(undefined)}>
+            {t("ai.panel.resultSection")}
+          </button>
+        </div>
+      )}
+      <div className={styles.cols} data-writing-view={parallelResult ? (showWritingConfig ? "config" : "result") : undefined}>
         {/* ══════════ Config column ══════════ */}
         <div className={styles.configCol}>
           <div className={styles.configScroll}>
@@ -2097,7 +2116,105 @@ export function AiPanel() {
 
         {/* ══════════ Results column ══════════ */}
         <div className={styles.resultCol}>
-          <div className={styles.resultScroll}>
+          {parallelResult ? (
+            <div className={styles.writingResult}>
+              <SectionHead
+                label={t("ai.panel.resultSection")}
+                meta={<span role="status">
+                  {t("ai.panel.parallel.completedCount", { done: drafts.filter(readyWritingDraft).length, total: drafts.length })}
+                </span>}
+                action={<ParallelWritingDetails
+                  report={loreReport ? <LoreReportSection report={loreReport} charsPerToken={charsPerToken}
+                    onRaiseBudget={raiseLoreBudget} collapseDropped /> : undefined}
+                  log={agentLog.length > 0 ? <AgentLog log={agentLog} isRunning={resultRunning} flat /> : undefined}
+                  usage={usage && hasResults ? (
+                    <div className={styles.usageBar}>
+                      <span>{t("ai.panel.inputTokens", { tokens: usage.inputTokens.toLocaleString() })}</span>
+                      <span>{t("ai.panel.outputTokens", { tokens: usage.outputTokens.toLocaleString() })}</span>
+                      <span>≈ ${usage.cost.toFixed(5)}</span>
+                    </div>
+                  ) : undefined}
+                  onClear={clearIdleOutput}
+                  clearDisabled={writingBusy}
+                />}
+              />
+              <div className={`${styles.writingDraftTabs} with-scrollbar`} role="group" aria-label={t("ai.panel.parallel.versions")}>
+                {drafts.map(d => {
+                  const status = adoptedDraftId === d.id ? "adopted"
+                    : d.stopped ? "stopped"
+                    : d.error ? "failed"
+                    : !d.done ? "generating"
+                    : readyWritingDraft(d) ? "completed" : "empty";
+                  return (
+                    <button type="button" key={d.id}
+                      className={styles.writingDraftTab}
+                      aria-pressed={d.id === activeDraft.id}
+                      onClick={() => setActiveDraft(d.id)}
+                      title={d.parallelModel?.name}
+                    >
+                      <strong>{d.parallelModel?.name}</strong>
+                      <span className={status === "failed" ? styles.draftTabFailed : styles.hintLine}>
+                        {t(`ai.panel.parallel.status.${status}`)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {output && activeDraft.error && (
+                <details className={styles.writingErrorDetails} key={`error-${activeDraft.id}`}>
+                  <summary>{t("ai.panel.parallel.errorDetails")}</summary>
+                  <div className={`${styles.writingErrorBody} with-scrollbar`}>
+                    <ErrorBlock message={activeDraft.error} onRetry={null} messages={lastMessages} />
+                  </div>
+                </details>
+              )}
+              <div className={`${styles.writingReadingPane} with-scrollbar`} ref={parallelOutputRef} onScroll={onParallelOutputScroll}
+                key={activeDraft.id} tabIndex={0} role="region" aria-label={activeDraft.parallelModel?.name}>
+                {!output && activeDraft.error && <ErrorBlock
+                  message={activeDraft.error}
+                  onRetry={null}
+                  messages={lastMessages}
+                />}
+                {output ? (
+                  <div className={styles.writingProse}>
+                    {output}
+                    {resultRunning && <span className={styles.cursor}>▌</span>}
+                  </div>
+                ) : !activeDraft.error && (
+                  <div className={styles.writingEmpty} role="status">
+                    {resultRunning && <span className={styles.spinner} />}
+                    {resultRunning
+                      ? (retrievalProgress ? <RetrievalProgressText progress={retrievalProgress} /> : t("ai.panel.thinking"))
+                      : t(activeDraft.stopped ? "ai.panel.parallel.status.stopped" : "ai.panel.parallel.status.empty")}
+                  </div>
+                )}
+                {activeDraft.truncated && !activeDraft.error && (
+                  <div className={styles.truncatedNotice}>{t("ai.panel.truncatedNotice")}</div>
+                )}
+              </div>
+              <div className={styles.writingResultActions}>
+                <div className={styles.writingDestination}>
+                  {sourceFilePath && <span className={styles.destination}>
+                    {t("ai.panel.parallel.destination", { file: basename(sourceFilePath), target: destination })}
+                  </span>}
+                  {!!adoptedModel && <span className={styles.hintLine} role="status">
+                    {t("ai.panel.parallel.adoptedModel", { model: adoptedModel })}
+                  </span>}
+                  {!adoptedModel && (outputMismatched && sourceFilePath ? (
+                    <span className={styles.truncatedNotice}>
+                      {t("ai.panel.outputMismatched", { file: basename(sourceFilePath) })}
+                    </span>
+                  ) : !parallelTarget && (
+                    <span className={styles.truncatedNotice}>{t("ai.panel.parallelTargetUnavailable")}</span>
+                  ))}
+                </div>
+                {!adoptedModel && <button type="button" className={styles.btnPrimary} onClick={handleApply}
+                  disabled={!parallelTarget || !readyWritingDraft(activeDraft) || isSettingUp || batchRunning}>
+                  {t("ai.panel.parallel.adopt")}
+                </button>}
+              </div>
+            </div>
+          ) : <div className={styles.resultScroll}>
             {/* Injection transparency: what lore went into this run and why */}
             {loreReport && (
               <LoreReportSection
@@ -2137,7 +2254,7 @@ export function AiPanel() {
             )}
 
             {/* Execution log: run lifecycle, rounds, tool calls */}
-            {(agentLog.length > 0 || (!parallelResult && error)) && (
+            {(agentLog.length > 0 || error) && (
               <div className={styles.resultSection}>
                 <SectionHead
                   label={t("ai.panel.runSection", { defaultValue: "运行" })}
@@ -2153,7 +2270,7 @@ export function AiPanel() {
                   revision={taskDocRevision([agentLog])}
                   tokens={sumTokens([agentLog])}
                 />
-                {!parallelResult && error && (
+                {error && (
                   <ErrorBlock
                     message={error}
                     onRetry={canRun ? handleRun : null}
@@ -2176,14 +2293,7 @@ export function AiPanel() {
             <div className={`${styles.resultSection} ${styles.resultSectionGrow}`}>
               <SectionHead
                 label={t("ai.panel.resultSection", { defaultValue: "结果" })}
-                meta={parallelResult && <span role="status">
-                  {t("ai.panel.parallel.completedCount", { done: drafts.filter(readyWritingDraft).length, total: drafts.length })}
-                </span>}
-                action={parallelResult ? (
-                  <button className={styles.btnSecondary} disabled={writingBusy} onClick={clearIdleOutput}>
-                    {t("ai.panel.clear")}
-                  </button>
-                ) : output ? (
+                action={output ? (
                   <span className={styles.resultActions}>
                     <button className={styles.btnSecondary} disabled={writingBusy} onClick={clearIdleOutput}>
                       {t("ai.panel.clear")}
@@ -2199,10 +2309,10 @@ export function AiPanel() {
                   </span>
                 ) : undefined}
               />
-              {!parallelResult && drafts.length === 1 && <ModelGroupResponse log={agentLog} running={isRunning} />}
+              {drafts.length === 1 && <ModelGroupResponse log={agentLog} running={isRunning} />}
               {/* Draft tabs — only when there is a choice to make. A single-draft
                   run keeps the pane exactly as it was. */}
-              {!parallelResult && drafts.length > 1 && (
+              {drafts.length > 1 && (
                 <div className={styles.draftTabs} role="tablist">
                   {drafts.map((d) => (
                     <button
@@ -2225,70 +2335,30 @@ export function AiPanel() {
                   ))}
                 </div>
               )}
-              {parallelResult && (
-                <div className={`${styles.draftTabs} ${styles.writingDraftTabs}`} role="group" aria-label={t("ai.panel.parallel.versions")}>
-                  {drafts.map(d => {
-                    const status = adoptedDraftId === d.id ? "adopted"
-                      : d.stopped ? "stopped"
-                      : d.error ? "failed"
-                      : !d.done ? "generating"
-                      : readyWritingDraft(d) ? "completed" : "empty";
-                    return (
-                      <button type="button" key={d.id}
-                        className={`${styles.draftTab} ${styles.writingDraftTab} ${d.id === activeDraft?.id ? styles.draftTabActive : ""}`}
-                        aria-pressed={d.id === activeDraft?.id}
-                        onClick={() => setActiveDraft(d.id)}
-                        title={d.parallelModel?.name}
-                      >
-                        <strong>{d.parallelModel?.name}</strong>
-                        <span className={status === "failed" ? styles.draftTabFailed : styles.hintLine}>
-                          {t(`ai.panel.parallel.status.${status}`)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
               {activeDraft?.error && (
                 <ErrorBlock
                   key={activeDraft.id}
                   message={activeDraft.error}
-                  onRetry={!parallelResult && canRun ? handleRun : null}
-                  onSwitchModel={parallelResult || parallelModelIds ? undefined : switchModelAndRetry}
+                  onRetry={canRun ? handleRun : null}
+                  onSwitchModel={parallelModelIds ? undefined : switchModelAndRetry}
                   messages={lastMessages}
                 />
               )}
-              {(!activeDraft?.error || parallelResult) && (output ? (
+              {!activeDraft?.error && (output ? (
                 <div className={styles.output} ref={outputRef} key={activeDraft?.id}>
                   {output}
                   {resultRunning && !activeDraft?.done && <span className={styles.cursor}>▌</span>}
                 </div>
-              ) : !activeDraft?.error && (
+              ) : (
                 <div className={styles.resultEmpty}>
-                  <span>{parallelResult && activeDraft?.done
-                    ? t(activeDraft.stopped ? "ai.panel.parallel.status.stopped" : "ai.panel.parallel.status.empty")
-                    : t("ai.panel.resultsPlaceholder")}</span>
-                  {!parallelResult && <span className={styles.resultEmptySub}>
+                  <span>{t("ai.panel.resultsPlaceholder")}</span>
+                  <span className={styles.resultEmptySub}>
                     {t("ai.panel.resultsPlaceholderSub", {
                       defaultValue: "可对比、替换或插入到文档",
                     })}
-                  </span>}
+                  </span>
                 </div>
               ))}
-              {parallelResult && <div className={styles.writingResultActions}>
-                <div className={styles.section}>
-                  {sourceFilePath && <span className={styles.destination}>
-                    {t("ai.panel.parallel.destination", { file: basename(sourceFilePath), target: destination })}
-                  </span>}
-                  {!!adoptedModel && <span className={styles.hintLine} role="status">
-                    {t("ai.panel.parallel.adoptedModel", { model: adoptedModel })}
-                  </span>}
-                </div>
-                {!adoptedModel && <button type="button" className={styles.btnPrimary} onClick={handleApply}
-                  disabled={!parallelTarget || !readyWritingDraft(activeDraft) || isSettingUp || batchRunning}>
-                  {t("ai.panel.parallel.adopt")}
-                </button>}
-              </div>}
             </div>
 
             {/* The model hit its max-output length rather than finishing on its
@@ -2305,10 +2375,6 @@ export function AiPanel() {
                 {t("ai.panel.outputMismatched", { file: basename(sourceFilePath) })}
               </div>
             )}
-            {parallelResult && !parallelTarget && !outputMismatched && !adoptedModel && (
-              <div className={styles.truncatedNotice}>{t("ai.panel.parallelTargetUnavailable")}</div>
-            )}
-
             {/* Token usage for the finished run */}
             {usage && hasResults && (
               <div className={styles.usageBar}>
@@ -2317,7 +2383,7 @@ export function AiPanel() {
                 <span>≈ ${usage.cost.toFixed(5)}</span>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Status bar — names the focused document, so which file the assistant
               is working on is never something you have to infer. */}

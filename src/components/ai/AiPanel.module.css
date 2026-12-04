@@ -817,30 +817,128 @@
 .draftTabFailed:hover:not(.draftTabActive) { border-color: var(--color-error); color: var(--color-error); }
 .draftTabMark { font-weight: 700; }
 
+.writingResult {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--space-3) var(--space-5) 0;
+}
+
+.writingViewSwitch {
+  display: none;
+}
+
 .writingDraftTabs {
-  padding-bottom: var(--space-1);
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: auto;
+  margin-top: var(--space-2);
   border-bottom: 1px solid var(--color-border-panel);
 }
+
 .writingDraftTab {
-  display: grid;
-  gap: var(--space-1);
-  max-width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
-  border-bottom-color: var(--color-border-panel);
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: 400 11px/1.5 var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.writingDraftTab strong {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.writingDraftTab:hover {
+  background: var(--color-bg-hover);
 }
 .writingDraftTab[aria-pressed="true"] {
-  border-color: var(--color-border-accent);
-  background: var(--color-accent-tint);
+  color: var(--color-accent-text);
+  background: var(--color-bg-selected);
   box-shadow: inset 0 -2px var(--color-sienna);
 }
-.writingResultActions {
+.writingDraftTab:focus-visible,
+.writingReadingPane:focus-visible {
+  outline: 2px solid var(--color-border-accent);
+  outline-offset: -2px;
+}
+
+.writingErrorDetails {
+  flex-shrink: 0;
+  padding-inline: var(--space-2);
+}
+.writingErrorDetails > summary {
+  padding-block: var(--space-2);
+  color: var(--color-error);
+  cursor: pointer;
+  font: 500 11px/1.5 var(--font-sans);
+}
+.writingErrorBody {
+  max-height: min(24vh, 160px);
+  overflow: auto;
+  scrollbar-width: auto;
+}
+
+.writingReadingPane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: auto;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+  background: var(--color-bg-inset);
+  padding: var(--space-4) clamp(12px, 3%, 32px);
+}
+.writingProse {
+  max-width: 72ch;
+  margin-inline: auto;
+  color: var(--color-text-prose);
+  font: 400 var(--font-size-reading)/1.85 var(--font-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.writingEmpty {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 100%;
+  color: var(--color-text-soft);
+  text-align: center;
+  font: 400 12px/1.5 var(--font-sans);
+}
+
+.writingResultActions {
+  flex: 0 0 auto;
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border-panel);
+}
+.writingResultActions > button {
+  flex-shrink: 0;
+}
+.writingDestination {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .destination {
   color: var(--color-text-primary);
@@ -876,7 +974,8 @@
   animation: fadeIn 120ms var(--ease-out);
 }
 .output::selection,
-.output ::selection {
+.output ::selection,
+.writingProse::selection {
   background: var(--color-accent-tint-strong);
   color: var(--color-text-primary);
 }
@@ -1087,6 +1186,46 @@
   .resultCol { order: 2; flex: 1 0 auto; overflow: visible; min-height: 280px; }
   .resultScroll { overflow: visible; padding: var(--space-3); }
   .configFooter { order: 3; position: sticky; bottom: 0; z-index: 1; padding: var(--space-3); }
+  .writingViewSwitch {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-1);
+    padding-inline: var(--space-3);
+    border-bottom: 1px solid var(--color-border-panel);
+    background: var(--color-bg-inset);
+  }
+  .writingViewSwitch .writingDraftTab {
+    font-family: var(--font-sans);
+  }
+  .cols[data-writing-view] {
+    overflow: hidden;
+  }
+  .cols[data-writing-view] .configScroll {
+    flex: 1;
+    overflow-y: auto;
+  }
+  .cols[data-writing-view="result"] :is(.configScroll, .focusNotice),
+  .cols[data-writing-view="config"] .resultCol {
+    display: none;
+  }
+  .cols[data-writing-view] .resultCol {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .cols[data-writing-view] .configFooter {
+    position: static;
+    padding-block: var(--space-1);
+  }
+  .cols[data-writing-view="result"] .configFooter:not(:has(.abortBtn)) {
+    display: none;
+  }
+  .writingResult {
+    padding: var(--space-2) var(--space-3) 0;
+  }
+  .writingResult + .statusBar {
+    display: none;
+  }
 }
 .pinnedChip { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-panel); max-width: 100%; }
 .pinnedChip > button:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
