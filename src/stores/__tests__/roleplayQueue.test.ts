@@ -98,6 +98,33 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+it("keeps a newer binding change when an older disk check finishes last", async () => {
+  const { id } = agent;
+  const primary = `${hero.dirPath}/index.md`;
+  files.set(primary, "The original character.");
+  files.set(rosterPath("/p"), JSON.stringify({ agents: [agent] }));
+  const state = useRoleplayStore.getState();
+  await state.load("/p");
+  await state.refreshBinding(id);
+  expect(useRoleplayStore.getState().agents[id].contextHash).not.toBeNull();
+
+  let finishRead!: (text: string) => void;
+  vi.spyOn(fileio, "readFile").mockImplementationOnce(() =>
+    new Promise(resolve => { finishRead = resolve; }));
+  const olderCheck = state.checkBindings();
+  files.set(primary, "The edited character.");
+  await state.checkBindings();
+  expect(useRoleplayStore.getState().stale[id]).toBe(true);
+
+  finishRead("The original character.");
+  await olderCheck;
+  expect(useRoleplayStore.getState().stale[id]).toBe(true);
+
+  await state.refreshBinding(id);
+  await state.checkBindings();
+  expect(useRoleplayStore.getState().stale[id]).toBe(false);
+});
+
 it.each(["request error", "image deselected", "missing model", "legacy cache", "stopped"] as const)(
   "retries the same roleplay turn after reopening a session with %s", async (failure) => {
     const { id } = agent;
