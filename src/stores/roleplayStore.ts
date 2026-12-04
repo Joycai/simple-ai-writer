@@ -432,6 +432,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    */
   const fileChanges: Partial<Record<string, Promise<unknown>>> = {};
   let pendingSends = new Map<string, { tail: Promise<void> }>();
+  let bindingCheckSequence = 0;
   /** Register synchronously so scene transitions, rewind, and user/agent notes share file order. */
   async function acquireFileChange(path: string): Promise<() => void> {
     const prev = fileChanges[path];
@@ -2122,8 +2123,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
      * 早先那句 `if (contextHash === null) return null` 会把预估一起吞掉。
      */
     checkBindings: async () => {
-      const { projectPath, order } = get();
+      const { projectPath, order, authorPersona: globalPersona } = get();
       if (!projectPath) return;
+      const sequence = ++bindingCheckSequence;
+      const lifetime = pendingSends;
       const loreIndex = useLoreStore.getState().index;
 
       const next: Record<string, boolean> = {};
@@ -2131,7 +2134,6 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const stalePaths: Record<string, string[]> = {};
       // 并发而不是逐个 await：每个 agent 要读绑定条目 + 主角条目 + 人设卡 + 记忆，
       // 攒了十几个角色的项目串起来就是几十次往返，而它们之间毫无依赖。
-      const globalPersona = get().authorPersona;
       const rows = await Promise.all(order.map(async (id) => {
         const agent = get().agents[id];
         if (!agent) return null;
@@ -2141,13 +2143,16 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         });
         return {
           id,
+          contextHash: agent.contextHash,
           preflight: pre,
           // 没有基线 = 不参与比对，但预估照给。
           stale: agent.contextHash === null ? null : hashText(signature) !== agent.contextHash,
         };
       }));
+      if (sequence !== bindingCheckSequence || lifetime !== pendingSends) return;
+      const currentAgents = get().agents;
       for (const row of rows) {
-        if (!row) continue;
+        if (!row || currentAgents[row.id]?.contextHash !== row.contextHash) continue;
         if (row.stale !== null) next[row.id] = row.stale;
         preflight[row.id] = row.preflight;
         stalePaths[row.id] = row.preflight.stalePaths;
