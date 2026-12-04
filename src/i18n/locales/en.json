@@ -1763,6 +1763,7 @@
         "completedCount": "{{done}} / {{total}} finished",
         "references": "Reference details",
         "runLog": "Run log",
+        "errorDetails": "Error details",
         "more": "More result actions",
         "excluded": "Excluded material",
         "destination": "{{file}} · {{target}}",

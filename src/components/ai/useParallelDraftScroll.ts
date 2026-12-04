@@ -7,6 +7,7 @@ interface ViewedDraft {
   running: boolean;
   following: boolean;
   height: number;
+  contentHeight: number;
 }
 
 function atEnd(element: HTMLDivElement): boolean {
@@ -50,18 +51,22 @@ export function useParallelDraftScroll(
       if (previous?.id === draftId && previous.element === element) previous.height = 0;
       return;
     }
+    const contentHeight = element.scrollHeight;
 
     if (previous?.id !== draftId || previous.element !== element) {
-      element.scrollTop = savedTop ?? (running ? element.scrollHeight : 0);
-      viewed.current = { id: draftId, element, text, running, following: atEnd(element), height };
+      element.scrollTop = savedTop ?? (running ? contentHeight : 0);
+      viewed.current = { id: draftId, element, text, running, following: atEnd(element), height, contentHeight };
     } else {
-      if (previous.text === text && previous.running === running && previous.height === height) return;
+      // Width changes can rewrap the same draft without changing the viewport height.
+      if (previous.text === text && previous.running === running && previous.height === height
+        && previous.contentHeight === contentHeight) return;
       // The final chunk can arrive together with the completion flag.
-      if ((previous.running || running) && previous.following) element.scrollTop = element.scrollHeight;
+      if ((previous.running || running) && previous.following) element.scrollTop = contentHeight;
       else if (previous.height === 0 && savedTop !== undefined) element.scrollTop = savedTop;
       previous.text = text;
       previous.running = running;
       previous.height = height;
+      previous.contentHeight = contentHeight;
       previous.following = atEnd(element);
     }
     positions.current.set(draftId, Math.max(0, element.scrollTop));

@@ -101,6 +101,22 @@ describe("parallel draft reading position", () => {
     expect(viewport.scrollTop).toBe(325);
   });
 
+  it("follows text reflow at the live end without moving a reader who scrolled up", () => {
+    const viewport = scroller();
+    const scroll = render("first", "opening", true, viewport);
+    expect(viewport.scrollTop).toBe(300);
+
+    // Narrow the viewport without changing its height or the draft text.
+    viewport.scrollHeight = 500;
+    resize();
+    expect(viewport.scrollTop).toBe(400);
+
+    scroll(250);
+    viewport.scrollHeight = 600;
+    resize();
+    expect(viewport.scrollTop).toBe(250);
+  });
+
   it("opens at the top when the first visible chunk completes the draft", () => {
     const viewport = scroller();
     render("first", "", true, viewport);

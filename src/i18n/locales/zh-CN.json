@@ -1757,6 +1757,7 @@
         "completedCount": "已完成 {{done}} / {{total}}",
         "references": "引用详情",
         "runLog": "运行记录",
+        "errorDetails": "错误详情",
         "more": "更多结果操作",
         "excluded": "未注入的内容",
         "destination": "《{{file}}》 · {{target}}",

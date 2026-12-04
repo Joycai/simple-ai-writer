@@ -874,6 +874,22 @@
   outline-offset: -2px;
 }
 
+.writingErrorDetails {
+  flex-shrink: 0;
+  padding-inline: var(--space-2);
+}
+.writingErrorDetails > summary {
+  padding-block: var(--space-2);
+  color: var(--color-error);
+  cursor: pointer;
+  font: 500 11px/1.5 var(--font-sans);
+}
+.writingErrorBody {
+  max-height: min(24vh, 160px);
+  overflow: auto;
+  scrollbar-width: auto;
+}
+
 .writingReadingPane {
   flex: 1;
   min-height: 0;

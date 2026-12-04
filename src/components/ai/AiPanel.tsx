@@ -2160,9 +2160,17 @@ export function AiPanel() {
                   );
                 })}
               </div>
+              {output && activeDraft.error && (
+                <details className={styles.writingErrorDetails} key={`error-${activeDraft.id}`}>
+                  <summary>{t("ai.panel.parallel.errorDetails")}</summary>
+                  <div className={`${styles.writingErrorBody} with-scrollbar`}>
+                    <ErrorBlock message={activeDraft.error} onRetry={null} messages={lastMessages} />
+                  </div>
+                </details>
+              )}
               <div className={`${styles.writingReadingPane} with-scrollbar`} ref={parallelOutputRef} onScroll={onParallelOutputScroll}
                 key={activeDraft.id} tabIndex={0} role="region" aria-label={activeDraft.parallelModel?.name}>
-                {activeDraft.error && <ErrorBlock
+                {!output && activeDraft.error && <ErrorBlock
                   message={activeDraft.error}
                   onRetry={null}
                   messages={lastMessages}
