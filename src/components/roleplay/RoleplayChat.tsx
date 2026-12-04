@@ -282,7 +282,7 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
   );
 }
 
-export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: () => void }) {
+export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: (jumpToTurn: (turn: number) => void, initialPage?: "bindings") => void }) {
   const { t } = useTranslation();
   // 字段级订阅，且只订阅**自己**的会话：最多三个 agent 并发生成，整库订阅
   // 意味着别人的每个流式落库都在重渲染这个稿面。
@@ -421,16 +421,17 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
      不在 agent 上，而 updateAgent 的 draft 要它——读回来原样写回，别的字段照抄。 */
   const unbindPath = useCallback(async (path: string) => {
     if (!projectPath) return;
-    const instruction = await loadPersonaCard(projectPath, agent.id);
-    await updateAgent(agent.id, {
-      kind: agent.kind,
-      name: agent.name,
-      primaryDirPath: agent.primaryDirPath,
-      boundPaths: agent.boundPaths.filter((p) => p !== path),
-      modelId: agent.modelId,
-      instruction,
-    });
-  }, [projectPath, agent, updateAgent]);
+    try {
+      const instruction = await loadPersonaCard(projectPath, agent.id, { strict: true });
+      if (useRoleplayStore.getState().projectPath !== projectPath) return;
+      await updateAgent(agent.id, {
+        kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
+        boundPaths: agent.boundPaths.filter(p => p !== path), modelId: agent.modelId, instruction,
+      });
+    } catch (cause) {
+      setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
+    }
+  }, [projectPath, agent, updateAgent, t]);
   // `@` 选中的文件还在读：按角色记，切走再切回的新实例也看得见旧实例在读。
   // 读失败了也按角色记：发起读取的实例可能已经不在，拒绝提示由屏上这一个（或
   // 下一个挂上这位角色的）显示，显示过就取走。抽屉收起的退场动画期间这个实例
@@ -672,9 +673,13 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
     // 显式 behavior 会压过 global.css 的 `scroll-behavior: auto !important`（方案 051），
     // 所以减动效要在这里自己判一次。体例同 LoreReadView.tsx 里 scrollTo 前那次 reduced 判断。
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    document
-      .getElementById(`rp-turn-${turn}`)
-      ?.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    const turnId = `rp-turn-${turn}`;
+    if (!document.getElementById(turnId)) setShowAllTurns(true);
+    // The editor can still be covering the transcript until React commits its close.
+    requestAnimationFrame(() => {
+      scrollRef.current?.querySelector(`#${turnId}`)
+        ?.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    });
   };
   // 归纳中不发：store 会拒绝，这里让按钮先说清楚。`@` 选中的文件还在读也不发：
   // 发出去的是不带附件的 `@潮`，读完的附件落进清空的输入框。
@@ -894,7 +899,7 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
             ? t("roleplay.band.narratorScope", { defaultValue: "可读全部角色记录" })
             : t("roleplay.band.isolated", { defaultValue: "记忆独立 · 仅此角色可见" })}
         </span>
-        <button type="button" className={styles.bandBtn} onClick={onEdit}>
+        <button type="button" className={styles.bandBtn} onClick={() => onEdit(jumpToTurn)}>
           {t("roleplay.editAgent", { defaultValue: "编辑" })}
         </button>
       </div>
@@ -1094,7 +1099,7 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
                   onRaiseBudget={raiseLoreBudget}
                   onOpenArea={() => setShowMemory(true)}
                   onUnbind={(path) => void unbindPath(path)}
-                  onEditBindings={onEdit}
+                  onEditBindings={() => onEdit(jumpToTurn, "bindings")}
                 />
               ) : undefined}
             />

@@ -24,11 +24,21 @@ import {
 } from "../../lib/roleplay/area";
 import { avatarGlyph } from "../../lib/roleplay/model";
 import type { LoreEntity } from "../../lib/lore/model";
+import { ModalShell } from "../common/ModalShell";
+import { useImeGuard } from "../../lib/ime";
 import styles from "./AreaBrowser.module.css";
 
 /** 条目目录名就是它的 id（`e001`）——`dirPath` 的最后一段。 */
 function entryIdOf(e: LoreEntity): string {
   return e.dirPath.split(/[/\\]/).pop() ?? e.id;
+}
+
+interface AreaDraft {
+  path: string;
+  title: string;
+  body: string;
+  keys: string[];
+  scene: number;
 }
 
 export function AreaBrowser({ meta, holderName, onClose }: {
@@ -44,10 +54,16 @@ export function AreaBrowser({ meta, holderName, onClose }: {
   const [items, setItems] = useState<LoreEntity[]>([]);
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [body, setBody] = useState("");
-  const [scene, setScene] = useState(0);
-  const [dirty, setDirty] = useState(false);
+  const [original, setOriginal] = useState<AreaDraft | null>(null);
+  const [draft, setDraft] = useState<AreaDraft | null>(null);
+  const [pendingKey, setPendingKey] = useState("");
+  const [error, setError] = useState("");
+  const [readAttempt, retryRead] = useState(0);
   const [busy, setBusy] = useState(false);
+  const dirty = !!pendingKey.trim() || (!!draft && !!original && (draft.title !== original.title ||
+    draft.body !== original.body || draft.keys.length !== original.keys.length ||
+    draft.keys.some((key, i) => key !== original.keys[i])));
+  const canLeave = () => !dirty || window.confirm(t("common.unsavedConfirm"));
 
   const reload = async () => {
     if (!projectPath) return;
@@ -55,7 +71,7 @@ export function AreaBrowser({ meta, holderName, onClose }: {
     setItems(list);
     return list;
   };
-  useEffect(() => { void reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectPath, meta.id]);
+  useEffect(() => { void reload().catch(e => setError(String(e))); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectPath, meta.id, readAttempt]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -65,36 +81,56 @@ export function AreaBrowser({ meta, holderName, onClose }: {
   }, [items, query]);
 
   const active = items.find((e) => entryIdOf(e) === activeId) ?? null;
+  const activePath = active?.dirPath;
 
   // 正文和「来自第几场」都在文件里，列表上没有——点开时才读。
   useEffect(() => {
-    if (!projectPath || !active) { setBody(""); setScene(0); setDirty(false); return; }
+    setDraft(null);
+    setOriginal(null);
+    setPendingKey("");
+    setError("");
+    if (!activePath) return;
     let alive = true;
-    void readFile(`${active.dirPath}/index.md`)
+    void readFile(`${activePath}/index.md`)
       .then((raw) => {
         if (!alive) return;
         const { data, content } = parseFrontmatter(raw);
-        setBody(content.trim());
-        setScene(typeof data.scene === "number" ? data.scene : 0);
-        setDirty(false);
+        const value: AreaDraft = {
+          path: activePath, title: typeof data.name === "string" ? data.name : activeId ?? "",
+          body: content.trim(), keys: Array.isArray(data.aliases) ? data.aliases.filter((k): k is string => typeof k === "string") : [],
+          scene: typeof data.scene === "number" ? data.scene : 0,
+        };
+        setOriginal(value);
+        setDraft(value);
       })
-      .catch(() => { if (alive) { setBody(""); setScene(0); } });
+      .catch(e => { if (alive) setError(String(e)); });
     return () => { alive = false; };
-  }, [projectPath, active]);
+  }, [activePath, activeId, readAttempt]);
 
-  const patch = async (p: Parameters<typeof updateAreaEntry>[3]) => {
-    if (!projectPath || !active || busy) return;
+  const save = async () => {
+    if (!projectPath || !active || !draft || !original || draft.path !== active.dirPath || busy || !draft.title.trim()) return;
     setBusy(true);
+    setError("");
     try {
-      await updateAreaEntry(projectPath, meta.id, entryIdOf(active), p);
+      const keys = [...new Set([...draft.keys, pendingKey.trim()].filter(Boolean))];
+      const next = {...draft, title: draft.title.trim(), body: draft.body.trim(), keys};
+      await updateAreaEntry(projectPath, meta.id, entryIdOf(active), {
+        ...(next.title !== original.title && { title: next.title }),
+        ...(next.body !== original.body && { body: next.body }),
+        ...(keys.length !== original.keys.length || keys.some((k, i) => k !== original.keys[i]) ? { keys } : {}),
+      });
+      setOriginal(next);
+      setDraft(next);
+      setPendingKey("");
       await reload();
-      setDirty(false);
-    } finally { setBusy(false); }
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
   };
 
   const addManual = async () => {
-    if (!projectPath || busy) return;
+    if (!projectPath || busy || !canLeave()) return;
     setBusy(true);
+    setError("");
     try {
       const id = await addAreaEntry(projectPath, meta.id, {
         title: t("roleplay.areaBrowser.newTitle", { defaultValue: "新记的一条" }),
@@ -106,27 +142,30 @@ export function AreaBrowser({ meta, holderName, onClose }: {
       await reload();
       setActiveId(id);
       await refreshAreas();
-    } finally { setBusy(false); }
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
   };
 
   const remove = async () => {
-    if (!projectPath || !active || busy) return;
+    if (!projectPath || !active || busy || !canLeave()) return;
     setBusy(true);
+    setError("");
     try {
       await deleteAreaEntry(projectPath, meta.id, entryIdOf(active), Date.now());
       setActiveId(null);
       await reload();
       await refreshAreas();
-    } finally { setBusy(false); }
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
   };
 
   const totalTokens = items.reduce(
     (n, e) => n + estimateTextTokens(`${e.name}${e.summary}${e.aliases.join("")}`), 0);
 
   return (
-    <>
-      <div className={styles.scrim} onClick={onClose} />
-      <div className={styles.surface} role="dialog" aria-modal>
+    <ModalShell overlayClassName={styles.scrim} focusScopeLabel={meta.name} onClose={onClose}
+      isDirty={dirty} closeOnBackdrop={!busy} closeOnEscape={!busy}>
+      <div className={styles.surface}>
         <header className={styles.head}>
           <div className={styles.headMain}>
             <div className={styles.titleRow}>
@@ -174,7 +213,7 @@ export function AreaBrowser({ meta, holderName, onClose }: {
               placeholder={t("roleplay.areaBrowser.search", { defaultValue: "搜条目或关键字" })}
             />
           </div>
-          <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="close">
+          <button type="button" className={styles.iconBtn} disabled={busy} onClick={() => { if (canLeave()) onClose(); }} aria-label={t("common.close")}>
             <X size={15} strokeWidth={1.8} />
           </button>
         </header>
@@ -192,6 +231,10 @@ export function AreaBrowser({ meta, holderName, onClose }: {
           </span>
         </div>
 
+        {error && <div className={styles.feedback} role="alert">
+          {t("roleplay.areaBrowser.ioError", { error })}
+          {!dirty && <button type="button" className={styles.addBtn} onClick={() => retryRead(n => n + 1)}>{t("roleplay.retry")}</button>}
+        </div>}
         <div className={styles.body}>
           <div className={styles.list}>
             {visible.length === 0 && (
@@ -210,7 +253,7 @@ export function AreaBrowser({ meta, holderName, onClose }: {
                   key={id}
                   type="button"
                   className={`${styles.row} ${id === activeId ? styles.rowOn : ""}`}
-                  onClick={() => setActiveId(id)}
+                  disabled={busy} onClick={() => { if (id !== activeId && canLeave()) setActiveId(id); }}
                 >
                   <span className={styles.rowHead}>
                     <span className={styles.rowName}>{e.name}</span>
@@ -247,13 +290,17 @@ export function AreaBrowser({ meta, holderName, onClose }: {
               <div className={styles.detailEmpty}>
                 {t("roleplay.areaBrowser.pickOne", { defaultValue: "选一条看看。" })}
               </div>
+            ) : !draft || draft.path !== activePath ? (
+              <div className={styles.detailEmpty}>{!error && t("common.loading")}</div>
             ) : (
               <>
                 <div className={styles.detailHead}>
                   <input
                     className={styles.detailTitle}
-                    value={active.name}
-                    onChange={(e) => { void patch({ title: e.target.value }); }}
+                    value={draft.title}
+                    aria-label={t("roleplay.transition.fieldTitle")}
+                    disabled={busy}
+                    onChange={e => setDraft({...draft, title:e.target.value})}
                   />
                   <div className={styles.spacer} />
                   <button type="button" className={styles.detailAction} onClick={() => void remove()} disabled={busy}>
@@ -261,9 +308,9 @@ export function AreaBrowser({ meta, holderName, onClose }: {
                   </button>
                 </div>
                 <div className={styles.detailMeta}>
-                  {scene > 0
+                  {draft.scene > 0
                     ? t("roleplay.areaBrowser.fromScene", {
-                        n: scene, defaultValue: `来自第 ${scene} 场 · 转场时沉入`,
+                        n: draft.scene, defaultValue: `来自第 ${draft.scene} 场 · 转场时沉入`,
                       })
                     : t("roleplay.areaBrowser.handwritten", { defaultValue: "作者手写" })}
                 </div>
@@ -280,9 +327,10 @@ export function AreaBrowser({ meta, holderName, onClose }: {
                   </div>
                   <textarea
                     className={styles.bodyInput}
-                    value={body}
-                    onChange={(e) => { setBody(e.target.value); setDirty(true); }}
-                    onBlur={() => { if (dirty) void patch({ body }); }}
+                    value={draft.body}
+                    aria-label={t("roleplay.areaBrowser.bodyLabel")}
+                    disabled={busy}
+                    onChange={e => setDraft({...draft, body:e.target.value})}
                   />
                 </div>
 
@@ -296,17 +344,22 @@ export function AreaBrowser({ meta, holderName, onClose }: {
                     </span>
                   </div>
                   <KeyEditor
-                    keys={active.aliases}
-                    onChange={(keys) => void patch({ keys })}
+                    keys={draft.keys} disabled={busy}
+                    draft={pendingKey} onDraft={setPendingKey}
+                    onChange={keys => setDraft({...draft, keys})}
                     addLabel={t("roleplay.transition.keys", { defaultValue: "关键字" })}
                   />
                 </div>
+                {dirty && <div className={styles.actions}>
+                  <button type="button" className={styles.addBtn} disabled={busy} onClick={() => { setDraft(original); setPendingKey(""); }}>{t("common.cancel")}</button>
+                  <button type="button" className={styles.addBtn} disabled={busy || !draft.title.trim()} onClick={() => void save()}>{t("common.save")}</button>
+                </div>}
               </>
             )}
           </div>
         </div>
       </div>
-    </>
+    </ModalShell>
   );
 }
 
@@ -315,15 +368,18 @@ function sceneTagOf(e: LoreEntity, t: TFunction): string {
   return e.mdFiles.length > 1 ? t("roleplay.areaBrowser.multi", { defaultValue: "多页" }) : "";
 }
 
-function KeyEditor({ keys, onChange, addLabel }: {
+function KeyEditor({ keys, onChange, addLabel, draft, onDraft, disabled }: {
   keys: readonly string[];
   onChange: (keys: string[]) => void;
   addLabel: string;
+  draft: string;
+  onDraft: (value: string) => void;
+  disabled: boolean;
 }) {
-  const [draft, setDraft] = useState("");
+  const ime = useImeGuard();
   const commit = () => {
     const k = draft.trim();
-    setDraft("");
+    onDraft("");
     if (k && !keys.includes(k)) onChange([...keys, k]);
   };
   return (
@@ -332,6 +388,7 @@ function KeyEditor({ keys, onChange, addLabel }: {
         <button
           key={k}
           type="button"
+          disabled={disabled}
           className={styles.keyChip}
           onClick={() => onChange(keys.filter((x) => x !== k))}
         >
@@ -344,8 +401,11 @@ function KeyEditor({ keys, onChange, addLabel }: {
         <input
           className={styles.keyInput}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+          aria-label={addLabel}
+          disabled={disabled}
+          onChange={(e) => onDraft(e.target.value)}
+          {...ime.imeProps}
+          onKeyDown={(e) => { if (e.key === "Enter" && !ime.isComposing(e)) { e.preventDefault(); commit(); } }}
           onBlur={commit}
           placeholder={addLabel}
         />

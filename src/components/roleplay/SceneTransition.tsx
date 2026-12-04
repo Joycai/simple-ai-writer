@@ -47,6 +47,9 @@ export function SceneTransition({ agent, turns, sceneNo, onClose }: {
   const [recap, setRecap] = useState<SceneRecap | null>(null);
   const [newKey, setNewKey] = useState("");
   const [failed, setFailed] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const [commitError, setCommitError] = useState("");
+  const canChange = useRoleplayStore(state => state.canChangeScene(agent.id));
 
   const empty = turns.length === 0;
   const tokens = estimateTextTokens(turns.map((x) => x.text).join("\n"));
@@ -55,11 +58,11 @@ export function SceneTransition({ agent, turns, sceneNo, onClose }: {
   // 花掉的模型调用是很恼人的。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) { e.stopPropagation(); onClose(); }
+      if (e.key === "Escape" && !busy && !committing && !e.isComposing) { e.stopPropagation(); onClose(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+  }, [busy, committing, onClose]);
 
   useEffect(() => {
     if (!busy) { setSeconds(0); return; }
@@ -77,27 +80,20 @@ export function SceneTransition({ agent, turns, sceneNo, onClose }: {
     setRecap(result);
   };
 
-  /** 「另起一场」：这一场作废。本场记下的东西一并丢弃，归档打废弃标记。 */
-  const commitFresh = () => {
-    void newSession(agent.id, { mode: "fresh", clearMemory });
-    onClose();
-  };
+  async function commit(withRecap: boolean) {
+    setCommitError("");
+    setCommitting(true);
+    try {
+      const ok = await newSession(agent.id, mode === "fresh" ? { mode, clearMemory }
+        : { mode, recap: withRecap && recap ? recap : undefined });
+      if (ok) onClose();
+      else setCommitError(useRoleplayStore.getState().sessions[agent.id]?.error || t("roleplay.transition.couldNotArchive"));
+    } finally {
+      setCommitting(false);
+    }
+  }
 
-  /**
-   * 预览态的两个出口。**都是接续**——作者点进这里的时候已经选了「这一场算数」。
-   *
-   * 设计稿 2b 的注解说「不要前情」按另起一场落地，那在当时是对的：那时两支的
-   * 差别只是「留不留前情」。现在「另起一场」＝**这一场作废**，再让一个「这份
-   * 摘要写得不好」的按钮落到那条路上，就是拿一次文字上的不满意去删掉整整一场。
-   * 所以它走的是接续里不带 recap 的那一支：照常分拣、照常算正史，只是常驻层
-   * 不多一条前情。
-   */
-  const commitContinue = (withRecap: boolean) => {
-    void newSession(agent.id, withRecap && recap
-      ? { mode: "continue", recap }
-      : { mode: "continue" });
-    onClose();
-  };
+  if (committing) return <div className={styles.block} role="status" tabIndex={0} ref={node => node?.focus()}>{t("roleplay.transition.archiving")}</div>;
 
   const scale = t("roleplay.transition.scale", {
     scene: sceneNo, n: turns.length, tok: formatTokens(tokens),
@@ -255,11 +251,11 @@ export function SceneTransition({ agent, turns, sceneNo, onClose }: {
             {t("roleplay.transition.readScope", { n: turns.length, defaultValue: `读这 ${turns.length} 轮` })}
           </span>
           <div className={styles.spacer} />
-          {/* 不是「取消转场」——它按另起一场落地。 */}
-          <button type="button" className={styles.ghostBtn} onClick={() => commitContinue(false)}>
+          {commitError && <span role="alert" className={styles.failed}>{commitError}</span>}
+          <button type="button" className={styles.ghostBtn} disabled={!canChange} onClick={() => void commit(false)}>
             {t("roleplay.transition.noRecap", { defaultValue: "不要前情" })}
           </button>
-          <button type="button" className={styles.primaryBtn} onClick={() => commitContinue(true)}>
+          <button type="button" className={styles.primaryBtn} disabled={!canChange} onClick={() => void commit(true)}>
             {t("roleplay.transition.commit", { defaultValue: "封存并开始" })}
           </button>
         </div>
@@ -376,6 +372,7 @@ export function SceneTransition({ agent, turns, sceneNo, onClose }: {
         </div>
       )}
 
+      {commitError && <p role="alert" className={styles.failed}>{commitError}</p>}
       <div className={styles.archiveNote}>
         <span className={styles.boxIcon} aria-hidden />
         <span>
@@ -406,8 +403,8 @@ export function SceneTransition({ agent, turns, sceneNo, onClose }: {
         <button
           type="button"
           className={styles.primaryBtn}
-          onClick={() => (mode === "continue" ? void run() : commitFresh())}
-          disabled={mode === "continue" && empty}
+          onClick={() => (mode === "continue" ? void run() : void commit(false))}
+          disabled={!canChange || (mode === "continue" && empty)}
         >
           {mode === "continue"
             ? t("roleplay.transition.goContinue", { defaultValue: "接续这一场" })

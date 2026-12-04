@@ -4924,7 +4924,35 @@
     "cfgRestoreFeeGroupsNote": "还带着 {{count}} 个计费组（模型的价格），同 ID 的会被覆盖。"
   },
   "roleplay": {
+    "bindPicker": {
+      "search": "搜索{{entries}}、特征或集合",
+      "allCollections": "全部集合",
+      "allCategories": "全部分类",
+      "onlyBound": "只看已绑定",
+      "selected": "已绑定清单（{{n}}）",
+      "unbind": "解除绑定：{{name}}",
+      "clearFilters": "清除筛选",
+      "noMatch": "没有匹配的{{entries}}。"
+    },
+    "notebookEditor": {
+      "removed": "这条记录已移出记事本。你可以复制草稿后取消编辑。",
+      "immediate": "记事本中的修改单独保存。",
+      "edit": "编辑记录",
+      "save": "保存记录",
+      "failed": "记录保存失败，请重试。"
+    },
+    "editor": {
+      "loadFailed": "无法读取扮演指令：{{error}}",
+      "finishNote": "先记下或取消正在编辑的记录。",
+      "settings": "扮演设置",
+      "editTitle": "编辑角色",
+      "deleteTitle": "删除「{{name}}」？",
+      "noMatches": "没有匹配的{{entries}}",
+      "saveFailed": "未能保存角色：{{error}}",
+      "deleteFailed": "未能删除角色：{{error}}"
+    },
     "areaBrowser": {
+      "ioError": "无法完成记忆区操作：{{error}}",
       "count": "{{n}} 条 · 记忆区",
       "boundTo": "当前绑定 {{name}}",
       "free": "空闲 · 可以被继承",
@@ -4973,6 +5001,8 @@
       "untitled": "上一场"
     },
     "transition": {
+      "archiving": "正在封存本场…",
+      "couldNotArchive": "未能封存本场，请稍后重试。",
       "alsoMemory": "连更早的记忆一起清空",
       "open": "转场",
       "title": "转场",

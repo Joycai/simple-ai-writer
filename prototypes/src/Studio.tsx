@@ -22,7 +22,10 @@ import { LoreAvatarReview } from "./LoreAvatarReview";
 import { ModelGroupsReview } from "./ModelGroupsReview";
 import { themes } from "./fixtures";
 
+import { RoleEditor } from "./RoleEditor";
+
 const pages = [
+  { id: "role-editor", label: "角色编辑", number: "14", icon: BookOpen },
   { id: "parallel-writing", label: "多模型并行写作", number: "13", icon: Layers },
   { id: "model-groups", label: "模型组", number: "12", icon: Layers },
   { id: "lore-image-generation", label: "条目配图与头像", number: "11", icon: BookOpen },
@@ -74,6 +77,7 @@ export function Studio() {
     setTheme(next.value);
   };
 
+  if (page === "role-editor") return <RoleEditor />;
   if (page === "session-permissions-live") return <SessionPermissionsReview />;
   if (page === "lore-image-generation") return <LoreImageGenerationReview />;
   if (page === "lore-avatar") return <LoreAvatarReview />;

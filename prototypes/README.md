@@ -11,6 +11,10 @@ pnpm prototypes:build   # standalone site in prototypes/dist/
 pnpm prototypes:preview # serve the built site on :1430
 ```
 
+## 角色编辑
+
+打开 `/#role-editor`。可用示例角色体验固定模型栏、编辑记事、按集合绑定特征、转场和删除。正式界面与原型的对应关系见[角色编辑功能对照](../docs/feature/roleplay/README.md)。
+
 ## 模型组
 
 打开 `/#model-groups`。在「设置」新建、改名或调整成员顺序，再打开对话助手、

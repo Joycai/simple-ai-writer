@@ -28,7 +28,7 @@ import { distributionAllows } from "../lib/distribution";
 import { create } from "zustand";
 import i18n from "../i18n";
 import { useComposerStore } from "./composerStore";
-import { backupFile } from "../lib/agent/backup";
+import { backupFile, snapshotFile } from "../lib/agent/backup";
 import { appendAgentEventTo, type AgentEvent } from "../lib/agent/events";
 import { createStreamThrottle } from "../lib/agent/streamThrottle";
 import { summarizeForCompaction } from "../lib/agent/compactRun";
@@ -66,13 +66,13 @@ import { roleplayStateContext, roleplayTurnWindow } from "../lib/roleplay/facetS
 import {
   addRecord, dropRecordsFrom, dropSceneRecords, loadMemoryDoc, reviseRecord, saveMemoryDoc,
   takeSinkable,
-  type MemoryDoc,
+  type MemoryDoc, type MemoryPatch,
 } from "../lib/roleplay/memory";
 import type { AgentMemoryStore } from "../lib/roleplay/memoryTools";
 import {
   AREA_BUDGET_TOKENS, ARCHIVE_DETAIL_LIMIT, MAX_CONCURRENT_RUNS, NO_PERSONA,
   ROSTER_PREVIEW_CHARS, generateAgentId,
-  type AgentKind, type AuthorPersona, type FacetStateChange, type MemoryRecord, type MemoryStatus,
+  type AgentKind, type AuthorPersona, type FacetStateChange, type MemoryRecord,
   type RoleplayAgent, type SceneTurn,
 } from "../lib/roleplay/model";
 import { scriptPreview } from "../lib/roleplay/markup";
@@ -86,8 +86,8 @@ import {
   namedRefs, type PreflightEstimate, type TurnContextTrace,
 } from "../lib/roleplay/trace";
 import {
-  addAreaEntry, areaEntities, createArea, isValidAreaId, listAreas, loadAreaMeta,
-  saveAreaMeta, scanArea, type AreaSummary,
+  addAreaEntry, areaDir, areaEntities, createArea, deleteAreaEntry, generateAreaId, isValidAreaId, listAreas, loadAreaMeta,
+  saveAreaMeta, scanArea, type AreaMeta, type AreaSummary,
 } from "../lib/roleplay/area";
 import type {
   AreaNote, ArchiveInfo, SceneInfo, SceneReader, SceneSlice,
@@ -95,15 +95,15 @@ import type {
 import { currentSceneNo } from "../lib/roleplay/scene";
 import { hasQueuedJob, nextRunnableJobIndex } from "../lib/roleplay/scheduler";
 import {
-  archiveDir, archiveSession, deleteAgentDir, listArchives, loadPersonaCard, loadRoster,
-  loadSession, loadSummary, memoryPath, peekNextArchiveNo, saveRoster, savePersonaCard,
+  agentDir, archiveDir, archiveSession, deleteAgentDir, listArchives, loadPersonaCard, loadRoster,
+  loadSession, loadSummary, memoryPath, peekNextArchiveNo, readPersonaSource, personaPath, rosterPath, saveRoster, savePersonaCard,
   saveSession, saveSummary, sessionPath, summaryPath, transcriptPath,
   type ArchivedScene,
 } from "../lib/roleplay/store";
 import {
   appendTurn, loadTranscript, renderTranscript, truncateTurns, type ParsedTranscript,
 } from "../lib/roleplay/transcript";
-import { fileExists, readFile, removeFile, writeFile } from "../lib/fs/fileio";
+import { fileExists, readFile, removeDir, removeFile, renamePath, writeFile } from "../lib/fs/fileio";
 import { MAX_IMAGE_BYTES } from "../lib/fs/images";
 import { parseFrontmatter } from "../lib/fs/markdown";
 import { contributingEntities } from "../lib/context/loreSelect";
@@ -284,8 +284,8 @@ interface RoleplayState {
   load: (projectPath: string) => Promise<void>;
   reset: () => void;
 
-  createAgent: (draft: AgentDraft) => Promise<string | null>;
-  updateAgent: (id: string, draft: AgentDraft) => Promise<void>;
+  createAgent: (draft: AgentDraft, areaChoice?: string | null) => Promise<string | null>;
+  updateAgent: (id: string, draft: AgentDraft, areaChoice?: string | null) => Promise<void>;
   removeAgent: (id: string) => Promise<void>;
   /**
    * 转场：把当前这一场封存进 `archive/`，agent 从空白开始。设定、绑定、人设卡
@@ -296,7 +296,8 @@ interface RoleplayState {
    * - `continue` 接续（客厅 → 卧室）：先让**角色自己**写一份前情，再封存。
    *   细节不留，前情留下。
    */
-  newSession: (id: string, opts: NewSessionOptions) => Promise<void>;
+  canChangeScene: (id: string) => boolean;
+  newSession: (id: string, opts: NewSessionOptions) => Promise<boolean>;
   /**
    * 只跑摘要，不封存——给「接续」的预览用。作者看过、改过，再调 `newSession`
    * 把它带进去。返回 null 表示跑不出来（原因已经写进 `session.error`）。
@@ -343,7 +344,7 @@ interface RoleplayState {
     keys?: string[];
   }) => Promise<void>;
   reviseMemory: (
-    agentId: string, id: string, patch: { body?: string; status?: MemoryStatus },
+    agentId: string, id: string, patch: MemoryPatch,
   ) => Promise<void>;
   checkBindings: () => Promise<void>;
   /** 重扫记忆区列表。建/绑/解绑之后调。 */
@@ -379,15 +380,7 @@ export interface AgentDraft {
   boundPaths: string[];
   modelId: string | null;
   instruction: string;
-  /**
-   * 绑定的记忆区 id；`null` = 不要，`undefined` = 不动。
-   *
-   * 「新建一个区」**不走这里**——那是 `bindArea(id, "new")` 的事（它要摘旧的、
-   * 抢占新的、写两份 meta）。这个字段曾经在类型上允许 `"new"` 字面量而
-   * `createAgent` 原样存储，一个照类型办事的调用方会把字符串 "new" 写进花名册、
-   * 随后每一轮 `scanArea("new")` 都在无效 id 上抛异常。现在存之前过
-   * `isValidAreaId`。
-   */
+  /** Initial persisted area id for direct creation callers. The editor passes its explicit area choice separately. */
   areaId?: string | null;
 }
 
@@ -437,8 +430,25 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    * 模式同 loreStore 的扫描链：失败不楔死链（存进表里的是 catch 过的），但
    * 错误原样抛给本次调用方。
    */
-  const appendChains: Partial<Record<string, Promise<unknown>>> = {};
+  const fileChanges: Partial<Record<string, Promise<unknown>>> = {};
   let pendingSends = new Map<string, { tail: Promise<void> }>();
+  /** Register synchronously so scene transitions, rewind, and user/agent notes share file order. */
+  async function acquireFileChange(path: string): Promise<() => void> {
+    const prev = fileChanges[path];
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => { release = resolve; });
+    fileChanges[path] = next;
+    await prev;
+    return () => {
+      if (fileChanges[path] === next) delete fileChanges[path];
+      release();
+    };
+  }
+  async function queueFileChange<T>(path: string, write: () => Promise<T>): Promise<T> {
+    const release = await acquireFileChange(path);
+    try { return await write(); }
+    finally { release(); }
+  }
   const appendTurnChained = (
     agentId: string,
     make: () => Omit<SceneTurn, "index">,
@@ -448,8 +458,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     const path = transcriptPath(projectPath, agentId);
     const lifetime = pendingSends;
     const active = () => lifetime === pendingSends && !!get().agents[agentId];
-    const prev = appendChains[path] ?? Promise.resolve();
-    const run = prev.then(async () => {
+    return queueFileChange(path, async () => {
       if (!active()) throw new Error("scene closed");
       const turns = get().sessions[agentId]?.turns ?? [];
       const turn: SceneTurn = { ...make(), index: turns.length + 1 };
@@ -458,25 +467,80 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       patchSession(agentId, (s) => ({ ...s, turns: [...s.turns, turn] }));
       return turn;
     });
-    const settled = run.catch(() => {});
-    appendChains[path] = settled;
-    void settled.then(() => { if (appendChains[path] === settled) delete appendChains[path]; });
-    return run;
   };
 
+  type RosterUpdate = (state: RoleplayState) => Partial<RoleplayState>;
+  type Rollback = () => Promise<void>;
+  function writeRoster(project: string, state: RoleplayState) {
+    return saveRoster(project, {
+      authorPersona: state.authorPersona,
+      agents: state.order.flatMap(id => state.agents[id] ?? []),
+    });
+  }
+
+  // Background updates and editor commits must share one file queue. Read the
+  // latest roster inside it so an older turn-count flush cannot undo an edit.
   const persistRoster = async () => {
-    const { projectPath, order, agents, authorPersona } = get();
+    const { projectPath } = get();
+    const lifetime = pendingSends;
     if (!projectPath) return;
     try {
-      await saveRoster(projectPath, {
-        authorPersona,
-        agents: order.flatMap((id) => agents[id] ?? []),
+      await queueFileChange(rosterPath(projectPath), async () => {
+        if (lifetime === pendingSends) await writeRoster(projectPath, get());
       });
-    } catch (e) {
-      console.warn("[roleplay] roster save failed:", e);
-    }
+    } catch (e) { console.warn("[roleplay] roster save failed:", e); }
   };
 
+  async function commitRoster(project: string, prepare: (undo: Rollback[]) => Promise<RosterUpdate>) {
+    const lifetime = pendingSends;
+    return queueFileChange(rosterPath(project), async () => {
+      const current = () => project === get().projectPath && lifetime === pendingSends;
+      if (!current()) throw new Error("Roleplay project changed");
+      const undo: Rollback[] = [];
+      try {
+        const change = await prepare(undo);
+        if (!current()) throw new Error("Roleplay project changed");
+        const state = get();
+        await writeRoster(project, { ...state, ...change(state) });
+        if (current()) set(change);
+      } catch (error) {
+        for (const restore of undo.reverse()) {
+          try { await restore(); }
+          catch (rollbackError) { console.error("[roleplay] rollback failed:", rollbackError); }
+        }
+        throw error;
+      }
+    });
+  }
+
+  async function newArea(project: string, name: string, now: number, undo: Rollback[]) {
+    const rand = Math.random();
+    const dir = areaDir(project, generateAreaId(now, rand));
+    if (await fileExists(dir)) throw new Error("Memory area id already exists");
+    undo.push(async () => { if (await fileExists(dir)) await removeDir(dir); });
+    return createArea(project, i18n.t("roleplay.area.defaultName", { name }), now, rand);
+  }
+
+  async function changeAreaOwner(project: string, meta: AreaMeta, next: AreaMeta, undo: Rollback[]) {
+    undo.push(() => saveAreaMeta(project, meta));
+    await saveAreaMeta(project, next);
+  }
+  async function applyAreaChoice(project: string, agent: Pick<RoleplayAgent, "id" | "name" | "areaId">,
+    target: string | null, undo: Rollback[], newAreaName = agent.name): Promise<string | null> {
+    if (target === agent.areaId) return target;
+    const meta = target === "new"
+      ? await newArea(project, newAreaName, Math.floor(Date.now() / 1000), undo)
+      : target ? await loadAreaMeta(project, target, true) : null;
+    const nextId = meta?.id ?? null;
+    const holder = nextId && get().order.find(id => id !== agent.id && get().agents[id]?.areaId === nextId);
+    if (holder) throw new Error(i18n.t("roleplay.area.takenBy", { name: get().agents[holder].name }));
+    if (agent.areaId && await fileExists(areaDir(project, agent.areaId))) {
+      const old = await loadAreaMeta(project, agent.areaId, true);
+      await changeAreaOwner(project, old, { ...old, boundTo: null, formerName: agent.name }, undo);
+    }
+    if (meta) await changeAreaOwner(project, meta, { ...meta, boundTo: agent.id }, undo);
+    return nextId;
+  }
   const persistSession = async (projectPath: string, agentId: string) => {
     const s = get().sessions[agentId];
     if (!s) return;
@@ -510,20 +574,24 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    */
   const mutateMemory = async (
     agentId: string,
-    change: (doc: MemoryDoc) => { doc: MemoryDoc; record: MemoryRecord } | null,
+    change: (doc: MemoryDoc) => { doc: MemoryDoc; record: MemoryRecord } | null | Promise<{ doc: MemoryDoc; record: MemoryRecord }>,
   ): Promise<MemoryRecord | null> => {
     const { projectPath } = get();
     if (!projectPath) return null;
     const path = memoryPath(projectPath, agentId);
-    const doc = await loadMemoryDoc(path);
-    const result = change(doc);
-    if (!result) return null;
-    await backupFile(projectPath, path);
-    await saveMemoryDoc(path, agentId, result.doc);
-    patchSession(agentId, (s) => ({
-      ...s, memory: result.doc.records, memoryStale: true,
-    }));
-    return result.record;
+    const lifetime = pendingSends;
+    return queueFileChange(path, async () => {
+      if (lifetime !== pendingSends || !get().agents[agentId]) return null;
+      const doc = await loadMemoryDoc(path, true);
+      const result = await change(doc);
+      if (!result) return null;
+      await backupFile(projectPath, path);
+      await saveMemoryDoc(path, agentId, result.doc);
+      if (lifetime === pendingSends && get().agents[agentId]) {
+        patchSession(agentId, (s) => ({ ...s, memory: result.doc.records, memoryStale: true }));
+      }
+      return result.record;
+    });
   };
 
   /**
@@ -1131,7 +1199,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       });
     },
 
-    createAgent: async (draft) => {
+    createAgent: async (draft, areaChoice) => {
       const { projectPath } = get();
       if (!projectPath) return null;
       const now = Math.floor(Date.now() / 1000);
@@ -1139,76 +1207,71 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const name = draft.name.trim()
         || i18n.t("roleplay.kind.narrator", { defaultValue: "旁白" });
 
-      // **没表态的角色默认就有记忆区。** 它不是可选增强：没有区，转场分拣无处
-      // 可去，上一场的前情只能标 `void`——那个角色两场之后就永久失忆，而那正是
-      // 这套记忆设计要防的事（13 §5）。
-      //
-      // 判据是 `undefined`（调用方没表态）而**不是** `null`（明确不要）：
-      // `AgentComposer` 走的是「先 `areaId: null` 建出来，再 `bindArea` 建区并
-      // 写两份 meta」那条路，把 `null` 也当成没表态就会在那条路上多建一个区，
-      // 而它随即被 `bindArea` 摘掉，变成一个谁也不认识的孤儿目录。
-      // 旁白不需要区：它不扮演任何人，也就没有「它以为的事」。
-      let areaId = draft.areaId && isValidAreaId(draft.areaId) ? draft.areaId : null;
-      if (draft.areaId === undefined && draft.kind === "character") {
-        try {
-          const made = await createArea(
-            projectPath,
-            i18n.t("roleplay.area.defaultName", { name, defaultValue: `${name}的旧事` }),
-            now,
-            Math.random(),
-          );
-          await saveAreaMeta(projectPath, { ...made, boundTo: id });
-          areaId = made.id;
-        } catch (e) {
-          // 建区失败不该挡住建角色——退回没有区的老行为，作者能在编辑抽屉里补。
-          console.warn("[roleplay] default memory area not created:", e);
+      await commitRoster(projectPath, async (undo) => {
+        const dir = agentDir(projectPath, id);
+        if (await fileExists(dir) || get().agents[id]) throw new Error("Role id already exists");
+        const initialArea = draft.areaId && isValidAreaId(draft.areaId) ? draft.areaId : null;
+        const choice = areaChoice === undefined
+          ? draft.kind === "character" && draft.areaId === undefined ? "new" : initialArea
+          : areaChoice;
+        const areaId = draft.kind === "character"
+          ? await applyAreaChoice(projectPath, {id, name, areaId: null}, choice, undo)
+          : null;
+        const agent: RoleplayAgent = {
+          id, kind: draft.kind, name, primaryDirPath: draft.kind === "narrator" ? null : draft.primaryDirPath,
+          boundPaths: draft.boundPaths, modelId: draft.modelId, areaId, authorPersona: null,
+          createdAt: now, updatedAt: now, turnCount: 0, contextHash: null,
+        };
+        undo.push(async () => { if (await fileExists(dir)) await removeDir(dir); });
+        await savePersonaCard(projectPath, agent, draft.instruction);
+        return st => ({ order: [...st.order, id], agents: { ...st.agents, [id]: agent } });
+      });
+      if (get().projectPath !== projectPath || !get().agents[id]) return null;
+      await get().refreshAreas();
+      if (get().projectPath !== projectPath || !get().agents[id]) return null;
+      // Creation already committed. A failed first-open read must not make Retry create a second role.
+      try { await get().select(id); }
+      catch (cause) {
+        if (get().projectPath === projectPath) {
+          set({ rosterError: i18n.t("roleplay.errors.loadFailed", { error: String(cause) }) });
         }
       }
-
-      const agent: RoleplayAgent = {
-        id,
-        kind: draft.kind,
-        name,
-        primaryDirPath: draft.kind === "narrator" ? null : draft.primaryDirPath,
-        boundPaths: draft.boundPaths,
-        modelId: draft.modelId,
-        areaId,
-        authorPersona: null,
-        createdAt: now,
-        updatedAt: now,
-        turnCount: 0,
-        contextHash: null,
-      };
-      set((st) => ({ order: [...st.order, id], agents: { ...st.agents, [id]: agent } }));
-      await savePersonaCard(projectPath, agent, draft.instruction);
-      await persistRoster();
-      if (areaId) await get().refreshAreas();
-      await get().select(id);
       return id;
     },
 
-    updateAgent: async (id, draft) => {
-      const { projectPath, agents } = get();
-      const prev = agents[id];
-      if (!projectPath || !prev) return;
-      const next: RoleplayAgent = {
-        ...prev,
-        name: draft.name.trim() || prev.name,
-        primaryDirPath: prev.kind === "narrator" ? null : draft.primaryDirPath,
-        boundPaths: draft.boundPaths,
-        modelId: draft.modelId,
-        updatedAt: Math.floor(Date.now() / 1000),
-      };
-      set((st) => ({ agents: { ...st.agents, [id]: next } }));
-      await savePersonaCard(projectPath, next, draft.instruction);
-      await persistRoster();
+    updateAgent: async (id, draft, areaChoice) => {
+      const { projectPath } = get();
+      if (!projectPath) return;
+      await queueFileChange(memoryPath(projectPath, id), () => commitRoster(projectPath, async (undo) => {
+        const prev = get().agents[id];
+        if (!prev) throw new Error("Role no longer exists");
+        const fields = {
+          name: draft.name.trim() || prev.name, primaryDirPath: prev.kind === "narrator" ? null : draft.primaryDirPath,
+          boundPaths: draft.boundPaths, modelId: draft.modelId, updatedAt: Math.floor(Date.now() / 1000),
+        };
+        const original = await readPersonaSource(projectPath, id, true);
+        const path = personaPath(projectPath, id);
+        undo.push(() => original === null ? removeFile(path) : writeFile(path, original));
+        await savePersonaCard(projectPath, { ...prev, ...fields }, draft.instruction);
+        const areaId = prev.kind === "character" && areaChoice !== undefined
+          ? await applyAreaChoice(projectPath, prev, areaChoice, undo, fields.name) : prev.areaId;
+        return st => ({ agents: { ...st.agents, [id]: { ...st.agents[id], ...fields, areaId } } });
+      }));
+      if (areaChoice !== undefined && get().projectPath === projectPath) await get().refreshAreas();
       // 改了绑定也是一种「设定变了」。不直接置 true，而是重新比对一遍——把
       // 「过期与否」的判断留在唯一的一处，否则改回原样之后那条提示会赖着不走。
       void get().checkBindings();
     },
 
+    canChangeScene: (id) => {
+      const { projectPath, agents, running, compacting, queue } = get();
+      return !!projectPath && !!agents[id] && distributionAllows("roleplay")
+        && !running.includes(id) && !compacting.includes(id) && !hasQueuedJob(queue, id)
+        && !pendingSends.has(id) && !fileChanges[transcriptPath(projectPath, id)];
+    },
+
     previewRecap: async (id, brief) => {
-      if (!distributionAllows("roleplay")) return null;
+      if (!get().canChangeScene(id)) return null;
       const { projectPath } = get();
       const agent = get().agents[id];
       if (!projectPath || !agent) return null;
@@ -1253,18 +1316,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     },
 
     newSession: async (id, opts) => {
-      if (!distributionAllows("roleplay")) return;
-      const { projectPath } = get();
-      const agent = get().agents[id];
-      if (!projectPath || !agent) return;
-      // 跑着或归纳时不许开新场：两边都会把结果写回一份已经被移走的会话。
-      if (
-        get().running.includes(id) ||
-        get().compacting.includes(id) ||
-        hasQueuedJob(get().queue, id) ||
-        pendingSends.has(id) ||
-        appendChains[transcriptPath(projectPath, id)]
-      ) return;
+      const { projectPath, agents } = get();
+      const agent = agents[id];
+      if (!projectPath || !agent || !get().canChangeScene(id)) return false;
 
       const continuing = opts.mode === "continue" && !!opts.recap;
       /**
@@ -1279,7 +1333,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       let summaryError: string | null = null;
       set((st) => ({ compacting: [...st.compacting, id] }));
 
+      const lifetime = pendingSends;
+      const live = () => lifetime === pendingSends && !!get().agents[id];
+      const releaseMemory = await acquireFileChange(memoryPath(projectPath, id));
+      const undo: Array<() => Promise<void>> = [];
       try {
+        if (!live()) return false;
         // **先写记忆，再封存。** 反过来的话，摘要落盘失败时上一场已经不在当前
         // transcript 里了，作者眼前一片空白却什么也没留下（06 §5.4）。
         //
@@ -1288,7 +1347,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         // 错开，记忆区条目的「来自第 N 场」就指错了场。
         const sceneNo = await peekNextArchiveNo(projectPath, id);
         const path = memoryPath(projectPath, id);
-        const doc = await loadMemoryDoc(path);
+        const doc = await loadMemoryDoc(path, true);
         let next = doc;
 
         // **降级只发生在转场这一刻**（06 §3.1）。规则按性质，不按预算——分拣
@@ -1313,17 +1372,20 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
               // 没有关键字的旧记录（`remember` 那时还不收它）至少让标题和主语
               // 能命中——否则它沉下去就等于消失。
               : [rec.title, ...(rec.subject ? [rec.subject] : [])].filter(Boolean);
-            await addAreaEntry(projectPath, agent.areaId, {
+            const areaId = agent.areaId;
+            const entryId = await addAreaEntry(projectPath, areaId, {
               title: rec.title,
               body: [rec.body, rec.status !== "open" ? `（${rec.status === "done" ? "已兑现" : "已作废"}）` : ""]
                 .filter(Boolean).join("\n\n"),
               keys,
               scene: sceneNo,
             }, now);
+            undo.push(() => deleteAreaEntry(projectPath, areaId, entryId, Date.now()));
           }
           // 全部写进区里才移出常驻层：中途失败最多把已沉的重复一次，绝不丢。
           if (sinking.length) next = remaining;
-          const meta = await loadAreaMeta(projectPath, agent.areaId);
+          const meta = await loadAreaMeta(projectPath, agent.areaId, true);
+          undo.push(() => saveAreaMeta(projectPath, meta));
           await saveAreaMeta(projectPath, { ...meta, lastScene: sceneNo, boundTo: id });
         } else {
           // 没有记忆区时退回 PR 1 的行为：上一条前情作废但正文保留，只留最新的
@@ -1353,7 +1415,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         }
 
         if (next !== doc) {
+          const hadMemory = await fileExists(path);
           await backupFile(projectPath, path);
+          undo.push(async () => {
+            if (hadMemory) await saveMemoryDoc(path, id, doc);
+            else if (await fileExists(path)) await removeFile(path);
+          });
           await saveMemoryDoc(path, id, next);
         }
 
@@ -1362,13 +1429,15 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           discard: discarding,
         });
 
+        undo.length = 0; // Archive committed; its transcript is now the next scene’s boundary.
+
         // 封存把旧的 summary.md 一起搬走了，所以新的一场的摘要要在这之后写。
         // 它服务的是旁白的 read_scene_summary，以及下一次压缩的 prevSummary。
         if (continuing) {
           await saveSummary(projectPath, id, `${opts.recap!.title}\n\n${opts.recap!.body}`)
             .catch((error: unknown) => { summaryError = String(error); });
         }
-        if (get().projectPath !== projectPath) return;
+        if (!live()) return false;
         // Reset the wire session after the archive is committed. The returned
         // archive number and the memory document already reflect the disk writes.
         // Archiving only memory does not create a numbered scene transcript.
@@ -1385,14 +1454,21 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           stale: { ...st.stale, [id]: false },
           agents: {
             ...st.agents,
-            [id]: { ...agent, turnCount: 0, contextHash: null, updatedAt: now },
+            [id]: { ...st.agents[id], turnCount: 0, contextHash: null, updatedAt: now },
           },
         }));
         await persistRoster();
+        return true;
       } catch (e) {
-        if (get().projectPath === projectPath) patchSession(id, (s) => ({ ...s, error: String(e) }));
+        const errors = [String(e)];
+        for (const restore of undo.reverse()) {
+          try { await restore(); } catch (failure) { errors.push(String(failure)); }
+        }
+        if (live()) patchSession(id, (s) => ({ ...s, error: errors.join("\n") }));
+        return false;
       } finally {
-        if (get().projectPath === projectPath) {
+        releaseMemory();
+        if (lifetime === pendingSends) {
           set((st) => ({ compacting: st.compacting.filter((agentId) => agentId !== id) }));
           void pump();
         }
@@ -1401,33 +1477,48 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     removeAgent: async (id) => {
       const { projectPath } = get();
+      if (!projectPath || !get().agents[id]) return;
+      const lifetime = pendingSends;
       get().stop(id);
-      // 未发出的那句话是写给这个 agent 的，它没了，草稿也没有去处。
-      useComposerStore.getState().clearRoleplayComposer(id);
-      set((st) => {
-        const agents = { ...st.agents };
-        delete agents[id];
-        const sessions = { ...st.sessions };
-        delete sessions[id];
-        return {
-          order: st.order.filter((x) => x !== id),
-          agents,
-          sessions,
-          queue: st.queue.filter((j) => j.agentId !== id),
-          activeAgentId: st.activeAgentId === id ? null : st.activeAgentId,
-        };
-      });
-      await persistRoster();
-      if (projectPath) {
-        // 目录移进 backups 而不是真删——里面有 transcript，那是作者写的字。
-        try {
-          await deleteAgentDir(projectPath, id, Date.now());
-        } catch (e) {
-          console.warn("[roleplay] agent dir not archived:", e);
+      // A stopped run still writes its retry snapshot before releasing its slot.
+      if (get().running.includes(id)) {
+        await new Promise<void>(resolve => {
+          const off = useRoleplayStore.subscribe(state => {
+            if (state.running.includes(id) && lifetime === pendingSends) return;
+            off();
+            resolve();
+          });
+        });
+      }
+      if (lifetime !== pendingSends) return;
+      await queueFileChange(memoryPath(projectPath, id), () => commitRoster(projectPath, async (undo) => {
+        const agent = get().agents[id];
+        if (!agent) throw new Error("Role no longer exists");
+        // Let an accepted transcript write finish before moving the directory.
+        await fileChanges[transcriptPath(projectPath, id)];
+        const backup = await deleteAgentDir(projectPath, id, Date.now());
+        if (backup) undo.push(() => renamePath(backup, agentDir(projectPath, id)));
+        if (agent.areaId && await fileExists(areaDir(projectPath, agent.areaId))) {
+          const area = await loadAreaMeta(projectPath, agent.areaId, true);
+          await changeAreaOwner(projectPath, area, { ...area, boundTo: null, formerName: agent.name }, undo);
         }
+        return st => {
+          const agents = { ...st.agents };
+          const sessions = { ...st.sessions };
+          delete agents[id];
+          delete sessions[id];
+          return {
+            order: st.order.filter(x => x !== id), agents, sessions,
+            queue: st.queue.filter(j => j.agentId !== id),
+            activeAgentId: st.activeAgentId === id ? null : st.activeAgentId,
+          };
+        };
+      }));
+      if (get().projectPath === projectPath) {
+        useComposerStore.getState().clearRoleplayComposer(id);
+        await get().refreshAreas();
       }
     },
-
     setAuthorPersona: async (persona) => {
       set({ authorPersona: persona });
       await persistRoster();
@@ -1473,7 +1564,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const path = transcriptPath(projectPath, id);
       // An append already inside the filesystem can finish after reset. Reopen
       // from its committed bytes before assigning the next transcript index.
-      if (appendChains[path]) await appendChains[path];
+      if (fileChanges[path]) await fileChanges[path];
       const { turns, initialFacetStates } = await loadTranscript(path);
       const saved = await loadSession(projectPath, id);
       const stored = saved?.session;
@@ -1781,7 +1872,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         running.includes(agentId) ||
         compacting.includes(agentId) ||
         hasQueuedJob(queue, agentId) || pendingSends.has(agentId) ||
-        appendChains[transcriptPath(projectPath, agentId)]
+        fileChanges[transcriptPath(projectPath, agentId)]
       ) return null;
 
       const session = get().sessions[agentId];
@@ -1790,22 +1881,33 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       if (!target || target.speaker !== "author") return null;
 
       const kept = truncateTurns(turns, turnIndex);
+      const lifetime = pendingSends;
+      const live = () => lifetime === pendingSends && !!get().agents[agentId];
+      set(st => ({ compacting: [...st.compacting, agentId] }));
+      const tPath = transcriptPath(projectPath, agentId);
+      const releaseTranscript = await acquireFileChange(tPath);
+      const releaseMemory = await acquireFileChange(memoryPath(projectPath, agentId));
+      const undo: Rollback[] = [];
       try {
-        const tPath = transcriptPath(projectPath, agentId);
-        await backupFile(projectPath, tPath);
-        await writeFile(tPath, renderTranscript(agentId, kept, session?.initialFacetStates));
-
+        if (!live()) return null;
         const mPath = memoryPath(projectPath, agentId);
-        const doc = await loadMemoryDoc(mPath);
-        const { doc: nextDoc, dropped } = dropRecordsFrom(doc, turnIndex);
-        if (dropped.length) {
-          await backupFile(projectPath, mPath);
+        const doc = await loadMemoryDoc(mPath, true);
+        const { doc: nextDoc, dropped } = dropRecordsFrom(doc, turnIndex, session.sceneNo);
+        const transcript = await snapshotFile(projectPath, tPath);
+        if (!transcript) throw new Error("Transcript missing during rewind");
+        const memory = dropped.length ? await snapshotFile(projectPath, mPath) : null;
+        if (dropped.length && !memory) throw new Error("Memory missing during rewind");
+        const sPath = summaryPath(projectPath, agentId);
+        const summary = await snapshotFile(projectPath, sPath);
+        undo.push(() => writeFile(tPath, transcript.text));
+        await writeFile(tPath, renderTranscript(agentId, kept, session?.initialFacetStates));
+        if (memory) {
+          undo.push(() => writeFile(mPath, memory.text));
           await saveMemoryDoc(mPath, agentId, nextDoc);
         }
 
-        const sPath = summaryPath(projectPath, agentId);
-        if (await fileExists(sPath)) {
-          await backupFile(projectPath, sPath);
+        if (summary) {
+          undo.push(() => writeFile(sPath, summary.text));
           await removeFile(sPath);
         }
         // session.json 是缓存，不备份——一段接不回任何 transcript 的 wire
@@ -1813,6 +1915,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const jPath = sessionPath(projectPath, agentId);
         if (await fileExists(jPath)) await removeFile(jPath);
 
+        if (!live()) return null;
         patchSession(agentId, (s) => ({
           ...s,
           turns: kept,
@@ -1834,14 +1937,25 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         set((st) => ({
           agents: {
             ...st.agents,
-            [agentId]: { ...agent, turnCount: kept.length, contextHash: null },
+            [agentId]: { ...st.agents[agentId], turnCount: kept.length, contextHash: null },
           },
         }));
         void persistRoster();
         return target.text;
       } catch (e) {
-        patchSession(agentId, (s) => ({ ...s, error: String(e) }));
+        for (const restore of undo.reverse()) {
+          try { await restore(); }
+          catch (rollbackError) { console.error("[roleplay] rewind rollback failed", rollbackError); }
+        }
+        if (live()) patchSession(agentId, (s) => ({ ...s, error: String(e) }));
         return null;
+      } finally {
+        releaseMemory();
+        releaseTranscript();
+        if (lifetime === pendingSends) {
+          set(st => ({ compacting: st.compacting.filter(id => id !== agentId) }));
+          void pump();
+        }
       }
     },
 
@@ -1951,17 +2065,20 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       if (!projectPath) return;
       // 场号照常记：作者手写的一条也属于某一场，「另起一场」丢弃它是对的——
       // 那一场既然作废，作者在那一场里补的笔记也跟着作废。
-      const scene = await peekNextArchiveNo(projectPath, agentId);
       // 作者手加的记录 `turn: 0`（＝不详），于是它不会在对话区冒出一句
       // 「记下了：…」——那句话的意思是「角色刚刚记住了」，而这条是作者自己写的，
       // 他不需要被告知。它只活在记事本里。
-      await mutateMemory(agentId, (doc) =>
-        addRecord(doc, { ...rec, turn: 0, scene }, Math.floor(Date.now() / 1000)));
+      const added = await mutateMemory(agentId, async (doc) => {
+        const scene = await peekNextArchiveNo(projectPath, agentId);
+        return addRecord(doc, { ...rec, turn: 0, scene }, Math.floor(Date.now() / 1000));
+      });
+      if (!added) throw new Error("Memory entry could not be added");
     },
 
     reviseMemory: async (agentId, id, patch) => {
-      await mutateMemory(agentId, (doc) =>
+      const revised = await mutateMemory(agentId, (doc) =>
         reviseRecord(doc, id, patch, Math.floor(Date.now() / 1000)));
+      if (!revised) throw new Error("Memory entry could not be updated");
     },
 
     refreshAreas: async () => {
@@ -1976,46 +2093,15 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
     bindArea: async (agentId, target) => {
       const { projectPath } = get();
-      const agent = get().agents[agentId];
-      if (!projectPath || !agent) return;
-
-      let nextId: string | null = null;
-      if (target === "new") {
-        const made = await createArea(
-          projectPath,
-          i18n.t("roleplay.area.defaultName", {
-            name: agent.name, defaultValue: `${agent.name}的旧事`,
-          }),
-          Math.floor(Date.now() / 1000),
-          Math.random(),
-        );
-        nextId = made.id;
-      } else {
-        nextId = target;
-      }
-
-      // 旧的先摘干净。一个区同时只能挂一个 agent（06 §4.1），而「摘下来」这件事
-      // 由这一处统一做，比让每个调用方自己记得靠谱。
-      if (agent.areaId && agent.areaId !== nextId) {
-        const old = await loadAreaMeta(projectPath, agent.areaId);
-        await saveAreaMeta(projectPath, { ...old, boundTo: null, formerName: agent.name });
-      }
-      if (nextId) {
-        const meta = await loadAreaMeta(projectPath, nextId);
-        // 抢占：这个区如果还挂在别人身上，那个人先失去它。UI 会挡住这种情况，
-        // 但花名册是可以手改的。
-        const holder = get().order.find((x) => x !== agentId && get().agents[x]?.areaId === nextId);
-        if (holder) {
-          set((st) => ({ agents: { ...st.agents, [holder]: { ...st.agents[holder], areaId: null } } }));
-        }
-        await saveAreaMeta(projectPath, { ...meta, boundTo: agentId });
-      }
-
-      set((st) => ({ agents: { ...st.agents, [agentId]: { ...st.agents[agentId], areaId: nextId } } }));
-      await persistRoster();
-      await get().refreshAreas();
+      if (!projectPath) return;
+      await queueFileChange(memoryPath(projectPath, agentId), () => commitRoster(projectPath, async (undo) => {
+        const agent = get().agents[agentId];
+        if (!agent) throw new Error("Role no longer exists");
+        const nextId = await applyAreaChoice(projectPath, agent, target, undo);
+        return st => ({ agents: { ...st.agents, [agentId]: { ...st.agents[agentId], areaId: nextId } } });
+      }));
+      if (projectPath === get().projectPath) await get().refreshAreas();
     },
-
     /**
      * 重新比对每个 agent 的绑定内容。
      *

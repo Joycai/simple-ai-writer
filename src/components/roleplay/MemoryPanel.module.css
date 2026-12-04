@@ -410,3 +410,18 @@
   transform: rotate(45deg);
   flex-shrink: 0;
 }
+
+.embedded {
+  min-width: 0;
+  color: var(--color-text-primary);
+}
+.embedded .head { align-items: center; padding: 0 0 var(--space-2); }
+.embedded .title { font-size: var(--font-size-xl); line-height: 1.4; }
+.embedded .iconBtn { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid var(--color-border-input); color: var(--color-text-primary); }
+.embedded .scroll { overflow: visible; }
+.embedded .actions { opacity: 1; flex-wrap: wrap; }
+.embedded .record { margin-block: 5px; padding: 12px 14px; border: 1px solid var(--color-border-panel); border-left: 2px solid var(--color-border-strong); background: var(--color-bg-surface); }
+.embedded .recordTitle { font-size: var(--font-size-lg); overflow-wrap: anywhere; }
+.embedded .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.embedded .groupLabel { padding-inline: 0; }
+.independent { margin: 6px 0 12px; color: var(--color-text-secondary); font-size: var(--font-size-md); }

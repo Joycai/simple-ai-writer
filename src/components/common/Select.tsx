@@ -18,6 +18,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Search } from "lucide-react";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import styles from "./Select.module.css";
 
 interface SelectOption {
@@ -75,6 +76,7 @@ export function Select({
   const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const menuId = useId();
+  const composition = useRef<CompositionState>({ composing: false, endedAt: -Infinity });
 
   const selected = options.find((o) => o.value === value);
 
@@ -107,6 +109,7 @@ export function Select({
       maxHeight: Math.max(Math.min(wanted, up ? above : below), ROW_HEIGHT * 3),
       ...(up ? { bottom: window.innerHeight - rect.top + GAP } : { top: rect.bottom + GAP }),
     });
+    composition.current = { composing: false, endedAt: -Infinity };
     setQuery("");
     setActive(Math.max(0, options.findIndex((o) => o.value === value)));
     setOpen(true);
@@ -136,7 +139,7 @@ export function Select({
     // Escape closes the menu only — captured so it wins over the settings
     // page's own Escape routing, which would peel the drawer instead.
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || imeOwnsKey(e, composition.current, performance.now())) return;
       e.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
@@ -167,6 +170,7 @@ export function Select({
   }, [open, active, menuId]);
 
   const onKeyDown = (e: KeyboardEvent, fromSearch = false) => {
+    if (fromSearch && imeOwnsKey(e.nativeEvent, composition.current, performance.now())) return;
     if (!open) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -251,6 +255,8 @@ export function Select({
                     setQuery(e.target.value);
                     setActive(0);
                   }}
+                  onCompositionStart={() => { composition.current.composing = true; }}
+                  onCompositionEnd={() => { composition.current = { composing: false, endedAt: performance.now() }; }}
                   onKeyDown={(e) => onKeyDown(e, true)}
                 />
               </div>

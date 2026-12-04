@@ -25,7 +25,8 @@
  */
 
 import i18n from "../../i18n";
-import { fileExists, readFile, writeFile } from "../fs/fileio";
+import { baseName, dirName } from "../paths";
+import { fileExists, makeDir, readDir, readFile, writeFile } from "../fs/fileio";
 import type { MemoryKind, MemoryRecord, MemoryStatus } from "./model";
 
 /** 注入块的字符上限。超出的部分被点名为「还有 N 条」，由 `recall` 去读。 */
@@ -126,8 +127,7 @@ export function parseMemory(md: string): MemoryDoc {
       const id = rec[1];
       const n = Number(id.slice(1));
       if (Number.isFinite(n)) maxSeen = Math.max(maxSeen, n);
-      const fields = rec[2].split("·").map((f) => f.trim());
-      const title = fields[0] ?? "";
+      const [title = "", ...fields] = rec[2].split("·").map(f => f.trim());
       const status = fields.find((f) => isStatus(f));
       const turnField = fields.find((f) => TURN_FIELD_RE.test(f));
       const sceneField = fields.find((f) => SCENE_FIELD_RE.test(f));
@@ -135,7 +135,7 @@ export function parseMemory(md: string): MemoryDoc {
       // subject 是「剩下那个字段」，每加一个具名字段就要同时加进这份排除表。
       const keysField = fields.find((f) => f.startsWith(KEYS_PREFIX));
       const subject = fields.find(
-        (f) => f !== title && !isStatus(f) && !TURN_FIELD_RE.test(f)
+        (f) => !isStatus(f) && !TURN_FIELD_RE.test(f)
           && !SCENE_FIELD_RE.test(f)
           && !f.startsWith(KEYS_PREFIX),
       );
@@ -265,11 +265,14 @@ export function addRecord(doc: MemoryDoc, rec: NewRecord, now: number): {
  * 回 `open`。要那样就得给每条记录存一份状态变更史，而回退是个低频动作，代价
  * 不成比例。`next` 同样不回退，id 只增不重用。
  */
-export function dropRecordsFrom(doc: MemoryDoc, fromTurn: number): {
+export function dropRecordsFrom(doc: MemoryDoc, fromTurn: number, scene: number): {
   doc: MemoryDoc;
   dropped: MemoryRecord[];
 } {
-  const dropped = doc.records.filter((r) => r.turn > 0 && r.turn >= fromTurn);
+  // Turn numbers restart at each scene. A legacy record without a scene
+  // number is unambiguous only while the character is still in scene one.
+  const dropped = doc.records.filter((r) => r.turn > 0 && r.turn >= fromTurn
+    && (r.scene === scene || (scene === 1 && r.scene === 0)));
   if (!dropped.length) return { doc, dropped: [] };
   return {
     doc: { records: doc.records.filter((r) => !dropped.includes(r)), next: doc.next },
@@ -327,20 +330,25 @@ export function takeSinkable(doc: MemoryDoc): { doc: MemoryDoc; sinking: MemoryR
   };
 }
 
+export type MemoryPatch = Partial<Pick<MemoryRecord, "kind" | "title" | "body" | "status">>;
+
 export function reviseRecord(
   doc: MemoryDoc,
   id: string,
-  patch: { body?: string; status?: MemoryStatus },
+  patch: MemoryPatch,
   now: number,
 ): { doc: MemoryDoc; record: MemoryRecord } | null {
   const i = doc.records.findIndex((r) => r.id === id);
   if (i < 0) return null;
   const record: MemoryRecord = {
     ...doc.records[i],
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
     ...(patch.body !== undefined ? { body: patch.body } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     updatedAt: now,
   };
+  if (record.status === "done" && !hasDoneState(record.kind)) return null;
   const records = [...doc.records];
   records[i] = record;
   return { doc: { ...doc, records }, record };
@@ -411,11 +419,19 @@ export function renderMemoryBlock(records: readonly MemoryRecord[], cap = MEMORY
 
 // ─── IO ──────────────────────────────────────────────────────────────────────
 
-export async function loadMemoryDoc(path: string): Promise<MemoryDoc> {
+export async function loadMemoryDoc(path: string, forWrite = false): Promise<MemoryDoc> {
   try {
-    if (!(await fileExists(path))) return EMPTY_MEMORY;
+    if (!(await fileExists(path))) {
+      if (!forWrite) return EMPTY_MEMORY;
+      // fs_exists can also return false for inaccessible files. Confirm absence
+      // before treating a write as the first entry in a notebook.
+      const dir = dirName(path);
+      await makeDir(dir);
+      if (!(await readDir(dir)).some(entry => entry.name === baseName(path))) return EMPTY_MEMORY;
+    }
     return parseMemory(await readFile(path));
   } catch (e) {
+    if (forWrite) throw e;
     console.warn(`[roleplay] memory unreadable at ${path}:`, e);
     return EMPTY_MEMORY;
   }
