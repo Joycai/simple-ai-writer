@@ -1,40 +1,38 @@
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 61;
-  display: flex;
-  justify-content: flex-end;
-  background: var(--color-bg-overlay);
-}
-.drawer {
-  width: min(1020px, 96vw);
-  height: 100%;
+.editor {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   background: var(--rp-canvas);
   color: var(--color-text-primary);
-  border-left: 1px solid var(--color-border-panel);
-  box-shadow: var(--shadow-drawer);
   font: var(--font-size-base)/1.55 var(--font-sans);
+  container: rp-editor / inline-size;
 }
 .head, .foot {
   flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px clamp(12px, 2.5vw, 30px);
+  padding: 10px clamp(12px, 2.2vw, 24px);
   background: var(--rp-rail);
 }
 .head { position: relative; z-index: 1; border-bottom: 1px solid var(--color-border-emphasis); }
-.head h2, .identity h3, .confirm h3 {
+.head h2, .confirm h3 {
   margin: 0;
   font-family: var(--font-serif);
   font-weight: 550;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.head h2 { flex: 1; font-size: var(--font-size-xl); }
-.modelSlot { min-width: 0; }
+.head h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-lg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modelSlot { min-width: 0; max-width: 58%; }
 .modelSlot [role="listbox"] { left: auto; right: 0; max-height: calc(100dvh - 90px); overflow-y: auto; }
 .iconBtn, .nav button, .ghost, .danger, .primary, .choices button, .kinds button {
   color: inherit;
@@ -47,35 +45,24 @@
 .body {
   min-height: 0;
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(140px, 22%) minmax(0, 1fr);
-  gap: clamp(16px, 2.5vw, 30px);
-  padding: 20px clamp(12px, 2.5vw, 30px);
+  display: flex;
+  flex-direction: column;
+  padding: 0 clamp(12px, 2.2vw, 24px);
 }
-.profile {
-  align-self: start;
-  max-height: 100%;
-  overflow: auto;
-  min-width: 0;
-  border: 1px solid var(--color-border-panel);
-  background: var(--rp-rail);
-}
+.body[hidden] { display: none; }
 .portrait {
   display: grid;
   place-items: center;
-  aspect-ratio: 1.24;
+  width: 28px;
+  height: 28px;
+  flex: none;
   background: var(--rp-avatar-bg);
   color: var(--color-text-secondary);
-  font: 550 clamp(34px, 4vw, 56px)/1 var(--font-serif);
+  font: 550 var(--font-size-md)/1 var(--font-serif);
 }
-.portrait img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
-.identity, .profileDetail { padding: 13px 16px; }
-.identity small, .profileDetail dt, .instruction small, .kinds small { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.identity h3 { font-size: var(--font-size-xl); margin: 3px 0; }
-.identity p { margin: 4px 0 0; font: var(--font-size-md)/1.65 var(--font-serif); overflow-wrap: anywhere; }
-.profileDetail { margin: 0; border-top: 1px solid var(--color-border-panel); }
-.profileDetail dd { margin: 2px 0 0; overflow-wrap: anywhere; }
-.sheet { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.portrait img { width: 100%; height: 100%; border-radius: var(--radius-round); object-fit: cover; }
+.instruction small, .kinds small { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.sheet { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .nav { display: flex; flex: none; gap: clamp(8px, 2vw, 24px); border-bottom: 1px solid var(--color-border-panel); overflow-x: auto; }
 .nav button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 2px; border-bottom: 2px solid transparent; white-space: nowrap; font-size: var(--font-size-md); }
 .nav button:hover { background: var(--color-bg-hover); }
@@ -110,44 +97,18 @@
 .danger:hover { border-color: currentColor; }
 .primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
 .primary:hover:not(:disabled) { background: var(--color-accent-hover); }
-.drawer button:disabled { opacity: .55; cursor: default; }
+.editor button:disabled { opacity: .55; cursor: default; }
 .confirm { padding: 18px 2px; overflow: auto; }
 .confirm h3 { font-size: var(--font-size-lg); }
 .confirm p { margin: 8px 0 18px; overflow-wrap: anywhere; }
 .confirm > div { display: flex; gap: 8px; }
 .error { flex: none; padding: 6px 16px; color: var(--color-error-text-strong); overflow-wrap: anywhere; }
 .noteHint { flex: none; padding: 6px 16px; font-size: var(--font-size-md); color: var(--color-text-secondary); }
-@media (max-width: 700px) {
-  .drawer { width: 100vw; }
-  .body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
-  .profile { display: flex; align-items: center; width: 100%; max-height: 60px; overflow: hidden; flex: none; }
-  .portrait { width: 56px; height: 56px; flex: none; font-size: 24px; }
-  .identity { padding: 4px 10px; min-width: 0; }
-  .identity h3 { margin: 0; font-size: var(--font-size-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .identity p, .profileDetail { display: none; }
-  .sheet { flex: 1; }
-  .nav { gap: 8px; }
-  .head { gap: 6px; flex-wrap: wrap; }
-  .head h2 { font-size: var(--font-size-lg); }
-  .modelSlot { max-width: 55%; }
-  .modelSlot button[aria-haspopup="listbox"] { min-width: 0; }
-  .foot { gap: 6px; }
-  .foot button { padding-inline: 8px; }
-}
-@media (max-width: 540px) {
-  .head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "title close" "model model";
-    gap: 4px 8px;
-    padding-block: 7px;
-  }
-  .head h2 { grid-area: title; }
-  .head .iconBtn { grid-area: close; }
-  .modelSlot { grid-area: model; max-width: none; }
+@container rp-editor (max-width: 480px) {
+  .head { flex-wrap: wrap; gap: 6px; }
+  .modelSlot { flex: 1 0 100%; max-width: none; }
   .modelSlot button[aria-haspopup="listbox"] { width: 100%; max-width: none; }
-  .modelSlot [role="listbox"] { width: 100%; max-width: none; max-height: calc(100dvh - 115px); }
-}
-@media (max-height: 500px) and (max-width: 700px) {
-  .profile { display: none; }
+  .nav { gap: 8px; }
+  .foot { gap: 6px; flex-wrap: wrap; }
+  .foot button { padding-inline: 8px; }
 }

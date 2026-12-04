@@ -4942,6 +4942,9 @@
       "failed": "记录保存失败，请重试。"
     },
     "editor": {
+      "backToConversation": "返回对话",
+      "backToNotebook": "返回记事本",
+      "saveRole": "保存角色",
       "loadFailed": "无法读取扮演指令：{{error}}",
       "finishNote": "先记下或取消正在编辑的记录。",
       "settings": "扮演设置",

@@ -282,7 +282,10 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
   );
 }
 
-export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: (jumpToTurn: (turn: number) => void, initialPage?: "bindings") => void }) {
+export function RoleplayChat({ agent, onEdit }: {
+  agent: RoleplayAgent;
+  onEdit: (jumpToTurn: (turn: number) => void, initialPage?: "bindings", animateEntry?: boolean) => void;
+}) {
   const { t } = useTranslation();
   // 字段级订阅，且只订阅**自己**的会话：最多三个 agent 并发生成，整库订阅
   // 意味着别人的每个流式落库都在重渲染这个稿面。
@@ -899,7 +902,7 @@ export function RoleplayChat({ agent, onEdit }: { agent: RoleplayAgent; onEdit: 
             ? t("roleplay.band.narratorScope", { defaultValue: "可读全部角色记录" })
             : t("roleplay.band.isolated", { defaultValue: "记忆独立 · 仅此角色可见" })}
         </span>
-        <button type="button" className={styles.bandBtn} onClick={() => onEdit(jumpToTurn)}>
+        <button type="button" className={styles.bandBtn} onClick={event => onEdit(jumpToTurn, undefined, event.detail > 0)}>
           {t("roleplay.editAgent", { defaultValue: "编辑" })}
         </button>
       </div>

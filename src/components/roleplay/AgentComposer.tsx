@@ -1,14 +1,16 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { BookMarked, Layers, Settings2, Square, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ArrowLeft, BookMarked, Layers, Settings2, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isSamePath } from "../../lib/paths";
 import { avatarGlyph, type AgentKind, type RoleplayAgent } from "../../lib/roleplay/model";
+import type { AreaMeta } from "../../lib/roleplay/area";
 import { loadPersonaCard } from "../../lib/roleplay/store";
+import { registerAiDrawerNavigation } from "../../stores/appStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useRoleplayStore, type AgentDraft } from "../../stores/roleplayStore";
 import { ModelSelector } from "../ai/ModelSelector";
-import { ModalShell } from "../common/ModalShell";
+import { AreaBrowser, type AreaBrowserNavigation } from "./AreaBrowser";
 import { useImageDataUrl } from "../lore/useImageDataUrl";
 import { AreaPicker, type AreaChoice } from "./AreaPicker";
 import { MemoryPanel } from "./MemoryPanel";
@@ -24,11 +26,13 @@ function initialBindings(agent: RoleplayAgent | null) {
     agent?.kind !== "character" || !agent.primaryDirPath || !isSamePath(path, agent.primaryDirPath));
 }
 
-export function AgentComposer({ editing, onClose, onJump, initialPage }: {
+export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveRef, className }: {
   editing: RoleplayAgent | null;
-  onClose: () => void;
+  onClose: (animateReturn?: boolean) => void;
+  className?: string;
   onJump?: (turn: number) => void;
   initialPage?: "bindings";
+  canLeaveRef: RefObject<(() => boolean) | null>;
 }) {
   const { t } = useTranslation();
   const terms = useTerms();
@@ -60,28 +64,23 @@ export function AgentComposer({ editing, onClose, onJump, initialPage }: {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [area, setArea] = useState<AreaChoice>(editing?.areaId ?? (editing ? null : "new"));
   const [areaQuery, setAreaQuery] = useState("");
+  const [browsing, setBrowsing] = useState<AreaMeta | null>(null);
+  const areaNavigation = useRef<AreaBrowserNavigation | null>(null);
+  const browseTrigger = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const primaryEntry = primary ? entries.find(e => isSamePath(e.dirPath, primary)) : undefined;
   const narrator = kind === "narrator";
   const portrait = useImageDataUrl(narrator ? null : primaryEntry?.avatarPath);
   const name = narrator ? (editing?.name ?? t("roleplay.kind.narrator")) : primaryEntry?.name ?? editing?.name;
-  const selectedArea = areas.find(a => a.id === area);
   const title = editing ? t("roleplay.editor.editTitle") : t("roleplay.newAgent");
   const visible = entries.filter(e => e.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const closeButton = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef<Element | null>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const transitionButton = useRef<HTMLButtonElement>(null);
   const transitionPanel = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    returnFocus.current = document.activeElement;
-    closeButton.current?.focus();
-    return () => {
-      if (returnFocus.current instanceof HTMLElement && returnFocus.current.isConnected) returnFocus.current.focus();
-    };
-  }, []);
+  useLayoutEffect(() => { closeButton.current?.focus(); }, []);
   useEffect(() => { void refreshAreas(); }, [refreshAreas]);
   useEffect(() => {
     if (operation === "transition") transitionPanel.current?.focus();
@@ -114,8 +113,28 @@ export function AgentComposer({ editing, onClose, onJump, initialPage }: {
     || primary !== (editing?.primaryDirPath ?? null) || model !== (editing?.modelId ?? null)
     || instruction !== originalInstruction.current || area !== (editing ? editing.areaId : "new")
     || bound.length !== originalBound.length || bound.some(path => !originalBound.includes(path));
-  const canDiscard = () => !dirty || window.confirm(t("common.unsavedConfirm"));
-  const requestClose = () => { if (!busy && canDiscard()) onClose(); };
+  const canDiscard = () => !(dirty || areaNavigation.current?.dirty) || window.confirm(t("common.unsavedConfirm"));
+  const canLeave = () => !busy && operation !== "transition" && !areaNavigation.current?.busy && canDiscard();
+  const requestClose = (animateReturn = false) => { if (canLeave()) onClose(animateReturn); };
+  const navigation = useRef({ canLeave, escape: () => {} });
+  navigation.current = {
+    canLeave,
+    escape: () => {
+      if (busy || operation === "transition") return;
+      if (browsing) areaNavigation.current?.requestClose();
+      else if (operation === "delete") closeOperation();
+      else requestClose();
+    },
+  };
+  useLayoutEffect(() => {
+    const guard = () => navigation.current.canLeave();
+    canLeaveRef.current = guard;
+    const unregister = registerAiDrawerNavigation({ canLeave: guard, escape: () => navigation.current.escape() });
+    return () => {
+      canLeaveRef.current = null;
+      unregister();
+    };
+  }, [canLeaveRef]);
   async function save() {
     if (!canSave || busy) return;
     const store = useRoleplayStore.getState();
@@ -150,57 +169,24 @@ export function AgentComposer({ editing, onClose, onJump, initialPage }: {
   ];
   const savedAgent = editingId ? agents[editingId] ?? editing : null;
 
-  return <ModalShell overlayClassName={styles.scrim} onClose={onClose} closeOnBackdrop={!busy && !operation}
-    closeOnEscape={!busy && operation !== "transition"} isDirty={dirty} onEscape={operation === "delete" ? closeOperation : undefined}>
-    <aside className={styles.drawer} role="dialog" aria-modal aria-labelledby={id} onKeyDown={e => {
-      // Select menus are portaled and own their keys. A nested memory browser
-      // likewise has its own dialog and must keep keyboard navigation local.
-      if (e.defaultPrevented || !(e.target instanceof HTMLElement)) return;
-      if (e.key === "Tab") {
-        const portaledMenu = !e.currentTarget.contains(e.target) && e.target.closest<HTMLElement>('[role="listbox"]');
-        if (!portaledMenu && e.target.closest('[role="dialog"]') !== e.currentTarget) return;
-        const stops = [...e.currentTarget.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href], [tabindex="0"]',
-        )].filter(el => el.tabIndex >= 0 && el.getClientRects().length);
-        if (portaledMenu) {
-          const anchor = stops.findIndex(el => el.getAttribute("aria-controls") === portaledMenu.id);
-          if (anchor >= 0) {
-            e.preventDefault();
-            stops[(anchor + stops.length + (e.shiftKey ? -1 : 1)) % stops.length].focus();
-          }
-          return;
-        }
-        const first = stops[0], last = stops[stops.length - 1];
-        if (first && e.target === (e.shiftKey ? first : last)) {
-          e.preventDefault();
-          (e.shiftKey ? last : first).focus();
-        }
-      }
-    }}>
+  return <section className={className ? `${styles.editor} ${className}` : styles.editor} aria-labelledby={id}>
       <header className={styles.head}>
-        <h2 id={id}>{title}</h2>
+        <button type="button" ref={closeButton} className={styles.iconBtn} disabled={busy || !!operation || !!browsing}
+          onClick={event => requestClose(event.detail > 0)} title={t(editing ? "roleplay.editor.backToConversation" : "common.close")}
+          aria-label={t(editing ? "roleplay.editor.backToConversation" : "common.close")}>
+          <ArrowLeft size={17}/>
+        </button>
+        {name && <span className={styles.portrait} aria-hidden="true">
+          {portrait ? <img src={portrait} alt=""/> : narrator ? <Square size={14}/> : avatarGlyph(name)}
+        </span>}
+        <h2 id={id} title={name}>{name || title}</h2>
         <div className={styles.modelSlot}>
           <ModelSelector paper prefix={t("roleplay.composer.model")} value={model ?? undefined} onChange={setModel}
-            disabled={busy || !!operation} onFollowGlobal={() => setModel(null)} />
+            disabled={busy || !!operation || !!browsing} onFollowGlobal={() => setModel(null)} />
         </div>
-        <button type="button" ref={closeButton} className={styles.iconBtn} disabled={busy || !!operation}
-          onClick={requestClose} aria-label={t("common.close")}><X size={18}/></button>
       </header>
 
-      <div className={styles.body} inert={busy}>
-        <aside className={styles.profile}>
-          <div className={styles.portrait} aria-hidden="true">
-            {portrait ? <img src={portrait} alt=""/> : narrator ? <Square size={32}/> : avatarGlyph(name ?? "")}
-          </div>
-          <div className={styles.identity}>
-            <small>{t("roleplay.kind." + kind)}</small>
-            <h3>{name || t("roleplay.composer.primary")}</h3>
-            {!narrator && primaryEntry?.summary && <p>{primaryEntry.summary}</p>}
-          </div>
-          {!narrator && <dl className={styles.profileDetail}>
-            <dt>{t("roleplay.area.label")}</dt><dd>{area === "new" ? t("roleplay.area.makeNew") : selectedArea?.name ?? "—"}</dd>
-          </dl>}
-        </aside>
+      <div className={styles.body} hidden={!!browsing} inert={busy}>
         <div className={styles.sheet}>
           <nav className={styles.nav} hidden={!!operation} aria-label={title}>
             {tabs.map(({page: section, text, icon: Icon, count}) => <button key={section} type="button"
@@ -209,8 +195,12 @@ export function AgentComposer({ editing, onClose, onJump, initialPage }: {
             </button>)}
           </nav>
           {editingId && <div className={styles.page} hidden={!!operation || page !== "notebook"}>
-            <MemoryPanel agentId={editingId} onDirtyChange={setNoteDirty}
-              onJump={onJump ? turn => { if (canDiscard()) onJump(turn); } : undefined}/>
+            <MemoryPanel agentId={editingId} onDirtyChange={setNoteDirty} areaOpen={!!browsing}
+              onJump={onJump ? turn => { if (canDiscard()) onJump(turn); } : undefined}
+              onBrowseArea={meta => {
+                browseTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                setBrowsing(meta);
+              }}/>
           </div>}
           <div className={styles.page} hidden={!!operation || page !== "bindings"}>
             <RoleBindings primary={narrator ? null : primary} bound={bound} onChange={setBound}/>
@@ -252,13 +242,20 @@ export function AgentComposer({ editing, onClose, onJump, initialPage }: {
           </section>}
         </div>
       </div>
+      {browsing && <AreaBrowser meta={browsing} holderName={savedAgent?.name ?? null} navigationRef={areaNavigation}
+        onClose={() => {
+          setBrowsing(null);
+          requestAnimationFrame(() => {
+            (browseTrigger.current?.isConnected ? browseTrigger.current : closeButton.current)?.focus();
+          });
+        }}/>}
       {error && <div className={styles.error} role="alert">{error}</div>}
       {loadError !== null && <div className={styles.error} role="alert">
         {t("roleplay.editor.loadFailed", {error: loadError})}{" "}
         <button type="button" className={styles.ghost} onClick={() => setLoadAttempt(n => n + 1)}>{t("roleplay.retry")}</button>
       </div>}
-      {noteDirty && <div role="status" className={styles.noteHint}>{t("roleplay.editor.finishNote")}</div>}
-      {!operation && <footer className={styles.foot}>
+      {noteDirty && !browsing && <div role="status" className={styles.noteHint}>{t("roleplay.editor.finishNote")}</div>}
+      {!operation && !browsing && <footer className={styles.foot}>
         {editing && <>
           <button type="button" ref={transitionButton} className={styles.ghost} disabled={busy || noteDirty || !session || !mayTransition}
             onClick={() => { if (useRoleplayStore.getState().canChangeScene(editing.id)) setOperation("transition"); }}>{t("roleplay.transition.open")}</button>
@@ -266,11 +263,10 @@ export function AgentComposer({ editing, onClose, onJump, initialPage }: {
             onClick={() => { if (!useRoleplayStore.getState().compacting.includes(editing.id)) setOperation("delete"); }}>{t("roleplay.deleteAgent")}</button>
         </>}
         <span className={styles.spacer}/>
-        <button type="button" className={styles.ghost} disabled={busy} onClick={requestClose}>{t("common.cancel")}</button>
+        <button type="button" className={styles.ghost} disabled={busy} onClick={() => requestClose()}>{t("common.cancel")}</button>
         <button type="button" className={styles.primary} disabled={!canSave || busy || noteDirty} onClick={() => void save()}>
-          {t(editing ? "common.save" : "roleplay.composer.create")}
+          {t(editing ? "roleplay.editor.saveRole" : "roleplay.composer.create")}
         </button>
       </footer>}
-    </aside>
-  </ModalShell>;
+  </section>;
 }
