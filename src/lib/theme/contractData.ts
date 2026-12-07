@@ -16,6 +16,7 @@ export const TOKEN_CONTRACT: TokenContract = {
     "--font-serif",
     "--font-serif-settings",
     "--font-size-2xl",
+    "--font-size-2xs",
     "--font-size-3xl",
     "--font-size-base",
     "--font-size-lg",

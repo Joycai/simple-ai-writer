@@ -5,7 +5,7 @@
 .page {
   position: absolute;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-drawer);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -156,8 +156,9 @@
 /* 导航项尾巴上的 BETA 小标（设计稿 05e 屏 1a / 05f 屏 1n）。同 05b 的写法：等宽、
    描边、不填色——它标注这一项的成色，不和选中态争那一块底。`margin-left:auto`
    把它顶到行尾，所以标签长短不影响它的位置。 */
-.navBadge {
+.navBadge.navBadge {
   margin-left: auto;
+  background: transparent;
   font-family: var(--font-mono);
   font-size: 8.5px;
   letter-spacing: 0.12em;
@@ -166,7 +167,7 @@
   padding: 2px 4px;
   line-height: 1;
 }
-.navItemActive .navBadge {
+.navItemActive .navBadge.navBadge {
   color: var(--color-accent);
   border-color: var(--color-accent);
 }

@@ -134,24 +134,6 @@
   font: var(--font-size-xs) var(--font-mono);
 }
 
-.empty {
-  display: grid;
-  min-height: 180px;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-2);
-  padding: var(--space-5);
-  text-align: center;
-}
-
-.empty > svg {
-  color: var(--stg-accent);
-}
-
-.empty p {
-  color: var(--stg-text-secondary);
-}
-
 .notice {
   min-height: 1.4em;
   margin-top: var(--space-3);
@@ -162,7 +144,7 @@
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 180;
+  z-index: calc(var(--z-modal) - 20);
   display: flex;
   justify-content: flex-end;
   background: var(--stg-overlay);

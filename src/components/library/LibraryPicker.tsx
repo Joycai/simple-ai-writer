@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check as CheckIcon, ChevronRight, FileText, Folder, FolderOpen, Search } from "lucide-react";
 import { ModalShell } from "../common/ModalShell";
+import { EmptyState } from "../common/EmptyState";
 import { useTerms } from "../../stores/projectStore";
 import { chapterTitle, type Volume } from "../../lib/context/outline";
 import {
@@ -241,9 +242,9 @@ export function LibraryPicker({ volumes, members, onApply, onClose }: Props) {
 
         <div className={styles.tree}>
           {tree.length === 0 ? (
-            <div className={styles.empty}>{t("library.picker.emptyWorkspace", { docs: terms.docs })}</div>
+            <EmptyState compact title={t("library.picker.emptyWorkspace", { docs: terms.docs })} />
           ) : shown.length === 0 ? (
-            <div className={styles.empty}>{t("library.picker.noMatch")}</div>
+            <EmptyState compact title={t("library.picker.noMatch")} />
           ) : (
             shown.map((n) => renderNode(n, 0))
           )}

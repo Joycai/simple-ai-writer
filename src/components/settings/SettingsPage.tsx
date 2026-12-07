@@ -6,6 +6,7 @@ import { X, SlidersHorizontal, Layers, MessageSquare, Info, BookOpen, Keyboard, 
 } from "lucide-react";
 import { type SettingsTab } from "../../stores/appStore";
 import { ModalErrorBoundary } from "../common/ErrorBoundary";
+import { Badge } from "../common/Badge";
 import { panelFade, overlayFadeTransition, useMotionPreset } from "../../lib/motion";
 import { GeneralPane } from "./panes/GeneralPane";
 import { AppearancePane } from "./panes/AppearancePane";
@@ -114,7 +115,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
     >
       <span className={styles.navIcon}>{icon}</span>
       {t(labelKey)}
-      {badge && <span className={styles.navBadge}>{badge}</span>}
+      {badge && <Badge tone="neutral" className={styles.navBadge}>{badge}</Badge>}
     </button>
   );
 

@@ -700,32 +700,6 @@
 }
 .sizeRowPt { color: var(--stg-text-desc); }
 
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--stg-border-mid);
-  background: var(--stg-bg-input);
-}
-
-.segBtn {
-  font-size: 11.5px;
-  color: var(--stg-text-secondary);
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--stg-border-mid);
-  padding: 6px 10px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.segBtn:last-child { border-right: none; }
-.segBtn:hover { background: var(--color-bg-hover); }
-
-.segBtnOn,
-.segBtnOn:hover {
-  background: var(--stg-accent);
-  color: var(--color-on-accent);
-}
-
 .switch {
   flex: none;
   width: 30px;

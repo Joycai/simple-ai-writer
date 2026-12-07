@@ -4,7 +4,7 @@
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  z-index: var(--z-lightbox);
   background: rgba(8, 8, 10, 0.9);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -42,26 +42,6 @@
   gap: var(--space-3);
   color: rgba(255, 255, 255, 0.7);
   font-size: var(--font-size-sm);
-}
-
-/* Spinner tinted for the dark scrim. `spin` is the shared global keyframe
-   (styles/global.css) — module keyframes share that namespace, so it is
-   referenced, never redefined here (see cssKeyframeNames.test.ts). */
-.spinner {
-  width: 28px;
-  height: 28px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-top-color: rgba(255, 255, 255, 0.85);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-/* reduced-motion 下加载指示仍需转动——静止的残环与卡死无法区分（方案 009 / 035 / 048）。
-   本地类 + !important 压过 global.css 的兜底（specificity 0,1,0 > 0,0,0）。 */
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 1.6s !important;
-    animation-iteration-count: infinite !important;
-  }
 }
 
 /* Filename, top-left — a quiet label so the viewer knows what it is looking at. */

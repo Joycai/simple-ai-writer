@@ -17,6 +17,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { FONT_PACK_FALLBACK, useAppStore, type ThemeMode, type FontScheme } from "../../../stores/appStore";
 import { FONT_PACK_LICENSE, isFontPackId, type FontPackId } from "../../../lib/theme/fontPacks";
 import { FontPackCard } from "./FontPackCard";
+import { SegmentedControl } from "../../common/SegmentedControl";
 import { Pane, PaneHeader, Section, Row } from "./bits";
 import {
   AppearanceThemeGrid, MarkdownThemeGrid, MdThemeCount, NowSpecimen, ThemeFiles, UiThemeCount,
@@ -93,20 +94,12 @@ export function AppearancePane() {
               Three mutually exclusive options: a segmented control, not a
               chip row, which reads as tags one could pick several of. */}
           <Row title={t("systemSettings.appearance.modeLabel")} desc={t("systemSettings.appearance.modeHint")}>
-            <div className={a.seg} role="radiogroup" aria-label={t("systemSettings.appearance.modeLabel")}>
-              {MODES.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={theme === m.value}
-                  className={`${a.segBtn} ${theme === m.value ? a.segOn : ""}`}
-                  onClick={() => setTheme(m.value)}
-                >
-                  {t(m.labelKey)}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel={t("systemSettings.appearance.modeLabel")}
+              value={theme}
+              options={MODES.map((m) => ({ value: m.value, label: t(m.labelKey) }))}
+              onChange={setTheme}
+            />
           </Row>
           <AppearanceThemeGrid />
         </Section>

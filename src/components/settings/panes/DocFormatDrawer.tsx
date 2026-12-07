@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronDown, X } from "lucide-react";
 import { PaperPreview } from "./PaperPreview";
 import { Select } from "../../common/Select";
+import { SegmentedControl } from "../../common/SegmentedControl";
 import { isFontInstalled } from "../../../lib/docx/fontCheck";
 import {
   bodyRegionMm,
@@ -771,21 +772,7 @@ function Seg({
   options: { value: string; label: string }[];
   onChange: (v: string) => void;
 }) {
-  return (
-    <div className={styles.seg} role="radiogroup">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          role="radio"
-          aria-checked={o.value === value}
-          className={`${styles.segBtn} ${o.value === value ? styles.segBtnOn : ""}`}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+  return <SegmentedControl size="sm" value={value} options={options} onChange={onChange} />;
 }
 
 /** 数字 + 单位。空串不当 0 处理——中途清空输入框不该把值打到 0。 */

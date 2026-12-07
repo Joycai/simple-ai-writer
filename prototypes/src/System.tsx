@@ -3,6 +3,11 @@ import { ArrowRight, Check, Search } from "lucide-react";
 import { TOKEN_CONTRACT } from "../../src/lib/theme/contractData";
 import { Select } from "../../src/components/common/Select";
 import { Slider } from "../../src/components/common/Slider";
+import { Button } from "../../src/components/common/Button";
+import { SegmentedControl } from "../../src/components/common/SegmentedControl";
+import { Spinner } from "../../src/components/common/Spinner";
+import { Badge } from "../../src/components/common/Badge";
+import { EmptyState } from "../../src/components/common/EmptyState";
 
 const palette = [
   ["--color-bg-base", "Ground"],
@@ -121,6 +126,20 @@ export function Foundations({ theme }: { theme: string }) {
               </div>
             ))}
         </div>
+        <div className="spacing-ramp" style={{ marginTop: "var(--space-5)" }}>
+          {TOKEN_CONTRACT.scale
+            .filter((name) => name.startsWith("--z-"))
+            .map((name) => (
+              <div key={name}>
+                <div
+                  className="spacing-bar"
+                  style={{ width: "var(--space-4)", opacity: 0.7 }}
+                />
+                <code>{name}</code>
+                <span>{values[name]}</span>
+              </div>
+            ))}
+        </div>
       </section>
       <section className="system-section">
         <SectionHeading
@@ -190,6 +209,7 @@ export function Components() {
   const [budget, setBudget] = useState(128);
   const [selected, setSelected] = useState("notes");
   const [approved, setApproved] = useState(false);
+  const [segment, setSegment] = useState("edit");
   const [message, setMessage] = useState("");
   return (
     <div className="system-page">
@@ -205,28 +225,34 @@ export function Components() {
           description="One primary decision. Everything else has a quieter voice."
         />
         <div className="specimen-row">
-          <button
-            className="primary-button"
+          <Button
+            variant="primary"
             onClick={() => setMessage("Primary action selected.")}
           >
             Continue
             <ArrowRight size={14} />
-          </button>
-          <button
-            className="secondary-button"
+          </Button>
+          <Button
+            variant="secondary"
             onClick={() => setMessage("Secondary action selected.")}
           >
             Save draft
-          </button>
-          <button
-            className="text-button"
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setMessage("Outline action selected.")}
+          >
+            Inspect
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => setMessage("Cancelled.")}
           >
             Cancel
-          </button>
-          <button className="primary-button" disabled>
+          </Button>
+          <Button variant="primary" disabled>
             Unavailable
-          </button>
+          </Button>
         </div>
         <p className="inline-feedback" role="status">
           {message || "Choose an action to see its local feedback."}
@@ -364,18 +390,53 @@ export function Components() {
             before applying it.
           </p>
           <div className="specimen-row">
-            <button
-              className="primary-button"
+            <Button
+              variant="primary"
               disabled={approved}
               onClick={() => setApproved(true)}
             >
               <Check size={14} />
               {approved ? "Applied in this demo" : "Approve change"}
-            </button>
-            <button className="text-button" onClick={() => setApproved(false)}>
+            </Button>
+            <Button variant="ghost" onClick={() => setApproved(false)}>
               Reset proposal
-            </button>
+            </Button>
           </div>
+        </div>
+      </section>
+      <section className="system-section">
+        <SectionHeading
+          number="02.5"
+          title="Shared primitives"
+          description="Production Badge, SegmentedControl, Spinner, and EmptyState primitives."
+        />
+        <div className="specimen-row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+          <SegmentedControl
+            ariaLabel="Document mode"
+            value={segment}
+            options={[
+              { value: "edit", label: "Edit" },
+              { value: "split", label: "Split" },
+              { value: "preview", label: "Preview" },
+            ]}
+            onChange={setSegment}
+          />
+          <Badge tone="neutral">Neutral</Badge>
+          <Badge tone="accent">Accent</Badge>
+          <Badge tone="success">Ready</Badge>
+          <Badge tone="warning">Attention</Badge>
+          <Badge tone="dashed">Unset</Badge>
+          <Badge tone="mono">128k tok</Badge>
+          <Spinner size="xs" />
+          <Spinner size="sm" label="Loading specimen" />
+        </div>
+        <div style={{ marginTop: "var(--space-4)", border: "1px solid var(--color-border)" }}>
+          <EmptyState
+            icon={<Search size={20} aria-hidden="true" />}
+            title="Nothing matches the current filter"
+            description="Adjust the search query or clear the active filter to see every item again."
+            action={<Button variant="outline" size="sm" onClick={() => setSegment("edit")}>Reset view</Button>}
+          />
         </div>
       </section>
     </div>

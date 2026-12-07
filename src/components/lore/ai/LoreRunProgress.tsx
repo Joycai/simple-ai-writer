@@ -15,6 +15,8 @@ import { useTranslation } from "react-i18next";
 import type { AgentEvent } from "../../../lib/agent/events";
 import { formatTokenCount } from "../../../lib/ai/usage";
 import { estimateTextTokens } from "../../../lib/ai/tokenEstimate";
+import { Badge } from "../../common/Badge";
+import { Spinner } from "../../common/Spinner";
 import styles from "./LoreRunProgress.module.css";
 
 /** Seconds elapsed since `running` last flipped on; freezes on completion. */
@@ -104,7 +106,7 @@ export function RunStatusLine({ state, label, elapsedSec = null, tokens = null, 
   return (
     <span className={styles.statusLine}>
       {state === "running"
-        ? <span className={styles.spinner} />
+        ? <Spinner size="xs" />
         : <span className={styles.doneDot} />}
       <span className={styles.statusText}>
         {label ?? (state === "running"
@@ -112,7 +114,7 @@ export function RunStatusLine({ state, label, elapsedSec = null, tokens = null, 
           : t("lore.run.done", { defaultValue: "完成" }))}
         {meta && ` · ${meta}`}
       </span>
-      {model && <span className={styles.modelChip}>{model}</span>}
+      {model && <Badge tone="mono" className={styles.modelChip}>{model}</Badge>}
       {state === "running" && onStop && (
         <button className={styles.stopBtn} onClick={onStop}>
           {t("lore.run.stop", { defaultValue: "停止" })}

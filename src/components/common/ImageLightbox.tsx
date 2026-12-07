@@ -4,6 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ImageOff, FolderOpen, Minus, Plus, X } from "lucide-react";
 import { imageToDataUrl } from "../../lib/fs/images";
 import { ModalShell, useModalClose } from "./ModalShell";
+import { Spinner } from "./Spinner";
 import styles from "./ImageLightbox.module.css";
 
 const MIN_SCALE = 1;
@@ -203,7 +204,7 @@ function LightboxContent({ path }: { path: string }) {
           />
         ) : (
           <div className={styles.state}>
-            <span className={styles.spinner} />
+            <Spinner size="lg" tone="inverted" />
           </div>
         )}
       </div>

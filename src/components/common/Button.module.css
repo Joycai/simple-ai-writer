@@ -1,0 +1,103 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast), transform var(--transition-fast),
+    box-shadow var(--transition-fast), filter var(--transition-fast);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sm {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.md {
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--font-size-md);
+}
+
+.primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  box-shadow: none;
+}
+
+.secondary {
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+}
+.secondary:hover:not(:disabled) {
+  background: var(--color-accent-tint-strong);
+}
+.secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.outline {
+  background: var(--color-bg-elevated);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+}
+.outline:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.outline:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+.ghost:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.ghost:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.neutral {
+  background: var(--color-btn-neutral);
+  color: var(--color-on-accent);
+}
+.neutral:hover:not(:disabled) {
+  background: var(--color-btn-neutral-hover);
+}
+.neutral:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.danger {
+  background: var(--color-error);
+  color: var(--color-on-accent);
+}
+.danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.danger:active:not(:disabled) {
+  transform: scale(0.98);
+}

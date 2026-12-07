@@ -4,6 +4,8 @@
  *    `common/Select` or `common/Combobox` so popups follow the active theme.
  * 2. No non-standard literal `border-radius` values in `src/components/**\/*.module.css`
  *    — only `0`, `0px`, `50%`, `999px`, or `var(--radius-*)`.
+ * 3. No raw numeric `z-index` >= 50 in `src/components/**\/*.module.css` —
+ *    overlay/modal/popover layers must use `var(--z-*)`.
  */
 import { describe, expect, it } from "vitest";
 
@@ -58,6 +60,20 @@ describe("UI component contract guards", () => {
         const val = m[1].trim();
         if (!ALLOWED_RADII.has(val) && !/^var\(--radius-[\w-]+\)$/.test(val)) {
           offenders.push(`${file.slice(process.cwd().length + 1)}: ${val}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps z-index >= 50 on --z-* tokens across component CSS modules", () => {
+    const cssModules = allFiles.filter((f) => f.endsWith(".module.css"));
+    const offenders: string[] = [];
+    for (const file of cssModules) {
+      const clean = stripCssComments(fs.readFileSync(file, "utf8"));
+      for (const m of clean.matchAll(/z-index\s*:\s*(\d+)\s*;/g)) {
+        if (Number(m[1]) >= 50) {
+          offenders.push(`${file.slice(process.cwd().length + 1)}: ${m[1]}`);
         }
       }
     }

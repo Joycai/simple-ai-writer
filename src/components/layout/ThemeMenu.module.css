@@ -11,7 +11,7 @@
   cursor: pointer;
 }
 .trigger:hover { color: var(--color-sienna); }
-.overlay { position: fixed; inset: 0; z-index: 1000; }
+.overlay { position: fixed; inset: 0; z-index: var(--z-popover); }
 .menu {
   position: fixed;
   box-sizing: border-box;
