@@ -347,6 +347,17 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       turns: c.turns.map((tn) => (tn.id === assistantTurnId ? patch(tn) : tn)),
     }));
 
+  patchAssistant((tn) => ({
+    ...tn,
+    log: appendAgentEventTo(tn.log, {
+      kind: "run-start",
+      task: "chat",
+      modelName: model.name || model.modelId,
+      agentic: true,
+      at: Date.now(),
+    }),
+  }));
+
   // Streaming arrives per network chunk — far above reading speed — and each
   // store write re-renders the transcript. Output text and the live round's
   // reasoning are both latest-wins, so they buffer here and land at most

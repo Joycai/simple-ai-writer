@@ -19,6 +19,7 @@ export default defineConfig({
         studio: fileURLToPath(new URL("./index.html", import.meta.url)),
         loreImageGeneration: fileURLToPath(new URL("./lore-image-generation.html", import.meta.url)),
         loreAvatar: fileURLToPath(new URL("./lore-avatar.html", import.meta.url)),
+        executionTrace: fileURLToPath(new URL("./execution-trace.html", import.meta.url)),
       },
     },
   },

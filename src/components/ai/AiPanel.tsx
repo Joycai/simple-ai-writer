@@ -2126,7 +2126,7 @@ export function AiPanel() {
                 action={<ParallelWritingDetails
                   report={loreReport ? <LoreReportSection report={loreReport} charsPerToken={charsPerToken}
                     onRaiseBudget={raiseLoreBudget} collapseDropped /> : undefined}
-                  log={agentLog.length > 0 ? <AgentLog log={agentLog} isRunning={resultRunning} flat /> : undefined}
+                  log={agentLog.length > 0 ? <AgentLog log={agentLog} isRunning={resultRunning} liveOutputText={resultRunning ? output : undefined} onRetry={canRun ? handleRun : undefined} /> : undefined}
                   usage={usage && hasResults ? (
                     <div className={styles.usageBar}>
                       <span>{t("ai.panel.inputTokens", { tokens: usage.inputTokens.toLocaleString() })}</span>
@@ -2256,11 +2256,15 @@ export function AiPanel() {
             {/* Execution log: run lifecycle, rounds, tool calls */}
             {(agentLog.length > 0 || error) && (
               <div className={styles.resultSection}>
-                <SectionHead
-                  label={t("ai.panel.runSection", { defaultValue: "运行" })}
-                  meta={t("ai.panel.runCount", { defaultValue: "{{n}} 条", n: agentLog.length })}
-                />
-                {agentLog.length > 0 && <AgentLog log={agentLog} isRunning={resultRunning} flat />}
+                {agentLog.length > 0 && (
+                  <AgentLog
+                    log={agentLog}
+                    isRunning={resultRunning}
+                    liveOutputText={resultRunning ? output : undefined}
+                    onRetry={canRun ? handleRun : undefined}
+                    onSwitchModelRetry={parallelModelIds ? undefined : switchModelAndRetry}
+                  />
+                )}
                 {/* Band ④ — the plan, when the agent split the work. Read off
                     disk (see TaskPanel.tsx), so it also shows a task resumed
                     from an earlier session. */}
@@ -2270,7 +2274,7 @@ export function AiPanel() {
                   revision={taskDocRevision([agentLog])}
                   tokens={sumTokens([agentLog])}
                 />
-                {error && (
+                {error && !agentLog.some((e) => e.kind === "run-error") && (
                   <ErrorBlock
                     message={error}
                     onRetry={canRun ? handleRun : null}

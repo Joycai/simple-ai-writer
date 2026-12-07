@@ -1983,7 +1983,21 @@
         "truncatedRetried": "工具调用被上限截断并丢弃，已要求分段重写（第 {{n}} 次）",
         "truncationContinue": "连续 {{n}} 次被截断 — 作者选择继续重试",
         "truncationStop": "连续 {{n}} 次被截断 — 作者选择到此为止",
-        "roundMeasured": "端点实计 {{actual}}（估 {{est}}，差 {{delta}}）"
+        "roundMeasured": "端点实计 {{actual}}（估 {{est}}，差 {{delta}}）",
+        "waitingFirstToken": "等待首字",
+        "avgSpeed": "均值 {{rate}} tok/s",
+        "billModel": "模型",
+        "billElapsed": "耗时 {{duration}}",
+        "billTokens": "{{input}} 入 / {{output}} 出 tk",
+        "receiptModified": "已修改 {{n}} 处",
+        "receiptUndone": "已撤回全部修改",
+        "receiptViewDiff": "查看改动",
+        "receiptHideDiff": "收起改动",
+        "receiptUndoAll": "撤回",
+        "retry": "重试",
+        "retryTruncated": "继续重试",
+        "switchModelRetry": "切换模型重试",
+        "headTruncated": "输出被上限截断"
       },
       "tool": {
         "list_lore_entities": "列举{{entry}}",

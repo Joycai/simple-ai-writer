@@ -34,7 +34,7 @@ import type { AgentEvent, ToolStep, ToolStepStatus } from "./events";
  * progress line to the same rule. Three times is enough: a new dispatcher now
  * appears the day it is written, and the worst it can suffer is a plain label.
  */
-export type SubRunVia = "delegate" | "pack" | "tool";
+type SubRunVia = "delegate" | "pack" | "tool";
 
 /** `delegate`'s kind argument — see `delegateKind` for why this is a regex. */
 const DELEGATE_KIND_RE = /"kind"\s*:\s*"([A-Za-z_-]+)"/;
@@ -110,6 +110,18 @@ interface LogSummary {
   outputTokens: number;
   /** Set when the run ended in `run-error`. */
   errorMessage?: string;
+  /** Display name of the model that handled (or is trying) the run. */
+  modelName?: string;
+  /** Model group name when routed through a model group. */
+  modelGroupName?: string;
+  /** Wall-clock epoch ms when the run began. */
+  startedAt?: number;
+  /** Wall-clock epoch ms when the run ended. */
+  endedAt?: number;
+  /** Total wall-clock elapsed duration in ms, when start and end timestamps exist. */
+  durationMs?: number;
+  /** True when a finished run ended with an unrecovered truncation. */
+  truncated?: boolean;
 }
 
 export interface AgentLogModel {
@@ -214,9 +226,23 @@ export function buildLogModel(log: readonly AgentEvent[], isRunning: boolean): A
   let start: Extract<AgentEvent, { kind: "run-start" }> | null = null;
   let done: Extract<AgentEvent, { kind: "run-done" }> | null = null;
   let error: Extract<AgentEvent, { kind: "run-error" }> | null = null;
+  let latestAttempt: Extract<AgentEvent, { kind: "model-group-attempt" }> | null = null;
+  let earliestAt: number | undefined;
+  let latestAt: number | undefined;
   let toolCount = 0;
 
   for (const event of top) {
+    if ("at" in event && typeof event.at === "number") {
+      earliestAt = earliestAt === undefined ? event.at : Math.min(earliestAt, event.at);
+      latestAt = latestAt === undefined ? event.at : Math.max(latestAt, event.at);
+    }
+    if (event.kind === "model-group-attempt") {
+      if (event.attempt.state === "completed" || (isRunning && event.attempt.state === "trying")) {
+        latestAttempt = event;
+      } else if (!latestAttempt && event.attempt.state !== "skipped") {
+        latestAttempt = event;
+      }
+    }
     if (event.kind === "run-start") {
       start = event;
       continue;
@@ -309,6 +335,13 @@ export function buildLogModel(log: readonly AgentEvent[], isRunning: boolean): A
       : done || rounds.length > 0
         ? "done"
         : "idle";
+  const startedAt = start?.at ?? earliestAt;
+  const endedAt = !isRunning ? (done?.at ?? error?.at ?? latestAt) : undefined;
+  const durationMs =
+    endedAt !== undefined && startedAt !== undefined && endedAt >= startedAt
+      ? endedAt - startedAt
+      : undefined;
+  const truncated = !isRunning && !error && endingTruncation(rounds) !== null;
 
   return {
     preamble,
@@ -324,6 +357,12 @@ export function buildLogModel(log: readonly AgentEvent[], isRunning: boolean): A
       inputTokens: done?.inputTokens ?? 0,
       outputTokens: done?.outputTokens ?? 0,
       errorMessage: error?.message,
+      modelName: latestAttempt?.attempt.modelName ?? start?.modelName,
+      modelGroupName: latestAttempt?.attempt.groupName,
+      startedAt,
+      endedAt,
+      durationMs,
+      truncated,
     },
     current: pickCurrent({ isRunning, top, preamble, rounds, done, error }),
     currentRound:

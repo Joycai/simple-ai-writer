@@ -647,7 +647,18 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     const isCurrentRun = () => get().aborts[job.agentId] === controller;
     // 先按「还没组装」记下来：万一是压缩或检索这一步炸了，重试要整套重来。
     patchSession(job.agentId, (s) => ({
-      ...s, streaming: "", liveLog: [], error: null, stopped: false, lastJob: job,
+      ...s,
+      streaming: "",
+      liveLog: [{
+        kind: "run-start",
+        task: "roleplay",
+        modelName: model.name || model.modelId,
+        agentic: true,
+        at: Date.now(),
+      }],
+      error: null,
+      stopped: false,
+      lastJob: job,
     }));
 
     const loreIndex = useLoreStore.getState().index;
@@ -1026,6 +1037,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       controller.signal.throwIfAborted();
       stream.flush();
 
+      const doneEvent: AgentEvent = {
+        kind: "run-done",
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        at: Date.now(),
+      };
       const reply = get().sessions[job.agentId]?.streaming.trim() ?? "";
       if (reply) {
         const turn = await appendTurnChained(job.agentId, () => ({
@@ -1037,7 +1054,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         }));
         patchSession(job.agentId, (s) => ({
           ...s,
-          log: { ...s.log, [turn.index]: s.liveLog },
+          log: { ...s.log, [turn.index]: appendAgentEventTo(s.liveLog, doneEvent) },
           // Queued sends can append author turns before this reply lands.
           ...(contextTrace ? { contextTrace: { ...s.contextTrace, [turn.index]: contextTrace } } : {}),
           streaming: "",

@@ -140,14 +140,14 @@ export async function runConsistencyReview(args: ReviewRunArgs): Promise<ReviewR
     if (args.signal.aborted) throw new DOMException("Aborted", "AbortError");
   }
 
+  args.onEvent({
+    kind: "run-start",
+    task: "consistency",
+    modelName: args.conn.model.name || args.conn.model.modelId,
+    agentic: true,
+    at: Date.now(),
+  });
   if (nested) {
-    args.onEvent({
-      kind: "run-start",
-      task: "consistency",
-      modelName: args.conn.model.name || args.conn.model.modelId,
-      agentic: true,
-      at: Date.now(),
-    });
     args.onEvent({ kind: "round-start", round: 1, maxRounds: 1, estInputTokens: 0, toolTokens: 0, at: Date.now() });
   }
 
@@ -177,14 +177,12 @@ export async function runConsistencyReview(args: ReviewRunArgs): Promise<ReviewR
     }
   }
 
-  if (nested) {
-    const inputTokens = results.reduce((n, r) => n + r.outcome.inputTokens, 0);
-    const outputTokens = results.reduce((n, r) => n + r.outcome.outputTokens, 0);
-    if (results.some((r) => r.outcome.status !== "done")) {
-      args.onEvent({ kind: "run-error", message: i18n.t("ai.consistency.incomplete"), at: Date.now() });
-    } else {
-      args.onEvent({ kind: "run-done", inputTokens, outputTokens, at: Date.now() });
-    }
+  const inputTokens = results.reduce((n, r) => n + r.outcome.inputTokens, 0);
+  const outputTokens = results.reduce((n, r) => n + r.outcome.outputTokens, 0);
+  if (results.some((r) => r.outcome.status !== "done")) {
+    args.onEvent({ kind: "run-error", message: i18n.t("ai.consistency.incomplete"), at: Date.now() });
+  } else {
+    args.onEvent({ kind: "run-done", inputTokens, outputTokens, at: Date.now() });
   }
 
   return { results, focusTerms };

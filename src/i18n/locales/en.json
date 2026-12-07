@@ -1989,7 +1989,21 @@
         "truncatedRetried": "tool call hit the cap and was discarded — asked it to write in pieces ({{n}}×)",
         "truncationContinue": "cut off {{n}}× in a row — author chose to keep trying",
         "truncationStop": "cut off {{n}}× in a row — author chose to stop",
-        "roundMeasured": "endpoint counted {{actual}} (estimated {{est}}, off by {{delta}})"
+        "roundMeasured": "endpoint counted {{actual}} (estimated {{est}}, off by {{delta}})",
+        "waitingFirstToken": "Waiting…",
+        "avgSpeed": "avg {{rate}} tok/s",
+        "billModel": "Model",
+        "billElapsed": "Elapsed {{duration}}",
+        "billTokens": "{{input}} in / {{output}} out tk",
+        "receiptModified": "Modified {{n}}",
+        "receiptUndone": "All edits undone",
+        "receiptViewDiff": "View diff",
+        "receiptHideDiff": "Hide diff",
+        "receiptUndoAll": "Undo",
+        "retry": "Retry",
+        "retryTruncated": "Continue",
+        "switchModelRetry": "Switch model",
+        "headTruncated": "Output truncated"
       },
       "tool": {
         "list_lore_entities": "List {{entry}}",

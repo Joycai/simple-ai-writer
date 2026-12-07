@@ -31,7 +31,6 @@ import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { providerFor } from "../../lib/ai/routes";
 import { usePlannedLimits } from "../ai/usePlannedLimits";
 import { AgentLog } from "../ai/AgentLog";
-import { ModelGroupResponse } from "../ai/ModelGroupResponse";
 import type { AgentEvent } from "../../lib/agent/events";
 import { foldBoundary } from "../../lib/agent/transcriptFold";
 import { ApprovalCard } from "../ai/ApprovalCard";
@@ -147,41 +146,35 @@ function ComposerMirror({ text, innerRef }: {
  * 「这一轮什么都没命中」是一句有价值的话，而「这一轮没调工具」不是。
  */
 function TurnLedger({
-  trace, log, traceOpen, logOpen, onToggleTrace, onToggleLog, onRaiseBudget, onOpenArea,
-  onUnbind, onEditBindings,
+  trace, log, traceOpen, onToggleTrace, onRaiseBudget, onOpenArea,
+  onUnbind, onEditBindings, onRetry,
 }: {
   trace: TurnContextTrace | undefined;
   log: AgentEvent[] | undefined;
   traceOpen: boolean;
-  logOpen: boolean;
   onToggleTrace: () => void;
-  onToggleLog: () => void;
   onRaiseBudget: () => void;
   onOpenArea: () => void;
   onUnbind: (path: string) => void;
   onEditBindings: () => void;
+  onRetry?: () => void;
 }) {
-  const { t } = useTranslation();
-  const steps = log?.filter((e) => e.kind === "tool-step").length ?? 0;
-  const hasModelAttempts = log?.some((event) => event.kind === "model-group-attempt");
+  const hasTrace = Boolean(
+    log?.some(
+      (e) =>
+        e.kind === "tool-step" ||
+        e.kind === "reasoning" ||
+        e.kind === "context-compacted" ||
+        e.kind === "output-truncated" ||
+        e.kind === "model-group-attempt" ||
+        e.kind === "run-done" ||
+        e.kind === "run-error",
+    ),
+  );
   return (
     <div className={`${styles.logLine} ${trace_.ledger}`}>
       <div className={styles.ledgerRow}>
         <TraceToggle trace={trace} open={traceOpen} onToggle={onToggleTrace} />
-        {(steps > 0 || hasModelAttempts) && (
-          <>
-            <span className={styles.ledgerSep} />
-            <button type="button" className={styles.logToggle} onClick={onToggleLog}>
-              <ChevronRight
-                size={8}
-                strokeWidth={2.6}
-                style={{ transform: logOpen ? "rotate(90deg)" : undefined }}
-              />
-              {steps ? t("roleplay.log.line", { n: steps, defaultValue: `执行日志 · ${steps} 步` }) : t("ai.modelPicker.modelGroupAttemptLog")}
-            </button>
-          </>
-        )}
-        {hasModelAttempts && log && <ModelGroupResponse log={log} />}
       </div>
       {traceOpen && trace && (
         <TraceBody
@@ -192,8 +185,10 @@ function TurnLedger({
           onEditBindings={onEditBindings}
         />
       )}
-      {logOpen && log && (
-        <div className={styles.logBody}><AgentLog log={log} isRunning={false} compact /></div>
+      {hasTrace && log && (
+        <div className={styles.logBody}>
+          <AgentLog log={log} isRunning={false} compact onRetry={onRetry} />
+        </div>
       )}
     </div>
   );
@@ -346,7 +341,6 @@ export function RoleplayChat({ agent, onEdit }: {
   // 作者亲手收起过一次就记住，此后一直折着。
   const [showSyntax, setShowSyntax] = useState(() => readPref("app:roleplaySyntaxSeen") !== "1");
   const [showBindings, setShowBindings] = useState(false);
-  const [openLog, setOpenLog] = useState<number | null>(null);
   const [openTrace, setOpenTrace] = useState<number | null>(null);
   /** 被拒的附件（太大 / 读不到）。下一次挑选会清掉它。 */
   const [refError, setRefError] = useState<string | null>(null);
@@ -1090,19 +1084,19 @@ export function RoleplayChat({ agent, onEdit }: {
               doomed={rewindTo !== null && turn.index > rewindTo}
               ledger={turn.speaker === "agent" ? (
                 <TurnLedger
-                  /* 取材条和执行日志是同一类东西——都不是一次性事件，是可以查
-                     的账，所以并排在回复末尾、都用三角（设计稿 04c · 1a：事件用
-                     箭头，账目用三角）。 */
                   trace={session.contextTrace[turn.index]}
                   log={session.log[turn.index]}
                   traceOpen={openTrace === turn.index}
-                  logOpen={openLog === turn.index}
                   onToggleTrace={() => setOpenTrace(openTrace === turn.index ? null : turn.index)}
-                  onToggleLog={() => setOpenLog(openLog === turn.index ? null : turn.index)}
                   onRaiseBudget={raiseLoreBudget}
                   onOpenArea={() => setShowMemory(true)}
                   onUnbind={(path) => void unbindPath(path)}
                   onEditBindings={() => onEdit(jumpToTurn, "bindings")}
+                  onRetry={
+                    turn.index === (session?.turns.length ?? 0) && session?.lastJob && !isRunning
+                      ? () => retry(agent.id)
+                      : undefined
+                  }
                 />
               ) : undefined}
             />
@@ -1117,6 +1111,14 @@ export function RoleplayChat({ agent, onEdit }: {
                   {t("roleplay.generating", { s: seconds, defaultValue: `生成中 · ${seconds}s` })}
                 </span>
               </div>
+              {(session?.liveLog.length ?? 0) > 0 && (
+                <AgentLog
+                  log={session!.liveLog}
+                  isRunning
+                  compact
+                  liveOutputText={session?.streaming}
+                />
+              )}
               <ScriptText text={session?.streaming ?? ""} caret />
             </div>
           )}

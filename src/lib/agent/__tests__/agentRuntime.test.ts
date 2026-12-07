@@ -1390,4 +1390,23 @@ describe("collector finalization", () => {
     expect(opts.events.some((e) => e.kind === "tool-step" && e.step.round === 2 && e.step.status === "error")).toBe(true);
     expect(sent[3].filter((m) => m.content === preset.finalization!.instruction)).toHaveLength(1);
   });
+
+  it("settles interleaved reasoning as done at round end", async () => {
+    queueRound([
+      { reasoning: "first thought" },
+      { text: "partial answer" },
+      { reasoning: "second thought" },
+      { done: true, inputTokens: 10, outputTokens: 8 },
+    ]);
+    const opts = makeOptions();
+    await runAgent(opts);
+    const reasonings = opts.events.filter(
+      (e): e is Extract<AgentEvent, { kind: "reasoning" }> => e.kind === "reasoning",
+    );
+    expect(reasonings.length).toBeGreaterThan(0);
+    const lastReasoning = reasonings[reasonings.length - 1];
+    expect(lastReasoning.done).toBe(true);
+    expect(lastReasoning.text).toBe("first thoughtsecond thought");
+    expect(typeof lastReasoning.elapsedMs).toBe("number");
+  });
 });

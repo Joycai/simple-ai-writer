@@ -423,3 +423,34 @@ describe("buildLogModel — the round's measured input", () => {
     expect(model.rounds.map((r) => r.actualInputTokens)).toEqual([1000, 4200]);
   });
 });
+
+describe("buildLogModel — enriched summary metadata", () => {
+  it("tracks modelName, modelGroupName, durationMs, and truncated flag", () => {
+    const t0 = 1_700_000_100_000;
+    const log: AgentEvent[] = [
+      { kind: "run-start", task: "chat", modelName: "Fallback Base", agentic: true, at: t0 },
+      {
+        kind: "model-group-attempt",
+        attempt: {
+          groupName: "主力组",
+          modelId: "m2",
+          modelName: "Claude Sonnet 4.5",
+          position: 1,
+          state: "completed",
+        },
+        round: 1,
+        at: t0 + 500,
+      },
+      { kind: "round-start", round: 1, maxRounds: 8, estInputTokens: 1000, at: t0 + 100 },
+      { kind: "output-truncated", round: 1, cause: "output-cap", at: t0 + 4200 },
+      { kind: "run-done", inputTokens: 1200, outputTokens: 800, at: t0 + 4200 },
+    ];
+    const model = buildLogModel(log, false);
+    expect(model.summary.modelName).toBe("Claude Sonnet 4.5");
+    expect(model.summary.modelGroupName).toBe("主力组");
+    expect(model.summary.startedAt).toBe(t0);
+    expect(model.summary.endedAt).toBe(t0 + 4200);
+    expect(model.summary.durationMs).toBe(4200);
+    expect(model.summary.truncated).toBe(true);
+  });
+});
