@@ -783,7 +783,24 @@
       "fontPackCredit": "鸿蒙黑体 HarmonyOS Sans SC © 华为 · MiSans © 小米 · 均可免费商用，按各自许可使用",
       "fontPackLicenseLink": "{{name}} 许可 ↗",
       "nowFontPending": "{{name}} · 下载中，暂用回退",
-      "nowFontMissing": "{{name}} · 未就绪，暂用黑体"
+      "nowFontMissing": "{{name}} · 未就绪，暂用黑体",
+      "contentColors": {
+        "sectionLabel": "Markdown 配色",
+        "modeLabel": "配色模式",
+        "modeDesc": "仅影响正文展示；菜单、按钮和编辑器继续使用界面配色。",
+        "modeFollow": "跟随界面配色",
+        "modeAuto": "独立配色 · 跟随明暗",
+        "modeLight": "独立配色 · 固定浅色",
+        "modeDark": "独立配色 · 固定深色",
+        "paletteLight": "浅色内容",
+        "paletteDark": "深色内容",
+        "paletteLightAria": "浅色内容配色",
+        "paletteDarkAria": "深色内容配色",
+        "unavailableSuffix": "（不可用，使用基础配色）",
+        "legacyColorsNote": "当前排版含自定义颜色，部分元素可能保留原色。",
+        "problemsNote": "部分内容主题声明未通过校验；仅加载支持的六位十六进制颜色变量。内置主题如需修改，请复制并更改文件名。",
+        "sampleMarkdown": "# 暖棕标题\n\n## 豆绿章节\n\n### 灰紫小节\n\n正文与 **重点**，以及 [链接](https://example.com)。\n\n> 引用内容与 `行内代码`。"
+      }
     },
     "contextMemory": {
       "imageSection": "图片",

@@ -112,7 +112,7 @@ export function contentPaletteCss(entry: ThemeEntry, scope = "html[data-md-theme
   const compat = Object.entries(legacy).filter(([k])=>k.startsWith("--color-")).map(([k,v]) =>
     `--md-legacy${k.slice(1)}: ${v.replace(/var\(\s*(--color-[\w-]+)/g, (_, ref: string) => `var(--md-legacy${ref.slice(1)}`)};`).join("\n");
   return `${surfaceScope} { background-color: ${colors["--md-color-bg"]}; color-scheme: ${scheme}; scrollbar-color: ${colors["--md-color-border"]} ${colors["--md-color-bg"]}; }
-  ${scope}[data-md-content] { padding: 12px; border-radius: 6px; }
+  ${scope}[data-md-content] { padding: 12px; border-radius: var(--radius-sm); }
   ${scope} {
 ${declarations}
 ${compat}

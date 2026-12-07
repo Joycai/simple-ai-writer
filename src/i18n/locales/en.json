@@ -788,7 +788,24 @@
       "fontPackCredit": "HarmonyOS Sans SC © Huawei · MiSans © Xiaomi · free for commercial use under their own licenses",
       "fontPackLicenseLink": "{{name}} license ↗",
       "nowFontPending": "{{name}} · downloading, using fallback",
-      "nowFontMissing": "{{name}} · not ready, using the sans fallback"
+      "nowFontMissing": "{{name}} · not ready, using the sans fallback",
+      "contentColors": {
+        "sectionLabel": "Markdown colours",
+        "modeLabel": "Colour mode",
+        "modeDesc": "Applies to rendered content. Menus, controls and the source editor keep the interface palette.",
+        "modeFollow": "Follow interface colours",
+        "modeAuto": "Independent · follow light/dark",
+        "modeLight": "Independent · always light",
+        "modeDark": "Independent · always dark",
+        "paletteLight": "Light content",
+        "paletteDark": "Dark content",
+        "paletteLightAria": "Light content palette",
+        "paletteDarkAria": "Dark content palette",
+        "unavailableSuffix": " (unavailable; using base palette)",
+        "legacyColorsNote": "This typography includes custom colours; some elements may retain them.",
+        "problemsNote": "Some declarations were rejected. Only supported six-digit hex colour tokens are loaded. Rename a copy to customise a built-in palette.",
+        "sampleMarkdown": "# Clay heading\n\n## Sage section\n\n### Muted purple\n\nBody text with **emphasis** and a [link](https://example.com).\n\n> A quote with `inline code`."
+      }
     },
     "contextMemory": {
       "imageSection": "Images",

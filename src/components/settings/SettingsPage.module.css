@@ -29,7 +29,12 @@
 
   --color-sienna:         var(--stg-accent);
   --color-sienna-hover:   var(--stg-accent-hover);
+  --color-accent:         var(--stg-accent);
+  --color-accent-hover:   var(--stg-accent-hover);
   --color-accent-ring:    var(--stg-focus-ring);
+  --color-accent-tint:    color-mix(in srgb, var(--stg-accent) 12%, transparent);
+  --color-accent-tint-strong: color-mix(in srgb, var(--stg-accent) 23%, transparent);
+  --shadow-focus:         0 0 0 2px var(--stg-focus-ring);
 
   --color-text-primary:   var(--stg-text);
   --color-text-secondary: var(--stg-text-secondary);

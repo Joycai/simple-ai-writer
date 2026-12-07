@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronDown, X } from "lucide-react";
 import { PaperPreview } from "./PaperPreview";
+import { Select } from "../../common/Select";
 import { isFontInstalled } from "../../../lib/docx/fontCheck";
 import {
   bodyRegionMm,
@@ -156,17 +157,16 @@ export function DocFormatDrawer({
               }`}
             />
             <Field label={t("docxFormat.drawer.paper")}>
-              <select
+              <Select
                 className={styles.select}
+                ariaLabel={t("docxFormat.drawer.paper")}
                 value={format.page.size}
-                onChange={(e) => patch({ page: { ...format.page, size: e.target.value as PageSizeName } })}
-              >
-                {(Object.keys(PAGE_SIZES) as PageSizeName[]).map((k) => (
-                  <option key={k} value={k}>
-                    {`${k} · ${PAGE_SIZES[k].widthMm} × ${PAGE_SIZES[k].heightMm} mm`}
-                  </option>
-                ))}
-              </select>
+                options={(Object.keys(PAGE_SIZES) as PageSizeName[]).map((k) => ({
+                  value: k,
+                  label: `${k} · ${PAGE_SIZES[k].widthMm} × ${PAGE_SIZES[k].heightMm} mm`,
+                }))}
+                onChange={(v) => patch({ page: { ...format.page, size: v as PageSizeName } })}
+              />
               <Seg
                 value={format.page.landscape ? "landscape" : "portrait"}
                 options={[
@@ -383,22 +383,21 @@ export function DocFormatDrawer({
               {/* 下拉项就是样例本身：写法名认不出来，样子一眼就认得；回显那一列＝表里的那一格。 */}
               {numberingOn && (
                 <Field label={t("docxFormat.drawer.colNumbering")}>
-                  <select
+                  <Select
                     className={styles.select}
+                    ariaLabel={t("docxFormat.drawer.colNumbering")}
                     value={format.headingNumbering.levels[level]}
-                    onChange={(e) => {
+                    options={HEADING_NUMBER_FORMATS.map((k) => ({
+                      value: k,
+                      label: headingNumberSample(k, level),
+                      disabled: numberingPickBlocked(numLevels, level, k) !== null,
+                    }))}
+                    onChange={(v) => {
                       const levels = [...format.headingNumbering.levels] as DocFormat["headingNumbering"]["levels"];
-                      levels[level] = e.target.value as HeadingNumberFormat;
+                      levels[level] = v as HeadingNumberFormat;
                       patch({ headingNumbering: { ...format.headingNumbering, levels } });
                     }}
-                  >
-                    {/* 含上级的写法和它之上的中文计数互斥：选不了的项灰掉，旁边的 mono 说为什么。 */}
-                    {HEADING_NUMBER_FORMATS.map((k) => (
-                      <option key={k} value={k} disabled={numberingPickBlocked(numLevels, level, k) !== null}>
-                        {headingNumberSample(k, level)}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   <span className={`${styles.echo} ${numEcho(level).warm ? styles.echoWarm : ""}`}>{numEcho(level).text}</span>
                 </Field>
               )}
@@ -469,15 +468,16 @@ export function DocFormatDrawer({
             <Field label={t("docxFormat.drawer.pageNumber")}>
               <div className={styles.stack}>
                 <div className={styles.stackRow}>
-                  <select
+                  <Select
                     className={styles.select}
+                    ariaLabel={t("docxFormat.drawer.pageNumber")}
                     value={format.headerFooter.pageNumber}
-                    onChange={(e) => patch({ headerFooter: { ...format.headerFooter, pageNumber: e.target.value as PageNumberStyle } })}
-                  >
-                    {PAGE_NUMBER_STYLES.map((k) => (
-                      <option key={k} value={k}>{t(`docxFormat.drawer.pn_${k}`)}</option>
-                    ))}
-                  </select>
+                    options={PAGE_NUMBER_STYLES.map((k) => ({
+                      value: k,
+                      label: t(`docxFormat.drawer.pn_${k}`),
+                    }))}
+                    onChange={(v) => patch({ headerFooter: { ...format.headerFooter, pageNumber: v as PageNumberStyle } })}
+                  />
                   {hasPn && (
                     <Seg
                       value={format.headerFooter.pageNumberAlign}

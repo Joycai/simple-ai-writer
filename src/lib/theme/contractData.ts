@@ -54,7 +54,14 @@ export const TOKEN_CONTRACT: TokenContract = {
     "--titlebar-height",
     "--transition-base",
     "--transition-fast",
-    "--transition-slow"
+    "--transition-slow",
+    "--z-critical",
+    "--z-drawer",
+    "--z-lightbox",
+    "--z-modal",
+    "--z-modal-nested",
+    "--z-panel",
+    "--z-popover"
   ],
   "core": [
     "--color-amber",

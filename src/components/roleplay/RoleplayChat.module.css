@@ -905,7 +905,7 @@
   color: inherit;
   padding: 3px 5px;
   margin: -3px -5px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
@@ -951,7 +951,7 @@
   text-align: left;
   padding: 4px 7px;
   margin: -4px -7px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast);
 }

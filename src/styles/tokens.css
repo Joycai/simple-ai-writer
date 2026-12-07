@@ -114,6 +114,15 @@
 
     /* Glass blur is the same in both schemes — a scale, not a colour. */
     --glass-blur: blur(16px);
+
+    /* Z-index layering */
+    --z-drawer: 60;
+    --z-panel: 100;
+    --z-modal: 200;
+    --z-modal-nested: 500;
+    --z-popover: 1000;
+    --z-lightbox: 1200;
+    --z-critical: 1500;
   }
 
   /* ───────── Font schemes (CJK × Western pairings) ─────────

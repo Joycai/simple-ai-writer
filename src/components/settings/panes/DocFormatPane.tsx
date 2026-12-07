@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, FileDown, MoreHorizontal, Plus } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "../../common/ContextMenu";
+import { Select } from "../../common/Select";
 import { Pane, PaneHeader } from "./bits";
 import { PaperPreview } from "./PaperPreview";
 import { DocFormatDrawer } from "./DocFormatDrawer";
@@ -463,13 +464,16 @@ function DeleteFormatModal({
           {isDefault && (
             <div className={styles.handoff}>
               <span className={styles.handoffLabel}>{t("docxFormat.handoffLabel")}</span>
-              <select className={styles.select} value={handoff} onChange={(e) => setHandoff(e.target.value)}>
-                {candidates.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}{c.builtin ? ` · ${t("docxFormat.builtinTag")}` : ""}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className={styles.select}
+                ariaLabel={t("docxFormat.handoffLabel")}
+                value={handoff}
+                options={candidates.map((c) => ({
+                  value: c.id,
+                  label: `${c.label}${c.builtin ? ` · ${t("docxFormat.builtinTag")}` : ""}`,
+                }))}
+                onChange={setHandoff}
+              />
               <span className={styles.echo}>{t("docxFormat.handoffHint")}</span>
             </div>
           )}
