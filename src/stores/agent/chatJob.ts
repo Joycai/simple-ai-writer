@@ -436,8 +436,8 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         )
       : messageCeilingFor(
           contextWindow, contextUtilization, chatPreset, effectiveSubs, useAiStore.getState().models,
-          // Include the handoff, pack and MCP schemas this turn may carry.
-          { handoff: true, packs: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups },
+          // Include the handoff, pack, MCP and Google Slides schemas this turn may carry.
+          { handoff: true, packs: true, mcp: true, googleSlides: true, mcpSettings, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups },
         );
     const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling);
     const historyCeiling = Math.max(1, messageCeiling - estimateTextTokens(workspaceInstructions));
@@ -771,7 +771,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       : routeTools(
           chatPreset, effectiveSubs, tw, useAiStore.getState().models,
           // Chat renders question, command and pack approval cards.
-          { handoff: true, askAuthor: true, packs: true, commands: true, mcp: true, mcpSettings, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups },
+          { handoff: true, askAuthor: true, packs: true, commands: true, mcp: true, googleSlides: true, mcpSettings, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups },
         );
     const effectivePreset = {
       ...(workspaceInit ? WORKSPACE_INIT_PRESET : chatPreset),

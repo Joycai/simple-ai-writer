@@ -3,6 +3,7 @@ import Database from "@tauri-apps/plugin-sql";
 
 import { ensureUsageSchema } from "./ai/usageSchema";
 import { backfillUsagePartsQuietly } from "./ai/usageBackfill";
+import { ensureGoogleSlidesSchema } from "./googleSlides/bindings";
 import { toPosixPath } from "./paths";
 
 export interface FileNode {
@@ -212,6 +213,7 @@ async function initSchema(db: Awaited<ReturnType<typeof Database.load>>, project
   await addChatSessionPinned(db);
   await addChatSessionTitle(db);
   await addChatSessionStashId(db);
+  await ensureGoogleSlidesSchema(db);
 
   await dropDeadTables(db);
 }

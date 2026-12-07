@@ -467,6 +467,13 @@ describe("tool schema budget", () => {
     // as results on demand, not in every round’s fixed header.
     const mcp = estimateToolsTokens(getToolDefinitions(["discover_mcp_tools", "call_mcp_tool"]));
     expect(mcp).toBeLessThanOrEqual(450);
+    // Google Slides read/create/edit only ride along when Beta ON + authorized +
+    // approval surface. Measured 844 after adding structured theme/layout/items/
+    // table/notes schema to google_slides_create (pin 900).
+    const googleSlides = estimateToolsTokens(
+      getToolDefinitions(["google_slides_read", "google_slides_create", "google_slides_edit"]),
+    );
+    expect(googleSlides).toBeLessThanOrEqual(900);
   });
 
   it("keeps each tool pack's resident half inside the plan's budget", () => {
@@ -513,7 +520,7 @@ describe("tool schema budget", () => {
   it("gives every tool a description worth its place", () => {
     // A tool the model can see but can't tell apart from its neighbours is
     // worse than no tool: it costs schema tokens *and* buys a wrong call.
-    for (const def of getToolDefinitions([...AGENT_ASSIST_PRESET.tools, "delegate", "translate", "ask_author", "run_pack", "run_command"])) {
+    for (const def of getToolDefinitions([...AGENT_ASSIST_PRESET.tools, "delegate", "translate", "ask_author", "run_pack", "run_command", "google_slides_read", "google_slides_create", "google_slides_edit"])) {
       expect(def.function.description.trim().length).toBeGreaterThan(40);
       // The category placeholder is substituted per call — one that survives
       // into the wire means the model is being shown literal `{{…}}`.

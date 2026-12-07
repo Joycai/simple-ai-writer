@@ -26,6 +26,7 @@ import { isAsrEnabled } from "../asr/flag";
 import { isCliEnabled } from "../cli/flag";
 import { distributionAllows, terminalAvailable } from "../distribution";
 import { isMcpEnabled, readMcpServers } from "../mcp/config";
+import { isGoogleSlidesAuthorized, isGoogleSlidesEnabled } from "../googleSlides";
 import { IS_TAURI } from "../platform";
 import { isOrchestratorEnabled } from "./packFlag";
 import type { Model, Provider } from "../ai/configDb";
@@ -106,6 +107,8 @@ export interface RouteOptions {
   mcp?: boolean;
   /** Only a current, explicit /settings request on the chat approval surface. */
   mcpSettings?: boolean;
+  /** Google Slides tools require Lab toggle ON, connected account, Tauri, and an approval surface. */
+  googleSlides?: boolean;
   /**
    * The provider list, so `searchReadsPages` can check the search model's wire
    * — not a per-surface choice like the rest, but carried here so the pricing
@@ -274,6 +277,12 @@ function route(
 
   if (options?.mcp && IS_TAURI && isMcpEnabled() && readMcpServers().some((s) => s.enabled)) {
     for (const id of ["discover_mcp_tools", "call_mcp_tool"] as const) {
+      if (!tools.includes(id)) tools.push(id);
+    }
+  }
+
+  if (options?.googleSlides && IS_TAURI && isGoogleSlidesEnabled() && isGoogleSlidesAuthorized()) {
+    for (const id of ["google_slides_read", "google_slides_create", "google_slides_edit"] as const) {
       if (!tools.includes(id)) tools.push(id);
     }
   }

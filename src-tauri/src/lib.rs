@@ -10,6 +10,7 @@ mod docx;
 mod fontproto;
 mod instance;
 mod lorehash;
+mod oauth;
 mod pptx;
 mod preview;
 mod print;
@@ -66,6 +67,8 @@ pub fn run() {
             #[cfg(not(feature = "app-store"))]
             app.manage(cmd::Running::default());
 
+            app.manage(oauth::OAuthPending::default());
+
             // Multi-instance support (see instance.rs): the workspace locks
             // this window holds, the folder argv[1] may have named, and the
             // focus channel a sibling uses to bring this window forward when
@@ -114,7 +117,11 @@ pub fn run() {
             commands::fs_remove_dir,
             commands::fs_remove_file,
             commands::fs_rename,
+            commands::fs_replace_file,
             commands::open_with_default_app,
+            oauth::oauth_loopback_start,
+            oauth::oauth_loopback_wait,
+            oauth::oauth_loopback_cancel,
             scope::project_open_dialog,
             scope::project_register_root,
             scope::project_reauthorize,

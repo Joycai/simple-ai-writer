@@ -13,7 +13,8 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { renderMarkdown } from "../../lib/fs/markdown";
 import { isHtmlPath } from "../../lib/fs/images";
 import { HtmlFrame } from "../editor/HtmlPreview";
@@ -34,6 +35,8 @@ import type {
   ConvertProposal,
   MoveProposal,
   LoreStepProposal,
+  GoogleSlidesCreateProposal,
+  GoogleSlidesEditProposal,
   Proposal,
 } from "../../lib/agent/registry";
 import type { EditMatch } from "../../lib/agent/editApply";
@@ -131,6 +134,10 @@ function headerTitle(proposal: Proposal, t: TFunction, terms: ResolvedTerms): st
       return proposal.trigger === "deleteEntity"
         ? t("ai.approval.loreStep.titleDelete")
         : t("ai.approval.loreStep.titleRewrite");
+    case "googleSlidesCreate":
+      return t("ai.approval.titleGoogleSlidesCreate");
+    case "googleSlidesEdit":
+      return t("ai.approval.titleGoogleSlidesEdit");
   }
 }
 
@@ -206,6 +213,10 @@ function headerMeta(proposal: Proposal, t: TFunction): string {
     case "loreStep":
       // Drawn by LoreStepMeta: which step of the plan, and what it costs.
       return "";
+    case "googleSlidesCreate":
+      return t("ai.approval.googleSlidesSlidesCount", { n: proposal.slides.length });
+    case "googleSlidesEdit":
+      return t("ai.approval.googleSlidesEditsCount", { n: proposal.edits.length });
   }
 }
 
@@ -1419,6 +1430,10 @@ function ProposalBody({
       return <CommandBody proposal={proposal} />;
     case "loreStep":
       return <LoreStepBody proposal={proposal} narrow={narrow} />;
+    case "googleSlidesCreate":
+      return <GoogleSlidesCreateBody proposal={proposal} />;
+    case "googleSlidesEdit":
+      return <GoogleSlidesEditBody proposal={proposal} />;
   }
 }
 
@@ -1448,6 +1463,140 @@ function McpBody({ proposal }: { proposal: McpProposal }) {
     </div>
     <pre className={styles.commandBlock}>{JSON.stringify(proposal.arguments, null, 2)}</pre>
   </>;
+}
+
+function GoogleSlidesCreateBody({ proposal }: { proposal: GoogleSlidesCreateProposal }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className={styles.emptyNote}>{t("ai.approval.googleSlidesCreateLead")}</div>
+      {proposal.reusePresentationId && (
+        <div className={styles.locatorWarn}>
+          {t("ai.approval.googleSlidesReuseNotice", { id: proposal.reusePresentationId })}
+        </div>
+      )}
+      <div className={styles.specRows}>
+        <div className={styles.specRow}>
+          <span className={styles.specKey}>{t("ai.approval.googleSlidesDeck")}</span>
+          <span className={styles.specVal}>{proposal.title}</span>
+        </div>
+        {proposal.theme && (
+          <div className={styles.specRow}>
+            <span className={styles.specKey}>{t("ai.approval.googleSlidesTheme")}</span>
+            <span className={styles.specVal}>
+              {t(`ai.approval.googleSlidesThemes.${proposal.theme}`, { defaultValue: proposal.theme })}
+            </span>
+          </div>
+        )}
+        {proposal.sources && proposal.sources.length > 0 && (
+          <div className={styles.specRow}>
+            <span className={styles.specKey}>{t("ai.approval.googleSlidesSources")}</span>
+            <span className={styles.specVal}>{proposal.sources.join(" · ")}</span>
+          </div>
+        )}
+      </div>
+      <div className={styles.gsOutlineList}>
+        {proposal.slides.map((slide, idx) => (
+          <div key={idx} className={styles.gsOutlineItem}>
+            <div className={styles.gsOutlineHead}>
+              <span className={styles.gsSlideNum}>
+                {t("ai.approval.googleSlidesSlideLabel", { n: idx + 1 })}
+              </span>
+              <span className={styles.gsSlideTitle}>{slide.title}</span>
+              {slide.layout && <span className={styles.gsLayoutTag}>{slide.layout}</span>}
+            </div>
+            {slide.subtitle && <div className={styles.gsSlideSubtitle}>{slide.subtitle}</div>}
+            {slide.body && <div className={styles.gsSlideBody}>{slide.body}</div>}
+            {slide.items && slide.items.length > 0 && (
+              <div className={styles.gsItemsSummary}>
+                {slide.items.map((it, itemIdx) => (
+                  <div key={itemIdx} className={styles.gsItemChip}>
+                    {it.value && <strong className={styles.gsItemValue}>{it.value}</strong>}
+                    {it.heading && <span className={styles.gsItemHeading}>{it.heading}</span>}
+                    {!it.value && !it.heading && it.body && (
+                      <span className={styles.gsItemHeading}>{it.body.slice(0, 60)}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {slide.table && (
+              <div className={styles.gsSlideMeta}>
+                {t("ai.approval.googleSlidesTableMeta", {
+                  cols: slide.table.headers.length || (slide.table.rows[0]?.length ?? 0),
+                  rows: slide.table.rows.length + (slide.table.headers.length ? 1 : 0),
+                })}
+                {slide.table.headers.length > 0 ? ` · ${slide.table.headers.join(" / ")}` : ""}
+              </div>
+            )}
+            {slide.notes && (
+              <div className={styles.gsSlideMeta}>
+                {t("ai.approval.googleSlidesNotes")}: {slide.notes}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function GoogleSlidesEditBody({ proposal }: { proposal: GoogleSlidesEditProposal }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {proposal.conflictNotice ? (
+        <div className={styles.commandLeadWarn}>{proposal.conflictNotice}</div>
+      ) : (
+        <div className={styles.emptyNote}>{t("ai.approval.googleSlidesEditLead")}</div>
+      )}
+      <div className={styles.specRows}>
+        <div className={styles.specRow}>
+          <span className={styles.specKey}>{t("ai.approval.googleSlidesDeck")}</span>
+          <span className={styles.specBody}>
+            <span className={styles.specVal}>
+              {proposal.presentationTitle}
+              {proposal.boundRelativePath ? ` · ${proposal.boundRelativePath}` : ""}
+            </span>
+            <span className={styles.specSub}>
+              {t("ai.approval.googleSlidesRevision")}: {proposal.revisionId}
+            </span>
+          </span>
+        </div>
+        <div className={styles.specRow}>
+          <span className={styles.specKey}>URL</span>
+          <button
+            type="button"
+            className={styles.gsOpenLink}
+            onClick={() => void openUrl(proposal.editUrl).catch(() => {})}
+          >
+            <span>{t("ai.approval.googleSlidesOpenCloud")}</span>
+            <ExternalLink size={11} />
+          </button>
+        </div>
+      </div>
+      <div className={styles.gsOutlineList}>
+        {proposal.edits.map((ed, idx) => (
+          <div key={`${ed.slideNumber}-${ed.elementId}-${idx}`} className={styles.gsOutlineItem}>
+            <div className={styles.gsOutlineHead}>
+              <span className={styles.gsSlideNum}>
+                {t("ai.approval.googleSlidesSlideLabel", { n: ed.slideNumber })}
+              </span>
+              <span className={styles.gsLayoutTag}>{ed.elementKind}</span>
+            </div>
+            <div className={styles.gsDiffRow}>
+              <span className={styles.gsDiffTag}>{t("ai.approval.googleSlidesOriginal")}</span>
+              <span className={styles.gsDiffOld}>{ed.originalText || "—"}</span>
+            </div>
+            <div className={styles.gsDiffRow}>
+              <span className={styles.gsDiffTag}>{t("ai.approval.googleSlidesProposed")}</span>
+              <span className={styles.gsDiffNew}>{ed.newText || "—"}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
 }
 
 
@@ -1626,7 +1775,11 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
   const [expanded, setExpanded] = useState(false);
 
   const { proposal, autoApproveKey } = item;
-  const fileName = baseName(proposal.path) || proposal.path;
+  const fileName = proposal.kind === "googleSlidesCreate"
+    ? proposal.title
+    : proposal.kind === "googleSlidesEdit"
+      ? (proposal.boundRelativePath ? baseName(proposal.boundRelativePath) : proposal.presentationTitle)
+      : baseName(proposal.path) || proposal.path;
   const scale = headerScale(proposal, t);
 
   // Built once for the whole card: the header's numbers, the body's windows and
@@ -1856,7 +2009,15 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
               ? t("ai.approval.approveTranscribe", { defaultValue: "批准并转写" })
               : proposal.kind === "command"
                 ? t("ai.approval.approveCommand", { defaultValue: "批准并运行" })
-                : t("ai.approval.approve")}
+                : proposal.kind === "googleSlidesCreate"
+                  ? t("ai.approval.approveGoogleSlidesCreate")
+                  : proposal.kind === "googleSlidesEdit"
+                    ? t(
+                        proposal.conflictNotice
+                          ? "ai.approval.reconfirmGoogleSlidesEdit"
+                          : "ai.approval.approveGoogleSlidesEdit",
+                      )
+                    : t("ai.approval.approve")}
         </button>
       </div>
     </div>

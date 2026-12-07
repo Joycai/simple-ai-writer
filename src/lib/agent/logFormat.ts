@@ -27,7 +27,7 @@ export const TOOL_RESULT_DETAIL_CHARS = 600;
 /** Keys whose value identifies *what* a call acted on, in preference order. */
 const IDENTITY_KEYS = [
   "path", "file", "filePath", "dirPath",
-  "name", "entity", "title", "query", "keyword", "category",
+  "name", "entity", "title", "presentation_id", "query", "keyword", "category",
 ];
 
 /** Keys that are worth showing as a qualifier after the identity. */

@@ -38,6 +38,11 @@ const mcp = { on: false, servers: [] as { enabled: boolean }[] };
 vi.mock("../../mcp/config", () => ({ isMcpEnabled: () => mcp.on, readMcpServers: () => mcp.servers }));
 const cliBeta = { on: false };
 vi.mock("../../cli/flag", () => ({ isCliEnabled: () => cliBeta.on }));
+const googleSlides = { on: false, authorized: false };
+vi.mock("../../googleSlides", () => ({
+  isGoogleSlidesEnabled: () => googleSlides.on,
+  isGoogleSlidesAuthorized: () => googleSlides.authorized,
+}));
 const platform = { tauri: true };
 vi.mock("../../platform", () => ({
   get IS_TAURI() { return platform.tauri; },
@@ -935,4 +940,41 @@ it("store strips terminal even from an old preset and an enabled imported prefer
     expect(routed.tools).toContain("read_file");
     expect(routePlannedTools(old, allDisabled, MODELS, { commands: true }).tools).not.toContain("run_command");
   } finally { channel.terminal = true; cliBeta.on = false; }
+});
+
+describe("routeTools — Google Slides", () => {
+  const allDisabled: Record<SubAgentKind, SubAgentConfig> = {
+    search: { kind: "search", modelId: null, enabled: false },
+    vision: { kind: "vision", modelId: null, enabled: false },
+    longread: { kind: "longread", modelId: null, enabled: false },
+    pdf: { kind: "pdf", modelId: null, enabled: false },
+    imagegen: { kind: "imagegen", modelId: null, enabled: false },
+    translate: { kind: "translate", modelId: null, enabled: false },
+    writer: { kind: "writer", modelId: null, enabled: false },
+    retrieval: { kind: "retrieval", modelId: null, enabled: false },
+    asr: { kind: "asr", modelId: null, enabled: false },
+  };
+
+  it("requires Beta, authorization, Tauri, and an approval surface; mirrors in routePlannedTools", () => {
+    const tools = () => routeTools(AGENT_ASSIST_PRESET, allDisabled, WS, MODELS, { googleSlides: true }).tools;
+    try {
+      expect(tools()).not.toContain("google_slides_read");
+      googleSlides.on = true;
+      expect(tools()).not.toContain("google_slides_read");
+      googleSlides.authorized = true;
+      expect(tools()).toContain("google_slides_read");
+      expect(tools()).toContain("google_slides_create");
+      expect(tools()).toContain("google_slides_edit");
+      expect(routePlannedTools(AGENT_ASSIST_PRESET, allDisabled, MODELS, { googleSlides: true }).tools)
+        .toContain("google_slides_edit");
+      expect(routeTools(AGENT_ASSIST_PRESET, allDisabled, WS, MODELS).tools)
+        .not.toContain("google_slides_edit");
+      platform.tauri = false;
+      expect(tools()).not.toContain("google_slides_read");
+    } finally {
+      googleSlides.on = false;
+      googleSlides.authorized = false;
+      platform.tauri = true;
+    }
+  });
 });

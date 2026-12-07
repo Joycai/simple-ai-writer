@@ -29,6 +29,7 @@ import { autoLoadMessage, isSearchableGroup, SEARCHABLE_GROUPS, type SearchableT
 
 import { CATEGORY_PLACEHOLDER } from "./toolTable/shared";
 import { MCP_TOOLS } from "./toolTable/mcp";
+import { GOOGLE_SLIDES_TOOLS } from "./toolTable/googleSlides";
 import { READ_TOOLS } from "./toolTable/read";
 import { LORE_TOOLS } from "./toolTable/lore";
 import { COLLECTOR_TOOLS } from "./toolTable/collectors";
@@ -60,6 +61,7 @@ const REGISTRY: Record<ToolId, RegisteredTool> = {
   ...ROLEPLAY_TOOLS,
   ...SUB_RUN_TOOLS,
   ...MCP_TOOLS,
+  ...GOOGLE_SLIDES_TOOLS,
 };
 
 /**

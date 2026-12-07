@@ -20,6 +20,8 @@ import { useAgentStore } from "../../../stores/agentStore";
 import { isCliEnabled, setCliEnabled } from "../../../lib/cli/flag";
 import { distributionAllows, terminalAvailable } from "../../../lib/distribution";
 import { cachedShellInfo, shellInfo, shellLabel, systemLabel, type ShellInfo } from "../../../lib/cli/shell";
+import { useGoogleSlidesStore } from "../../../stores/googleSlidesStore";
+import { GoogleSlidesLabControl } from "./GoogleSlidesLabControl";
 import { CliAllowlist } from "./CliAllowlist";
 import { Pane, PaneHeader, Section, Row, Toggle } from "./bits";
 import ui from "../settingsUi.module.css";
@@ -56,6 +58,8 @@ export function LabPane({ onDocxToggled, onNavigate }: Props) {
   const { t } = useTranslation();
   const [mcpOn, setMcpOn] = useState(isMcpEnabled);
   const [pptxOn, setPptxOn] = useState(isPptxExportEnabled());
+  const googleSlidesOn = useGoogleSlidesStore((s) => s.enabled);
+  const setGoogleSlidesOn = useGoogleSlidesStore((s) => s.setEnabled);
   const [docxOn, setDocxOn] = useState(isDocxExportEnabled());
   const [xlsxOn, setXlsxOn] = useState(isXlsxExportEnabled());
   const [roleplayOn, setRoleplayOn] = useState(isRoleplayEnabled());
@@ -127,11 +131,24 @@ export function LabPane({ onDocxToggled, onNavigate }: Props) {
         >
           <Toggle on={docxOn} onChange={toggleDocx} label={t("systemSettings.lab.docxLabel")} />
         </Row>
-        <Row top title={t("systemSettings.lab.xlsxLabel")} desc={t("systemSettings.lab.xlsxHint")} last>
+        <Row top title={t("systemSettings.lab.xlsxLabel")} desc={t("systemSettings.lab.xlsxHint")}>
           <Toggle
             on={xlsxOn}
             onChange={(next) => { setXlsxExportEnabled(next); setXlsxOn(next); }}
             label={t("systemSettings.lab.xlsxLabel")}
+          />
+        </Row>
+        <Row
+          top
+          last
+          title={t("systemSettings.lab.googleSlidesLabel")}
+          desc={t("systemSettings.lab.googleSlidesHint")}
+          foot={<GoogleSlidesLabControl betaOn={googleSlidesOn} />}
+        >
+          <Toggle
+            on={googleSlidesOn}
+            onChange={(next) => setGoogleSlidesOn(next)}
+            label={t("systemSettings.lab.googleSlidesLabel")}
           />
         </Row>
       </Section>

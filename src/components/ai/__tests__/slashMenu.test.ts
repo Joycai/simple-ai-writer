@@ -9,16 +9,18 @@ vi.mock("../../../lib/mcp/config", () => ({
 }));
 vi.mock("../../../lib/platform", () => ({ IS_TAURI: true }));
 vi.mock("../../../lib/mcp/client", () => ({ withMcp: vi.fn() }));
-vi.mock("../../../stores/appStore", () => ({ useAppStore: { getState: () => ({ openSettings: vi.fn() }) } }));
+const openSettingsMock = vi.fn();
+vi.mock("../../../stores/appStore", () => ({ useAppStore: { getState: () => ({ openSettings: openSettingsMock }) } }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-function Menu({ draft, image = false }: { draft: string; image?: boolean }) {
-  return useSlashCommands("chat", draft, () => {}, image).panel;
+function Menu({ draft, image = false, slides = false }: { draft: string; image?: boolean; slides?: boolean }) {
+  return useSlashCommands("chat", draft, () => {}, image, false, slides).panel;
 }
 describe("slash command menu", () => {
-  it("lists built-ins with an unavailable image state", () => {
+  it("lists built-ins with an unavailable image state and slides state", () => {
     const html = renderToStaticMarkup(createElement(Menu, { draft: "/" }));
-    expect(html).toContain("/help"); expect(html).toContain("/mcp"); expect(html).toContain("/imageGen");
+    expect(html).toContain("/help"); expect(html).toContain("/mcp"); expect(html).toContain("/imageGen"); expect(html).toContain("/slides");
     expect(html).toContain("slash.imageUnavailable");
+    expect(html).toContain("slash.slidesUnavailable");
     expect(html).toContain('disabled=""');
   });
   it("does not cover a completed execution request with suggestions", () => {
@@ -27,11 +29,11 @@ describe("slash command menu", () => {
 });
 
 /** Capture the hook's event boundary without installing a browser-only DOM shim. */
-function composer(draft: string, initAvailable = false) {
+function composer(draft: string, initAvailable = false, slidesAvailable = false) {
   let result!: ReturnType<typeof useSlashCommands>;
   const setDraft = vi.fn();
   function Harness() {
-    result = useSlashCommands("chat", draft, setDraft, true, initAvailable);
+    result = useSlashCommands("chat", draft, setDraft, true, initAvailable, slidesAvailable);
     return result.panel;
   }
   renderToStaticMarkup(createElement(Harness));
@@ -113,6 +115,41 @@ describe("slash composer interactions", () => {
     }
     renderToStaticMarkup(createElement(Harness));
     expect(prepare()).toBeNull();
+  });
+
+  it("handles /slides availability, explicit prompt injection, and rejection when unavailable", () => {
+    const unavailable = composer("/slides make a 3-slide deck", true, false);
+    expect(unavailable.result.prepare()).toBeNull();
+
+    const available = composer("/slides 根据当前文档做一份 3 页演示", true, true);
+    const prepared = available.result.prepare();
+    expect(prepared).toContain("google_slides_create");
+    expect(prepared).toContain("根据当前文档做一份 3 页演示");
+  });
+
+  it("routes prefix-matched /sl settings shortcut to the lab pane", () => {
+    openSettingsMock.mockReset();
+    const { result } = composer("/sl", true, false);
+    const findControlButton = (node: any): any => {
+      if (!node || typeof node !== "object") return null;
+      if (node.type === "button" && node.props?.["data-slash-control"] && typeof node.props?.onClick === "function") {
+        return node;
+      }
+      const children = node.props?.children;
+      if (Array.isArray(children)) {
+        for (const child of children) {
+          const hit = findControlButton(child);
+          if (hit) return hit;
+        }
+      } else if (children) {
+        return findControlButton(children);
+      }
+      return null;
+    };
+    const settingsBtn = findControlButton(result.panel);
+    expect(settingsBtn).toBeTruthy();
+    settingsBtn.props.onClick();
+    expect(openSettingsMock).toHaveBeenCalledWith("lab");
   });
 });
 

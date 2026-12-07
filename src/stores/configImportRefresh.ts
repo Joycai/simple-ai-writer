@@ -19,6 +19,7 @@ import { useComposerStore } from "./composerStore";
 import { useAiStore } from "./aiStore";
 import { useAppStore } from "./appStore";
 import { useDocFormatStore } from "./docFormatStore";
+import { useGoogleSlidesStore } from "./googleSlidesStore";
 
 export async function refreshAfterConfigImport(): Promise<void> {
   const ai = useAiStore.getState();
@@ -26,5 +27,6 @@ export async function refreshAfterConfigImport(): Promise<void> {
   await ai.loadConfig();
   useAppStore.getState().reloadFromPrefs();
   useComposerStore.getState().reloadFromPrefs();
+  useGoogleSlidesStore.getState().refreshAccount();
   await useDocFormatStore.getState().reload();
 }

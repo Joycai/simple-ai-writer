@@ -950,7 +950,7 @@ const createTaskState = (
         const canAsk = preset === AGENT_ASSIST_PRESET && !inBatch;
         // commands: the same variable on purpose — a run that can show the
         // question card is exactly a run that can show a command's card.
-        const routed = comparisonRoute ?? routeTools(preset!, subAgents, workspace, models, { askAuthor: canAsk, commands: canAsk, mcp: canAsk, providers, modelGroups });
+        const routed = comparisonRoute ?? routeTools(preset!, subAgents, workspace, models, { askAuthor: canAsk, commands: canAsk, mcp: canAsk, googleSlides: canAsk, providers, modelGroups });
         const effectivePreset = {
           ...preset!,
           tools: routed.tools,

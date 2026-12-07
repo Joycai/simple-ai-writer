@@ -592,3 +592,22 @@
   cursor: pointer;
 }
 .transcribeAskGo:active { transform: scale(0.96); }
+
+.googleSlidesNote {
+  margin-top: 4px;
+  font: 400 10.5px/1.45 var(--font-sans);
+  color: var(--color-text-secondary);
+}
+
+.googleSlidesChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.googleSlidesChoices input[type="radio"] {
+  margin: 2px 0 0;
+  accent-color: var(--color-sienna);
+  align-self: flex-start;
+}

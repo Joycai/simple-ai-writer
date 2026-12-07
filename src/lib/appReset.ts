@@ -55,6 +55,7 @@ import { fileExists, removeDir } from "./fs/fileio";
 import { fontsRoot } from "./theme/fontPacks";
 import { readMcpServers, mcpSecretAccount } from "./mcp/config";
 import { getServerUrl, syncTokenAccount } from "./sync/config";
+import { googleSlidesSecretAccounts } from "./googleSlides/config";
 
 /** 将要被清掉的东西，按作者看得见的单位数出来。 */
 export interface ResetInventory {
@@ -112,10 +113,14 @@ export async function collectResetInventory(): Promise<ResetInventory> {
   };
 }
 
-/** 叫得出名字的钥匙串账户：每个供应商，加上同步服务器的 token。 */
+/** 叫得出名字的钥匙串账户：每个供应商，加上同步服务器的 token 与 Google Slides 凭据。 */
 function secretAccounts(providerIds: string[]): string[] {
   const server = getServerUrl();
-  const accounts = [...providerIds, ...readMcpServers().map((s) => mcpSecretAccount(s.id))];
+  const accounts = [
+    ...providerIds,
+    ...readMcpServers().map((s) => mcpSecretAccount(s.id)),
+    ...googleSlidesSecretAccounts(),
+  ];
   return server ? [...accounts, syncTokenAccount(server)] : accounts;
 }
 

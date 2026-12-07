@@ -1040,7 +1040,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       if (!resolved.ok) return finish({ status: "failed", message: resolved.error });
       const { model, provider } = resolved;
       const effectiveSubs = withSessionOverrides(useAiStore.getState().subAgents, chat.disabledSubAgents);
-      const routing = { handoff: true, packs: true, mcp: true, providers };
+      const routing = { handoff: true, packs: true, mcp: true, googleSlides: true, providers };
       const messageCeiling = messageCeilingFor(
         plannedLimits({ model, provider }).contextSize,
         useAppStore.getState().contextUtilization, chatAgentPreset(), effectiveSubs, models, routing,

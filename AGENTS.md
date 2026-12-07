@@ -189,6 +189,7 @@ Load the relevant doc **before** working in that area — don't reconstruct it f
 - **commit message 是英文类型前缀 + 中文正文**（`fix: 收紧 shell 只读免审白名单并禁止复合命令连批`）。写改了什么、为什么这么改，不写文件清单。
 - **版本号跟着功能 PR 一起走**，不单开 chore 分支。用 `bump-version` skill，别手改任何一处版本字符串——四份 Tauri 清单必须同步移动。
 - **PR 由作者本人合并。** 做到「PR 已开、CI 已绿」为止就停。
+- **提交或更新 PR 前必须循环审查改动**：完整自查本次 diff（含新增文件、边界条件、安全/隐私/状态一致性与测试覆盖），发现问题立即修复并重跑门禁，循环直至再无新问题后再提交并推送到 PR。
 - **决策落进文档，并写明理由。** commit message 和代码注释都不算——它们不在下次有人会去问的地方。理由写进 `docs/` 对应的那一份（`reference/` 活的真相 · `feature/` 子系统档案 · `issues/` 未决），新增文档在 `docs/README.md` 登记状态。项目级约定直接编辑 `AGENTS.md`；`CLAUDE.md` 只保留导入入口，不复制规则。
 
 ## Local Skills
