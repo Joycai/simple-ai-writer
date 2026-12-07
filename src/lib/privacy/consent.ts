@@ -2,7 +2,7 @@
 import { requiresPrivacyConsent } from "../distribution";
 
 const NOTICE_VERSION = 1;
-export type PrivacyPurpose = "ai" | "probe" | "retrieval" | "audio" | "mcp" | "sync" | "backup" | "fonts";
+export type PrivacyPurpose = "ai" | "probe" | "retrieval" | "audio" | "mcp" | "sync" | "backup" | "fonts" | "googleSlides";
 interface Recipient { endpoint: string; scope: string; purpose: PrivacyPurpose; key: string }
 export interface Decision { version: number; allowed: boolean; at: string; epoch: string }
 export interface ConsentState { epoch: string; paused: boolean; decision?: Decision }
@@ -33,6 +33,11 @@ export function recipientOf(raw: string, purpose: PrivacyPurpose): Recipient {
   if (purpose === "fonts") path = "/"; // Pinned public font assets; never project data.
   if (purpose === "sync") path = path.replace(/\/v1\/kbs(?:\/.*)?$/, "/v1/kbs");
   if (purpose === "backup") path = path.replace(/\/v1\/configs(?:\/.*)?$/, "/v1/configs");
+  if (purpose === "googleSlides") {
+    path = path
+      .replace(/\/drive\/v3\/files(?:\/.*)?$/, "/drive/v3/files")
+      .replace(/\/v1\/presentations(?:\/.*)?$/, "/v1/presentations");
+  }
   if (purpose === "ai" || purpose === "audio" || purpose === "probe") {
     path = path.replace(/(\/models\/)[^/]+(:[^/:]+)$/, "$1{model}$2")
       .replace(/(\/tasks\/)[^/]+$/, "$1{task}")

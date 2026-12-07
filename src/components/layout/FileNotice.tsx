@@ -21,8 +21,10 @@ import { useTranslation } from "react-i18next";
 import { loadIntoEditor } from "../../stores/openDocument";
 import type { FileNoticeReason } from "../../lib/fs/docKind";
 import { openWithDefaultApp } from "../../lib/fs/fileio";
+import { isPptxPath } from "../../lib/fs/pptx";
 import { extOf } from "../../lib/fs/rowMeta";
 import { baseName } from "../../lib/paths";
+import { GoogleSlidesInlineBar, useGoogleSlidesFileWorkflow } from "./GoogleSlidesBars";
 import { useConvertDoc } from "./useConvertDoc";
 import styles from "./EditorArea.module.css";
 
@@ -39,6 +41,13 @@ export function FileNotice({ path, reason, message }: Props) {
   // here to act, not to watch a two-second flash. (The title bar's twin
   // buttons keep their own short receipt; this page has room for the sentence.)
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const googleSlides = useGoogleSlidesFileWorkflow({
+    onNotice: (text) => { setActionError(null); setActionNotice(text); },
+    onError: (text) => { setActionNotice(null); setActionError(text); },
+  });
+  const isPptx = isPptxPath(path);
+  const gsBinding = isPptx && googleSlides.enabled ? googleSlides.bindingForPath(path) : null;
   const name = baseName(path);
   const ext = extOf(name).toUpperCase();
 
@@ -89,10 +98,47 @@ export function FileNotice({ path, reason, message }: Props) {
               onFail={(why) => setActionError(`${t("fileTree.convertFailed", { name })} ${why}`)}
             />
           )}
+          {reason === "convertible" && isPptx && googleSlides.enabled && (
+            <>
+              <button
+                className={styles.emptyCtaBtn}
+                disabled={googleSlides.busyPath !== null}
+                onClick={() => { setActionError(null); setActionNotice(null); void googleSlides.startEdit(path); }}
+              >
+                {googleSlides.busyPath?.path === path ? googleSlides.busyPath.text : t("fileTree.googleSlidesEdit")}
+              </button>
+              {gsBinding && (
+                <button
+                  className={styles.emptyCtaBtn}
+                  disabled={googleSlides.busyPath !== null}
+                  onClick={() => { setActionError(null); setActionNotice(null); void googleSlides.startPull(path); }}
+                >
+                  {t("fileTree.googleSlidesPull")}
+                </button>
+              )}
+            </>
+          )}
           <button className={styles.emptyCtaBtn} onClick={openExternal}>
             {t("editor.loadErrorOpenExternal")}
           </button>
         </div>
+        {googleSlides.ask?.path === path && (
+          <div style={{ marginTop: 14, width: "100%", textAlign: "left" }}>
+            <GoogleSlidesInlineBar
+              ask={googleSlides.ask}
+              busy={googleSlides.busyPath !== null}
+              onClose={() => googleSlides.setAsk(null)}
+              onConfirmUpload={(p) => void googleSlides.confirmUploadAndOpen(p)}
+              onRetryOpen={(p, url) => void googleSlides.openEditUrlInBrowser(p, url)}
+              onConfirmPull={(p, b, m, sha) => void googleSlides.confirmPull(p, b, m, sha)}
+              onReuploadNew={(p, rel) => void googleSlides.reuploadNew(p, rel)}
+              onUnbind={(rel) => void googleSlides.unbindDeck(rel)}
+            />
+          </div>
+        )}
+        {actionNotice && (
+          <p className={`${styles.emptyHint} ${styles.emptyCtaNote}`} role="status">{actionNotice}</p>
+        )}
         {/* Same register as the page's own hint above — one more line of the
             page, not a new surface. */}
         {actionError && (

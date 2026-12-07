@@ -8,10 +8,12 @@ import { AudioLines,
   FilePlus, FolderPlus, FileInput, RotateCw, Pencil, Trash2, AlertTriangle,
   Scissors, Copy, ClipboardPaste, TextCursorInput, Sparkles, Images,
   ChevronsDownUp, ChevronsUpDown, MoreHorizontal, Crosshair, Link2, FileOutput,
-  Monitor, Presentation, X, NotebookPen, NotebookText, ExternalLink,
+  Monitor, Presentation, X, NotebookPen, NotebookText, ExternalLink, Download,
 } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { classifyProjectFile, isImagePath, isSlidesPath, type ProjectFile } from "../../lib/fs/images";
+import { isPptxPath } from "../../lib/fs/pptx";
+import { GoogleSlidesInlineBar, useGoogleSlidesFileWorkflow, type GoogleSlidesAskState } from "./GoogleSlidesBars";
 import { FOLDER_NOTE_FILE, folderNoteTemplate, isFolderNoteFile } from "../../lib/fs/folderNote";
 import { fileExists, openWithDefaultApp, previewHtmlWindow, readFileHead, readFileRange } from "../../lib/fs/fileio";
 import { beginConvert, convertBlocker, endConvert, getConvertJobs } from "./convertJobs";
@@ -180,6 +182,19 @@ interface TreeCtx {
   transcribeAsk: TranscribeAskState | null;
   confirmTranscribe: (diarization: boolean) => void;
   cancelTranscribe: () => void;
+  googleSlidesAsk: GoogleSlidesAskState | null;
+  googleSlidesBusy: boolean;
+  onGoogleSlidesClose: () => void;
+  onGoogleSlidesUpload: (path: string) => void;
+  onGoogleSlidesRetryOpen: (path: string, editUrl: string) => void;
+  onGoogleSlidesPull: (
+    path: string,
+    binding: import("../../lib/googleSlides").SlideBinding,
+    mode: "copy" | "replace",
+    expectedSha256?: string,
+  ) => void;
+  onGoogleSlidesReupload: (path: string, relativePath: string) => void;
+  onGoogleSlidesUnbind: (relativePath: string) => void;
   onDragStart: (e: DragEvent, node: FileNode) => void;
   onDragEnd: () => void;
   onDragOverDir: (e: DragEvent, node: FileNode) => void;
@@ -448,6 +463,8 @@ const TreeNode = memo(function TreeNode({
     renamingPath, openMenu, deleteAsk, confirmDelete, cancelDelete,
     relinkAsk, confirmRelink, cancelRelink,
     transcribeAsk, confirmTranscribe, cancelTranscribe,
+    googleSlidesAsk, googleSlidesBusy, onGoogleSlidesClose, onGoogleSlidesUpload,
+    onGoogleSlidesRetryOpen, onGoogleSlidesPull, onGoogleSlidesReupload, onGoogleSlidesUnbind,
     draggingPaths, dragOverDir, springPath, cutPaths, docCounts, orphanAssets, pictureDirs,
     onDragStart, onDragEnd, onDragOverDir, onDragLeaveDir, onDropInDir,
   } = useContext(TreeCtx);
@@ -605,6 +622,19 @@ const TreeNode = memo(function TreeNode({
         <TranscribeAskBar ask={transcribeAsk} onConfirm={confirmTranscribe} onCancel={cancelTranscribe} />
       )}
 
+      {googleSlidesAsk?.path === node.path && (
+        <GoogleSlidesInlineBar
+          ask={googleSlidesAsk}
+          busy={googleSlidesBusy}
+          onClose={onGoogleSlidesClose}
+          onConfirmUpload={onGoogleSlidesUpload}
+          onRetryOpen={onGoogleSlidesRetryOpen}
+          onConfirmPull={onGoogleSlidesPull}
+          onReuploadNew={onGoogleSlidesReupload}
+          onUnbind={onGoogleSlidesUnbind}
+        />
+      )}
+
       {node.is_dir && open && (
         <div>
           {creatingIn === node.path && <CreateInput depth={depth} />}
@@ -715,6 +745,11 @@ export function FileTree() {
   const [deleteAsk, setDeleteAsk] = useState<{ targets: TransferSource[]; afterPath: string; text: string } | null>(null);
   const [relinkAsk, setRelinkAsk] = useState<{ groupPath: string; candidates: FileNode[] } | null>(null);
   const [transcribeAsk, setTranscribeAsk] = useState<TranscribeAskState | null>(null);
+  const googleSlides = useGoogleSlidesFileWorkflow({
+    onNotice: (text) => setNotice({ text }),
+    onError: (text) => setTransferError(text),
+  });
+  const anyBusy = busy !== null || googleSlides.busyPath !== null;
   // 转写的入口是否可用：Beta 开着且子代理里绑了一个转写模型。Beta 关 = 菜单项不存在；
   // Beta 开但没绑 = 禁用并指路（设计稿 02f 屏 1c ②）。
   const aiModels = useAiStore((st) => st.models);
@@ -1784,9 +1819,30 @@ export function FileTree() {
           kind: "item",
           icon: <FileOutput size={13} />,
           label: t("fileTree.convertDoc"),
-          disabled: busy !== null,
+          disabled: anyBusy,
           action: () => void handleConvert(node),
         });
+      }
+      if (isPptxPath(node.name) && googleSlides.enabled) {
+        const gsBinding = googleSlides.bindingForPath(node.path);
+        items.push({
+          kind: "item",
+          icon: <Presentation size={13} />,
+          label: t("fileTree.googleSlidesEdit"),
+          badge: "BETA",
+          disabled: anyBusy,
+          action: () => void googleSlides.startEdit(node.path),
+        });
+        if (gsBinding) {
+          items.push({
+            kind: "item",
+            icon: <Download size={13} />,
+            label: t("fileTree.googleSlidesPull"),
+            badge: "BETA",
+            disabled: anyBusy,
+            action: () => void googleSlides.startPull(node.path),
+          });
+        }
       }
       if (isSlidesPath(node.name) && isPptxExportEnabled()) {
         items.push({
@@ -1980,6 +2036,19 @@ export function FileTree() {
     confirmRelink, cancelRelink: () => setRelinkAsk(null),
     confirmTranscribe: (diarization: boolean) => void handleTranscribe(diarization),
     cancelTranscribe: () => setTranscribeAsk(null),
+    onGoogleSlidesClose: () => googleSlides.setAsk(null),
+    onGoogleSlidesUpload: (path: string) => void googleSlides.confirmUploadAndOpen(path),
+    onGoogleSlidesRetryOpen: (path: string, editUrl: string) =>
+      void googleSlides.openEditUrlInBrowser(path, editUrl),
+    onGoogleSlidesPull: (
+      path: string,
+      binding: import("../../lib/googleSlides").SlideBinding,
+      mode: "copy" | "replace",
+      expectedSha256?: string,
+    ) => void googleSlides.confirmPull(path, binding, mode, expectedSha256),
+    onGoogleSlidesReupload: (path: string, relPath: string) =>
+      void googleSlides.reuploadNew(path, relPath),
+    onGoogleSlidesUnbind: (relPath: string) => void googleSlides.unbindDeck(relPath),
   };
   const handlersRef = useRef(handlers);
   useEffect(() => { handlersRef.current = handlers; });
@@ -1999,6 +2068,13 @@ export function FileTree() {
     cancelDelete: () => handlersRef.current.cancelDelete(),
     confirmTranscribe: (diarization) => handlersRef.current.confirmTranscribe(diarization),
     cancelTranscribe: () => handlersRef.current.cancelTranscribe(),
+    onGoogleSlidesClose: () => handlersRef.current.onGoogleSlidesClose(),
+    onGoogleSlidesUpload: (path) => handlersRef.current.onGoogleSlidesUpload(path),
+    onGoogleSlidesRetryOpen: (path, editUrl) => handlersRef.current.onGoogleSlidesRetryOpen(path, editUrl),
+    onGoogleSlidesPull: (path, binding, mode, expectedSha256) =>
+      handlersRef.current.onGoogleSlidesPull(path, binding, mode, expectedSha256),
+    onGoogleSlidesReupload: (path, relPath) => handlersRef.current.onGoogleSlidesReupload(path, relPath),
+    onGoogleSlidesUnbind: (relPath) => handlersRef.current.onGoogleSlidesUnbind(relPath),
     confirmRelink: (docPath) => void handlersRef.current.confirmRelink(docPath),
     cancelRelink: () => handlersRef.current.cancelRelink(),
   }), []);
@@ -2021,11 +2097,14 @@ export function FileTree() {
     deleteAsk: deleteAsk ? { afterPath: deleteAsk.afterPath, text: deleteAsk.text } : null,
     relinkAsk,
     transcribeAsk,
+    googleSlidesAsk: googleSlides.ask,
+    googleSlidesBusy: anyBusy,
     ...stableHandlers,
   }), [
     activeFilePath, selected, creatingIn, creatingType, createError,
     renamingPath, renameError, draggingPaths, dragOverDir, springPath, cutPaths,
-    docCounts, orphanAssets, pictureDirs, deleteAsk, relinkAsk, transcribeAsk, stableHandlers,
+    docCounts, orphanAssets, pictureDirs, deleteAsk, relinkAsk, transcribeAsk,
+    googleSlides.ask, anyBusy, stableHandlers,
   ]);
 
   const footer = () => {
@@ -2138,9 +2217,9 @@ export function FileTree() {
             慢活的提示走同一条：它没有倒计时（一份几十页的 pdf、一页要离屏渲染的
             幻灯都会跑过 NOTICE_MS），所以不能用 notice 本身来表达，否则条会在事
             情还没做完的时候自己消失。 */}
-        {busy ? (
+        {(busy ?? googleSlides.busyPath) ? (
           <div className={styles.notice} role="status">
-            <span className={styles.noticeText}>{busy.text}</span>
+            <span className={styles.noticeText}>{(busy ?? googleSlides.busyPath)!.text}</span>
           </div>
         ) : notice && (
           <div className={styles.notice} role="status">

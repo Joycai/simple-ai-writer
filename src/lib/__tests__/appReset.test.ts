@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
     h.timeline.push("prefs:cleared");
   }),
   mcp: [] as { id: string }[],
+  googleSlidesSecrets: [] as string[],
   serverUrl: "",
   providers: [{ id: "p1" }, { id: "p2" }] as { id: string }[],
 }));
@@ -60,6 +61,9 @@ vi.mock("../theme/fontPacks", () => ({ fontsRoot: async () => "/app-data/fonts" 
 vi.mock("../sync/config", () => ({
   getServerUrl: () => h.serverUrl,
   syncTokenAccount: (url: string) => `kbsync:${url}`,
+}));
+vi.mock("../googleSlides/config", () => ({
+  googleSlidesSecretAccounts: () => h.googleSlidesSecrets,
 }));
 
 const { collectResetInventory, resetApp, SecretWipeError } = await import("../appReset");
@@ -182,6 +186,16 @@ it("includes MCP credentials in reset before their preference rows are cleared",
   } finally { h.mcp = []; }
 });
 
+
+it("includes Google Slides credentials in reset before preferences are cleared", async () => {
+  h.googleSlidesSecrets = ["google-slides:refresh-token", "google-slides:client-secret"];
+  try {
+    await resetApp();
+    expect(h.clearAllSecrets.mock.calls[0][0]).toContain("google-slides:refresh-token");
+    expect(h.clearAllSecrets.mock.calls[0][0]).toContain("google-slides:client-secret");
+    expect(h.timeline.findIndex((x) => x.startsWith("secrets:"))).toBeLessThan(h.timeline.indexOf("prefs:cleared"));
+  } finally { h.googleSlidesSecrets = []; }
+});
 
 it("refuses unresolved recovery before deleting secrets or configuration", async () => {
   const { withUsageClear } = await import("../ai/usageOutbox");

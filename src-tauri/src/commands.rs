@@ -991,6 +991,42 @@ pub async fn fs_rename(from: String, to: String, scope: State<'_, FsScope>) -> R
     .await
 }
 
+fn replace_file_at(from: &Path, to: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(from).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("Expected a regular source file".to_owned());
+    }
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        #[cfg(windows)]
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || to.exists() => {
+            fs::remove_file(to).map_err(|err| err.to_string())?;
+            fs::rename(from, to).map_err(|err| err.to_string())
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Atomically replace `to` with the staged regular file `from` (creating missing
+/// parent directories and overwriting an existing target cleanly on Windows too).
+#[command]
+pub async fn fs_replace_file(
+    from: String,
+    to: String,
+    scope: State<'_, FsScope>,
+) -> Result<(), String> {
+    let scope = scope.inner().clone();
+    blocking(move || {
+        scope.check(&from)?;
+        scope.check(&to)?;
+        replace_file_at(Path::new(&from), Path::new(&to))
+    })
+    .await
+}
+
 /// True when `target` is `base` itself or lives inside it, compared on whole
 /// path components after normalization.
 ///
@@ -1818,6 +1854,18 @@ mod tests {
             std::os::unix::fs::symlink(&local, &good_link).unwrap();
             assert!(project_read_path(&good_link, root).is_ok());
         }
+    }
+
+    #[test]
+    fn replace_file_at_overwrites_existing_target_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged.tmp");
+        let target = dir.path().join("deck.pptx");
+        std::fs::write(&target, b"old-bytes").unwrap();
+        std::fs::write(&staged, b"new-bytes").unwrap();
+        super::replace_file_at(&staged, &target).unwrap();
+        assert!(!staged.exists());
+        assert_eq!(std::fs::read(&target).unwrap(), b"new-bytes");
     }
 }
 

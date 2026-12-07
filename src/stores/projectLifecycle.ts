@@ -18,6 +18,7 @@
  */
 
 import { useAgentStore } from "./agentStore";
+import { useGoogleSlidesStore } from "./googleSlidesStore";
 import { useOutputRecoveryStore } from "./outputRecoveryStore";
 import { useProjectStore, type OpenProjectOutcome, type ProjectSwitchHooks } from "./projectStore";
 
@@ -27,6 +28,7 @@ const chatHooks: ProjectSwitchHooks = {
     // Own this here, not only in the recovery shelf's effect: the shelf can be
     // unmounted while a long document is generating in the background.
     await useOutputRecoveryStore.getState().load(projectPath);
+    await useGoogleSlidesStore.getState().loadBindings(projectPath);
     await useAgentStore.getState().resetChatForProject(projectPath);
   },
 };

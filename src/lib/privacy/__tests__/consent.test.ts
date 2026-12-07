@@ -78,10 +78,20 @@ it.each(["http://localhost:11434/v1", "http://192.168.1.5:8080/v1"])("local serv
   await send(url);
   expect(adapter.ask).toHaveBeenCalledWith(expect.objectContaining({ endpoint: url }));
 });
-it.each(["probe", "retrieval", "audio", "mcp", "sync", "backup", "fonts"] as const)("%s cannot send without permission", async (purpose) => {
+it.each(["probe", "retrieval", "audio", "mcp", "sync", "backup", "fonts", "googleSlides"] as const)("%s cannot send without permission", async (purpose) => {
   vi.mocked(adapter.ask).mockResolvedValue(false);
   await expect(http.fetch("https://service.test/path", { method: "POST", body: "private" }, purpose)).rejects.toThrow("PRIVACY_CONSENT_REQUIRED");
   expect(request).not.toHaveBeenCalled();
+});
+it("googleSlides collapses per-file Drive and Slides resource paths into shared endpoint scopes", () => {
+  const f1 = gate.recipientOf("https://www.googleapis.com/drive/v3/files/fileA/export?mimeType=x", "googleSlides");
+  const f2 = gate.recipientOf("https://www.googleapis.com/drive/v3/files/fileB?fields=id", "googleSlides");
+  expect(f1.scope).toBe("https://www.googleapis.com/drive/v3/files");
+  expect(f1.key).toBe(f2.key);
+  const s1 = gate.recipientOf("https://slides.googleapis.com/v1/presentations/p1:batchUpdate", "googleSlides");
+  const s2 = gate.recipientOf("https://slides.googleapis.com/v1/presentations/p2", "googleSlides");
+  expect(s1.scope).toBe("https://slides.googleapis.com/v1/presentations");
+  expect(s1.key).toBe(s2.key);
 });
 it("revocation in another process blocks the next send and aborts a live response", async () => {
   const response = await http.fetch("https://service.test/v1/chat/completions");

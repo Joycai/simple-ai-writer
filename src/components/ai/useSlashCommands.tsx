@@ -8,7 +8,14 @@ import { IS_TAURI } from "../../lib/platform";
 import { ModalShell } from "../common/ModalShell";
 import styles from "./SlashCommands.module.css";
 
-export function useSlashCommands(scope: string, draft: string, setDraft: (text: string) => void, imageAvailable: boolean, initAvailable = false) {
+export function useSlashCommands(
+  scope: string,
+  draft: string,
+  setDraft: (text: string) => void,
+  imageAvailable: boolean,
+  initAvailable = false,
+  slidesAvailable = false,
+) {
   const { t } = useTranslation();
   const listId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -68,6 +75,7 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
     { command: "mcp", description: t("slash.mcp"), unavailable: false },
     { command: "settings", description: t(IS_TAURI ? "slash.manageSettings" : "mcp.desktopOnly"), unavailable: !IS_TAURI },
     { command: "imageGen", description: t(imageAvailable ? "slash.image" : "slash.imageUnavailable"), unavailable: !imageAvailable },
+    { command: "slides", description: t(slidesAvailable ? "slash.slides" : "slash.slidesUnavailable"), unavailable: !slidesAvailable },
     ...servers.filter(s => enabled && s.enabled).flatMap(s => (catalogueOf(s.id, s.revision)?.tools ?? []).map(tool => ({
       command: mcpCommand(s.name, tool.name), description: tool.description?.slice(0, 240) || tool.name, unavailable: false,
     }))),
@@ -131,8 +139,13 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
     const target = mcpTarget(p.command);
     // Only known command syntax claims a message. A slash alone does not
     // reserve arbitrary prose or paths, even after the picker is dismissed.
-    if (p.command !== "imageGen" && !target) return draft;
-    const valid = p.command === "imageGen" ? imageAvailable : target && enabled && servers.some(s => s.enabled && s.name === target.server);
+    if (p.command !== "imageGen" && p.command !== "slides" && !target) return draft;
+    const valid =
+      p.command === "imageGen"
+        ? imageAvailable
+        : p.command === "slides"
+          ? slidesAvailable
+          : target && enabled && servers.some(s => s.enabled && s.name === target.server);
     if (!valid || !p.request) { setError(true); return null; }
     return commandRequest(p.command, p.request);
   };
@@ -156,7 +169,7 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
           <button type="button" data-slash-control disabled={!enabled || !server.enabled || cat?.loading} onClick={() => void load(server.id)}>{t(cat?.tools ? "slash.refresh" : "slash.load")}</button>
         </div>; })}
       </div>}
-      <button type="button" data-slash-control className={styles.settings} onClick={() => { setBrowser(null); useAppStore.getState().openSettings(parsed?.command === "imageGen" ? "subagents" : "mcp"); }}>{t("slash.settings")}</button>
+      <button type="button" data-slash-control className={styles.settings} onClick={() => { setBrowser(null); useAppStore.getState().openSettings(parsed?.command === "imageGen" ? "subagents" : parsed?.command === "slides" ? "lab" : "mcp"); }}>{t("slash.settings")}</button>
       <p className={styles.hint}>{t(browser ? "slash.usage" : "slash.hint")}</p>
   </>;
   const panel = <>
@@ -172,7 +185,7 @@ export function useSlashCommands(scope: string, draft: string, setDraft: (text: 
         {content}
       </div>
     </ModalShell>}
-    {error && <p className={styles.error} role="alert">{t(parsed?.command === "init" ? "slash.initUnavailable" : "slash.invalid")}</p>}
+    {error && <p className={styles.error} role="alert">{t(parsed?.command === "init" ? "slash.initUnavailable" : parsed?.command === "slides" && !slidesAvailable ? "slash.slidesUnavailable" : "slash.invalid")}</p>}
   </>;
   const inputProps = { role: "combobox" as const, "aria-autocomplete": "list" as const, "aria-expanded": open, "aria-controls": open ? listId : undefined, "aria-activedescendant": open && matches.length ? `${listId}-${index}` : undefined };
   return { panel, keyDown, prepare, inputProps };

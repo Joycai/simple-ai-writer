@@ -280,6 +280,71 @@ async function applyApprovedProposal(
       const { applyMcpCall } = await import("../mcp/tools");
       return applyMcpCall(proposal, signal);
     }
+    case "googleSlidesCreate": {
+      const { createPresentationWithSlides, isGoogleSlidesAuthorized, isGoogleSlidesEnabled } = await import("../googleSlides");
+      if (!isGoogleSlidesEnabled()) {
+        throw new Error("Google Slides lab integration is disabled.");
+      }
+      if (!isGoogleSlidesAuthorized()) {
+        throw new Error("Google account is not connected.");
+      }
+      const root = deps.projectPath();
+      if (!root) {
+        throw new Error("Open a project before creating a Google Slides presentation.");
+      }
+      const created = await createPresentationWithSlides({
+        projectPath: root,
+        title: proposal.title,
+        theme: proposal.theme,
+        slides: proposal.slides,
+        requestKey: proposal.requestKey,
+        existingPresentationId: proposal.reusePresentationId,
+        signal,
+      });
+      return {
+        report: [
+          `Created Google Slides presentation "${created.title}" (${created.slides} slide(s))${created.reusedPresentation ? " — reused existing unpopulated deck ID" : ""}.`,
+          `presentation_id: ${created.presentationId}`,
+          `edit_url: ${created.editUrl}`,
+          `revision_id: ${created.revisionId}`,
+        ].join("\n"),
+      };
+    }
+    case "googleSlidesEdit": {
+      const { updateSlideElements, isGoogleSlidesAuthorized, isGoogleSlidesEnabled, isGoogleSlidesError } = await import("../googleSlides");
+      if (!isGoogleSlidesEnabled()) {
+        throw new Error("Google Slides lab integration is disabled.");
+      }
+      if (!isGoogleSlidesAuthorized()) {
+        throw new Error("Google account is not connected.");
+      }
+      try {
+        const updated = await updateSlideElements({
+          presentationId: proposal.presentationId,
+          requiredRevisionId: proposal.revisionId,
+          updates: proposal.edits.map((e) => ({
+            slideNumber: e.slideNumber,
+            elementId: e.elementId,
+            originalText: e.originalText,
+            newText: e.newText,
+          })),
+          signal,
+        });
+        return {
+          report: [
+            `Updated ${updated.updatedCount} element(s) in Google Slides "${proposal.presentationTitle}".`,
+            `presentation_id: ${updated.presentationId}`,
+            `edit_url: ${updated.editUrl}`,
+            `revision_id: ${updated.revisionId}`,
+          ].join("\n"),
+        };
+      } catch (err) {
+        if (isGoogleSlidesError(err, "revision_conflict")) {
+          throw new Error(`GOOGLE_SLIDES_REVISION_CONFLICT: ${err.message}`);
+        }
+        throw err;
+      }
+    }
     case "edit":
       return { report: await applyEdit(proposal, deps) };
 

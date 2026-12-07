@@ -32,6 +32,7 @@ import type { TaskPreset } from "./presets";
 import { type SearchableTools, type ToolSearchHandle } from "./toolSearch";
 import type { AiConn } from "../ai/conn";
 import type { AsrGroupApproval } from "../asr/conn";
+import type { GoogleSlidesThemeId, SlideDraftSpec } from "../googleSlides";
 
 
 type ToolAccess = "read" | "write-auto" | "write-approval";
@@ -629,9 +630,39 @@ export interface McpSettingsProposal extends ProposalBase {
   after: { name: string; url: string; enabled: boolean };
 }
 
+export interface GoogleSlidesCreateProposal extends ProposalBase {
+  kind: "googleSlidesCreate";
+  title: string;
+  theme?: GoogleSlidesThemeId;
+  sources?: string[];
+  slides: SlideDraftSpec[];
+  requestKey: string;
+  reusePresentationId?: string;
+  reuseEditUrl?: string;
+}
+
+export interface GoogleSlidesEditProposal extends ProposalBase {
+  kind: "googleSlidesEdit";
+  presentationId: string;
+  presentationTitle: string;
+  editUrl: string;
+  boundRelativePath?: string;
+  revisionId: string;
+  edits: {
+    slideNumber: number;
+    elementId: string;
+    elementKind: string;
+    originalText: string;
+    newText: string;
+  }[];
+  conflictNotice?: string;
+}
+
 export type Proposal =
   | McpProposal
   | McpSettingsProposal
+  | GoogleSlidesCreateProposal
+  | GoogleSlidesEditProposal
   | EditProposal
   | RewriteProposal
   | AppendProposal
@@ -1089,6 +1120,9 @@ export type ToolId =
   | "discover_mcp_tools"
   | "call_mcp_tool"
   | "manage_mcp_settings"
+  | "google_slides_read"
+  | "google_slides_create"
+  | "google_slides_edit"
   | "list_lore_entities"
   | "read_lore_entity"
   | "read_lore_image"

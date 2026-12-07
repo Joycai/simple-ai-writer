@@ -72,6 +72,7 @@ import { cardsForSurface } from "../../lib/agent/approvalRouting";
 import { useAiStore } from "../../stores/aiStore";
 import { useAppStore } from "../../stores/appStore";
 import { useAiTaskStore } from "../../stores/aiTaskStore";
+import { useGoogleSlidesStore } from "../../stores/googleSlidesStore";
 import { chatComposerOf, useComposerStore } from "../../stores/composerStore";
 import { AgentLog } from "./AgentLog";
 import { ApprovalCard } from "./ApprovalCard";
@@ -190,6 +191,8 @@ export function AgentChat() {
   const activeModel = useActiveChatModel();
   const contextWindow = usePlannedLimits(activeModel).contextSize;
   const subAgents = useAiStore((s) => s.subAgents);
+  const googleSlidesEnabled = useGoogleSlidesStore((s) => s.enabled);
+  const googleSlidesAccount = useGoogleSlidesStore((s) => s.account);
   const disabledSubAgents = useActiveChat((c) => c.disabledSubAgents);
   const models = useAiStore((s) => s.models);
   const activeModelId = useAiStore((s) => s.activeModelId);
@@ -567,13 +570,26 @@ export function AgentChat() {
   const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && !!activeModel;
 
   const mcpSettings = isSettingsRequest(draft);
+  const plannedTools = useMemo(
+    () =>
+      routePlannedTools(chatAgentPreset(), effectiveSubs, models, {
+        handoff: true,
+        packs: true,
+        mcp: true,
+        googleSlides: true,
+        providers,
+        modelGroups,
+      }).tools,
+    // Re-evaluate when Google Slides beta toggle or connected account changes.
+    [effectiveSubs, models, providers, modelGroups, googleSlidesEnabled, googleSlidesAccount],
+  );
   const slash = useSlashCommands(
-    activeKey, draft,
+    activeKey,
+    draft,
     (text) => { setDraft(text); inputRef.current?.focus(); },
-    routePlannedTools(chatAgentPreset(), effectiveSubs, models, {
-      handoff: true, packs: true, mcp: true, providers, modelGroups,
-    }).tools.includes("generate_image"),
+    plannedTools.includes("generate_image"),
     IS_TAURI && !!projectPath,
+    plannedTools.includes("google_slides_read") && !!projectPath,
   );
   const handleSend = () => {
     const text = slash.prepare();
@@ -780,7 +796,7 @@ export function AgentChat() {
     // carries the thin tier, and this bar is where the作者 sees that saving.
     // (Flag flips don't re-render this memo — the number catches up on the
     // next deps change or remount, same read-once tolerance as the briefing.)
-    () => plannedToolTokens(chatAgentPreset(), effectiveSubs, models, { handoff: true, packs: true, mcp: true, mcpSettings, providers, modelGroups }),
+    () => plannedToolTokens(chatAgentPreset(), effectiveSubs, models, { handoff: true, packs: true, mcp: true, googleSlides: true, mcpSettings, providers, modelGroups }),
     [effectiveSubs, models, mcpSettings, providers, modelGroups],
   );
   const context = useMemo(

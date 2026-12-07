@@ -75,6 +75,9 @@ export const PREF_KEYS = [
   "app:imageDetail",
   "app:apiLogEnabled",
   "app:pptxExportBeta",
+  "app:googleSlidesBeta",
+  "app:googleSlidesClientId",
+  "app:googleSlidesAccount",
   "app:docxExportBeta",
   "app:xlsxExportBeta",
   // Which 排版格式 preset an export uses when the model names none. An id, and
@@ -190,6 +193,10 @@ export const MACHINE_LOCAL_PREF_KEYS: readonly string[] = [
   // Trust in a program on *this* computer — the same name may be a different
   // program on another one, and the author never nodded there.
   "app:cliAllowlist",
+  // Google Slides Lab toggle & OAuth connection state stay on this machine.
+  "app:googleSlidesBeta",
+  "app:googleSlidesClientId",
+  "app:googleSlidesAccount",
 ];
 
 /**
