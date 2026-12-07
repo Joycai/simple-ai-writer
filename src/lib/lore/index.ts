@@ -15,3 +15,4 @@ export * from "./transfer";
 export * from "./match";
 export * from "./collections";
 export * from "./pins";
+export * from "./hidden";

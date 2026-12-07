@@ -680,13 +680,14 @@ function LoreReportSection({
     reason === "no-key" ? t("ai.panel.loreDropNoKey")
     : reason === "budget" ? t("ai.panel.loreDropBudget")
     : reason === "resident" ? t("ai.panel.loreDropResident")
+    : reason === "hidden" ? t("ai.panel.loreDropHidden")
     : t("ai.panel.loreDropManual");
 
   const overBudget = report.entities.some((e) =>
     e.droppedFacets.some((d) => d.reason === "budget"));
 
   const droppedRows = (entity: LoreActivationReport["entities"][number]) =>
-    (["no-key", "manual-only", "resident", "budget"] as const).map((reason) => {
+    (["no-key", "manual-only", "resident", "budget", "hidden"] as const).map((reason) => {
       const facets = entity.droppedFacets.filter((d) => d.reason === reason);
       const images = reason === "budget" ? entity.droppedImages : 0;
       if (facets.length === 0 && !images) return null;

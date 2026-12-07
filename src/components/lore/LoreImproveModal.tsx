@@ -341,7 +341,16 @@ export function LoreImproveModal({ entity, onClose }: Props) {
         // Preserve the facet's frontmatter; only its body is regenerated.
         const meta = facetMetaRef.current ?? (() => {
           const f = entity.facets.find((x) => x.file === target);
-          return f ? { title: f.title, keys: f.keys, group: f.group, priority: f.priority, mode: f.mode } : null;
+          return f
+            ? {
+                title: f.title,
+                keys: f.keys,
+                group: f.group,
+                priority: f.priority,
+                mode: f.mode,
+                ...(f.hidden ? { hidden: true, ...(f.hiddenNote ? { hiddenNote: f.hiddenNote } : {}) } : {}),
+              }
+            : null;
         })();
         if (!meta) { setError(t("lore.improve.facetMetaError", { defaultValue: "无法读取该特征的元数据" })); setSaving(false); return; }
         await saveFacetFile(entity.dirPath, target, meta, body, facetSourceRef.current);

@@ -105,6 +105,8 @@ export async function applyLoreSplit(project: string, source: SplitSource, core:
       ...draft.meta,
       imageIds: original?.imageIds,
       modelImageIds: original?.modelImageIds,
+      hidden: draft.meta.hidden ?? original?.hidden,
+      hiddenNote: draft.meta.hiddenNote ?? original?.hiddenNote,
       group: resolveGroupId(draft.meta.group, manifest.groups),
       title: draft.meta.title.trim() || "未命名特征",
       keys: draft.meta.keys.map((k) => k.trim()).filter(Boolean),

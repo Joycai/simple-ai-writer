@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Search, X } from "lucide-react";
+import { AlertCircle, ChevronRight, EyeOff, HelpCircle, Search, X } from "lucide-react";
 import { facetKey } from "../../lib/context/loreSelect";
 import { indexCategories } from "../../lib/lore/categories";
 import { collectionViews, entityCollections, UNGROUPED, ungroupedCount } from "../../lib/lore/collections";
@@ -12,8 +12,9 @@ import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { Select } from "../common/Select";
 import styles from "./RoleBindings.module.css";
 
-export function RoleBindings({ primary, bound, onChange }: {
+export function RoleBindings({ primary, isNarrator = false, bound, onChange }: {
   primary: string | null;
+  isNarrator?: boolean;
   bound: string[];
   onChange: (paths: string[]) => void;
 }) {
@@ -26,8 +27,10 @@ export function RoleBindings({ primary, bound, onChange }: {
   const [collection, setCollection] = useState("");
   const [onlyBound, setOnlyBound] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [showHiddenHelp, setShowHiddenHelp] = useState(false);
 
   const entries = useMemo(() => Object.values(index).flat().sort((a, b) => a.name.localeCompare(b.name)), [index]);
+  const anyHidden = useMemo(() => entries.some(e => e.facets?.some(f => f.hidden)), [entries]);
   const selected = useMemo(() => bindingSelection(bound, entries), [bound, entries]);
   const categories = indexCategories(index).filter(c => index[c.id]?.length);
   const categoryNames = new Map(categories.map(c => [c.id, categoryLabel(c, i18n.language.startsWith("zh"))]));
@@ -47,9 +50,38 @@ export function RoleBindings({ primary, bound, onChange }: {
   return (
     <section className={styles.picker} aria-label={t("roleplay.composer.bound")}>
       <div className={styles.heading}>
-        <h3>{t("roleplay.composer.bound")}</h3>
+        <div className={styles.headingLeft}>
+          <h3>{t("roleplay.composer.bound")}</h3>
+          <button
+            type="button"
+            className={`${styles.helpBtn} ${showHiddenHelp ? styles.helpBtnActive : ""}`}
+            onClick={() => setShowHiddenHelp(v => !v)}
+            aria-expanded={showHiddenHelp}
+            aria-label={t("roleplay.bindPicker.hiddenHelpLabel")}
+            title={t("roleplay.bindPicker.hiddenHelpLabel")}
+          >
+            <HelpCircle size={12} />
+          </button>
+        </div>
         <span>{t("roleplay.composer.boundCount", { n: selected.byKey.size, tok: selected.tokens.toLocaleString(i18n.language) })}</span>
       </div>
+      {((!isNarrator && anyHidden) || showHiddenHelp) && (
+        <div className={styles.hiddenBanner}>
+          <AlertCircle size={13} className={styles.hiddenBannerIcon} />
+          <div className={styles.hiddenBannerBody}>
+            <div>
+              {isNarrator ? t("lore.facet.hiddenHelpTitle") : t("roleplay.bindPicker.hiddenBanner")}
+            </div>
+            {showHiddenHelp && (
+              <ul className={styles.hiddenHelpList}>
+                <li>{t("lore.facet.hiddenHelpWriting")}</li>
+                <li>{t("lore.facet.hiddenHelpSelf")}</li>
+                <li>{t("lore.facet.hiddenHelpOthers")}</li>
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
       <label className={styles.search}>
         <Search size={15} aria-hidden />
         <input type="search" value={query} aria-label={searchLabel} placeholder={searchLabel} onChange={e => setQuery(e.target.value)} />
@@ -103,9 +135,31 @@ export function RoleBindings({ primary, bound, onChange }: {
               </button>}
               {facets.map(f => {
                 const pin = facetKey(e.dirPath, f.file);
+                const checked = selected.byKey.has(pathKey(pin));
                 return <label className={styles.part} key={f.file}>
-                  <input type="checkbox" checked={selected.byKey.has(pathKey(pin))} onChange={() => toggle(pin)} />
-                  <span><strong>{[f.slot, f.title].filter(Boolean).join(" · ")}</strong><small>{f.keys.join(" / ")}</small></span>
+                  <input type="checkbox" checked={checked} onChange={() => toggle(pin)} />
+                  <span>
+                    <strong>
+                      {[f.slot, f.title].filter(Boolean).join(" · ")}
+                      {f.hidden && (
+                        <span className={styles.hiddenChip}>
+                          <EyeOff size={10} />
+                          {t("roleplay.bindPicker.hiddenBadge")}
+                          {!isNarrator && (
+                            <>
+                              {" · "}
+                              {resident
+                                ? t("roleplay.bindPicker.hiddenSelf")
+                                : checked
+                                  ? t("roleplay.bindPicker.hiddenBound")
+                                  : t("roleplay.bindPicker.hiddenIsolated")}
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </strong>
+                    <small>{f.keys.join(" / ")}</small>
+                  </span>
                   <small className={styles.count}>{Math.max(1, f.charCount)} tok</small>
                 </label>;
               })}

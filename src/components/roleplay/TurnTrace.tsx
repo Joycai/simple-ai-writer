@@ -46,14 +46,15 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, EyeOff } from "lucide-react";
 import { FacetImageTrace } from "../ai/FacetImageTrace";
 import {
   budgetPressed, dropRows, foldHits, hitRows, keywordLine,
   residentRows, summarize, type DropRow, type FacetRow, type HitRow, type LayerChip,
   type ResidentRow,
 } from "../../lib/roleplay/traceView";
-import type { LoreActivationReport } from "../../lib/context/loreSelect";
+import { facetKey, type LoreActivationReport } from "../../lib/context/loreSelect";
+import { pathKey } from "../../lib/paths";
 import type { TurnContextTrace } from "../../lib/roleplay/trace";
 import styles from "./TurnTrace.module.css";
 
@@ -267,6 +268,12 @@ function FacetLine({ facet }: { facet: FacetRow }) {
         <span className={styles.chipSm}>
           {t("roleplay.trace.layerFacet", { defaultValue: "特征" })}
         </span>
+        {facet.hidden && (
+          <span className={`${styles.chipSm} ${styles.chipHidden}`}>
+            <EyeOff size={10} />
+            {t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}
+          </span>
+        )}
         <span className={styles.spacer} />
         {/* 特征行不带单位（设计稿 04c 屏 2c）：段头是段合计、条目行是条合计、特征行
             只留数——三级靠右成一列，能比大小又不挡条目名。 */}
@@ -366,6 +373,12 @@ function ResidentLine({ row, onEditBindings }: { row: ResidentRow; onEditBinding
       <div className={styles.rowTop}>
         <span className={styles.residentName}>{row.label}</span>
         <span className={styles.chipSm}>{where}</span>
+        {row.hidden && (
+          <span className={`${styles.chipSm} ${styles.chipHidden}`}>
+            <EyeOff size={10} />
+            {t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}
+          </span>
+        )}
         {row.unexpanded && (
           <span className={`${styles.chipSm} ${styles.chipWarn}`}>
             {t("roleplay.trace.unexpanded", { defaultValue: "只进了标题" })}
@@ -407,12 +420,17 @@ function ResidentLine({ row, onEditBindings }: { row: ResidentRow; onEditBinding
  * 现有的关键字（作者最常改的就是这一条）、
  * 「超预算」写差多少字、没装下的配图写清单里装下了几张。
  */
-function DropLine({ row }: { row: DropRow }) {
+function DropLine({ row, alreadyGranted, onGrantConfidant }: {
+  row: DropRow;
+  alreadyGranted?: boolean;
+  onGrantConfidant?: (dirPath: string, facetFile: string) => void;
+}) {
   const { t } = useTranslation();
   const reasonText = {
     "no-key": t("roleplay.trace.dropNoKey", { defaultValue: "没命中" }),
     budget: t("roleplay.trace.dropBudget", { defaultValue: "超预算" }),
     "manual-only": t("roleplay.trace.dropManual", { defaultValue: "只能手动" }),
+    hidden: t("roleplay.trace.dropHidden", { defaultValue: "他人隐藏信息" }),
     resident: "",
   }[row.reason];
 
@@ -434,11 +452,15 @@ function DropLine({ row }: { row: DropRow }) {
             })
           : row.reason === "manual-only"
             ? t("roleplay.trace.dropManualDetail", { defaultValue: "不参与自动命中" })
-            : row.reason === "no-key" && row.keys.length > 0
-              ? t("roleplay.trace.dropNoKeyDetail", {
-                  keys: row.keys.join("、"), defaultValue: `关键字：${row.keys.join("、")}`,
-                })
-              : "";
+            : row.reason === "hidden"
+              ? t("roleplay.trace.dropHiddenDetail", { defaultValue: "结构性隔离 · 对当前角色不可见" })
+              : row.reason === "no-key" && row.keys.length > 0
+                ? t("roleplay.trace.dropNoKeyDetail", {
+                    keys: row.keys.join("、"), defaultValue: `关键字：${row.keys.join("、")}`,
+                  })
+                : "";
+
+  const canGrant = row.reason === "hidden" && row.dirPath && row.facetFile && onGrantConfidant;
 
   return (
     <div className={styles.drop}>
@@ -448,6 +470,21 @@ function DropLine({ row }: { row: DropRow }) {
       </span>
       <span className={styles.dropName}>{label}</span>
       {detail && <span className={styles.dropDetail}>{detail}</span>}
+      {canGrant && (
+        alreadyGranted ? (
+          <span className={`${styles.chipSm} ${styles.chipHidden}`}>
+            {t("roleplay.bindPicker.hiddenBound")}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={styles.actLink}
+            onClick={() => onGrantConfidant(row.dirPath!, row.facetFile!)}
+          >
+            {t("roleplay.trace.grantConfidant", { defaultValue: "设为知情人" })}
+          </button>
+        )
+      )}
     </div>
   );
 }
@@ -472,8 +509,10 @@ function ResidentDropLine({ row }: { row: DropRow }) {
 
 // ─── 展开态 ──────────────────────────────────────────────────────────────────
 
-export function TraceBody({ trace, onRaiseBudget, onOpenArea, onUnbind, onEditBindings }: {
+export function TraceBody({ trace, boundPaths, onRaiseBudget, onOpenArea, onUnbind, onEditBindings, onGrantConfidant }: {
   trace: TurnContextTrace;
+  /** Current agent boundPaths — marks already-granted secrets with immediate feedback. */
+  boundPaths?: readonly string[];
   /** 「提高预算」——只在有 `budget` 落选时出现。 */
   onRaiseBudget?: () => void;
   onOpenArea?: () => void;
@@ -481,8 +520,11 @@ export function TraceBody({ trace, onRaiseBudget, onOpenArea, onUnbind, onEditBi
   onUnbind?: (path: string) => void;
   /** 「另选条目」/「改成绑定某条特征」：打开这个角色的编辑抽屉。 */
   onEditBindings?: () => void;
+  /** 将当前角色设为该隐藏特征的知情人（绑定该特征路径）。 */
+  onGrantConfidant?: (dirPath: string, facetFile: string) => void;
 }) {
   const { t } = useTranslation();
+  const boundKeys = boundPaths ? new Set(boundPaths.map((p) => pathKey(p))) : undefined;
   const resident = residentRows(trace);
   const lore = hitRows(trace.lore);
   const area = hitRows(trace.area);
@@ -719,7 +761,14 @@ export function TraceBody({ trace, onRaiseBudget, onOpenArea, onUnbind, onEditBi
             </button>
           </div>
           <div className={styles.dropsFull}>
-            {fails.map((d, i) => <DropLine key={`${d.label}-${i}`} row={d} />)}
+            {fails.map((d, i) => (
+              <DropLine
+                key={`${d.label}-${i}`}
+                row={d}
+                alreadyGranted={Boolean(boundKeys && d.dirPath && d.facetFile && boundKeys.has(pathKey(facetKey(d.dirPath, d.facetFile))))}
+                onGrantConfidant={onGrantConfidant}
+              />
+            ))}
             {/* resident 单独排在一道细线之下：它不是失败。 */}
             {residents.length > 0 && (
               <div className={styles.dropResidentGroup}>

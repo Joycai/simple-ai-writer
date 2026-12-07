@@ -14,7 +14,8 @@
  */
 
 import { resolveLorePins } from "../../lib/lore/resolvePins";
-import { baseName } from "../../lib/paths";
+import { facetKey } from "../../lib/context/loreSelect";
+import { baseName, pathKey } from "../../lib/paths";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
@@ -146,17 +147,19 @@ function ComposerMirror({ text, innerRef }: {
  * 「这一轮什么都没命中」是一句有价值的话，而「这一轮没调工具」不是。
  */
 function TurnLedger({
-  trace, log, traceOpen, onToggleTrace, onRaiseBudget, onOpenArea,
-  onUnbind, onEditBindings, onRetry,
+  trace, log, boundPaths, traceOpen, onToggleTrace, onRaiseBudget, onOpenArea,
+  onUnbind, onEditBindings, onGrantConfidant, onRetry,
 }: {
   trace: TurnContextTrace | undefined;
   log: AgentEvent[] | undefined;
+  boundPaths: readonly string[];
   traceOpen: boolean;
   onToggleTrace: () => void;
   onRaiseBudget: () => void;
   onOpenArea: () => void;
   onUnbind: (path: string) => void;
   onEditBindings: () => void;
+  onGrantConfidant?: (dirPath: string, facetFile: string) => void;
   onRetry?: () => void;
 }) {
   const hasTrace = Boolean(
@@ -179,10 +182,12 @@ function TurnLedger({
       {traceOpen && trace && (
         <TraceBody
           trace={trace}
+          boundPaths={boundPaths}
           onRaiseBudget={onRaiseBudget}
           onOpenArea={onOpenArea}
           onUnbind={onUnbind}
           onEditBindings={onEditBindings}
+          onGrantConfidant={onGrantConfidant}
         />
       )}
       {hasTrace && log && (
@@ -424,6 +429,22 @@ export function RoleplayChat({ agent, onEdit }: {
       await updateAgent(agent.id, {
         kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
         boundPaths: agent.boundPaths.filter(p => p !== path), modelId: agent.modelId, instruction,
+      });
+    } catch (cause) {
+      setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
+    }
+  }, [projectPath, agent, updateAgent, t]);
+
+  const grantConfidant = useCallback(async (dirPath: string, facetFile: string) => {
+    if (!projectPath) return;
+    const pin = facetKey(dirPath, facetFile);
+    if (agent.boundPaths.some((p) => pathKey(p) === pathKey(pin))) return;
+    try {
+      const instruction = await loadPersonaCard(projectPath, agent.id, { strict: true });
+      if (useRoleplayStore.getState().projectPath !== projectPath) return;
+      await updateAgent(agent.id, {
+        kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
+        boundPaths: [...agent.boundPaths, pin], modelId: agent.modelId, instruction,
       });
     } catch (cause) {
       setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
@@ -1086,12 +1107,14 @@ export function RoleplayChat({ agent, onEdit }: {
                 <TurnLedger
                   trace={session.contextTrace[turn.index]}
                   log={session.log[turn.index]}
+                  boundPaths={agent.boundPaths}
                   traceOpen={openTrace === turn.index}
                   onToggleTrace={() => setOpenTrace(openTrace === turn.index ? null : turn.index)}
                   onRaiseBudget={raiseLoreBudget}
                   onOpenArea={() => setShowMemory(true)}
                   onUnbind={(path) => void unbindPath(path)}
                   onEditBindings={() => onEdit(jumpToTurn, "bindings")}
+                  onGrantConfidant={agent.kind === "character" ? (dirPath, facetFile) => void grantConfidant(dirPath, facetFile) : undefined}
                   onRetry={
                     turn.index === (session?.turns.length ?? 0) && session?.lastJob && !isRunning
                       ? () => retry(agent.id)

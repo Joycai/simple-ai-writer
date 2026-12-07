@@ -37,10 +37,13 @@ import {
   BOUND_BLOCK_CHAR_CAP,
   buildBoundContent, buildSystemPrompt, contextSignature, createRoleplayMeta, ensureBlocks,
   refreshBoundBlock, refreshMemoryBlock, refreshSystemPrompt, residentCoreDirs,
+  roleplayHiddenAccess,
   seedRoleplayHistory,
   selectReplayTurns,
   type RoleplaySessionMeta, type SystemPromptInput,
 } from "../context";
+import { visibleStateIndex } from "../facetState";
+import { refreshRoleplayFacetImages } from "../run";
 import { NO_PERSONA } from "../model";
 import type { AuthorPersona, MemoryRecord, RoleplayAgent, SceneTurn } from "../model";
 
@@ -799,5 +802,112 @@ describe("residentCoreDirs", () => {
     };
     const resident = residentCoreDirs(agent, null, INDEX);
     expect([...resident].sort()).toEqual([ELDEN.dirPath, TOWER.dirPath].sort());
+  });
+});
+
+describe("隐藏信息隔离与知情人绑定 (hidden facets)", () => {
+  const OTHER: LoreEntity = {
+    id: "lin",
+    category: "characters",
+    dirPath: "/p/.ai-writer/lore/characters/lin",
+    name: "林姑娘",
+    aliases: [],
+    summary: "落魄画师",
+    collections: [],
+    avatarPath: null,
+    mdFiles: ["index.md", "secret.md", "mask.md"],
+    images: [],
+    facets: [
+      {
+        file: "secret.md",
+        title: "女儿身",
+        slot: null,
+        keys: ["女子"],
+        group: "identity",
+        priority: 2,
+        mode: "auto",
+        charCount: 80,
+        hidden: true,
+        hiddenNote: "仅老管家知情",
+      },
+      {
+        file: "mask.md",
+        title: "男装书生",
+        slot: null,
+        keys: ["书生"],
+        group: "identity",
+        priority: 1,
+        mode: "auto",
+        charCount: 50,
+      },
+    ],
+  };
+  const SECRET_INDEX: LoreIndex = { characters: [ELDEN, OTHER], world: [TOWER] };
+
+  it("roleplayHiddenAccess: 旁白返回 undefined；角色仅放行本人与特征级绑定", () => {
+    const narrator = { ...AGENT, kind: "narrator" as const, primaryDirPath: null, boundPaths: [] };
+    expect(roleplayHiddenAccess(narrator, SECRET_INDEX)).toBeUndefined();
+
+    // Whole-entry binding does NOT unlock foreign hidden facets; explicit facet pin does
+    const wholeBound = { ...AGENT, kind: "character" as const, boundPaths: [OTHER.dirPath] };
+    const accessWhole = roleplayHiddenAccess(wholeBound, SECRET_INDEX)!;
+    expect(accessWhole.primaryDirPath).toBe(ELDEN.dirPath);
+    expect(accessWhole.allowedFacets.size).toBe(0);
+
+    const confidant = {
+      ...AGENT,
+      kind: "character" as const,
+      boundPaths: [`${OTHER.dirPath}#secret.md`],
+    };
+    const accessConfidant = roleplayHiddenAccess(confidant, SECRET_INDEX)!;
+    expect(accessConfidant.allowedFacets.has(`${OTHER.dirPath}#secret.md`)).toBe(true);
+  });
+
+  it("buildBoundContent 为绑定中的隐藏特征附带隐藏标记、保密条件和 piece.hidden", async () => {
+    const bound = await buildBoundContent(SECRET_INDEX, [`${OTHER.dirPath}#secret.md`]);
+    expect(bound.text).toContain("女儿身 [");
+    expect(bound.text).toContain("仅老管家知情");
+    expect(bound.pieces.find((p) => p.facetTitle === "女儿身")?.hidden).toBe(true);
+  });
+
+  it("visibleStateIndex 从其他角色视角剔除未授权的隐藏状态组特征", async () => {
+    const stranger = { ...AGENT, kind: "character" as const, boundPaths: [] };
+    const { visible: visStranger } = await visibleStateIndex(stranger, SECRET_INDEX, "");
+    const linFacets = visStranger.characters.find((e) => e.dirPath === OTHER.dirPath)!.facets;
+    expect(linFacets.map((f) => f.file)).toEqual(["mask.md"]);
+
+    const confidant = { ...AGENT, kind: "character" as const, boundPaths: [`${OTHER.dirPath}#secret.md`] };
+    const { visible: visConfidant } = await visibleStateIndex(confidant, SECRET_INDEX, "");
+    const linConfFacets = visConfidant.characters.find((e) => e.dirPath === OTHER.dirPath)!.facets;
+    expect(linConfFacets.map((f) => f.file)).toEqual(["secret.md", "mask.md"]);
+  });
+
+  it("refreshRoleplayFacetImages 在角色无权查看他人隐藏特征时剔除其关联图", () => {
+    const imgIndex: LoreIndex = {
+      characters: [
+        ELDEN,
+        {
+          ...OTHER,
+          images: [{ id: "sec-img", file: "secret.png", absPath: `${OTHER.dirPath}/secret.png`, desc: "密信", slot: null }],
+          facets: OTHER.facets.map((f) =>
+            f.file === "secret.md" ? { ...f, imageIds: ["sec-img"], modelImageIds: ["sec-img"] } : f),
+        },
+      ],
+      world: [TOWER],
+    };
+    const candidates = [{
+      entityDir: OTHER.dirPath,
+      entityLabel: OTHER.name,
+      facetFile: "secret.md",
+      facetTitle: "女儿身",
+      imageId: "sec-img",
+    }];
+
+    const stranger = { ...AGENT, kind: "character" as const, boundPaths: [] };
+    expect(refreshRoleplayFacetImages(candidates, imgIndex, roleplayHiddenAccess(stranger, imgIndex))).toEqual([]);
+
+    const confidant = { ...AGENT, kind: "character" as const, boundPaths: [`${OTHER.dirPath}#secret.md`] };
+    expect(refreshRoleplayFacetImages(candidates, imgIndex, roleplayHiddenAccess(confidant, imgIndex))).toHaveLength(1);
+    expect(refreshRoleplayFacetImages(candidates, imgIndex, undefined)).toHaveLength(1);
   });
 });

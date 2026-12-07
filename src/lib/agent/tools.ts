@@ -17,7 +17,7 @@ import { htmlPageIndex, readHtmlSlideRange, splitHtmlSlides } from "../pptx/html
 import { fileExists, readFile } from "../fs/fileio";
 import { IMAGE_EXT_LIST, MAX_IMAGE_BYTES, isImagePath } from "../fs/images";
 import { downscaleNote, imageForModel, type Downscaled } from "../image/normalize";
-import { collectionViews, entityCollections, imageSlotChecklistText, isGalleryManifest, isPlainEntityFilename, outOfScopeCount, readEntityFile, scopeLoreIndex, slotChecklistText, UNGROUPED, type LoreEntity, type LoreIndex, type LoreScope } from "../lore";
+import { collectionViews, entityCollections, imageSlotChecklistText, isGalleryManifest, isHiddenFacetImageIsolated, isHiddenFacetIsolated, isPlainEntityFilename, outOfScopeCount, readEntityFile, scopeLoreIndex, slotChecklistText, UNGROUPED, type HiddenFacetAccess, type LoreEntity, type LoreIndex, type LoreScope } from "../lore";
 import { findCategory, loreCategories } from "../profile/active";
 import { categoryRef } from "../profile/model";
 import {
@@ -448,6 +448,12 @@ function stateGroupNote(entity: LoreEntity, file: string): string {
     : ` [state group: ${id}]`;
 }
 
+function hiddenFacetNote(entity: LoreEntity, file: string): string {
+  const facet = entity.facets?.find((f) => f.file === file);
+  if (!facet?.hidden) return "";
+  return facet.hiddenNote ? ` [hidden · ${facet.hiddenNote}]` : " [hidden]";
+}
+
 export async function readLoreEntity(
   toolCallId: string,
   name: string,
@@ -456,6 +462,7 @@ export async function readLoreEntity(
   file?: string,
   startLine?: number,
   canRewrite = false,
+  hiddenAccess?: HiddenFacetAccess,
 ): Promise<ToolResult> {
   const found = findEntityByName(loreIndex, name);
 
@@ -466,9 +473,15 @@ export async function readLoreEntity(
     };
   }
 
-  if (file) return readEntitySingleFile(toolCallId, found, file, startLine, canRewrite);
+  if (file) return readEntitySingleFile(toolCallId, found, file, startLine, canRewrite, hiddenAccess);
 
-  const filenames = found.mdFiles?.length ? found.mdFiles : ["index.md"];
+  const isolatedFiles = new Set(
+    (found.facets ?? [])
+      .filter((f) => isHiddenFacetIsolated(found.dirPath, f, hiddenAccess))
+      .map((f) => f.file),
+  );
+  const filenames = (found.mdFiles?.length ? found.mdFiles : ["index.md"])
+    .filter((f) => !isolatedFiles.has(f));
   const contents = new Map<string, string>();
   for (const filename of filenames) {
     if (filename === "images.md") continue; // surfaced separately as the gallery block
@@ -501,7 +514,7 @@ export async function readLoreEntity(
       .filter(([f]) => f !== "index.md")
       .map(([f, c]) => {
         const title = (found.facets ?? []).find((x) => x.file === f)?.title;
-        return `- ${f}: ${title ? `"${title}", ` : ""}${c.split(/\r?\n/).length} lines, ${c.length} chars${stateGroupNote(found, f)}`;
+        return `- ${f}: ${title ? `"${title}", ` : ""}${c.split(/\r?\n/).length} lines, ${c.length} chars${stateGroupNote(found, f)}${hiddenFacetNote(found, f)}`;
       });
     parts.push(
       `=== other files === (this entry is ${total} chars in all — too large to return whole; ` +
@@ -510,7 +523,7 @@ export async function readLoreEntity(
     );
   } else {
     for (const [filename, content] of contents) {
-      parts.push(`=== ${filename} ===${stateGroupNote(found, filename)}\n${numberLines(content, 1)}`);
+      parts.push(`=== ${filename} ===${stateGroupNote(found, filename)}${hiddenFacetNote(found, filename)}\n${numberLines(content, 1)}`);
     }
   }
 
@@ -520,6 +533,7 @@ export async function readLoreEntity(
     galleryLines.push(`- ${fname}: (avatar)`);
   }
   for (const img of found.images) {
+    if (isHiddenFacetImageIsolated(found, img, hiddenAccess)) continue;
     const slot = img.slot ? ` [slot: ${img.slot}]` : "";
     galleryLines.push(`- ${img.file}: ${img.desc || "(no description)"}${slot}`);
   }
@@ -553,9 +567,16 @@ export async function readLoreEntity(
   // schema, which is a normal state and prints nothing at all. Image slots get
   // the same treatment: they are what `update_lore_image` / `generate_image`'s
   // `slot` argument names.
-  const checklist = slotChecklistText(found);
+  const checklistEntity = hiddenAccess
+    ? {
+        ...found,
+        facets: (found.facets ?? []).filter((f) => !isHiddenFacetIsolated(found.dirPath, f, hiddenAccess)),
+        images: found.images.filter((img) => !isHiddenFacetImageIsolated(found, img, hiddenAccess)),
+      }
+    : found;
+  const checklist = slotChecklistText(checklistEntity);
   if (checklist) parts.push(`=== facet slots ===\n${checklist}`);
-  const imageChecklist = imageSlotChecklistText(found);
+  const imageChecklist = imageSlotChecklistText(checklistEntity);
   if (imageChecklist) parts.push(`=== image slots ===\n${imageChecklist}`);
 
   if (parts.length === 0) return { toolCallId, content: "(no content)" };
@@ -572,10 +593,16 @@ async function readEntitySingleFile(
   file: string,
   startLine?: number,
   canRewrite = false,
+  hiddenAccess?: HiddenFacetAccess,
 ): Promise<ToolResult> {
   const wanted = file.trim();
+  const visibleMd = (found.mdFiles ?? []).filter((f) => {
+    if (isGalleryManifest(f)) return false;
+    const facet = (found.facets ?? []).find((x) => x.file === f);
+    return !facet || !isHiddenFacetIsolated(found.dirPath, facet, hiddenAccess);
+  });
   if (!isPlainEntityFilename(wanted)) {
-    const files = (found.mdFiles ?? []).filter((f) => !isGalleryManifest(f)).join(", ") || "index.md";
+    const files = visibleMd.join(", ") || "index.md";
     return {
       toolCallId,
       content: `Error: 'file' must be a plain .md filename inside the entity directory (no paths). Files on entity "${found.name}": ${files}.`,
@@ -588,11 +615,19 @@ async function readEntitySingleFile(
         "Error: images.md is the gallery's manifest, not prose — the gallery is already listed in the entity view, and a specific picture is read with read_lore_image.",
     };
   }
+  const wantedFacet = (found.facets ?? []).find((f) => f.file.toLowerCase() === wanted.toLowerCase());
+  if (wantedFacet && isHiddenFacetIsolated(found.dirPath, wantedFacet, hiddenAccess)) {
+    const files = visibleMd.join(", ") || "index.md";
+    return {
+      toolCallId,
+      content: `Error: "${wanted}" does not exist on entity "${found.name}". Its files: ${files}.`,
+    };
+  }
   let raw: string;
   try {
     raw = await readEntityFile(found.dirPath, wanted);
   } catch {
-    const files = (found.mdFiles ?? []).filter((f) => !isGalleryManifest(f)).join(", ") || "index.md";
+    const files = visibleMd.join(", ") || "index.md";
     return {
       toolCallId,
       content: `Error: "${wanted}" does not exist on entity "${found.name}". Its files: ${files}.`,
@@ -600,7 +635,7 @@ async function readEntitySingleFile(
   }
   const page = pageLines(raw, startLine ?? 1);
   if ("error" in page) return { toolCallId, content: `Error: ${page.error}` };
-  const note = stateGroupNote(found, wanted);
+  const note = `${stateGroupNote(found, wanted)}${hiddenFacetNote(found, wanted)}`;
   return {
     toolCallId,
     content:
@@ -617,6 +652,7 @@ export async function readLoreImage(
   file: string,
   loreIndex: LoreIndex,
   multimodal: boolean,
+  hiddenAccess?: HiddenFacetAccess,
 ): Promise<ToolResult> {
   if (!multimodal) {
     return { toolCallId, content: "Error: the active model is text-only and cannot accept images." };
@@ -632,14 +668,16 @@ export async function readLoreImage(
 
   const avatarName = found.avatarPath ? baseName(found.avatarPath) : undefined;
   const wantLower = file.trim().toLowerCase();
+  const matchedImg = found.images.find((i) => i.file.toLowerCase() === wantLower);
+  const isolatedImg = matchedImg && isHiddenFacetImageIsolated(found, matchedImg, hiddenAccess);
   const path = avatarName && avatarName.toLowerCase() === wantLower
     ? found.avatarPath
-    : found.images.find((i) => i.file.toLowerCase() === wantLower)?.absPath;
+    : (!isolatedImg ? matchedImg?.absPath : undefined);
 
   if (!path) {
     const available = [
       ...(avatarName ? [avatarName] : []),
-      ...found.images.map((i) => i.file),
+      ...found.images.filter((i) => !isHiddenFacetImageIsolated(found, i, hiddenAccess)).map((i) => i.file),
     ].join(", ") || "none";
     return { toolCallId, content: `Image "${file}" not found on "${name}". Available: ${available}` };
   }
@@ -702,6 +740,8 @@ interface LoadedProjectImage {
 export async function loadProjectImage(
   projectPath: string,
   rawPath: string,
+  loreIndex?: LoreIndex,
+  hiddenAccess?: HiddenFacetAccess,
 ): Promise<LoadedProjectImage | { error: string }> {
   // Containment is a prefix test, and every absolute path is inside the empty
   // prefix — so a surface that runs the loop without a project (the lore
@@ -742,6 +782,16 @@ export async function loadProjectImage(
       error: `Error: no image at "${inside[0]}". Absolute paths come from list_files (its folder line + "/" + the filename); a link written inside a document — ![](assets/…) — is relative to that document's own folder, so join the two.`,
     };
   }
+  if (loreIndex && hiddenAccess) {
+    for (const entity of Object.values(loreIndex).flat()) {
+      const matchedImg = entity.images.find((img) => isSamePath(img.absPath, path));
+      if (matchedImg && isHiddenFacetImageIsolated(entity, matchedImg, hiddenAccess)) {
+        return {
+          error: `Error: no image at "${inside[0]}". Absolute paths come from list_files (its folder line + "/" + the filename); a link written inside a document — ![](assets/…) — is relative to that document's own folder, so join the two.`,
+        };
+      }
+    }
+  }
 
   try {
     const { dataUrl, bytes, downscaled } = await imageForModel(path);
@@ -772,11 +822,13 @@ export async function readProjectImage(
   rawPath: string,
   projectPath: string,
   multimodal: boolean,
+  loreIndex?: LoreIndex,
+  hiddenAccess?: HiddenFacetAccess,
 ): Promise<ToolResult> {
   if (!multimodal) {
     return { toolCallId, content: "Error: the active model is text-only and cannot accept images." };
   }
-  const loaded = await loadProjectImage(projectPath, rawPath);
+  const loaded = await loadProjectImage(projectPath, rawPath, loreIndex, hiddenAccess);
   if ("error" in loaded) return { toolCallId, content: loaded.error };
   return {
     toolCallId,
@@ -1166,13 +1218,14 @@ function isSearchableFile(name: string): boolean {
 function scopedLoreFiles(
   loreIndex: LoreIndex,
   loreScope: LoreScope,
-): { dirPath: string; name: string; filename: string }[] {
-  const out: { dirPath: string; name: string; filename: string }[] = [];
+): { dirPath: string; name: string; filename: string; hidden?: boolean }[] {
+  const out: { dirPath: string; name: string; filename: string; hidden?: boolean }[] = [];
   for (const entities of Object.values(scopeLoreIndex(loreIndex, loreScope))) {
     for (const e of entities) {
       for (const filename of e.mdFiles?.length ? e.mdFiles : ["index.md"]) {
         if (filename === "images.md") continue; // a gallery manifest, not prose
-        out.push({ dirPath: e.dirPath, name: e.name, filename });
+        const hidden = !!e.facets?.find((f) => f.file === filename)?.hidden;
+        out.push({ dirPath: e.dirPath, name: e.name, filename, ...(hidden ? { hidden } : {}) });
       }
     }
   }
@@ -1398,7 +1451,7 @@ export async function searchWritingFiles(
       tick();
       continue;
     }
-    scanText(lore, `${f.name} · ${f.filename}`, text, needle, LORE_MAX_PER_FILE, LORE_MAX_HITS);
+    scanText(lore, `${f.name} · ${f.filename}${f.hidden ? " [hidden]" : ""}`, text, needle, LORE_MAX_PER_FILE, LORE_MAX_HITS);
     tick();
   }
 

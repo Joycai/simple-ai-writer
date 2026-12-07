@@ -550,6 +550,14 @@ exports[`tool definitions on the wire > every definition, widest catalogue 1`] =
       ],
       "description": "auto = injected when a key matches (default), always = every time, manual = only when the author pins it"
      },
+     "hidden": {
+      "type": "boolean",
+      "description": "Secret info: marked hidden to AI; isolated from other roleplay characters unless bound"
+     },
+     "hidden_note": {
+      "type": "string",
+      "description": "Optional secrecy/disclosure rule when hidden is true"
+     },
      "file": {
       "type": "string",
       "description": "Only to promote an EXISTING attachment of this entity into a facet — the .md filename read_lore_entity showed. Omit for a new facet: the filename comes from the title."
@@ -781,6 +789,14 @@ exports[`tool definitions on the wire > every definition, widest catalogue 1`] =
        "manual"
       ],
       "description": "auto = keyword or narrative-state selection, always = always injected, manual = pin-only"
+     },
+     "hidden": {
+      "type": "boolean",
+      "description": "Secret info: marked hidden to AI; isolated from other roleplay characters unless bound"
+     },
+     "hidden_note": {
+      "type": "string",
+      "description": "Optional secrecy/disclosure rule when hidden is true; empty clears"
      }
     },
     "required": [
@@ -3196,6 +3212,14 @@ exports[`tool definitions on the wire > every definition, with page-reading sear
       ],
       "description": "auto = injected when a key matches (default), always = every time, manual = only when the author pins it"
      },
+     "hidden": {
+      "type": "boolean",
+      "description": "Secret info: marked hidden to AI; isolated from other roleplay characters unless bound"
+     },
+     "hidden_note": {
+      "type": "string",
+      "description": "Optional secrecy/disclosure rule when hidden is true"
+     },
      "file": {
       "type": "string",
       "description": "Only to promote an EXISTING attachment of this entity into a facet — the .md filename read_lore_entity showed. Omit for a new facet: the filename comes from the title."
@@ -3427,6 +3451,14 @@ exports[`tool definitions on the wire > every definition, with page-reading sear
        "manual"
       ],
       "description": "auto = keyword or narrative-state selection, always = always injected, manual = pin-only"
+     },
+     "hidden": {
+      "type": "boolean",
+      "description": "Secret info: marked hidden to AI; isolated from other roleplay characters unless bound"
+     },
+     "hidden_note": {
+      "type": "string",
+      "description": "Optional secrecy/disclosure rule when hidden is true; empty clears"
      }
     },
     "required": [

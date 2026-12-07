@@ -59,7 +59,7 @@ import { notify } from "../lib/notify";
 import {
   boundFacetImages, buildBoundContent, buildSystemPrompt, contextSignature, ensureBlocks,
   recordPrimaryCore, refreshBoundBlock, residentCoreDirs,
-  refreshMemoryBlock, refreshSystemPrompt,
+  refreshMemoryBlock, refreshSystemPrompt, roleplayHiddenAccess,
   type BoundContent, type RoleplaySessionMeta,
 } from "../lib/roleplay/context";
 import { roleplayStateContext, roleplayTurnWindow } from "../lib/roleplay/facetState";
@@ -754,7 +754,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         if (job.restored && Array.isArray(wire) && questionMessage?.role === "user") {
           questionMessage.content = wire;
         }
-        facetImages = job.facetImages?.length ? refreshRoleplayFacetImages(job.facetImages, loreIndex) : undefined;
+        facetImages = job.facetImages?.length
+          ? refreshRoleplayFacetImages(job.facetImages, loreIndex, roleplayHiddenAccess(agent, loreIndex))
+          : undefined;
         contextTrace = job.contextTrace;
       } else if (!history || !meta) {
         // 历史准备的排序住在 lib（prepareSeededHistory），这里只剩状态：基线、
@@ -941,6 +943,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           projectPath,
           loreIndex,
           loreScope: useLoreStore.getState().scope,
+          hiddenFacetAccess: roleplayHiddenAccess(agent, loreIndex),
           multimodal: canSeeImages(model),
           appState: toolAppState,
           visionDelegate: routed.visionDelegate,

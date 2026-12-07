@@ -1,7 +1,7 @@
 import { usePresentationExport } from "./usePresentationExport";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Sparkles, FolderOpen, ExternalLink, FileText, Plus, Pencil, Trash2, Check, X, Camera, ChevronLeft, ChevronRight, Layers, MoreHorizontal, ImageOff } from "lucide-react";
+import { ArrowLeft, Sparkles, FolderOpen, ExternalLink, FileText, Plus, Pencil, Trash2, Check, X, Camera, ChevronLeft, ChevronRight, Layers, MoreHorizontal, ImageOff, EyeOff } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -53,6 +53,7 @@ import { publishLoreChanges } from "../../lib/lore/stateGroups";
 import { readFile } from "../../lib/fs/fileio";
 import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
 import { imageForModel } from "../../lib/image/normalize";
+import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { useImageDataUrl, useImageThumbnails } from "./useImageDataUrl";
 import { useImeGuard } from "../../lib/ime";
 import { isTranslateEnabled } from "../../lib/translate/flag";
@@ -159,6 +160,9 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const [dSummary, setDSummary] = useState("");
   const [dDict, setDDict] = useState(false);
   const [dBody, setDBody] = useState("");
+  const [editBodyView, setEditBodyView] = useState<"editor" | "preview">("editor");
+  const [editInspectorTab, setEditInspectorTab] = useState<"props" | "gallery">("props");
+  const [editNarrowPane, setEditNarrowPane] = useState<"prose" | "inspector">("prose");
 
   // Gallery edit state
   const [editingFile, setEditingFile] = useState<string | null>(null);
@@ -431,6 +435,9 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     setDSummary(entity.summary);
     setDDict(entity.dict === true);
     setDBody(content);
+    setEditBodyView("editor");
+    setEditInspectorTab("props");
+    setEditNarrowPane("prose");
     setEditing(true);
   };
 
@@ -815,6 +822,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     >
       <div className={styles.facetRowHead}>
         <span className={styles.facetTitle}>{f.title}</span>
+        {f.hidden && (
+          <span className={styles.facetHiddenBadge} title={t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}>
+            <EyeOff size={10} strokeWidth={2} />
+            {t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}
+          </span>
+        )}
         <span className={`${styles.facetMode} ${MODE_CLASS[f.mode]}`} title={modeTitle(f.mode)}>
           {modeLabel(f.mode)}
         </span>
@@ -855,6 +868,11 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           </button>
         </div>
       </div>
+      {f.hidden && f.hiddenNote && (
+        <div className={styles.facetHiddenNote}>
+          {t("lore.read.hiddenNotePrefix", { defaultValue: "保密条件：" })} {f.hiddenNote}
+        </div>
+      )}
       {f.keys.length > 0 ? (
         <div className={styles.facetKeys}>
           <span className={styles.facetKeysLabel}>
@@ -1118,110 +1136,341 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       </div>
 
       {editing ? (
-        <div className={styles.body}>
-          <div className={styles.editForm}>
-            <div className={styles.editGrid}>
-              <label className={styles.eLabel}>
-                {t("lore.detail.fieldName", { defaultValue: isZh ? "名称" : "Name" })}
-              </label>
-              <input
-                className={styles.eInput}
-                value={dName}
-                onChange={(e) => setDName(e.target.value)}
-                autoFocus
-              />
+        <div className={styles.editWorkspace}>
+          <div className={styles.editNarrowBar}>
+            <button
+              type="button"
+              className={`${styles.editNarrowBtn} ${editNarrowPane === "prose" ? styles.editNarrowBtnActive : ""}`}
+              onClick={() => setEditNarrowPane("prose")}
+            >
+              {t("lore.detail.editNarrowProse")}
+            </button>
+            <button
+              type="button"
+              className={`${styles.editNarrowBtn} ${editNarrowPane === "inspector" ? styles.editNarrowBtnActive : ""}`}
+              onClick={() => setEditNarrowPane("inspector")}
+            >
+              {t("lore.detail.editNarrowProps")}
+            </button>
+          </div>
 
-              <label className={styles.eLabel}>
-                {t("lore.detail.fieldCategory", { defaultValue: isZh ? "分类" : "Category" })}
-              </label>
-              <Select
-                className={styles.eSelect}
-                value={dCategory}
-                onChange={(v) => setDCategory(v as CategoryId)}
-                // Includes this entry's own category when it is an orphan —
-                // otherwise the picker would display a category the entry isn't
-                // in, and saving would move the folder (lib/lore/categories).
-                options={assignableCategories(entity.category).map((c) => ({
-                  value: c.id,
-                  label: categoryLabel(c, isZh),
-                }))}
-              />
-
-              <label className={styles.eLabel}>
-                {t("lore.detail.fieldAliases", { defaultValue: isZh ? "别名" : "Aliases" })}
-              </label>
-              <div>
-                {dAliases.length > 0 && (
-                  <div className={styles.chips}>
-                    {dAliases.map((a, i) => (
-                      <span key={`${a}-${i}`} className={styles.chipTag}>
-                        {a}
-                        <button
-                          className={styles.chipRemove}
-                          onClick={() => setDAliases(dAliases.filter((_, x) => x !== i))}
-                          title={t("lore.detail.removeAlias", { defaultValue: isZh ? "移除" : "Remove" })}
-                        >
-                          <X size={10} />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
+          <div className={styles.editDual}>
+            {/* ── Left: Writing-first prose canvas ── */}
+            <div className={`${styles.editProsePane} ${editNarrowPane !== "prose" ? styles.editNarrowHide : ""}`}>
+              <div className={styles.editNameRow}>
+                <label className={styles.eLabel}>
+                  {t("lore.detail.fieldName", { defaultValue: isZh ? "名称" : "Name" })}
+                </label>
                 <input
-                  className={styles.eInput}
-                  value={aliasInput}
-                  onChange={(e) => setAliasInput(e.target.value)}
-                  {...aliasIme.imeProps}
-                  onKeyDown={(e) => {
-                    if (aliasIme.isComposing(e)) return;
-                    if (e.key === "Enter") { e.preventDefault(); addDraftAlias(); }
-                  }}
-                  placeholder={t("lore.detail.aliasPlaceholder", { defaultValue: isZh ? "添加别名（回车确认）" : "Add alias (press Enter)" })}
+                  className={styles.editNameInput}
+                  value={dName}
+                  onChange={(e) => setDName(e.target.value)}
+                  autoFocus
                 />
               </div>
 
-              <label className={styles.eLabel}>
-                {t("lore.detail.fieldSummary", { defaultValue: isZh ? "概要" : "Summary" })}
-              </label>
-              <MarkdownTextarea
-                className={`${styles.eInput} ${styles.eTextarea}`}
-                rows={2}
-                value={dSummary}
-                onChange={(e) => setDSummary(e.target.value)}
-              />
+              <div className={styles.editSummaryRow}>
+                <div className={styles.editFieldHead}>
+                  <label className={styles.eLabel}>
+                    {t("lore.detail.fieldSummary", { defaultValue: isZh ? "概要" : "Summary" })}
+                  </label>
+                  <span className={styles.editFieldHint}>{t("lore.detail.summaryHint")}</span>
+                </div>
+                <MarkdownTextarea
+                  className={`${styles.eInput} ${styles.eTextarea}`}
+                  rows={2}
+                  value={dSummary}
+                  onChange={(e) => setDSummary(e.target.value)}
+                />
+              </div>
 
-              {/* 翻译词典开关只在翻译 Beta 打开时露面；关着时 dDict 仍随
-                  entity.dict 初始化并原样保存，隐藏不等于丢标记。 */}
-              {isTranslateEnabled() && (<>
-                <label className={styles.eLabel}>
-                  {t("lore.detail.fieldDict", { defaultValue: isZh ? "翻译词典" : "Dictionary" })}
-                </label>
-                <label className={styles.eCheck}>
-                  <input
-                    type="checkbox"
-                    checked={dDict}
-                    onChange={(e) => setDDict(e.target.checked)}
+              <div className={styles.editBodyPane}>
+                <div className={styles.editBodyHead}>
+                  <label className={styles.eLabel}>
+                    {t("lore.detail.fieldBody", { defaultValue: isZh ? "正文 · Markdown" : "Content · Markdown" })}
+                  </label>
+                  <span className={styles.editBodyCount}>
+                    {dBody.length} {isZh ? "字" : "ch"} ≈ {estimateTextTokens(dBody)} tokens
+                  </span>
+                  <div className={styles.editViewToggle}>
+                    {(["editor", "preview"] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`${styles.editViewBtn} ${editBodyView === v ? styles.editViewBtnActive : ""}`}
+                        onClick={() => setEditBodyView(v)}
+                      >
+                        {t(`editor.viewMode.${v}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {editBodyView === "editor" ? (
+                  <MarkdownTextarea
+                    className={styles.editBodyTextarea}
+                    value={dBody}
+                    onChange={(e) => setDBody(e.target.value)}
+                    spellCheck={false}
                   />
-                  {t("lore.detail.dictHint", {
-                    defaultValue: isZh
-                      ? "日中翻译的术语表来源：正文一行一条「原文->译文 #备注」"
-                      : "JA→ZH glossary source: one 原文->译文 #note per body line",
-                  })}
-                </label>
-              </>)}
+                ) : dBody.trim() ? (
+                  <MarkdownPreview source={dBody} basePath={entity.dirPath} className={styles.editBodyPreview} />
+                ) : (
+                  <div className={`${styles.editBodyPreview} ${styles.editBodyPreviewEmpty}`}>
+                    {t("lore.facet.previewEmpty", { defaultValue: "暂无内容" })}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className={styles.editBodyBlock}>
-              <label className={styles.eLabel}>
-                {t("lore.detail.fieldBody", { defaultValue: isZh ? "正文 · Markdown" : "Content · Markdown" })}
-              </label>
-              <MarkdownTextarea
-                className={styles.bodyTextarea}
-                value={dBody}
-                onChange={(e) => setDBody(e.target.value)}
-                spellCheck={false}
-              />
-            </div>
+            {/* ── Right: Identity + 2-tab inspector (属性与特征 | 参考图库) ── */}
+            <aside className={`${styles.editInspector} ${editNarrowPane !== "inspector" ? styles.editNarrowHide : ""}`}>
+              <div className={styles.editIdentityStrip}>
+                <div className={styles.editAvatarBox}>
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt={entity.name} className={styles.editAvatarImg} />
+                  ) : (
+                    <div className={styles.editAvatarFallback} style={{ background: categoryColor(dCategory) }}>
+                      {(dName || entity.name).charAt(0)}
+                    </div>
+                  )}
+                  <div className={styles.avatarOverlay}>
+                    <button
+                      type="button"
+                      className={styles.avatarAction}
+                      onClick={() => setImagePurpose("avatar")}
+                      disabled={busy || !projectPath}
+                      title={t("lore.avatarGen.title")}
+                      aria-label={t("lore.avatarGen.title")}
+                    >
+                      <Sparkles size={14} strokeWidth={1.8} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.avatarAction}
+                      onClick={handleAvatarPick}
+                      disabled={busy}
+                      title={t("lore.wall.changeAvatar", { defaultValue: "更换头像" })}
+                    >
+                      <Camera size={14} strokeWidth={1.8} />
+                    </button>
+                    {entity.avatarPath && (
+                      <button
+                        type="button"
+                        className={styles.avatarAction}
+                        onClick={handleAvatarRemove}
+                        disabled={busy}
+                        title={t("lore.wall.removeAvatar")}
+                      >
+                        <ImageOff size={14} strokeWidth={1.8} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className={styles.editIdentityText}>
+                  <div className={styles.editIdentityName}>{dName.trim() || entity.name}</div>
+                  <div className={styles.editIdentityMeta}>id: {entity.id}</div>
+                </div>
+              </div>
+
+              <div className={styles.editTabs} role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editInspectorTab === "props"}
+                  className={`${styles.editTab} ${editInspectorTab === "props" ? styles.editTabActive : ""}`}
+                  onClick={() => setEditInspectorTab("props")}
+                >
+                  {t("lore.detail.editPropsTab")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editInspectorTab === "gallery"}
+                  className={`${styles.editTab} ${editInspectorTab === "gallery" ? styles.editTabActive : ""}`}
+                  onClick={() => setEditInspectorTab("gallery")}
+                >
+                  {t("lore.detail.editGalleryTab")}
+                  <span className={styles.editTabCount}>{entity.images.length}</span>
+                </button>
+              </div>
+
+              <div className={styles.editTabBody}>
+                {editInspectorTab === "props" ? (
+                  <div className={styles.editPropsStack}>
+                    <div className={styles.editPropSection}>
+                      <label className={styles.eLabel}>
+                        {t("lore.detail.fieldCategory", { defaultValue: isZh ? "分类" : "Category" })}
+                      </label>
+                      <Select
+                        className={styles.eSelect}
+                        value={dCategory}
+                        onChange={(v) => setDCategory(v as CategoryId)}
+                        // Includes this entry's own category when it is an orphan —
+                        // otherwise the picker would display a category the entry isn't
+                        // in, and saving would move the folder (lib/lore/categories).
+                        options={assignableCategories(entity.category).map((c) => ({
+                          value: c.id,
+                          label: categoryLabel(c, isZh),
+                        }))}
+                      />
+                    </div>
+
+                    <div className={styles.editPropSection}>
+                      <label className={styles.eLabel}>
+                        {t("lore.detail.fieldAliases", { defaultValue: isZh ? "别名" : "Aliases" })}
+                      </label>
+                      {dAliases.length > 0 && (
+                        <div className={styles.chips}>
+                          {dAliases.map((a, i) => (
+                            <span key={`${a}-${i}`} className={styles.chipTag}>
+                              {a}
+                              <button
+                                type="button"
+                                className={styles.chipRemove}
+                                onClick={() => setDAliases(dAliases.filter((_, x) => x !== i))}
+                                title={t("lore.detail.removeAlias", { defaultValue: isZh ? "移除" : "Remove" })}
+                              >
+                                <X size={10} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <input
+                        className={styles.eInput}
+                        value={aliasInput}
+                        onChange={(e) => setAliasInput(e.target.value)}
+                        {...aliasIme.imeProps}
+                        onKeyDown={(e) => {
+                          if (aliasIme.isComposing(e)) return;
+                          if (e.key === "Enter") { e.preventDefault(); addDraftAlias(); }
+                        }}
+                        placeholder={t("lore.detail.aliasPlaceholder", { defaultValue: isZh ? "添加别名（回车确认）" : "Add alias (press Enter)" })}
+                      />
+                    </div>
+
+                    <div className={styles.editPropSection}>
+                      <div className={styles.editFieldHead}>
+                        <span className={styles.eLabel}>{t("lore.detail.fieldCollections")}</span>
+                        <button
+                          type="button"
+                          className={cs.detailChange}
+                          onClick={(ev) => {
+                            const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+                            setAssignAnchor({ x: r.left - 180, y: r.bottom + 4 });
+                          }}
+                        >
+                          {t("lore.collections.detail.change")}
+                        </button>
+                      </div>
+                      {cols.length === 0 ? (
+                        <span className={cs.detailNone}>{t("lore.collections.detail.none")}</span>
+                      ) : (
+                        <div className={styles.chips}>
+                          {cols.map((name) => (
+                            <span key={name} className={styles.chipTag}>{name}</span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={styles.editPropSection}>
+                      <div className={styles.editFieldHead}>
+                        <span className={styles.eLabel}>
+                          {t("lore.detail.mountedFacets")} ({entity.facets.length})
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.addLink}
+                          onClick={() => setFacetModal({ file: null })}
+                        >
+                          + {t("lore.facet.new", { defaultValue: "新建特征" })}
+                        </button>
+                      </div>
+                      {entity.facets.length === 0 ? (
+                        <div className={styles.editEmptyHint}>{t("lore.detail.noFacetsYet")}</div>
+                      ) : (
+                        <div className={styles.editFacetList}>
+                          {entity.facets.map((f) => (
+                            <button
+                              key={f.file}
+                              type="button"
+                              className={styles.editFacetItem}
+                              onClick={() => setFacetModal({ file: f.file })}
+                            >
+                              <span className={styles.editFacetItemTitle}>{f.title}</span>
+                              {f.hidden && (
+                                <span className={styles.facetHiddenBadge}>
+                                  <EyeOff size={10} strokeWidth={2} />
+                                  {t("lore.facet.hiddenBadge")}
+                                </span>
+                              )}
+                              <span className={`${styles.facetMode} ${MODE_CLASS[f.mode]}`}>
+                                {modeLabel(f.mode)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 翻译词典开关只在翻译 Beta 打开时露面；关着时 dDict 仍随
+                        entity.dict 初始化并原样保存，隐藏不等于丢标记。 */}
+                    {isTranslateEnabled() && (
+                      <div className={styles.editPropSection}>
+                        <label className={styles.eLabel}>
+                          {t("lore.detail.fieldDict", { defaultValue: isZh ? "翻译词典" : "Dictionary" })}
+                        </label>
+                        <label className={styles.eCheck}>
+                          <input
+                            type="checkbox"
+                            checked={dDict}
+                            onChange={(e) => setDDict(e.target.checked)}
+                          />
+                          {t("lore.detail.dictHint", {
+                            defaultValue: isZh
+                              ? "日中翻译的术语表来源：正文一行一条「原文->译文 #备注」"
+                              : "JA→ZH glossary source: one 原文->译文 #note per body line",
+                          })}
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.editGalleryTab}>
+                    <div className={styles.editGalleryActions}>
+                      <button
+                        type="button"
+                        className={styles.addLink}
+                        onClick={() => void handleAddImages()}
+                        disabled={busy}
+                      >
+                        + {t("lore.detail.addImageShort", { defaultValue: "添加" })}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        onClick={() => setImagePurpose("gallery")}
+                        disabled={busy || !projectPath}
+                        title={t("lore.detail.aiGenImage")}
+                        aria-label={t("lore.detail.aiGenImage")}
+                      >
+                        <Sparkles size={13} strokeWidth={1.8} />
+                      </button>
+                    </div>
+                    {entity.images.length === 0 ? (
+                      <div className={styles.galleryEmpty}>
+                        {t("lore.detail.galleryEmpty", { defaultValue: "暂无图片 — 点击「添加」选择本地图片，然后填写描述" })}
+                      </div>
+                    ) : (
+                      <div className={styles.editGalleryList}>
+                        {entity.images.map(renderImageCard)}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </aside>
           </div>
         </div>
       ) : detailMode === "read" ? (
