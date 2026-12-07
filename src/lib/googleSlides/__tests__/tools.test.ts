@@ -229,4 +229,24 @@ describe("Google Slides agent tools", () => {
     expect(res.content).toContain("duplicate edit target");
     expect(requestApproval).not.toHaveBeenCalled();
   });
+
+  it("returns a clean error without touching SQLite when no project is open", async () => {
+    const noProjectCtx = { ...BASE_CTX, projectPath: "" };
+    const readRes = await googleSlidesReadTool("c-np1", {}, noProjectCtx);
+    expect(readRes.content).toContain("open a project");
+
+    const createRes = await googleSlidesCreateTool(
+      "c-np2",
+      { title: "T", slides: [{ title: "S1" }], reason: "R" },
+      { ...noProjectCtx, requestApproval: vi.fn() },
+    );
+    expect(createRes.content).toContain("open a project");
+
+    const editRes = await googleSlidesEditTool(
+      "c-np3",
+      { presentation_id: "p1", edits: [{ slide_number: 1, element_id: "e1", new_text: "X" }], reason: "R" },
+      { ...noProjectCtx, requestApproval: vi.fn() },
+    );
+    expect(editRes.content).toContain("open a project");
+  });
 });

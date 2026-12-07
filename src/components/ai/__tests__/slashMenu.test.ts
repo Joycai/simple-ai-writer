@@ -126,6 +126,31 @@ describe("slash composer interactions", () => {
     expect(prepared).toContain("google_slides_create");
     expect(prepared).toContain("根据当前文档做一份 3 页演示");
   });
+
+  it("routes prefix-matched /sl settings shortcut to the lab pane", () => {
+    openSettingsMock.mockReset();
+    const { result } = composer("/sl", true, false);
+    const findControlButton = (node: any): any => {
+      if (!node || typeof node !== "object") return null;
+      if (node.type === "button" && node.props?.["data-slash-control"] && typeof node.props?.onClick === "function") {
+        return node;
+      }
+      const children = node.props?.children;
+      if (Array.isArray(children)) {
+        for (const child of children) {
+          const hit = findControlButton(child);
+          if (hit) return hit;
+        }
+      } else if (children) {
+        return findControlButton(children);
+      }
+      return null;
+    };
+    const settingsBtn = findControlButton(result.panel);
+    expect(settingsBtn).toBeTruthy();
+    settingsBtn.props.onClick();
+    expect(openSettingsMock).toHaveBeenCalledWith("lab");
+  });
 });
 
 it.each(["/help", "/mcp"])("handles local Enter before chat queuing: %s", draft => {

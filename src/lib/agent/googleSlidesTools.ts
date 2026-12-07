@@ -39,12 +39,15 @@ const READ_CHAR_BUDGET = 4000;
 const SINGLE_SLIDE_CHAR_CAP = 4000;
 const MAX_CONFLICT_RETRIES = 3;
 
-function requireGoogleSlidesReady(): string | null {
+function requireGoogleSlidesReady(projectPath?: string): string | null {
   if (!isGoogleSlidesEnabled()) {
     return "Error: Google Slides lab integration is disabled. Ask the author to enable it in Settings -> Lab.";
   }
   if (!isGoogleSlidesAuthorized()) {
     return "Error: No Google account is connected. Ask the author to connect their Google account in Settings -> Lab.";
+  }
+  if (!projectPath) {
+    return "Error: open a project before using Google Slides tools.";
   }
   return null;
 }
@@ -112,7 +115,7 @@ export async function googleSlidesReadTool(
   args: { path?: string; presentation_id?: string; start_slide?: number },
   ctx: ToolContext,
 ): Promise<ToolResult> {
-  const readyErr = requireGoogleSlidesReady();
+  const readyErr = requireGoogleSlidesReady(ctx.projectPath);
   if (readyErr) return { toolCallId, content: readyErr };
 
   const db = await getDb(ctx.projectPath);
@@ -227,7 +230,7 @@ export async function googleSlidesCreateTool(
       content: "Error: this surface cannot review a Google Slides creation approval card.",
     };
   }
-  const readyErr = requireGoogleSlidesReady();
+  const readyErr = requireGoogleSlidesReady(ctx.projectPath);
   if (readyErr) return { toolCallId, content: readyErr };
 
   const title = args.title?.trim();
@@ -416,7 +419,7 @@ export async function googleSlidesEditTool(
       content: "Error: this surface cannot review a Google Slides edit approval card.",
     };
   }
-  const readyErr = requireGoogleSlidesReady();
+  const readyErr = requireGoogleSlidesReady(ctx.projectPath);
   if (readyErr) return { toolCallId, content: readyErr };
 
   if (!Array.isArray(args.edits) || args.edits.length === 0) {

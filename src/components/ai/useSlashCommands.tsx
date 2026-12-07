@@ -169,7 +169,11 @@ export function useSlashCommands(
           <button type="button" data-slash-control disabled={!enabled || !server.enabled || cat?.loading} onClick={() => void load(server.id)}>{t(cat?.tools ? "slash.refresh" : "slash.load")}</button>
         </div>; })}
       </div>}
-      <button type="button" data-slash-control className={styles.settings} onClick={() => { setBrowser(null); useAppStore.getState().openSettings(parsed?.command === "imageGen" ? "subagents" : parsed?.command === "slides" ? "lab" : "mcp"); }}>{t("slash.settings")}</button>
+      <button type="button" data-slash-control className={styles.settings} onClick={() => {
+        const activeCmd = matches[index]?.command ?? parsed?.command;
+        setBrowser(null);
+        useAppStore.getState().openSettings(activeCmd === "imageGen" ? "subagents" : activeCmd === "slides" ? "lab" : "mcp");
+      }}>{t("slash.settings")}</button>
       <p className={styles.hint}>{t(browser ? "slash.usage" : "slash.hint")}</p>
   </>;
   const panel = <>

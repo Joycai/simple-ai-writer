@@ -797,7 +797,7 @@ export function AgentChat() {
     // (Flag flips don't re-render this memo — the number catches up on the
     // next deps change or remount, same read-once tolerance as the briefing.)
     () => plannedToolTokens(chatAgentPreset(), effectiveSubs, models, { handoff: true, packs: true, mcp: true, googleSlides: true, mcpSettings, providers, modelGroups }),
-    [effectiveSubs, models, mcpSettings, providers, modelGroups],
+    [effectiveSubs, models, mcpSettings, providers, modelGroups, googleSlidesEnabled, googleSlidesAccount],
   );
   const context = useMemo(
     () =>
