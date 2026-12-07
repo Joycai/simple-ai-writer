@@ -64,6 +64,7 @@ export function AppearancePane() {
   const refs = {
     ui: useRef<HTMLDivElement>(null),
     font: useRef<HTMLDivElement>(null),
+    content: useRef<HTMLDivElement>(null),
     md: useRef<HTMLDivElement>(null),
   };
 
@@ -175,7 +176,9 @@ export function AppearancePane() {
         </Section>
       </div>
 
-      <ContentColors />
+      <div ref={refs.content} className={a.anchor}>
+        <ContentColors />
+      </div>
       <div ref={refs.md} className={a.anchor}>
         <Section label={t("systemSettings.appearance.mdThemeLabel")} action={<MdThemeCount />}>
           <MarkdownThemeGrid />

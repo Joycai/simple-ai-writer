@@ -76,9 +76,8 @@ export function contentCompatibleCss(css: string): string {
   return out + css.slice(cursor);
 }
 
-export function contentPaletteCss(entry: ThemeEntry, scope = "html[data-md-theme] .md-body"): string {
-  const surfaceScope = scope.replace(".md-body", "[data-md-surface]");
-  scope = scope.replace(".md-body", ":is(.md-body, [data-md-content])");
+/** Resolve a content-colour theme's full `--md-color-*` token map with polarity defaults. */
+export function resolvedContentPalette(entry: ThemeEntry): Record<string, string> {
   const scheme = entry.scheme ?? "light";
   const core = TOKEN_CONTRACT.coreValues[scheme];
   const defaults: Record<string, string> = {
@@ -90,7 +89,7 @@ export function contentPaletteCss(entry: ThemeEntry, scope = "html[data-md-theme
     "quote-bg": core["--color-bg-elevated"], "quote-1": core["--color-amber"], "quote-2": core["--color-type-image-fg"], "quote-3": core["--color-type-video-fg"],
     "code-text": core["--color-type-image-fg"], "table-head": core["--color-bg-elevated"], "table-alt": core["--color-bg-tinted"], selection: core["--color-bg-hover"],
   };
-  const colors = { ...Object.fromEntries(Object.entries(defaults).map(([k,v]) => [`--md-color-${k}`,v])), ...entry.tokens };
+  const colors = { ...Object.fromEntries(Object.entries(defaults).map(([k, v]) => [`--md-color-${k}`, v])), ...entry.tokens };
   // Derive optional details after merging user colours so old palettes remain coherent.
   const detailDefaults: Record<string, string> = {
     "table-border": "border", "heading-rule": "border", hr: "border",
@@ -100,6 +99,54 @@ export function contentPaletteCss(entry: ThemeEntry, scope = "html[data-md-theme
   for (const [detail, fallback] of Object.entries(detailDefaults)) {
     colors[`--md-color-${detail}`] ??= colors[`--md-color-${fallback}`];
   }
+  return colors;
+}
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const s = hex.trim().replace(/^#/, "");
+  if (/^[0-9a-f]{3}$/i.test(s)) {
+    return [parseInt(s[0] + s[0], 16), parseInt(s[1] + s[1], 16), parseInt(s[2] + s[2], 16)];
+  }
+  if (/^[0-9a-f]{6}$/i.test(s)) {
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+  }
+  return null;
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** WCAG 2.1 contrast ratio between two hex colours, or null if either cannot be parsed. */
+export function contrastRatio(hexA: string, hexB: string): number | null {
+  const a = parseHexRgb(hexA);
+  const b = parseHexRgb(hexB);
+  if (!a || !b) return null;
+  const lumA = relativeLuminance(a);
+  const lumB = relativeLuminance(b);
+  const hi = Math.max(lumA, lumB);
+  const lo = Math.min(lumA, lumB);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** WCAG text contrast grade for normal reading text. */
+export function contrastGrade(ratio: number): "AAA" | "AA" | "AA-large" | "low" {
+  if (ratio >= 7) return "AAA";
+  if (ratio >= 4.5) return "AA";
+  if (ratio >= 3) return "AA-large";
+  return "low";
+}
+
+export function contentPaletteCss(entry: ThemeEntry, scope = "html[data-md-theme] .md-body"): string {
+  const surfaceScope = scope.replace(".md-body", "[data-md-surface]");
+  scope = scope.replace(".md-body", ":is(.md-body, [data-md-content])");
+  const scheme = entry.scheme ?? "light";
+  const core = TOKEN_CONTRACT.coreValues[scheme];
+  const colors = resolvedContentPalette(entry);
   const alias: Record<string,string> = {
     "bg-base":"bg", "bg-surface":"bg", "bg-elevated":"surface", "bg-tinted":"surface", "bg-hover":"table-head",
     "text-primary":"text", "text-secondary":"dim", "text-muted":"faint", "text-faint":"faint", "text-ghost":"faint",

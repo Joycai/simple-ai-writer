@@ -72,7 +72,7 @@ async function scanAndDiff(before: Map<string, { kind: ThemeEntry["kind"]; name:
   const registry = await reloadThemes(selected());
   // The selected theme's file may have been edited — repaint from it.
   useAppStore.getState().applyCurrentTheme();
-  const after = usableNames([...registry.ui, ...registry.markdown], isZh);
+  const after = usableNames([...registry.ui, ...registry.markdown, ...(registry.content ?? [])], isZh);
   return {
     uiCount: registry.ui.filter((e) => e.usable).length,
     mdCount: registry.markdown.filter((e) => e.usable).length,
@@ -109,7 +109,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
 
   reload: async (isZh) => {
     set({ loading: true });
-    const before = usableNames([...get().ui, ...get().markdown], isZh);
+    const before = usableNames([...get().ui, ...get().markdown, ...get().content], isZh);
     try {
       const diff = await scanAndDiff(before, isZh);
       set({ loaded: true });
@@ -225,7 +225,7 @@ async function autoReload(): Promise<void> {
   const isZh = isZhNow();
   useThemeStore.setState({ loading: true });
   try {
-    const before = usableNames([...st.ui, ...st.markdown], isZh);
+    const before = usableNames([...st.ui, ...st.markdown, ...st.content], isZh);
     const diff = await scanAndDiff(before, isZh);
     useThemeStore.setState({ loaded: true, autoReload: { seq: (st.autoReload?.seq ?? 0) + 1, diff } });
   } catch (e) {
