@@ -179,10 +179,21 @@ export async function runConsistencyReview(args: ReviewRunArgs): Promise<ReviewR
 
   const inputTokens = results.reduce((n, r) => n + r.outcome.inputTokens, 0);
   const outputTokens = results.reduce((n, r) => n + r.outcome.outputTokens, 0);
-  if (results.some((r) => r.outcome.status !== "done")) {
-    args.onEvent({ kind: "run-error", message: i18n.t("ai.consistency.incomplete"), at: Date.now() });
-  } else {
+  const failedErrors = [...new Set(
+    results
+      .filter((r) => r.outcome.status === "failed" && r.outcome.error)
+      .map((r) => r.outcome.error!),
+  )];
+  const hasIncomplete = results.some((r) => r.outcome.status === "incomplete");
+  const hasFailed = results.some((r) => r.outcome.status === "failed");
+  const allDone = results.every((r) => r.outcome.status === "done");
+  if (allDone) {
     args.onEvent({ kind: "run-done", inputTokens, outputTokens, at: Date.now() });
+  } else if (hasFailed || hasIncomplete) {
+    const message = failedErrors.length > 0
+      ? failedErrors.join(" · ")
+      : i18n.t("ai.consistency.incomplete");
+    args.onEvent({ kind: "run-error", message, at: Date.now() });
   }
 
   return { results, focusTerms };
@@ -248,8 +259,10 @@ async function runWindow(
   const settle = (status: WindowOutcome["status"], patch: Partial<WindowOutcome> = {}): WindowOutcome => {
     Object.assign(outcome, patch, { status });
     args.onWindow({ ...outcome });
-    if (status === "incomplete") {
+    if (nested && status === "incomplete") {
       onEvent({ kind: "run-error", message: i18n.t("ai.consistency.incomplete"), at: Date.now() });
+    } else if (nested && status === "failed" && outcome.error) {
+      onEvent({ kind: "run-error", message: outcome.error, at: Date.now() });
     }
     if (nested) {
       args.onEvent({

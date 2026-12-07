@@ -21,13 +21,6 @@
   border-color: var(--color-border-panel);
 }
 
-/* Bare flat frame (used where surrounding section already has a subtle border) */
-.cardFlat.cardLive,
-.cardFlat.cardExpanded {
-  background: var(--color-bg-stream);
-  border-color: var(--color-border-panel);
-}
-
 /* Running GPU shimmer hairline along top edge */
 .liveSheen {
   position: absolute;

@@ -239,7 +239,7 @@ export function buildLogModel(log: readonly AgentEvent[], isRunning: boolean): A
     if (event.kind === "model-group-attempt") {
       if (event.attempt.state === "completed" || (isRunning && event.attempt.state === "trying")) {
         latestAttempt = event;
-      } else if (!latestAttempt && event.attempt.state !== "skipped") {
+      } else if (event.attempt.state === "failed" && latestAttempt?.attempt.state !== "completed") {
         latestAttempt = event;
       }
     }

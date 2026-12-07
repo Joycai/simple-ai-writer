@@ -61,6 +61,9 @@ export function SegmentedControl<T extends string>({
     btnRefs.current[next]?.focus();
   };
 
+  const activeIdx = options.findIndex((o) => o.value === value && !o.disabled);
+  const focusIdx = activeIdx >= 0 ? activeIdx : options.findIndex((o) => !o.disabled);
+
   return (
     <div
       className={`${styles.seg} ${SIZE_CLASS[size]} ${className ?? ""}`}
@@ -77,7 +80,7 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={active}
             disabled={o.disabled}
-            tabIndex={active ? 0 : -1}
+            tabIndex={i === focusIdx ? 0 : -1}
             className={`${styles.btn} ${active ? styles.active : ""}`}
             onClick={() => { if (!o.disabled) onChange(o.value); }}
             onKeyDown={(e) => onKeyDown(e, i)}

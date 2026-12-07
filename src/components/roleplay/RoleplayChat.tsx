@@ -1163,7 +1163,21 @@ export function RoleplayChat({ agent, onEdit }: {
             </div>
           )}
 
-          {session?.error && (
+          {session?.error && !isRunning && session.liveLog.some((e) => e.kind === "run-error") ? (
+            <div className={styles.logLine}>
+              <AgentLog
+                log={session.liveLog}
+                isRunning={false}
+                compact
+                defaultOpen
+                onRetry={
+                  session.lastJob && !compacting && queuePos < 0
+                    ? () => retry(agent.id)
+                    : undefined
+                }
+              />
+            </div>
+          ) : session?.error ? (
             <div className={styles.errorBar}>
               <span className={styles.errorText}>{session.error}</span>
               {session.lastJob && !isRunning && !compacting && queuePos < 0 && (
@@ -1177,7 +1191,7 @@ export function RoleplayChat({ agent, onEdit }: {
                 </button>
               )}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
 

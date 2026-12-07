@@ -1990,6 +1990,7 @@
         "billElapsed": "耗时 {{duration}}",
         "billTokens": "{{input}} 入 / {{output}} 出 tk",
         "receiptModified": "已修改 {{n}} 处",
+        "receiptPlanEmpty": "方案未写入",
         "receiptUndone": "已撤回全部修改",
         "receiptViewDiff": "查看改动",
         "receiptHideDiff": "收起改动",

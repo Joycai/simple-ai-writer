@@ -453,4 +453,37 @@ describe("buildLogModel — enriched summary metadata", () => {
     expect(model.summary.durationMs).toBe(4200);
     expect(model.summary.truncated).toBe(true);
   });
+
+  it("tracks the latest failed candidate or later completed candidate across failovers", () => {
+    const t0 = 1_700_000_200_000;
+    const allFailed: AgentEvent[] = [
+      { kind: "run-start", task: "chat", modelName: "Primary", agentic: true, at: t0 },
+      {
+        kind: "model-group-attempt",
+        attempt: { groupName: "主力组", modelId: "m1", modelName: "Model A", position: 1, state: "failed", reason: "429" },
+        round: 1,
+        at: t0 + 100,
+      },
+      {
+        kind: "model-group-attempt",
+        attempt: { groupName: "主力组", modelId: "m2", modelName: "Model B", position: 2, state: "failed", reason: "503" },
+        round: 1,
+        at: t0 + 200,
+      },
+      { kind: "run-error", message: "503", at: t0 + 300 },
+    ];
+    expect(buildLogModel(allFailed, false).summary.modelName).toBe("Model B");
+
+    const recovered: AgentEvent[] = [
+      ...allFailed.slice(0, 2),
+      {
+        kind: "model-group-attempt",
+        attempt: { groupName: "主力组", modelId: "m2", modelName: "Model B", position: 2, state: "completed" },
+        round: 1,
+        at: t0 + 250,
+      },
+      { kind: "run-done", inputTokens: 100, outputTokens: 50, at: t0 + 400 },
+    ];
+    expect(buildLogModel(recovered, false).summary.modelName).toBe("Model B");
+  });
 });

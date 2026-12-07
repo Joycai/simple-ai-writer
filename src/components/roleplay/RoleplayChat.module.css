@@ -494,24 +494,6 @@
 .logLine { padding-left: 20px; margin-bottom: 28px; }
 
 .ledgerRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ledgerSep { width: 1px; height: 10px; background: var(--color-border-muted); }
-
-.logToggle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  border: none;
-  background: none;
-  padding: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1;
-  color: var(--color-text-hint);
-  cursor: pointer;
-}
-
-.logToggle:hover { color: var(--color-text-dim); }
-.logToggle svg { transition: transform var(--transition-fast); }
 
 .logBody { margin-top: 10px; }
 

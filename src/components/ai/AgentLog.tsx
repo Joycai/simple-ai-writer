@@ -1,5 +1,6 @@
 import { SemanticReport } from "./SemanticReport";
 import { FacetImageTrace } from "./FacetImageTrace";
+import { errorPreview } from "./ChatError";
 /**
  * Unified execution trace card — shared by AgentChat, AiPanel, ConsistencyCheck,
  * RoleplayChat, and the lore AI modals.
@@ -161,14 +162,30 @@ function useRunElapsed(isRunning: boolean, startedAt: number | undefined): strin
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 }
 
-/** Compute live streamed output tokens for sliding-window tok/s speed display. */
-function estimateStreamedTokens(log: readonly AgentEvent[], liveOutputText?: string): number {
+/** Compute live streamed output tokens without double-counting prose already included in `round-done`. */
+function useStreamedTokens(
+  isRunning: boolean,
+  log: readonly AgentEvent[],
+  liveOutputText?: string,
+): number {
+  const prevRoundDoneCountRef = useRef(0);
+  const proseBaselineRef = useRef(0);
+
+  if (!isRunning) {
+    prevRoundDoneCountRef.current = 0;
+    proseBaselineRef.current = 0;
+    return 0;
+  }
+
   let maxRoundDoneOut = 0;
+  let roundDoneCount = 0;
   let activeReasoningTk = 0;
   let activeArgsTk = 0;
 
   for (const e of log) {
+    if (e.parentStep) continue;
     if (e.kind === "round-done" && e.runUsage) {
+      roundDoneCount++;
       maxRoundDoneOut = Math.max(maxRoundDoneOut, e.runUsage.outputTokens);
     } else if (e.kind === "reasoning" && !e.done) {
       activeReasoningTk = Math.max(activeReasoningTk, estimateTextTokens(e.text));
@@ -176,8 +193,17 @@ function estimateStreamedTokens(log: readonly AgentEvent[], liveOutputText?: str
       activeArgsTk = Math.max(activeArgsTk, Math.round(e.chars / 2));
     }
   }
+
   const proseTk = liveOutputText ? estimateTextTokens(liveOutputText) : 0;
-  return maxRoundDoneOut + activeReasoningTk + activeArgsTk + proseTk;
+  if (roundDoneCount > prevRoundDoneCountRef.current) {
+    prevRoundDoneCountRef.current = roundDoneCount;
+    proseBaselineRef.current = proseTk;
+  } else if (proseTk < proseBaselineRef.current) {
+    // If output text was cleared between rounds, re-anchor the baseline so new tokens still register.
+    proseBaselineRef.current = proseTk;
+  }
+
+  return maxRoundDoneOut + activeReasoningTk + activeArgsTk + Math.max(0, proseTk - proseBaselineRef.current);
 }
 
 /**
@@ -255,6 +281,35 @@ interface Row {
     actualInputTokens?: number;
     at: number;
   };
+}
+
+function baseRowKey(event: AgentEvent): string {
+  switch (event.kind) {
+    case "tool-step":
+      return `step:${event.step.toolCallId}:${event.step.name}`;
+    case "tool-args":
+      return `args:${event.round}`;
+    case "reasoning":
+      return `reasoning:${event.round}`;
+    case "round-start":
+      return `round-start:${event.round}`;
+    case "round-done":
+      return `round-done:${event.round}`;
+    case "model-group-attempt":
+      return `attempt:${event.round ?? 0}:${event.attempt.position}:${event.attempt.modelId}:${event.attempt.state}`;
+    default:
+      return `${event.kind}:${"at" in event ? event.at : 0}`;
+  }
+}
+
+function assignRowKeys(rows: readonly Row[]): Array<{ row: Row; key: string }> {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const base = baseRowKey(row.event);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return { row, key: count === 0 ? base : `${base}#${count}` };
+  });
 }
 
 function toRows(log: AgentEvent[], filterTopLevel = true, isRunning = false): Row[] {
@@ -856,7 +911,7 @@ function AgentLogRow({ row, showTime, isRunning, runStatus }: {
             <>
               <Marker state="error" />
               <span className={styles.rowName}>
-                {event.message.length > 160 ? event.message.slice(0, 160) + "…" : event.message}
+                {errorPreview(event.message) || t("ai.agent.log.headError", { defaultValue: "运行出错" })}
               </span>
               {time}
             </>
@@ -881,7 +936,8 @@ function useHeadline(model: AgentLogModel): string {
   const { current, summary, start } = model;
 
   if (summary.state === "error") {
-    return summary.errorMessage ?? t("ai.agent.log.headError", { defaultValue: "运行出错" });
+    const preview = summary.errorMessage ? errorPreview(summary.errorMessage) : "";
+    return preview || t("ai.agent.log.headError", { defaultValue: "运行出错" });
   }
   if (summary.truncated) {
     return t("ai.agent.log.headTruncated", { defaultValue: "输出被上限截断" });
@@ -1039,9 +1095,9 @@ function RoundBlock({
       </button>
       {open && (
         <ul className={styles.roundBody}>
-          {toRows(rows, false, isRunning).map((row, i) => (
+          {assignRowKeys(toRows(rows, false, isRunning)).map(({ row, key }) => (
             <AgentLogRow
-              key={`${i}-${row.event.kind}`}
+              key={key}
               row={row}
               showTime={showTime}
               isRunning={isRunning}
@@ -1122,9 +1178,9 @@ function SubAgentCard({
       {open && (
         <div className={styles.subBody}>
           <ul className={styles.list}>
-            {toRows(run.events, false, subRunning).map((row, i) => (
+            {assignRowKeys(toRows(run.events, false, subRunning)).map(({ row, key }) => (
               <AgentLogRow
-                key={`${i}-${row.event.kind}`}
+                key={key}
                 row={row}
                 showTime={showTime}
                 isRunning={subRunning}
@@ -1157,8 +1213,8 @@ function SubAgentCard({
 export function AgentLog({
   log,
   isRunning,
-  flat = false,
   compact = false,
+  defaultOpen = false,
   headline: headlineOverride,
   subRunsLabel,
   onUndo,
@@ -1166,11 +1222,12 @@ export function AgentLog({
   onRetry,
   onSwitchModelRetry,
   retryLabel,
+  errorExtra,
 }: {
   log: AgentEvent[];
   isRunning: boolean;
-  flat?: boolean;
   compact?: boolean;
+  defaultOpen?: boolean;
   headline?: string;
   subRunsLabel?: string;
   onUndo?: UndoHandler;
@@ -1182,6 +1239,8 @@ export function AgentLog({
   onSwitchModelRetry?: () => void;
   /** Override label for the retry button (defaults to 重试 / 继续重试). */
   retryLabel?: string;
+  /** Extra diagnostic actions rendered inside expanded `.errorBox`. */
+  errorExtra?: ReactNode;
 }) {
   const { t } = useTranslation();
   const model = useMemo(() => buildLogModel(log, isRunning), [log, isRunning]);
@@ -1191,22 +1250,23 @@ export function AgentLog({
   const headline = headlineOverride && model.summary.state === "running" ? headlineOverride : ownHeadline;
 
   const elapsed = useRunElapsed(isRunning, model.summary.startedAt);
-  const streamedTokens = useMemo(
-    () => (isRunning ? estimateStreamedTokens(log, liveOutputText) : 0),
-    [isRunning, log, liveOutputText],
-  );
+  const streamedTokens = useStreamedTokens(isRunning, log, liveOutputText);
   const liveTokPerSec = useLiveTokenRate(isRunning, streamedTokens);
   const showTime = !compact;
 
-  // Open automatically while live, smoothly collapse to 1 line when settled.
-  const [open, setOpen] = useState(isRunning);
+  // Open automatically while live; settle to collapsed unless the run just failed.
+  const [open, setOpen] = useState(isRunning || defaultOpen);
   const wasRunning = useRef(isRunning);
   useEffect(() => {
     if (wasRunning.current !== isRunning) {
       wasRunning.current = isRunning;
-      setOpen(isRunning);
+      if (isRunning) {
+        setOpen(true);
+      } else if (model.summary.state !== "error") {
+        setOpen(false);
+      }
     }
-  }, [isRunning]);
+  }, [isRunning, model.summary.state]);
 
   const [openRound, setOpenRound] = useState<number | null>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
@@ -1227,10 +1287,17 @@ export function AgentLog({
     [model],
   );
 
-  // When error occurs, default the last round open if multi-round so user sees the failure immediately
+  // Auto-open the failed last round at most once per failure so user toggles persist.
+  const autoOpenedErrorRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!isRunning && model.summary.state === "error" && groups.length > 1) {
-      setOpenRound(groups[groups.length - 1].group.round);
+    if (isRunning || model.summary.state !== "error" || groups.length <= 1) {
+      autoOpenedErrorRef.current = null;
+      return;
+    }
+    const lastRound = groups[groups.length - 1].group.round;
+    if (autoOpenedErrorRef.current !== lastRound) {
+      autoOpenedErrorRef.current = lastRound;
+      setOpenRound(lastRound);
     }
   }, [isRunning, model.summary.state, groups]);
 
@@ -1299,27 +1366,70 @@ export function AgentLog({
 
   // Compact receipt bar metadata for finished runs with file/lore mutations
   const hasMutations = !isRunning && (writes.rows.length > 0 || ledgers.length > 0);
-  const firstWriteFile = writes.rows[0]
-    ? baseName(writes.rows[0].change.path) || writes.rows[0].change.path
+  const standingRows = writes.rows.filter((r) => r.undo?.outcome !== "undone");
+  const standingIds = standingRows.map((r) => r.toolCallId);
+  const firstStanding = standingRows[0] ?? writes.rows[0];
+  const firstWriteFile = firstStanding
+    ? baseName(firstStanding.change.path) || firstStanding.change.path
     : ledgers[0]?.steps[0]?.step.file || ledgers[0]?.steps[0]?.step.entity || "";
-  const totalAdded = writes.added;
-  const totalRemoved = writes.removed;
+  const totalAdded = standingRows.reduce((n, r) => n + r.added, 0);
+  const totalRemoved = standingRows.reduce((n, r) => n + r.removed, 0);
   const mutationCount = writes.rows.length;
-  const standingIds = writes.rows
-    .filter((r) => r.undo?.outcome !== "undone")
-    .map((r) => r.toolCallId);
   const allUndone = mutationCount > 0 && standingIds.length === 0;
   const [undoBusy, setUndoBusy] = useState(false);
 
   const cardClass = [
     styles.card,
-    flat ? styles.cardFlat : "",
     isRunning ? styles.cardLive : "",
     open ? styles.cardExpanded : "",
     summary.state === "error" ? styles.headError : "",
   ]
     .filter(Boolean)
     .join(" ");
+
+  const billItems: ReactNode[] = [];
+  if (!isRunning) {
+    if (summary.modelName) {
+      billItems.push(
+        <span key="model">
+          {t("ai.agent.log.billModel", { defaultValue: "模型" })}{" "}
+          <strong>{summary.modelName}</strong>
+          {summary.modelGroupName ? `（${summary.modelGroupName}）` : ""}
+        </span>,
+      );
+    }
+    if (summary.durationMs !== undefined) {
+      billItems.push(
+        <span key="elapsed">
+          {t("ai.agent.log.billElapsed", {
+            defaultValue: "耗时 {{duration}}",
+            duration: formatDurationShort(summary.durationMs),
+          })}
+        </span>,
+      );
+    }
+    if (avgTokPerSec > 0) {
+      billItems.push(
+        <span key="rate">
+          {t("ai.agent.log.avgSpeed", {
+            defaultValue: "均值 {{rate}} tok/s",
+            rate: avgTokPerSec,
+          })}
+        </span>,
+      );
+    }
+    if (summary.inputTokens > 0 || summary.outputTokens > 0) {
+      billItems.push(
+        <span key="tokens">
+          {t("ai.agent.log.billTokens", {
+            defaultValue: "{{input}} 入 / {{output}} 出 tk",
+            input: formatTokenCount(summary.inputTokens),
+            output: formatTokenCount(summary.outputTokens),
+          })}
+        </span>,
+      );
+    }
+  }
 
   const headContent = (
     <>
@@ -1427,50 +1537,12 @@ export function AgentLog({
         </div>
 
         <div className={`${styles.collapse} ${open && hasExpandableBody ? styles.collapseOpen : ""}`}>
-          <div className={styles.collapseInner}>
+          <div className={styles.collapseInner} inert={!(open && hasExpandableBody)}>
             <div className={styles.body}>
-              {!isRunning && (summary.modelName || summary.durationMs !== undefined || summary.outputTokens > 0) && (
+              {billItems.length > 0 && (
                 <div className={styles.billBar}>
-                  {summary.modelName && (
-                    <span>
-                      {t("ai.agent.log.billModel", { defaultValue: "模型" })}{" "}
-                      <strong>{summary.modelName}</strong>
-                      {summary.modelGroupName ? `（${summary.modelGroupName}）` : ""}
-                    </span>
-                  )}
-                  {summary.durationMs !== undefined && (
-                    <>
-                      {summary.modelName && <span>·</span>}
-                      <span>
-                        {t("ai.agent.log.billElapsed", {
-                          defaultValue: "耗时 {{duration}}",
-                          duration: formatDurationShort(summary.durationMs),
-                        })}
-                      </span>
-                    </>
-                  )}
-                  {avgTokPerSec > 0 && (
-                    <>
-                      <span>·</span>
-                      <span>
-                        {t("ai.agent.log.avgSpeed", {
-                          defaultValue: "均值 {{rate}} tok/s",
-                          rate: avgTokPerSec,
-                        })}
-                      </span>
-                    </>
-                  )}
-                  {(summary.inputTokens > 0 || summary.outputTokens > 0) && (
-                    <>
-                      <span>·</span>
-                      <span>
-                        {t("ai.agent.log.billTokens", {
-                          defaultValue: "{{input}} 入 / {{output}} 出 tk",
-                          input: formatTokenCount(summary.inputTokens),
-                          output: formatTokenCount(summary.outputTokens),
-                        })}
-                      </span>
-                    </>
+                  {billItems.flatMap((item, idx) =>
+                    idx === 0 ? [item] : [<span key={`sep-${idx}`}>·</span>, item],
                   )}
                 </div>
               )}
@@ -1481,9 +1553,9 @@ export function AgentLog({
                 {isRunning ? (
                   liveRows.length > 0 && (
                     <ul className={styles.list}>
-                      {liveRows.map((row, i) => (
+                      {assignRowKeys(liveRows).map(({ row, key }) => (
                         <AgentLogRow
-                          key={`${i}-${row.event.kind}`}
+                          key={key}
                           row={row}
                           showTime={showTime}
                           isRunning={true}
@@ -1526,9 +1598,9 @@ export function AgentLog({
                 ) : (
                   (singleRoundFlatRows.length > 0 || model.roundLimits.length > 0) && (
                     <ul className={styles.list}>
-                      {singleRoundFlatRows.map((row, i) => (
+                      {assignRowKeys(singleRoundFlatRows).map(({ row, key }) => (
                         <AgentLogRow
-                          key={`${i}-${row.event.kind}`}
+                          key={key}
                           row={row}
                           showTime={showTime}
                           isRunning={false}
@@ -1567,7 +1639,7 @@ export function AgentLog({
               {!isRunning && summary.state === "error" && summary.errorMessage && (
                 <div className={styles.errorBox}>
                   <div>{summary.errorMessage}</div>
-                  {(onRetry || onSwitchModelRetry) && (
+                  {(onRetry || onSwitchModelRetry || errorExtra) && (
                     <div className={styles.errorActions}>
                       {onRetry && (
                         <button type="button" className={styles.retryInline} onClick={onRetry}>
@@ -1580,6 +1652,7 @@ export function AgentLog({
                           {t("ai.agent.log.switchModelRetry", { defaultValue: "切换模型重试" })}
                         </button>
                       )}
+                      {errorExtra}
                     </div>
                   )}
                 </div>
@@ -1593,9 +1666,11 @@ export function AgentLog({
         <div className={styles.receiptWrap}>
           <div className={styles.receiptBar}>
             <span>
-              {allUndone
-                ? `↳ ${t("ai.agent.log.receiptUndone", { defaultValue: "已撤回全部修改" })}`
-                : `↳ ${t("ai.agent.log.receiptModified", { defaultValue: "已修改 {{n}} 处", n: Math.max(1, standingIds.length || mutationCount) })}`}
+              {mutationCount === 0
+                ? `↳ ${t("ai.agent.log.receiptPlanEmpty", { defaultValue: "方案未写入" })}`
+                : allUndone
+                  ? `↳ ${t("ai.agent.log.receiptUndone", { defaultValue: "已撤回全部修改" })}`
+                  : `↳ ${t("ai.agent.log.receiptModified", { defaultValue: "已修改 {{n}} 处", n: standingIds.length })}`}
             </span>
             {!allUndone && (totalAdded > 0 || totalRemoved > 0) && (
               <span className={styles.receiptStats}>
@@ -1628,6 +1703,8 @@ export function AgentLog({
                   setUndoBusy(true);
                   try {
                     await onUndo(standingIds);
+                  } catch {
+                    // Undo refusals/errors are recorded on the log by the store.
                   } finally {
                     setUndoBusy(false);
                   }

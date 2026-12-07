@@ -1,7 +1,6 @@
 import { useActiveChatModel } from "./useActiveChatModel";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveModelSelection } from "../../lib/ai/modelGroups";
-import { ModelGroupResponse } from "./ModelGroupResponse";
 import { SessionPermissionsBand } from "./SessionPermissionsMenu";
 import { isCliEnabled } from "../../lib/cli/flag";
 import { IS_TAURI } from "../../lib/platform";
@@ -1000,13 +999,22 @@ export function AgentChat() {
         </div>
       )}
 
-      {chatError && (
-        <ChatError
-          key={`${activeKey}:${chatError}`}
-          error={chatError}
-          onRetry={retryAvailable ? () => { void retryChat(activeKey); } : undefined}
-        />
-      )}
+      {(() => {
+        if (!chatError) return null;
+        const lastTurn = turns[turns.length - 1];
+        const errorShownInLog = Boolean(
+          lastTurn?.role === "assistant" &&
+          lastTurn.log.some((e) => e.kind === "run-error"),
+        );
+        if (errorShownInLog) return null;
+        return (
+          <ChatError
+            key={`${activeKey}:${chatError}`}
+            error={chatError}
+            onRetry={retryAvailable ? () => { void retryChat(activeKey); } : undefined}
+          />
+        );
+      })()}
 
       {/* Lore plans + manuscript edits + questions + round-cap cards — the loop is blocked on these */}
       {(pendingPlans.length > 0 || pending.length > 0 || pendingRoundLimits.length > 0
@@ -1549,7 +1557,6 @@ const AssistantTurn = memo(function AssistantTurn({
     >
       <span className={`${styles.turnMarker} ${isLive ? styles.turnMarkerLive : ""}`} />
       <div className={styles.turnContent}>
-        {!handoff && log.length === 0 && (isLive || text) && <ModelGroupResponse log={log} running={isLive} />}
         {log.length > 0 && (
           <AgentLog
             log={log}

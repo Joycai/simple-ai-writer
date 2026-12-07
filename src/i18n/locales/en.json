@@ -1996,6 +1996,7 @@
         "billElapsed": "Elapsed {{duration}}",
         "billTokens": "{{input}} in / {{output}} out tk",
         "receiptModified": "Modified {{n}}",
+        "receiptPlanEmpty": "No edits written",
         "receiptUndone": "All edits undone",
         "receiptViewDiff": "View diff",
         "receiptHideDiff": "Hide diff",

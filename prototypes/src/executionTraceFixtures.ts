@@ -881,7 +881,7 @@ export const CONSISTENCY_FINDINGS = [
   {
     id: "find-3",
     severity: "pass" as const,
-    title: "流云簪收放形态与耗时吻合设定",
+    title: "流云簪收放形态与耗时吻合条目",
     location: "第十二章 · L11",
     detail: "已核对「神器流云与变身方式.md」。",
   },
@@ -969,7 +969,7 @@ export const CONSISTENCY_SIMULATION: SurfaceSimulation = {
           kind: "segment",
           status: "running",
           title: "第 2 段 · L141–L290",
-          subtitle: "对比感知半径设定",
+          subtitle: "对比感知半径条目",
           rightMeta: "3/8 轮",
           progress: 0.65,
           children: [
