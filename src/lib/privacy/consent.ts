@@ -35,7 +35,7 @@ export function recipientOf(raw: string, purpose: PrivacyPurpose): Recipient {
   if (purpose === "backup") path = path.replace(/\/v1\/configs(?:\/.*)?$/, "/v1/configs");
   if (purpose === "googleSlides") {
     path = path
-      .replace(/\/drive\/v3\/files(?:\/.*)?$/, "/drive/v3/files")
+      .replace(/(?:\/upload)?\/drive\/v3\/files(?:\/.*)?$/, "/drive/v3/files")
       .replace(/\/v1\/presentations(?:\/.*)?$/, "/v1/presentations");
   }
   if (purpose === "ai" || purpose === "audio" || purpose === "probe") {

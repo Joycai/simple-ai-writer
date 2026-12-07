@@ -233,4 +233,23 @@ describe("Google Slides OAuth PKCE & lifecycle", () => {
     expect(h.keyring.get(GOOGLE_SLIDES_REFRESH_TOKEN_ACCOUNT)).toBe("old-refresh-token");
     expect(readGoogleSlidesAccount()?.accountId).toBe("acc-old");
   });
+
+  it("propagates PRIVACY_CONSENT_REQUIRED unchanged without wrapping as network_error", async () => {
+    await saveCustomOAuthClient("client-1", "secret-1");
+    h.prefs.set(
+      GOOGLE_SLIDES_ACCOUNT_PREF,
+      JSON.stringify({ accountId: "p1", email: "a@example.com", connectedAt: 1 }),
+    );
+    h.keyring.set(GOOGLE_SLIDES_REFRESH_TOKEN_ACCOUNT, "refresh-1");
+
+    h.fetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: "tok-1", expires_in: 3600 }), { status: 200 }),
+      )
+      .mockRejectedValueOnce(new Error("PRIVACY_CONSENT_REQUIRED: denied"));
+
+    await expect(googleApiFetch("https://www.googleapis.com/drive/v3/files")).rejects.toMatchObject({
+      message: "PRIVACY_CONSENT_REQUIRED: denied",
+    });
+  });
 });

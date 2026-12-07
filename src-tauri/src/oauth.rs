@@ -14,7 +14,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{command, AppHandle, Manager, State};
+use tauri::{command, State, WebviewWindow};
 
 use crate::blocking::blocking;
 
@@ -340,7 +340,7 @@ fn spawn_session_with_listener(
 }
 
 fn wait_for_session(session: &Arc<PendingSession>, timeout: Duration) -> OAuthCallbackResult {
-    let rx = session.rx.lock().unwrap().take();
+    let rx = session.rx.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some(rx) = rx else {
         return OAuthCallbackResult::Cancelled;
     };
@@ -365,24 +365,21 @@ fn cancel_session(session: &Arc<PendingSession>) {
 pub fn oauth_loopback_start(
     expected_state: String,
     lang: Option<String>,
-    app: AppHandle,
+    window: WebviewWindow,
     pending: State<'_, OAuthPending>,
 ) -> Result<OAuthLoopbackHandle, String> {
     if expected_state.trim().is_empty() {
         return Err("expected_state must not be empty".to_owned());
     }
-    let handle_app = app.clone();
     let (handle, session) = spawn_session_with_listener(expected_state, lang, move || {
-        if let Some(window) = handle_app.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     })
     .map_err(|e| format!("Failed to start loopback OAuth listener: {e}"))?;
     pending
         .0
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(handle.session_id.clone(), session);
     Ok(handle)
 }
@@ -396,7 +393,7 @@ pub async fn oauth_loopback_wait(
     let session = pending
         .0
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .get(&session_id)
         .cloned()
         .ok_or_else(|| "Unknown or expired OAuth session".to_owned())?;
@@ -405,7 +402,11 @@ pub async fn oauth_loopback_wait(
         .clamp(100, MAX_TIMEOUT_MS);
     let result =
         blocking(move || Ok(wait_for_session(&session, Duration::from_millis(wait_ms)))).await?;
-    pending.0.lock().unwrap().remove(&session_id);
+    pending
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&session_id);
     Ok(result)
 }
 
@@ -414,7 +415,12 @@ pub fn oauth_loopback_cancel(
     session_id: String,
     pending: State<'_, OAuthPending>,
 ) -> Result<(), String> {
-    if let Some(session) = pending.0.lock().unwrap().remove(&session_id) {
+    if let Some(session) = pending
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&session_id)
+    {
         cancel_session(&session);
     }
     Ok(())

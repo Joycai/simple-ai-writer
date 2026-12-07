@@ -636,7 +636,7 @@ function renderContentHeader(
 
 function splitItemsForTwoColumns(slide: SlideDraftSpec): SlideCardItem[] {
   if (slide.items && slide.items.length >= 2) {
-    return slide.items.slice(0, 2);
+    return slide.items;
   }
   const body = slide.body?.trim() ?? "";
   if (body) {
@@ -666,14 +666,15 @@ function renderCardGrid(
   },
 ) {
   const { slideId, index, suffix, topY, items, theme, isMetrics, footerNote } = opts;
-  const visible = items.slice(0, 4);
+  const visible = items.slice(0, 6);
   if (!visible.length) return;
 
   const hasFooter = Boolean(footerNote?.trim());
   const availH = (hasFooter ? 326 : 366) - topY;
   const useTwoByTwo = !isMetrics && visible.length === 4;
-  const cols = useTwoByTwo ? 2 : visible.length;
-  const rows = useTwoByTwo ? 2 : 1;
+  const useThreeByTwo = visible.length >= 5;
+  const cols = useThreeByTwo ? 3 : useTwoByTwo ? 2 : visible.length;
+  const rows = useThreeByTwo || useTwoByTwo ? 2 : 1;
   const gapX = 16;
   const gapY = 14;
   const totalW = 624;
@@ -681,8 +682,8 @@ function renderCardGrid(
   const cardH = (availH - gapY * (rows - 1)) / rows;
 
   visible.forEach((item, idx) => {
-    const r = useTwoByTwo ? Math.floor(idx / 2) : 0;
-    const c = useTwoByTwo ? idx % 2 : idx;
+    const r = rows === 2 ? Math.floor(idx / cols) : 0;
+    const c = rows === 2 ? idx % cols : idx;
     const cx = 48 + c * (cardW + gapX);
     const cy = topY + r * (cardH + gapY);
 
@@ -705,23 +706,24 @@ function renderCardGrid(
       objectId: `saw_deco_${index}_ca_${idx}_${suffix}`,
       shapeType: "RECTANGLE",
       x: cx + 14,
-      y: cy + 12,
+      y: cy + 10,
       w: 24,
       h: 3,
       fill: theme.accent,
       noOutline: true,
     });
 
-    let innerY = cy + 22;
+    let innerY = cy + (rows === 2 ? 18 : 22);
     if (isMetrics && item.value?.trim()) {
-      const valFont = cols >= 4 ? 24 : 30;
+      const valFont = cols >= 4 ? 22 : rows === 2 ? 22 : 30;
+      const valH = rows === 2 ? 32 : 44;
       addTextBox(requests, {
         slideId,
         objectId: `saw_sub_${index}_v_${idx}_${suffix}`,
         x: cx + 14,
         y: innerY,
         w: cardW - 28,
-        h: 44,
+        h: valH,
         text: item.value,
         fontFamily: theme.titleFont,
         fontSize: valFont,
@@ -729,30 +731,31 @@ function renderCardGrid(
         bold: true,
         lineSpacing: 110,
       });
-      innerY += 48;
+      innerY += valH + 4;
     }
 
     if (item.heading?.trim()) {
+      const headH = rows === 2 ? 22 : 28;
       addTextBox(requests, {
         slideId,
         objectId: `saw_sub_${index}_${idx}_${suffix}`,
         x: cx + 14,
         y: innerY,
         w: cardW - 28,
-        h: 28,
+        h: headH,
         text: item.heading,
         fontFamily: theme.bodyFont,
-        fontSize: isMetrics ? 13 : 14,
+        fontSize: isMetrics ? 12.5 : rows === 2 ? 13 : 14,
         color: theme.text,
         bold: true,
         lineSpacing: 120,
       });
-      innerY += 28;
+      innerY += headH;
     }
 
     if (item.body?.trim()) {
-      const remH = Math.max(24, cy + cardH - innerY - 12);
-      const fontSize = cols >= 3 ? 11.5 : 12.5;
+      const remH = Math.max(20, cy + cardH - innerY - 10);
+      const fontSize = cols >= 3 || rows === 2 ? 11.5 : 12.5;
       addTextBox(requests, {
         slideId,
         objectId: `saw_body_${index}_${idx}_${suffix}`,
@@ -765,7 +768,7 @@ function renderCardGrid(
         fontSize,
         color: isMetrics ? theme.muted : theme.text,
         lineSpacing: 132,
-        spaceBelow: 5,
+        spaceBelow: 4,
         richBullets: !isMetrics,
       });
     }
@@ -991,15 +994,32 @@ export function buildCreateDeckRequests(
         fill: theme.accent,
         noOutline: true,
       });
+      const hasQuoteKicker = Boolean(slide.body?.trim() && slide.title.trim() && slide.subtitle?.trim());
+      if (hasQuoteKicker) {
+        addTextBox(requests, {
+          slideId,
+          objectId: `saw_title_${i}_${suffix}`,
+          x: 100,
+          y: 80,
+          w: 520,
+          h: 24,
+          text: slide.title.trim(),
+          fontFamily: theme.bodyFont,
+          fontSize: 12,
+          color: theme.muted,
+          bold: true,
+          alignment: "CENTER",
+        });
+      }
       const quoteText = slide.body?.trim() || slide.title.trim();
       if (quoteText) {
         addTextBox(requests, {
           slideId,
           objectId: `saw_body_${i}_${suffix}`,
           x: 100,
-          y: 102,
+          y: hasQuoteKicker ? 110 : 102,
           w: 520,
-          h: 162,
+          h: hasQuoteKicker ? 152 : 162,
           text: quoteText,
           fontFamily: theme.titleFont,
           fontSize: quoteText.length > 140 ? 19 : 23,
@@ -1420,16 +1440,22 @@ export async function createPresentationWithSlides(params: {
       presentationId?: string;
       writeControl?: { requiredRevisionId?: string };
     };
-    const notesRevisionId = await writeSpeakerNotes({
-      presentationId: batchData.presentationId || presentationId,
-      editUrl,
-      slides: params.slides,
-      suffix,
-      signal: params.signal,
-    });
+    const finalPresentationId = batchData.presentationId || presentationId;
     await markCreationPopulated(db, params.requestKey);
+    let notesRevisionId: string | undefined;
+    try {
+      notesRevisionId = await writeSpeakerNotes({
+        presentationId: finalPresentationId,
+        editUrl,
+        slides: params.slides,
+        suffix,
+        signal: params.signal,
+      });
+    } catch {
+      // Slide population succeeded and is marked populated; keep deck usable even if optional speaker notes fail.
+    }
     return {
-      presentationId: batchData.presentationId || presentationId,
+      presentationId: finalPresentationId,
       editUrl,
       title: params.title,
       slides: params.slides.length,

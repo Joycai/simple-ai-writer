@@ -35,6 +35,7 @@ export function GoogleSlidesLabControl({ betaOn }: { betaOn: boolean }) {
   const [hasSavedSecret, setHasSavedSecret] = useState(false);
   const [showClientForm, setShowClientForm] = useState(() => !builtInClient && !readCustomClientId());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [clientError, setClientError] = useState<string | null>(null);
   const [busyDisconnect, setBusyDisconnect] = useState(false);
 
   useEffect(() => {
@@ -52,22 +53,32 @@ export function GoogleSlidesLabControl({ betaOn }: { betaOn: boolean }) {
 
   const onSaveClient = async () => {
     setStatusNotice(null);
-    const trimmedId = clientId.trim();
-    await saveCustomOAuthClient(clientId, clientSecret);
-    setClientId(trimmedId);
-    setSavedClientId(trimmedId);
-    setClientSecret("");
-    setHasSavedSecret(await hasStoredCustomClientSecret());
-    setStatusNotice(t("systemSettings.lab.googleSlidesClientSaved"));
+    setClientError(null);
+    try {
+      const trimmedId = clientId.trim();
+      await saveCustomOAuthClient(clientId, clientSecret);
+      setClientId(trimmedId);
+      setSavedClientId(trimmedId);
+      setClientSecret("");
+      setHasSavedSecret(await hasStoredCustomClientSecret());
+      setStatusNotice(t("systemSettings.lab.googleSlidesClientSaved"));
+    } catch (err) {
+      setClientError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const onClearClient = async () => {
     setStatusNotice(null);
-    await clearCustomOAuthClient();
-    setSavedClientId("");
-    setClientId("");
-    setClientSecret("");
-    setHasSavedSecret(false);
+    setClientError(null);
+    try {
+      await clearCustomOAuthClient();
+      setSavedClientId("");
+      setClientId("");
+      setClientSecret("");
+      setHasSavedSecret(false);
+    } catch (err) {
+      setClientError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const onDisconnect = async () => {
@@ -186,6 +197,11 @@ export function GoogleSlidesLabControl({ betaOn }: { betaOn: boolean }) {
           {authStatus === "error" && authError && (
             <div className={styles.allowError} role="alert">
               {t("systemSettings.lab.googleSlidesAuthFailed")} {authError}
+            </div>
+          )}
+          {clientError && (
+            <div className={styles.allowError} role="alert">
+              {clientError}
             </div>
           )}
           {statusNotice && <div className={styles.allowFoot}>{statusNotice}</div>}

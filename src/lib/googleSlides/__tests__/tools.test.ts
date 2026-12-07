@@ -197,4 +197,36 @@ describe("Google Slides agent tools", () => {
 
     expect(res.content).toContain("https://docs.google.com/presentation/d/pres-9/edit");
   });
+
+  it("rejects duplicate element_id edits targeting the same shape in one call", async () => {
+    h.getPresentation.mockResolvedValueOnce({
+      presentationId: "pres-dup",
+      title: "Deck",
+      revisionId: "rev-1",
+      editUrl: "https://docs.google.com/presentation/d/pres-dup/edit",
+      slides: [
+        {
+          slideNumber: 1,
+          objectId: "s1",
+          elements: [{ objectId: "el-1", kind: "title", text: "Old" }],
+          speakerNotes: "",
+        },
+      ],
+    });
+    const requestApproval = vi.fn();
+    const res = await googleSlidesEditTool(
+      "c-dup",
+      {
+        presentation_id: "pres-dup",
+        edits: [
+          { slide_number: 1, element_id: "el-1", new_text: "A" },
+          { slide_number: 1, element_id: "el-1", new_text: "B" },
+        ],
+        reason: "Update",
+      },
+      { ...BASE_CTX, requestApproval },
+    );
+    expect(res.content).toContain("duplicate edit target");
+    expect(requestApproval).not.toHaveBeenCalled();
+  });
 });

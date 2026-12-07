@@ -324,4 +324,54 @@ describe("Google Slides API client", () => {
     expect(h.apiFetch).toHaveBeenCalledTimes(3);
     expect(String(h.apiFetch.mock.calls[2][0])).toContain("speakerNotesObjectId");
   });
+
+  it("renders up to 6 cards/metrics without dropping items and keeps populated status if optional notes fail", async () => {
+    const sixCards = Array.from({ length: 6 }, (_, idx) => ({
+      heading: `卡片 ${idx + 1}`,
+      value: `${idx + 1}x`,
+      body: `说明 ${idx + 1}`,
+    }));
+    const reqs = buildCreateDeckRequests(
+      [
+        { title: "六项指标", layout: "metrics", items: sixCards },
+        { title: "三项对比", layout: "two_column", items: sixCards.slice(0, 3) },
+        { title: "核心主题", subtitle: "作者", body: "少即是多", layout: "quote" },
+      ],
+      undefined,
+      "six12345",
+      "editorial",
+    );
+    const cardInserts = reqs
+      .filter((r) => "insertText" in r)
+      .map((r) => (r as any).insertText.text as string);
+    expect(cardInserts).toContain("卡片 6");
+    expect(cardInserts).toContain("说明 6");
+    expect(cardInserts).toContain("卡片 3");
+    expect(cardInserts).toContain("核心主题");
+
+    // Non-fatal speaker notes write failure after main batchUpdate still succeeds and marks populated
+    const db = createCreationDb();
+    h.apiFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ presentationId: "p-safe", slides: [{ objectId: "s0" }] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ presentationId: "p-safe", writeControl: { requiredRevisionId: "rev-ok" } }),
+          { status: 200 },
+        ),
+      )
+      .mockRejectedValueOnce(new Error("transient notes fetch error"));
+
+    const created = await createPresentationWithSlides({
+      projectPath: "/proj",
+      title: "Safe Deck",
+      slides: [{ title: "Cover", notes: "Optional note" }],
+      requestKey: "req-safe",
+      db,
+    });
+    expect(created.revisionId).toBe("rev-ok");
+    const row = await db.select<any[]>("SELECT * FROM google_slides_creations WHERE request_key = ?", ["req-safe"]);
+    expect(row[0].populated).toBe(1);
+  });
 });

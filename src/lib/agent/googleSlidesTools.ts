@@ -178,7 +178,7 @@ interface RawSlideDraftArg {
 function normalizeItems(raw: RawSlideDraftArg["items"]): SlideCardItem[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const items: SlideCardItem[] = [];
-  for (const it of raw.slice(0, 8)) {
+  for (const it of raw.slice(0, 6)) {
     if (!it || typeof it !== "object") continue;
     const heading = it.heading !== undefined ? String(it.heading).trim() : "";
     const value = it.value !== undefined ? String(it.value).trim() : "";
@@ -352,6 +352,7 @@ function resolveEditsAgainstDeck(
     }
   | { ok: false; error: string } {
   const edits: GoogleSlidesEditProposal["edits"] = [];
+  const seenElements = new Set<string>();
   for (const item of requested) {
     const slideNum = Number(item.slide_number);
     const elementId = String(item.element_id ?? "").trim();
@@ -364,6 +365,13 @@ function resolveEditsAgainstDeck(
     if (!elementId) {
       return { ok: false, error: "Error: each edit requires an 'element_id' from google_slides_read." };
     }
+    if (seenElements.has(elementId)) {
+      return {
+        ok: false,
+        error: `Error: duplicate edit target for element_id "${elementId}" on slide ${slideNum}. Combine updates to the same element into a single edit.`,
+      };
+    }
+    seenElements.add(elementId);
     const slide = deck.slides[slideNum - 1];
     const element = slide.elements.find((e) => e.objectId === elementId);
     if (!element) {

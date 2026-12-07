@@ -86,8 +86,11 @@ it.each(["probe", "retrieval", "audio", "mcp", "sync", "backup", "fonts", "googl
 it("googleSlides collapses per-file Drive and Slides resource paths into shared endpoint scopes", () => {
   const f1 = gate.recipientOf("https://www.googleapis.com/drive/v3/files/fileA/export?mimeType=x", "googleSlides");
   const f2 = gate.recipientOf("https://www.googleapis.com/drive/v3/files/fileB?fields=id", "googleSlides");
+  const up = gate.recipientOf("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", "googleSlides");
   expect(f1.scope).toBe("https://www.googleapis.com/drive/v3/files");
   expect(f1.key).toBe(f2.key);
+  expect(up.scope).toBe("https://www.googleapis.com/drive/v3/files");
+  expect(up.key).toBe(f1.key);
   const s1 = gate.recipientOf("https://slides.googleapis.com/v1/presentations/p1:batchUpdate", "googleSlides");
   const s2 = gate.recipientOf("https://slides.googleapis.com/v1/presentations/p2", "googleSlides");
   expect(s1.scope).toBe("https://slides.googleapis.com/v1/presentations");

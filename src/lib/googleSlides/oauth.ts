@@ -126,6 +126,9 @@ async function fetchWithTimeout(
     return await fetch(url, { ...init, signal: controller.signal }, "googleSlides");
   } catch (err) {
     if (signal?.aborted) throw err;
+    if (err instanceof Error && err.message.startsWith("PRIVACY_")) {
+      throw err;
+    }
     if (isAbortError(err)) {
       throw new GoogleSlidesError("network_error", "Request to Google timed out.", { cause: err });
     }
