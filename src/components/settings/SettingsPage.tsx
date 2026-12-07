@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { X, SlidersHorizontal, Layers, MessageSquare, Info, BookOpen, Keyboard, BarChart3, Tags, Users,
@@ -7,6 +7,8 @@ import { X, SlidersHorizontal, Layers, MessageSquare, Info, BookOpen, Keyboard, 
 import { type SettingsTab } from "../../stores/appStore";
 import { ModalErrorBoundary } from "../common/ErrorBoundary";
 import { Badge } from "../common/Badge";
+import { EmptyState } from "../common/EmptyState";
+import { useImeGuard } from "../../lib/ime";
 import { panelFade, overlayFadeTransition, useMotionPreset } from "../../lib/motion";
 import { GeneralPane } from "./panes/GeneralPane";
 import { AppearancePane } from "./panes/AppearancePane";
@@ -45,9 +47,57 @@ interface Props {
  * `MainView`, so `navStore.navigationBlocked()` keeps settings out of the
  * back/forward history exactly as before.
  */
+interface NavItemMeta {
+  id: SettingsTab;
+  icon: React.ReactNode;
+  labelKey: string;
+  keywords: string;
+}
+
+const TOP_ITEMS: NavItemMeta[] = [
+  { id: "general", icon: <SlidersHorizontal size={15} />, labelKey: "systemSettings.tabs.general", keywords: "language 语言 通用 general 界面 备份" },
+  { id: "appearance", icon: <Palette size={15} />, labelKey: "systemSettings.tabs.appearance", keywords: "theme font markdown colour color 主题 字体 排版 配色 明暗" },
+  { id: "workspace", icon: <BookOpen size={15} />, labelKey: "systemSettings.tabs.workspace", keywords: "pack profile category 能力包 分类 工作台" },
+];
+
+const DOCX_ITEM: NavItemMeta = {
+  id: "docx-format",
+  icon: <FileType size={15} />,
+  labelKey: "systemSettings.tabs.docxFormat",
+  keywords: "word docx format export 排版 格式 导出",
+};
+
+const AI_MODELS_ITEMS: NavItemMeta[] = [
+  { id: "providers-models", icon: <Layers size={15} />, labelKey: "systemSettings.tabs.providersModels", keywords: "provider api key model 渠道 模型 密钥" },
+  { id: "fees", icon: <Tags size={15} />, labelKey: "systemSettings.tabs.fees", keywords: "fee billing price cost 计费 价格 费用" },
+  { id: "model-groups", icon: <ListOrdered size={15} />, labelKey: "settings.modelGroups.title", keywords: "group fallback route 模型组 回退 路由" },
+  { id: "usage", icon: <BarChart3 size={15} />, labelKey: "systemSettings.tabs.usage", keywords: "usage token cost spend 用量 统计 花费" },
+];
+
+const AI_CAPABILITIES_ITEMS: NavItemMeta[] = [
+  { id: "subagents", icon: <Users size={15} />, labelKey: "systemSettings.tabs.subagents", keywords: "subagent image translate asr 子代理 翻译 转写 出图" },
+  { id: "mcp", icon: <Layers size={15} />, labelKey: "mcp.title", keywords: "mcp server tool 服务器 工具" },
+  { id: "prompts", icon: <MessageSquare size={15} />, labelKey: "systemSettings.tabs.prompts", keywords: "prompt snippet 提示词 片段" },
+  { id: "context-memory", icon: <Scroll size={15} />, labelKey: "systemSettings.tabs.contextMemory", keywords: "context compact image memory 上下文 归纳 压缩 图片" },
+  { id: "semantic-retrieval", icon: <Search size={15} />, labelKey: "semantic.title", keywords: "semantic embedding index rag 语义 检索 向量" },
+  { id: "lab", icon: <FlaskConical size={15} />, labelKey: "systemSettings.tabs.lab", keywords: "lab beta experimental 实验室 测试 功能开关" },
+];
+
+const DATA_ITEMS: NavItemMeta[] = [
+  { id: "sync", icon: <RefreshCw size={15} />, labelKey: "systemSettings.tabs.sync", keywords: "sync backup config 同步 备份" },
+];
+
+const FOOTER_ITEMS: NavItemMeta[] = [
+  { id: "shortcuts", icon: <Keyboard size={15} />, labelKey: "systemSettings.tabs.shortcuts", keywords: "shortcut keybinding 快捷键 按键" },
+  { id: "about", icon: <Info size={15} />, labelKey: "systemSettings.tabs.about", keywords: "about version license 关于 版本 许可" },
+];
+
 export function SettingsPage({ onClose, initialTab = "general" }: Props) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const ime = useImeGuard();
   // Beta off means the item is *absent*, not disabled — the nav below it moves
   // up, nothing greys out. State rather than a one-off read: the switch is on
   // the 实验室 pane, and the author flipping it should see this item arrive
@@ -98,10 +148,27 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
 
   const pageVariants = useMotionPreset(panelFade);
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const matches = useCallback((item: NavItemMeta) => {
+    if (!normalizedQuery) return true;
+    const hay = `${t(item.labelKey)} ${item.keywords}`.toLowerCase();
+    return hay.includes(normalizedQuery);
+  }, [normalizedQuery, t]);
+
+  const filteredTop = useMemo(() => TOP_ITEMS.filter(matches), [matches]);
+  const filteredDocx = useMemo(() => (docxOn && matches(DOCX_ITEM) ? DOCX_ITEM : null), [docxOn, matches]);
+  const filteredAiModels = useMemo(() => AI_MODELS_ITEMS.filter(matches), [matches]);
+  const filteredAiCaps = useMemo(() => AI_CAPABILITIES_ITEMS.filter(matches), [matches]);
+  const filteredData = useMemo(() => DATA_ITEMS.filter(matches), [matches]);
+  const filteredFooter = useMemo(() => FOOTER_ITEMS.filter(matches), [matches]);
+
+  const firstMatchedId = useMemo<SettingsTab | null>(() => {
+    const first = filteredTop[0] ?? filteredDocx ?? filteredAiModels[0] ?? filteredAiCaps[0] ?? filteredData[0] ?? filteredFooter[0];
+    return first?.id ?? null;
+  }, [filteredTop, filteredDocx, filteredAiModels, filteredAiCaps, filteredData, filteredFooter]);
+
   const navBtn = (
-    id: SettingsTab,
-    icon: React.ReactNode,
-    labelKey: string,
+    item: NavItemMeta,
     extra = "",
     // 行尾的成色小标。排版格式挂着 BETA（设计稿 05e 屏 1a / 05f 屏 1n）——
     // 那一项本身就是一个开关开出来的，导航里不说，作者只能在页内标题上才看见；
@@ -109,12 +176,12 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
     badge?: string,
   ) => (
     <button
-      key={id}
-      className={`${styles.navItem} ${activeTab === id ? styles.navItemActive : ""} ${extra}`}
-      onClick={() => setActiveTab(id)}
+      key={item.id}
+      className={`${styles.navItem} ${activeTab === item.id ? styles.navItemActive : ""} ${extra}`}
+      onClick={() => setActiveTab(item.id)}
     >
-      <span className={styles.navIcon}>{icon}</span>
-      {t(labelKey)}
+      <span className={styles.navIcon}>{item.icon}</span>
+      {t(item.labelKey)}
       {badge && <Badge tone="neutral" className={styles.navBadge}>{badge}</Badge>}
     </button>
   );
@@ -138,43 +205,91 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
       </div>
 
       <div className={styles.body}>
-        <nav className={styles.nav}>
-          {navBtn("general", <SlidersHorizontal size={15} />, "systemSettings.tabs.general")}
-          {/* Palette（设计稿 05m）：颜色与样子，和「通用」的滑杆分得开。紧跟通用——
-              作者照老习惯点通用找主题时，它就在下一格。 */}
-          {navBtn("appearance", <Palette size={15} />, "systemSettings.tabs.appearance", "",
-            appearanceSeen ? undefined : t("systemSettings.appearance.newBadge"))}
-          {navBtn("workspace", <BookOpen size={15} />, "systemSettings.tabs.workspace")}
-          {/* Always mounted so it can animate in and out; `inert` keeps the
-              collapsed button out of the tab order. */}
-          <div
-            className={`${styles.navCollapse} ${docxOn ? styles.navCollapseOpen : ""}`}
-            inert={!docxOn}
-          >
-            {navBtn("docx-format", <FileType size={15} />, "systemSettings.tabs.docxFormat",
-              docxFlash ? styles.navItemFlash : "", "BETA")}
+        <nav className={`${styles.nav} with-scrollbar`}>
+          <div className={styles.navSearch}>
+            <Search size={13} className={styles.navSearchIcon} aria-hidden="true" />
+            <input
+              ref={searchRef}
+              className={styles.navSearchInput}
+              value={query}
+              placeholder={t("systemSettings.searchPlaceholder")}
+              aria-label={t("systemSettings.searchPlaceholder")}
+              {...ime.imeProps}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (ime.isComposing(e)) return;
+                if (e.key === "Escape" && query && !escIntercept.current) {
+                  e.preventDefault();
+                  e.nativeEvent.stopPropagation();
+                  setQuery("");
+                } else if (e.key === "Enter" && firstMatchedId) {
+                  e.preventDefault();
+                  setActiveTab(firstMatchedId);
+                }
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                className={styles.navSearchClear}
+                aria-label={t("systemSettings.searchClear")}
+                onClick={() => {
+                  setQuery("");
+                  searchRef.current?.focus();
+                }}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            )}
           </div>
-          <div className={styles.navGroupLabel}>{t("systemSettings.tabs.aiGroup")}</div>
-          {navBtn("providers-models", <Layers size={15} />, "systemSettings.tabs.providersModels")}
-          {/* Tags（设计稿 05l）：一张价签挂在多个东西上，正是计费组在说的事。
-              紧跟「渠道与模型」——它是那一页的价格那一半；中间隔着子代理，
-              作者会以为它属于「用量」。 */}
-          {navBtn("fees", <Tags size={15} />, "systemSettings.tabs.fees")}
-          {navBtn("model-groups", <ListOrdered size={15} />, "settings.modelGroups.title")}
-          {navBtn("subagents", <Users size={15} />, "systemSettings.tabs.subagents")}
-          {navBtn("mcp", <Layers size={15} />, "mcp.title")}
-          {navBtn("prompts", <MessageSquare size={15} />, "systemSettings.tabs.prompts")}
-          {/* Scroll (设计稿 05b): what a conversation reads into the model is
-              "one roll" — both the text being read and the thing remembered. */}
-          {navBtn("context-memory", <Scroll size={15} />, "systemSettings.tabs.contextMemory")}
-          {navBtn("semantic-retrieval", <Search size={15} />, "semantic.title")}
-          {navBtn("usage", <BarChart3 size={15} />, "systemSettings.tabs.usage")}
-          {navBtn("lab", <FlaskConical size={15} />, "systemSettings.tabs.lab")}
-          <div className={styles.navGroupLabel}>{t("systemSettings.tabs.dataGroup")}</div>
-          {navBtn("sync", <RefreshCw size={15} />, "systemSettings.tabs.sync")}
-          <div className={styles.navDivider} />
-          {navBtn("shortcuts", <Keyboard size={15} />, "systemSettings.tabs.shortcuts")}
-          {navBtn("about", <Info size={15} />, "systemSettings.tabs.about")}
+
+          {filteredTop.map((item) =>
+            navBtn(
+              item,
+              "",
+              item.id === "appearance" && !appearanceSeen ? t("systemSettings.appearance.newBadge") : undefined,
+            ),
+          )}
+          {normalizedQuery ? (
+            filteredDocx && navBtn(DOCX_ITEM, docxFlash ? styles.navItemFlash : "", "BETA")
+          ) : (
+            /* Always mounted so it can animate in and out; `inert` keeps the
+               collapsed button out of the tab order. */
+            <div
+              className={`${styles.navCollapse} ${docxOn ? styles.navCollapseOpen : ""}`}
+              inert={!docxOn}
+            >
+              {navBtn(DOCX_ITEM, docxFlash ? styles.navItemFlash : "", "BETA")}
+            </div>
+          )}
+
+          {filteredAiModels.length > 0 && (
+            <>
+              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.aiModelsGroup")}</div>
+              {filteredAiModels.map((item) => navBtn(item))}
+            </>
+          )}
+          {filteredAiCaps.length > 0 && (
+            <>
+              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.aiCapabilitiesGroup")}</div>
+              {filteredAiCaps.map((item) => navBtn(item))}
+            </>
+          )}
+          {filteredData.length > 0 && (
+            <>
+              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.dataGroup")}</div>
+              {filteredData.map((item) => navBtn(item))}
+            </>
+          )}
+          {filteredFooter.length > 0 && (
+            <>
+              <div className={styles.navDivider} />
+              {filteredFooter.map((item) => navBtn(item))}
+            </>
+          )}
+          {normalizedQuery && !firstMatchedId && (
+            <EmptyState compact title={t("systemSettings.searchEmpty")} />
+          )}
         </nav>
 
         {/* Narrow boundary: a crashed pane replaces only the pane, leaving the

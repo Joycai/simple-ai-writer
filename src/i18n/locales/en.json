@@ -330,6 +330,9 @@
   },
   "editorStrip": {
     "summon": "{{mod}} K · summon AI",
+    "totalPrefix": "Total ",
+    "totalSuffix": " words",
+    "refsPrefix": "",
     "markStart": "Mark start",
     "markStartHint": "Mark the AI range's start at the cursor ({{mod}}+Shift+[)",
     "markEnd": "Mark end",
@@ -516,11 +519,16 @@
   },
   "systemSettings": {
     "title": "System Settings",
+    "searchPlaceholder": "Filter settings…",
+    "searchClear": "Clear filter",
+    "searchEmpty": "No matching settings",
     "tabs": {
       "general": "General",
       "appearance": "Appearance",
       "workspace": "Workspace",
       "aiGroup": "AI Config",
+      "aiModelsGroup": "Models & Billing",
+      "aiCapabilitiesGroup": "Capabilities & Memory",
       "providersModels": "Channels & Models",
       "prompts": "Prompts",
       "shortcuts": "Shortcuts",

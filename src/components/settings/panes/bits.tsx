@@ -29,7 +29,7 @@ export function Pane({
 }) {
   return (
     <div className={ui.pane}>
-      <div className={ui.scroll}>
+      <div className={`${ui.scroll} with-scrollbar`}>
         <div className={`${ui.inner} ${WIDTHS[width]}`}>{children}</div>
       </div>
       {drawer}

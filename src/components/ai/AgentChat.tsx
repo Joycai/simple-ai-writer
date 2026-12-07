@@ -846,7 +846,7 @@ export function AgentChat() {
           belongs to the bottom of the *scroller*, and the chrome below it
           (approval cards, task band, composer) changes height constantly. */}
       <div className={styles.viewport}>
-        <div ref={messagesRef} className={`${styles.messages} ${waiting ? styles.messagesDim : ""}`}>
+        <div ref={messagesRef} className={`${styles.messages} with-scrollbar ${waiting ? styles.messagesDim : ""}`}>
           {turns.length === 0 && (
             // 设计稿 02b 屏 1g/1j: two lines, no sample prompts — the other tabs are
             // still working, this one need not be loud. The one exception is the

@@ -33,11 +33,21 @@ body {
 * { scrollbar-width: none; }
 
 /* Utility — restore scrollbar where desired */
+.with-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
 .with-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+.with-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
 .with-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+}
+.with-scrollbar::-webkit-scrollbar-thumb:hover {
   background: var(--color-border-strong);
 }
 
