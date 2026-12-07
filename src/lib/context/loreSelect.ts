@@ -38,7 +38,10 @@ import i18n from "../../i18n";
 import { FALLBACK_CHARS_PER_TOKEN } from "./budget";
 import { readFile } from "../fs/fileio";
 import { parseFrontmatter } from "../fs/markdown";
-import { inScope, type LoreEntity, type LoreFacet, type LoreIndex, type LoreScope } from "../lore";
+import {
+  formatHiddenFacetHeading, inScope, isHiddenFacetIsolated,
+  type HiddenFacetAccess, type LoreEntity, type LoreFacet, type LoreIndex, type LoreScope,
+} from "../lore";
 // Direct, not through the barrel: `citations` also carries the click delegate
 // and the DOM annotator, and the barrel is imported by node-side callers.
 import { resolveCitation } from "../lore/citations";
@@ -134,6 +137,10 @@ interface LoreLayerReport {
   sourceChars?: number;
   /** Unlinked pictures the entity has (gallery layers only) — listed or not. */
   count?: number;
+  /** True when the facet carries the author's hidden-info flag. */
+  hidden?: boolean;
+  /** Optional secrecy/disclosure rule for hidden facets. */
+  hiddenNote?: string;
 }
 
 /**
@@ -145,7 +152,7 @@ interface LoreLayerReport {
  * beside the real drops because the author's question is the same one — "why is
  * this not in there?" — and "it already is" has to be an answer the UI can give.
  */
-type FacetDropReason = "no-key" | "budget" | "manual-only" | "resident";
+type FacetDropReason = "no-key" | "budget" | "manual-only" | "resident" | "hidden";
 
 /** One facet that did not make it in, and the detail that makes the reason usable. */
 interface FacetDrop {
@@ -445,6 +452,8 @@ export async function selectLore(
     stateMemberLabels?: ReadonlyMap<string, string>;
     /** A public alias or an observed detail cannot identify the underlying dossier. */
     unidentifiedDirs?: ReadonlySet<string>;
+    /** Structural isolation policy for roleplay characters (omitted in writing / narrator modes). */
+    hiddenAccess?: HiddenFacetAccess;
     scope?: LoreScope;
     semantic?: SemanticRequest;
   },
@@ -497,7 +506,8 @@ export async function selectLore(
       const terms = [entity.name, ...(entity.aliases ?? [])];
       const hit = terms.filter((t) => t && lower.includes(t.toLowerCase()));
       const stateHit = opts?.stateFacets && entity.facets?.find((f) =>
-        f.group && f.mode !== "manual" && opts.stateFacets!.has(facetKey(entity.dirPath, f.file)));
+        f.group && f.mode !== "manual" && opts.stateFacets!.has(facetKey(entity.dirPath, f.file))
+        && !isHiddenFacetIsolated(entity.dirPath, f, opts?.hiddenAccess));
       const unidentified = opts?.unidentifiedDirs?.has(entity.dirPath);
       if (unidentified && !stateHit) continue;
       if (unidentified || (!hit.length && stateHit && opts?.stateMemberLabels?.has(facetKey(entity.dirPath, stateHit.file)))) {
@@ -707,6 +717,10 @@ export async function selectLore(
       if (opts?.skipFacets?.has(key)) continue;
       if (s.memberOnly && !opts?.stateFacets?.has(key)) continue;
       const pinned = s.pinnedFacets.has(facet.file);
+      if (!pinned && isHiddenFacetIsolated(s.entity.dirPath, facet, opts?.hiddenAccess)) {
+        s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "hidden" });
+        continue;
+      }
       const resident = !pinned && !!residentFacets?.has(key);
       if (resident) {
         s.report.droppedFacets.push({ file: facet.file, title: facet.title, reason: "resident" });
@@ -749,7 +763,8 @@ export async function selectLore(
     }
     const content = await readFacetBody(c.sel.entity.dirPath, c.facet.file);
     if (content === null || (!content && !images.length)) continue;
-    const block = `### ${title}\n${content}`;
+    const { heading, ruleLine } = formatHiddenFacetHeading(title, c.facet);
+    const block = ruleLine ? `### ${heading}\n${ruleLine}\n${content}` : `### ${heading}\n${content}`;
     // The header a core-resident entity did not pay for in L0 — charged here,
     // once, on the first of its facets that actually fits.
     const header = c.sel.headerCharged || c.sel.memberOnly ? 0 : headerCost(c.sel.entity);
@@ -771,6 +786,10 @@ export async function selectLore(
       chars: content.length,
       matchedKeys: c.matchedKeys.length ? c.matchedKeys : undefined,
       pinned: c.pinned || undefined,
+      ...(c.facet.hidden ? {
+        hidden: true,
+        ...(c.facet.hiddenNote ? { hiddenNote: c.facet.hiddenNote } : {}),
+      } : {}),
     });
   }
 
@@ -843,7 +862,7 @@ export async function selectLore(
       opts.semantic.signal?.throwIfAborted();
       const remaining = Math.max(0, budgetChars - used - 7);
       const picked = await selectLore(`${matchTarget}\n${entity.name}`, { [entity.category]: [entity] }, [], remaining,
-        { excludeFacets: opts.excludeFacets, skipFacets: opts.skipFacets, scope: opts.scope });
+        { excludeFacets: opts.excludeFacets, skipFacets: opts.skipFacets, hiddenAccess: opts.hiddenAccess, scope: opts.scope });
       if (!picked.text || picked.report.usedChars > remaining) {
         if (semantic) semantic.budgetDropped++;
         continue;

@@ -269,13 +269,13 @@ export async function updateLoreFileTool(
   if (sentFacet) {
     const fields = ["imageIds", "modelImageIds"] as const;
     const { data } = parseFrontmatter(content);
+    const firstLine = content.indexOf("\n") + 1;
+    const eol = content[firstLine - 2] === "\r" ? "\r\n" : "\n";
+    const firstField = splitFrontmatter(content).head.split("\n").slice(1)
+      .find(line => line.trim() && !line.trimStart().startsWith("#"));
+    const indent = firstField?.match(/^[ \t]*/)?.[0] ?? "";
     const carry = fields.filter(field => !(field in data) && previousFacet?.[field]?.length);
     if (carry.length) {
-      const firstLine = content.indexOf("\n") + 1;
-      const eol = content[firstLine - 2] === "\r" ? "\r\n" : "\n";
-      const firstField = splitFrontmatter(content).head.split("\n").slice(1)
-        .find(line => line.trim() && !line.trimStart().startsWith("#"));
-      const indent = firstField?.match(/^[ \t]*/)?.[0] ?? "";
       const lines = carry.map(field => `${indent}${field}: ${JSON.stringify(previousFacet?.[field])}${eol}`).join("");
       content = content.slice(0, firstLine) + lines + content.slice(firstLine);
     }
@@ -285,6 +285,19 @@ export async function updateLoreFileTool(
         toolCallId,
         content: "Error: the author manages this facet's image links and sending options. Leave imageIds and modelImageIds unchanged, or omit them to keep them.",
       };
+    }
+    const effectiveHidden = "hidden" in data
+      ? (data.hidden === true || data.hidden === "true")
+      : !!previousFacet?.hidden;
+    const carryLines: string[] = [];
+    if (!("hidden" in data) && previousFacet?.hidden) {
+      carryLines.push(`${indent}hidden: true${eol}`);
+    }
+    if (effectiveHidden && !("hiddenNote" in data) && !("hidden_note" in data) && previousFacet?.hiddenNote) {
+      carryLines.push(`${indent}hiddenNote: ${JSON.stringify(previousFacet.hiddenNote)}${eol}`);
+    }
+    if (carryLines.length) {
+      content = content.slice(0, firstLine) + carryLines.join("") + content.slice(firstLine);
     }
   }
 
@@ -1068,6 +1081,8 @@ export async function createLoreFacetTool(
     group?: string;
     priority?: number;
     mode?: string;
+    hidden?: boolean;
+    hidden_note?: string;
   },
   ctx: ToolContext,
 ): Promise<ToolResult> {
@@ -1143,11 +1158,22 @@ export async function createLoreFacetTool(
   if (mode !== "auto" && mode !== "always" && mode !== "manual") {
     return { toolCallId, content: "Error: 'mode' must be one of: auto, always, manual." };
   }
+  if ("hidden" in args && args.hidden !== undefined && typeof args.hidden !== "boolean") {
+    return { toolCallId, content: "Error: 'hidden' must be a boolean." };
+  }
+  if ("hidden_note" in args && args.hidden_note !== undefined && typeof args.hidden_note !== "string") {
+    return { toolCallId, content: "Error: 'hidden_note' must be a string." };
+  }
+  const hidden = args.hidden === true;
+  const hiddenNote = hidden && args.hidden_note?.trim() ? args.hidden_note.trim() : undefined;
 
   // Only what the model left neutral is filled from the slot's defaults, so a
   // decision it actually made survives (see withSlotDefaults).
   const meta: FacetMeta = withSlotDefaults(
-    { title, slot, keys, group: args.group?.trim() || null, priority, mode },
+    {
+      title, slot, keys, group: args.group?.trim() || null, priority, mode,
+      ...(hidden ? { hidden: true, ...(hiddenNote ? { hiddenNote } : {}) } : {}),
+    },
     entity.category, entity.stateGroups,
   );
 
@@ -1176,7 +1202,8 @@ export async function createLoreFacetTool(
     toolCallId,
     content:
       `${existingBody === null ? "Created" : "Promoted the attachment"} ${file} on entity "${entity.name}" as facet "${meta.title}": ` +
-      `slot=${meta.slot ?? "none"}, keys=[${meta.keys.join(", ")}], group=${meta.group ?? "none"}, priority=${meta.priority}, mode=${meta.mode}.` +
+      `slot=${meta.slot ?? "none"}, keys=[${meta.keys.join(", ")}], group=${meta.group ?? "none"}, priority=${meta.priority}, mode=${meta.mode}` +
+      (meta.hidden ? `, hidden=true${meta.hiddenNote ? ` (${meta.hiddenNote})` : ""}` : "") + "." +
       (existingBody !== null && !args.content?.trim() ? " Its text was carried through unchanged." : "") +
       facetTriggerHint(meta) +
       (backupPath ? ` Previous version backed up to ${backupPath}.` : "") +
@@ -1202,6 +1229,8 @@ export async function updateFacetMetaTool(
     group?: string | null;
     priority?: number;
     mode?: string;
+    hidden?: boolean;
+    hidden_note?: string;
   },
   ctx: ToolContext,
 ): Promise<ToolResult> {
@@ -1245,11 +1274,11 @@ export async function updateFacetMetaTool(
     };
   }
 
-  const touches = ["title", "slot", "keys", "group", "priority", "mode"].filter((k) => k in args);
+  const touches = ["title", "slot", "keys", "group", "priority", "mode", "hidden", "hidden_note"].filter((k) => k in args);
   if (touches.length === 0) {
     return {
       toolCallId,
-      content: "Error: pass at least one of title / slot / keys / group / priority / mode — this tool only edits facet metadata, not the body (use update_lore_file for the text).",
+      content: "Error: pass at least one of title / slot / keys / group / priority / mode / hidden / hidden_note — this tool only edits facet metadata, not the body (use update_lore_file for the text).",
     };
   }
 
@@ -1261,6 +1290,8 @@ export async function updateFacetMetaTool(
     group: current.group,
     priority: current.priority,
     mode: current.mode,
+    ...(current.hidden ? { hidden: true } : {}),
+    ...(current.hidden && current.hiddenNote ? { hiddenNote: current.hiddenNote } : {}),
     imageIds: current.imageIds,
     modelImageIds: current.modelImageIds,
   };
@@ -1292,6 +1323,24 @@ export async function updateFacetMetaTool(
     }
     next.mode = args.mode;
   }
+  if ("hidden" in args && args.hidden !== undefined) {
+    if (typeof args.hidden !== "boolean") {
+      return { toolCallId, content: "Error: 'hidden' must be a boolean." };
+    }
+    if (args.hidden) next.hidden = true;
+    else {
+      next.hidden = false;
+      delete next.hiddenNote;
+    }
+  }
+  if ("hidden_note" in args && args.hidden_note !== undefined) {
+    if (typeof args.hidden_note !== "string") {
+      return { toolCallId, content: "Error: 'hidden_note' must be a string." };
+    }
+    const trimmed = args.hidden_note.trim();
+    if (next.hidden && trimmed) next.hiddenNote = trimmed;
+    else delete next.hiddenNote;
+  }
 
   // Gated as "update" like update_lore_file — same tool-vs-plan-wording gap,
   // same fix: checkPlan also accepts a "create" step here when this is metadata
@@ -1311,7 +1360,13 @@ export async function updateFacetMetaTool(
   const at = (entity.facets ?? []).findIndex((f) => f.file === file);
   // `slot` is optional on FacetMeta and definite on LoreFacet — the run's index
   // must say "unclassified", not "unknown".
-  const snapshot: LoreFacet = { file, ...next, slot: next.slot ?? null, charCount: body.length };
+  const snapshot: LoreFacet = {
+    file,
+    ...next,
+    hidden: next.hidden ? true : undefined,
+    slot: next.slot ?? null,
+    charCount: body.length,
+  };
   if (at >= 0) entity.facets[at] = snapshot;
   else (entity.facets ??= []).push(snapshot);
 
@@ -1320,7 +1375,8 @@ export async function updateFacetMetaTool(
     toolCallId,
     content:
       `Updated facet metadata of ${file} ("${next.title}") on entity "${entity.name}": ` +
-      `slot=${next.slot ?? "none"}, keys=[${next.keys.join(", ")}], group=${next.group ?? "none"}, priority=${next.priority}, mode=${next.mode}. ` +
+      `slot=${next.slot ?? "none"}, keys=[${next.keys.join(", ")}], group=${next.group ?? "none"}, priority=${next.priority}, mode=${next.mode}` +
+      (next.hidden ? `, hidden=true${next.hiddenNote ? ` (${next.hiddenNote})` : ""}` : ", hidden=false") + `. ` +
       `The body was left untouched.` +
       facetTriggerHint(next) +
       (backupPath ? ` Previous version backed up to ${backupPath}.` : "") +

@@ -239,7 +239,7 @@ export async function executeDelegate(
       const captions: string[] = [];
       let payload = 0;
       for (const ref of imageRefs) {
-        const loaded = await loadProjectImage(ctx.projectPath, ref);
+        const loaded = await loadProjectImage(ctx.projectPath, ref, ctx.loreIndex, ctx.hiddenFacetAccess);
         if ("error" in loaded) return fail(loaded.error.replace(/^Error:\s*/, ""));
         // The count cap above is not a size cap: eight large screenshots pass
         // it and still build a body no endpoint takes (lib/ai/imagePart).
@@ -286,9 +286,10 @@ export async function executeDelegate(
         projectPath: ctx.projectPath,
         loreIndex: ctx.loreIndex,
         appState: ctx.appState,
-        // 围栏跟着子对话走。不继承的话，把活派给子代理就成了绕过取材范围的方法
-        // ——而那正是「委派」最不该有的副作用。
+        // 围栏与隐藏信息隔离都跟着子对话走：不继承的话，把活派给子代理就成了
+        // 绕过取材范围或偷看他人隐藏图的方法。
         loreScope: ctx.loreScope,
+        hiddenFacetAccess: ctx.hiddenFacetAccess,
         multimodal: canSeeImages(conn.model),
         writingFileSnapshot: ctx.writingFileSnapshot,
         // Threaded through so this stays correct if a delegate preset ever

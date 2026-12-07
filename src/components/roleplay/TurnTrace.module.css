@@ -268,6 +268,13 @@
 }
 /* 「只进了标题」——警示色只染这一枚，不染整行。 */
 .chipWarn { border-color: var(--color-error); color: var(--color-error); }
+.chipHidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-color: var(--color-border-accent);
+  color: var(--color-sienna);
+}
 
 .chipRow { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 

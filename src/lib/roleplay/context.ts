@@ -36,9 +36,11 @@ import { facetImageCandidates, type FacetImageCandidate } from "../context/facet
 import type { MessageContent, StreamMessage } from "../ai/types";
 import { selectWithNarrativeState, type TaskExtras } from "../context/rag";
 import { resolveLorePins } from "../lore/resolvePins";
-import type { LoreActivationReport } from "../context/loreSelect";
+import { facetKey, type LoreActivationReport } from "../context/loreSelect";
 import { readEntityFile } from "../lore/entity";
+import { formatHiddenFacetHeading, type HiddenFacetAccess } from "../lore/hidden";
 import type { LoreEntity, LoreIndex } from "../lore/model";
+import { pathKey } from "../paths";
 import type { LoreScope } from "../lore/collections";
 import { renderMemoryBlock } from "./memory";
 import {
@@ -97,12 +99,31 @@ export interface BoundContent {
   pieces: ResidentPiece[];
 }
 
+/**
+ * Structural isolation policy for roleplay character runs: a character sees its
+ * own entry's hidden facets plus any foreign hidden facets explicitly bound to
+ * it, while all other hidden facets stay invisible. Narrators see everything.
+ */
+export function roleplayHiddenAccess(
+  agent: Pick<RoleplayAgent, "kind" | "primaryDirPath" | "boundPaths">,
+  loreIndex: LoreIndex,
+): HiddenFacetAccess | undefined {
+  if (agent.kind !== "character") return undefined;
+  const allowedFacets = new Set<string>();
+  const entries = Object.values(loreIndex).flat();
+  for (const { entity, facetFile } of resolveLorePins(agent.boundPaths, entries).values()) {
+    if (facetFile) allowedFacets.add(pathKey(facetKey(entity.dirPath, facetFile)));
+  }
+  return { primaryDirPath: agent.primaryDirPath, allowedFacets };
+}
+
 /** 绑定块里的一项，按它在块里的真实形状描述。 */
 function piece(
   entity: LoreEntity,
   facetFile: string | null,
   chars: number,
   unexpanded: boolean,
+  hidden?: boolean,
 ): ResidentPiece {
   return {
     kind: facetFile ? "bound-facet" : "bound-core",
@@ -113,6 +134,7 @@ function piece(
       : null,
     chars,
     unexpanded,
+    ...(hidden ? { hidden: true } : {}),
   };
 }
 
@@ -149,9 +171,16 @@ export async function buildBoundContent(
       stalePaths.push(raw);
       continue;
     }
+    const facetObj = pin.facetFile
+      ? (entity.facets ?? []).find((f) => f.file === pin.facetFile)
+      : undefined;
+    const formatted = pin.facetFile && facetObj
+      ? formatHiddenFacetHeading(facetObj.title ?? pin.facetFile, facetObj)
+      : null;
     const title = pin.facetFile
-      ? `## ${entity.name} · ${(entity.facets ?? []).find((f) => f.file === pin.facetFile)?.title ?? pin.facetFile}`
+      ? `## ${entity.name} · ${formatted?.heading ?? facetObj?.title ?? pin.facetFile}`
       : `## ${entity.name}`;
+    const fullBody = formatted?.ruleLine ? `${formatted.ruleLine}\n${body}` : body;
 
     const room = BOUND_BLOCK_CHAR_CAP - used;
     if (room <= title.length + 32) {
@@ -163,10 +192,10 @@ export async function buildBoundContent(
       if (!entities.includes(entity)) entities.push(entity);
       // 清单里有它，但正文没进去。`resident` 刻意不收它（那会让检索也不去补），
       // 而作者恰恰需要看见这个状态。
-      pieces.push(piece(entity, pin.facetFile, title.length, true));
+      pieces.push(piece(entity, pin.facetFile, title.length, true, facetObj?.hidden));
       continue;
     }
-    const clipped = body.length <= room ? body : `${body.slice(0, room)}\n[……余下部分用 read_lore_entity 读。]`;
+    const clipped = fullBody.length <= room ? fullBody : `${fullBody.slice(0, room)}\n[……余下部分用 read_lore_entity 读。]`;
     parts.push(`${title}\n${clipped}`);
     used += title.length + clipped.length;
     if (!entities.includes(entity)) entities.push(entity);
@@ -174,7 +203,7 @@ export async function buildBoundContent(
     // 而剩下的那点模型可以 read_lore_entity 自己去拿。
     if (pin.facetFile) facets.push({ dirPath: entity.dirPath, file: pin.facetFile });
     else coreDirs.push(entity.dirPath);
-    pieces.push(piece(entity, pin.facetFile, title.length + clipped.length, false));
+    pieces.push(piece(entity, pin.facetFile, title.length + clipped.length, false, facetObj?.hidden));
   }
 
   return {
@@ -590,6 +619,7 @@ export async function seedRoleplayHistory(opts: {
       coreDone,
       excludeFacets: injectedFacetsFor(meta, opts.loreIndex),
       skipFacets: opts.hiddenFacets,
+      hiddenAccess: roleplayHiddenAccess(opts.agent, opts.loreIndex),
       scope: opts.loreScope ?? null,
     },
     opts.stateGroups,

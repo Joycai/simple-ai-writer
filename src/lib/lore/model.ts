@@ -81,6 +81,10 @@ export interface LoreFacet {
   modelImageIds?: string[];
   /** Body length in chars (frontmatter excluded), for UI token estimates. */
   charCount: number;
+  /** Author-marked secret: injected with secrecy cues; structurally isolated from other roleplay characters unless explicitly bound. */
+  hidden?: boolean;
+  /** Optional secrecy/disclosure rule (e.g. "only Uncle Lin knows; never volunteer unless confronted with evidence"). */
+  hiddenNote?: string;
 }
 
 /** Entity-dir filenames that can never be facets. */
@@ -105,6 +109,10 @@ export interface FacetMeta {
   imageIds?: string[];
   /** Omit on unrelated writes; an empty list turns off automatic sending. */
   modelImageIds?: string[];
+  /** Author-marked secret flag; omit to preserve existing value on non-metadata writes. */
+  hidden?: boolean;
+  /** Optional secrecy/disclosure rule when `hidden` is true. */
+  hiddenNote?: string;
 }
 
 export const STATE_GROUP_PRESETS = ["outfit", "appearance"] as const;

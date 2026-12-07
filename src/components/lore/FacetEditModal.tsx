@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X, Sparkles } from "lucide-react";
+import { X, Sparkles, EyeOff, HelpCircle, AlertCircle, ChevronRight } from "lucide-react";
 import {
   categoryTypeName,
   facetFileName,
@@ -86,6 +86,11 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
   const [group, setGroup] = useState("");
   const [priority, setPriority] = useState(0);
   const [mode, setMode] = useState<FacetMeta["mode"]>("auto");
+  const [hidden, setHidden] = useState(false);
+  const [hiddenNote, setHiddenNote] = useState("");
+  const [showHiddenHelp, setShowHiddenHelp] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [narrowTab, setNarrowTab] = useState<"prose" | "settings">("prose");
   const [body, setBody] = useState("");
   const [imageSelections, setImageSelections] = useState<FacetImageSelection[]>([]);
   const [bodyView, setBodyView] = useState<"editor" | "preview">("editor");
@@ -161,6 +166,10 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
     setGroupEdits({});
     setPriority(0);
     setMode("auto");
+    setHidden(false);
+    setHiddenNote("");
+    setShowHiddenHelp(false);
+    setAdvancedOpen(false);
     setBody("");
     setImageSelections([]);
     setError(null);
@@ -178,6 +187,7 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
       if (defaults?.keys?.length) setKeys([...defaults.keys]);
       if (defaults?.group) setGroup(authoredGroupId(defaults.group, definitions));
       if (defaults?.priority !== undefined) setPriority(defaults.priority);
+      setAdvancedOpen(Boolean(defaults?.group) || (defaults?.priority !== undefined && defaults.priority !== 0));
       setPrefilled({
         mode: !!defaults?.mode,
         keys: !!defaults?.keys?.length,
@@ -198,9 +208,13 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
           setSlot(meta.slot);
           setTitle(meta.title);
           setKeys(meta.keys);
-          setGroup(meta.group && definitions.some((g) => g.id === meta.group) ? meta.group : "");
+          const hasGroup = !!(meta.group && definitions.some((g) => g.id === meta.group));
+          setGroup(hasGroup ? meta.group! : "");
           setPriority(meta.priority);
+          setAdvancedOpen(hasGroup || meta.priority !== 0);
           setMode(meta.mode);
+          setHidden(!!meta.hidden);
+          setHiddenNote(meta.hiddenNote ?? "");
           const modelImageIds = new Set(meta.modelImageIds);
           setImageSelections((meta.imageIds ?? []).map((id) => ({ kind: "id", id, sendToModel: modelImageIds.has(id) })));
         } else {
@@ -222,7 +236,9 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
 
   // Dirty tracking: snapshot the form once it's loaded, then compare. A close
   // gesture only prompts when the current form differs from that baseline.
-  const snapshot = JSON.stringify({ title, slot, keys, group, activeGroup, priority, mode, body, imageSelections });
+  const snapshot = JSON.stringify({
+    title, slot, keys, group, activeGroup, priority, mode, hidden, hiddenNote, body, imageSelections,
+  });
   useEffect(() => {
     if (loaded && initialSnapshot.current === null) initialSnapshot.current = snapshot;
   }, [loaded, snapshot]);
@@ -253,6 +269,7 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
         group: group.trim() || null,
         priority: Number.isFinite(priority) ? priority : 0,
         mode,
+        ...(hidden ? { hidden: true, ...(hiddenNote.trim() ? { hiddenNote: hiddenNote.trim() } : {}) } : {}),
       };
       savedFile = file ?? await facetFileName(entity.dirPath, meta.title);
       const nextGroup = activeGroup && { ...activeGroup, name: activeGroup.name.trim(), description: activeGroup.description.trim() };
@@ -292,6 +309,19 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
         ? t("lore.facet.modeAlwaysHint", { defaultValue: "主条目命中即注入" })
         : t("lore.facet.modeManualHint", { defaultValue: "仅在对话中手动引用时注入" });
 
+  const hiddenModeCallout =
+    mode === "always"
+      ? t("lore.facet.hiddenModeAlways")
+      : mode === "manual"
+        ? t("lore.facet.hiddenModeManual")
+        : t("lore.facet.hiddenModeAuto");
+
+  const hiddenTemplates = [
+    { label: t("lore.facet.hiddenTplConfidant"), val: t("lore.facet.hiddenTplConfidantVal") },
+    { label: t("lore.facet.hiddenTplEvidence"), val: t("lore.facet.hiddenTplEvidenceVal") },
+    { label: t("lore.facet.hiddenTplForeshadow"), val: t("lore.facet.hiddenTplForeshadowVal") },
+  ];
+
   return (
     <>
     <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeOnEscape={!busy} closeRef={shellCloseRef}>
@@ -303,241 +333,386 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
               : t("lore.facet.createTitle", { defaultValue: "新建特征" })}
           </span>
           <span className={styles.headerFile}>{file ?? `${entity.id}/*.md`}</span>
+          {hidden && (
+            <span className={styles.hiddenHeaderTag}>
+              <EyeOff size={10} />
+              {t("lore.facet.hiddenBadge")}
+            </span>
+          )}
           <span className={styles.spacer} />
+          <div className={styles.narrowTabs}>
+            <button
+              type="button"
+              className={`${styles.narrowTab} ${narrowTab === "prose" ? styles.narrowTabActive : ""}`}
+              onClick={() => setNarrowTab("prose")}
+            >
+              {t("lore.facet.narrowProse", { defaultValue: "正文" })}
+            </button>
+            <button
+              type="button"
+              className={`${styles.narrowTab} ${narrowTab === "settings" ? styles.narrowTabActive : ""}`}
+              onClick={() => setNarrowTab("settings")}
+            >
+              {t("lore.facet.narrowSettings", { defaultValue: "设置与配图" })}
+            </button>
+          </div>
           <button className={styles.closeBtn} onClick={requestClose} disabled={busy} title={t("common.close", { defaultValue: "关闭" })}>
             <X size={14} />
           </button>
         </div>
 
-        <div className={styles.form} inert={busy} aria-busy={busy}>
-          <div>
-            <label className={styles.label}>
-              {t("lore.facet.fieldTitle", { defaultValue: "名称" })}
-            </label>
-            <input
-              className={styles.input}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t("lore.facet.titlePlaceholder", { defaultValue: "如：战甲形象" })}
-              autoFocus
-            />
+        <div className={styles.dualBody} inert={busy} aria-busy={busy}>
+          {/* ── Left: Writing-first prose pane ── */}
+          <div className={`${styles.prosePane} ${narrowTab !== "prose" ? styles.narrowHide : ""}`}>
+            <div>
+              <label className={styles.label}>
+                {t("lore.facet.fieldTitle", { defaultValue: "名称" })}
+              </label>
+              <input
+                className={styles.titleInput}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t("lore.facet.titlePlaceholder", { defaultValue: "如：战甲形象" })}
+                autoFocus
+              />
+            </div>
+
+            <div className={styles.bodyBlock}>
+              <div className={styles.bodyHead}>
+                <label className={styles.label}>
+                  {t("lore.facet.fieldBody", { defaultValue: "正文" })}
+                </label>
+                <div className={styles.viewToggle}>
+                  {(["editor", "preview"] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className={`${styles.viewBtn} ${bodyView === v ? styles.viewBtnActive : ""}`}
+                      onClick={() => setBodyView(v)}
+                    >
+                      {t(`editor.viewMode.${v}`)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {bodyView === "editor" ? (
+                <MarkdownTextarea
+                  className={styles.bodyTextarea}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  spellCheck={false}
+                  placeholder={t("lore.facet.bodyPlaceholder", { defaultValue: "这一特征的具体内容…" })}
+                />
+              ) : body.trim() ? (
+                // basePath: facet files live in the entity folder, so relative
+                // image links resolve against it.
+                <MarkdownPreview source={body} basePath={entity.dirPath} className={styles.bodyPreview} />
+              ) : (
+                <div className={`${styles.bodyPreview} ${styles.bodyPreviewEmpty}`}>
+                  {t("lore.facet.previewEmpty", { defaultValue: "暂无内容" })}
+                </div>
+              )}
+              <div className={styles.bodyCount}>
+                {body.length} {isZh ? "字" : "ch"} ≈ {formatTokens(estimateTextTokens(body))} tokens
+              </div>
+            </div>
+
+            {error && <div className={styles.error}>{error}</div>}
           </div>
 
-          {/* 归属槽位 (屏 21) — 面只影响归类与默认值，不影响注入规则本身。 */}
-          {(slots.length > 0 || findCategory(entity.category)) && (
-            <div>
-              <div className={styles.label}>
-                {t("lore.slot.field", { defaultValue: "归属槽位" })}
-                <span className={styles.labelOptional}>
-                  {typeName
-                    ? t("lore.slot.fieldHint", {
-                        type: typeName,
-                        defaultValue: `来自类型 ${typeName} · 只影响归类与默认值`,
-                      })
-                    : t("lore.slot.fieldHintNoType", { defaultValue: "只影响归类与默认值" })}
-                </span>
+          {/* ── Right: Scrollable inspector rail ── */}
+          <div className={`${styles.metaPane} ${narrowTab !== "settings" ? styles.narrowHide : ""}`}>
+            {/* 归属槽位 (屏 21) */}
+            {(slots.length > 0 || findCategory(entity.category)) && (
+              <div className={styles.section}>
+                <div className={styles.label}>
+                  {t("lore.slot.field", { defaultValue: "归属槽位" })}
+                  <span className={styles.labelOptional}>
+                    {typeName
+                      ? t("lore.slot.fieldHint", {
+                          type: typeName,
+                          defaultValue: `来自类型 ${typeName} · 只影响归类与默认值`,
+                        })
+                      : t("lore.slot.fieldHintNoType", { defaultValue: "只影响归类与默认值" })}
+                  </span>
+                </div>
+                <div className={styles.slotChips}>
+                  <button
+                    type="button"
+                    className={`${styles.slotChip} ${!slot || !findFacetSlot(entity.category, slot) ? styles.slotChipActive : ""} ${styles.slotChipNone}`}
+                    onClick={() => pickSlot(null)}
+                    aria-pressed={!slot || !findFacetSlot(entity.category, slot)}
+                  >
+                    {t("lore.slot.none", { defaultValue: "不归类" })}
+                  </button>
+                  {findCategory(entity.category) && <button type="button" className={styles.slotChip} onClick={() => setShowSlots(true)}>{t("lore.slotEditor.add")}</button>}
+                  {slots.map((sl) => (
+                    <button
+                      key={sl.id}
+                      type="button"
+                      className={`${styles.slotChip} ${slot === sl.id ? styles.slotChipActive : ""}`}
+                      onClick={() => pickSlot(sl.id)}
+                      aria-pressed={slot === sl.id}
+                      title={(isZh ? sl.hintZh : sl.hintEn) ?? undefined}
+                    >
+                      {slotLabel(sl, isZh)}
+                    </button>
+                  ))}
+                </div>
+                {anyPrefilled && (
+                  <div className={styles.prefillNote}>
+                    {t("lore.slot.prefillNote", {
+                      slot: slotName,
+                      defaultValue: `「${slotName}」的默认值已预填到下方。只在新建时预填，保存后归你，改动不会回写类型。`,
+                    })}
+                  </div>
+                )}
               </div>
-              <div className={styles.slotChips}>
+            )}
+
+            {/* 触发与注入 */}
+            <div className={styles.section}>
+              <div className={styles.sectionHead}>
+                <span className={styles.sectionTitle}>{t("lore.facet.sectionTrigger", { defaultValue: "触发与注入" })}</span>
+              </div>
+              <div className={styles.fieldGap}>
+                <div className={styles.label}>
+                  {t("lore.facet.fieldMode", { defaultValue: "注入方式" })}
+                  {prefilled.mode && <span className={styles.prefillBadge}>{prefillLabel}</span>}
+                </div>
+                <div className={styles.modeRows}>
+                  {MODES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`${styles.modeRow} ${mode === m ? styles.modeRowActive : ""}`}
+                      onClick={() => { setMode(m); own("mode"); }}
+                      aria-pressed={mode === m}
+                    >
+                      <span className={styles.radio} />
+                      <span className={styles.modeName}>{modeLabel(m)}</span>
+                      <span className={styles.modeHint}>{modeHint(m)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className={styles.label}>
+                  {t("lore.facet.fieldKeys", { defaultValue: "触发词" })}
+                  {prefilled.keys && <span className={styles.prefillBadge}>{prefillLabel}</span>}
+                </label>
+                <div className={styles.chips}>
+                  {keys.map((k, i) => (
+                    <span key={`${k}-${i}`} className={`${styles.chipTag} ${prefilled.keys ? styles.chipTagPrefilled : ""}`}>
+                      {k}
+                      <button
+                        type="button"
+                        className={styles.chipRemove}
+                        onClick={() => { setKeys(keys.filter((_, x) => x !== i)); own("keys"); }}
+                        title={t("lore.facet.removeKey", { defaultValue: "移除" })}
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    className={styles.chipAddInput}
+                    value={keyInput}
+                    onChange={(e) => setKeyInput(e.target.value)}
+                    {...keyIme.imeProps}
+                    onKeyDown={(e) => {
+                      if (keyIme.isComposing(e)) return;
+                      if (e.key === "Enter") { e.preventDefault(); addKey(); }
+                    }}
+                    onBlur={addKey}
+                    placeholder={t("lore.facet.addKeyEnter", { defaultValue: "输入后回车…" })}
+                  />
+                </div>
+                {mode === "auto" && !group && keys.length === 0 && (
+                  <div className={styles.hintWarn}>
+                    {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 隐藏信息 + 保密条件 + ? / ! */}
+            <div className={styles.section}>
+              <div className={styles.sectionHead}>
+                <span className={styles.sectionTitle}>{t("lore.facet.sectionHidden")}</span>
                 <button
                   type="button"
-                  className={`${styles.slotChip} ${!slot || !findFacetSlot(entity.category, slot) ? styles.slotChipActive : ""} ${styles.slotChipNone}`}
-                  onClick={() => pickSlot(null)}
-                  aria-pressed={!slot || !findFacetSlot(entity.category, slot)}
+                  className={`${styles.helpBtn} ${showHiddenHelp ? styles.helpBtnActive : ""}`}
+                  onClick={() => setShowHiddenHelp((v) => !v)}
+                  aria-expanded={showHiddenHelp}
+                  aria-label={t("lore.facet.hiddenHelpLabel")}
+                  title={t("lore.facet.hiddenHelpLabel")}
                 >
-                  {t("lore.slot.none", { defaultValue: "不归类" })}
+                  <HelpCircle size={12} />
                 </button>
-                {findCategory(entity.category) && <button type="button" className={styles.slotChip} onClick={() => setShowSlots(true)}>{t("lore.slotEditor.add")}</button>}
-                {slots.map((sl) => (
-                  <button
-                    key={sl.id}
-                    type="button"
-                    className={`${styles.slotChip} ${slot === sl.id ? styles.slotChipActive : ""}`}
-                    onClick={() => pickSlot(sl.id)}
-                    aria-pressed={slot === sl.id}
-                    title={(isZh ? sl.hintZh : sl.hintEn) ?? undefined}
-                  >
-                    {slotLabel(sl, isZh)}
-                  </button>
-                ))}
               </div>
-              {anyPrefilled && (
-                <div className={styles.prefillNote}>
-                  {t("lore.slot.prefillNote", {
-                    slot: slotName,
-                    defaultValue: `「${slotName}」的默认值已预填到下方。只在新建时预填，保存后归你，改动不会回写类型。`,
-                  })}
+
+              {showHiddenHelp && (
+                <div className={styles.helpBox}>
+                  <div className={styles.helpTitle}>{t("lore.facet.hiddenHelpTitle")}</div>
+                  <ul className={styles.helpList}>
+                    <li>{t("lore.facet.hiddenHelpWriting")}</li>
+                    <li>{t("lore.facet.hiddenHelpSelf")}</li>
+                    <li>{t("lore.facet.hiddenHelpOthers")}</li>
+                  </ul>
+                </div>
+              )}
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hidden}
+                className={`${styles.hiddenSwitchRow} ${hidden ? styles.hiddenSwitchRowActive : ""}`}
+                onClick={() => setHidden((v) => !v)}
+              >
+                <EyeOff size={14} className={styles.hiddenIcon} />
+                <span className={styles.hiddenSwitchLabel}>{t("lore.facet.hiddenToggle")}</span>
+                <span className={`${styles.toggleTrack} ${hidden ? styles.toggleTrackOn : ""}`} aria-hidden="true">
+                  <span className={styles.toggleThumb} />
+                </span>
+              </button>
+
+              {hidden && (
+                <div className={styles.hiddenBody}>
+                  <div>
+                    <label className={styles.label}>
+                      {t("lore.facet.hiddenNoteLabel")}
+                      <span className={styles.labelOptional}>{t("lore.facet.hiddenNoteRec")}</span>
+                    </label>
+                    <textarea
+                      className={styles.hiddenNoteInput}
+                      rows={2}
+                      value={hiddenNote}
+                      onChange={(e) => setHiddenNote(e.target.value)}
+                      placeholder={t("lore.facet.hiddenNotePlaceholder")}
+                    />
+                    <div className={styles.tplRow}>
+                      {hiddenTemplates.map((tpl) => (
+                        <button
+                          key={tpl.label}
+                          type="button"
+                          className={styles.tplBtn}
+                          onClick={() => setHiddenNote(tpl.val)}
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={styles.callout}>
+                    <AlertCircle size={13} className={styles.calloutIcon} />
+                    <span>{hiddenModeCallout}</span>
+                  </div>
+
+                  {imageSelections.length > 0 && (
+                    <div className={styles.calloutSoft}>
+                      <AlertCircle size={12} className={styles.calloutIcon} />
+                      <span>{t("lore.facet.hiddenImageWarn")}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
 
-          {/* 注入方式 — radio rows, each stating when it fires (屏 16). */}
-          <div>
-            <div className={styles.label}>
-              {t("lore.facet.fieldMode", { defaultValue: "注入方式" })}
-              {prefilled.mode && <span className={styles.prefillBadge}>{prefillLabel}</span>}
-            </div>
-            <div className={styles.modeRows}>
-              {MODES.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`${styles.modeRow} ${mode === m ? styles.modeRowActive : ""}`}
-                  onClick={() => { setMode(m); own("mode"); }}
-                  aria-pressed={mode === m}
-                >
-                  <span className={styles.radio} />
-                  <span className={styles.modeName}>{modeLabel(m)}</span>
-                  <span className={styles.modeHint}>{modeHint(m)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className={styles.label}>
-              {t("lore.facet.fieldKeys", { defaultValue: "触发词" })}
-              {prefilled.keys && <span className={styles.prefillBadge}>{prefillLabel}</span>}
-            </label>
-            <div className={styles.chips}>
-              {keys.map((k, i) => (
-                <span key={`${k}-${i}`} className={`${styles.chipTag} ${prefilled.keys ? styles.chipTagPrefilled : ""}`}>
-                  {k}
-                  <button
-                    className={styles.chipRemove}
-                    onClick={() => { setKeys(keys.filter((_, x) => x !== i)); own("keys"); }}
-                    title={t("lore.facet.removeKey", { defaultValue: "移除" })}
-                  >
-                    <X size={10} />
-                  </button>
-                </span>
-              ))}
-              <input
-                className={styles.chipAddInput}
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                {...keyIme.imeProps}
-                onKeyDown={(e) => {
-                  if (keyIme.isComposing(e)) return;
-                  if (e.key === "Enter") { e.preventDefault(); addKey(); }
-                }}
-                onBlur={addKey}
-                placeholder={t("lore.facet.addKeyEnter", { defaultValue: "输入后回车…" })}
+            {/* 关联图片 */}
+            <div className={styles.section}>
+              <FacetImageEditor
+                key={`${entity.dirPath}/${file ?? ""}`}
+                images={entity.images}
+                thumbnails={imageDataUrls}
+                selections={imageSelections}
+                setSelections={setImageSelections}
+                disabled={!loaded || busy}
               />
             </div>
-            {mode === "auto" && !group && keys.length === 0 && (
-              <div className={styles.hintWarn}>
-                {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
-              </div>
-            )}
-          </div>
 
-          <div className={styles.fieldRow}>
-            <div className={styles.fieldGrow}>
-              <label className={styles.label}>
-                {t("lore.facet.fieldGroup", { defaultValue: "状态组" })}
-                <span className={styles.labelOptional}>
-                  {t("lore.facet.optional", { defaultValue: "可选" })}
-                </span>
-                {prefilled.group && <span className={styles.prefillBadge}>{prefillLabel}</span>}
-              </label>
-              <Select
-                className={styles.input}
-                ariaLabel={t("lore.facet.fieldGroup")}
-                value={group ? `id:${group}` : ""}
-                options={[
-                  { value: "", label: t("lore.stateGroups.none") },
-                  ...knownIds.map((id) => ({ value: `id:${id}`, label: definition(id).name || t("lore.stateGroups.create") })),
-                  { value: "create", label: t("lore.stateGroups.create") },
-                ]}
-                onChange={(value) => {
-                  if (value === "create") {
-                    const id = crypto.randomUUID();
-                    setGroupEdits({ ...groupEdits, [id]: { id, name: "", description: "" } });
-                    setGroup(id);
-                  } else {
-                    setGroup(value.slice(3));
-                  }
-                  own("group");
-                }}
-              />
-            </div>
-            <div className={styles.fieldNarrow}>
-              <label className={styles.label}>
-                {t("lore.facet.fieldPriority", { defaultValue: "优先级" })}
-                {prefilled.priority && <span className={styles.prefillBadge}>{prefillLabel}</span>}
-              </label>
-              <input
-                className={styles.input}
-                type="number"
-                value={priority}
-                onChange={(e) => { setPriority(Number(e.target.value)); own("priority"); }}
-              />
-            </div>
-          </div>
+            {/* 状态组与优先级（折叠收起） */}
+            <div className={styles.advancedDetails}>
+              <button
+                type="button"
+                className={styles.advancedSummary}
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen((v) => !v)}
+              >
+                <ChevronRight
+                  size={12}
+                  className={`${styles.advancedChevron} ${advancedOpen ? styles.advancedChevronOpen : ""}`}
+                />
+                <span>{t("lore.facet.sectionAdvanced", { defaultValue: "状态组与优先级" })}</span>
+                {(activeGroup || priority !== 0) && (
+                  <span className={styles.advancedMeta}>
+                    {[activeGroup?.name, priority !== 0 ? `#${priority}` : ""].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+              </button>
+              {advancedOpen && <div className={styles.advancedBody}>
+                <div className={styles.fieldRow}>
+                  <div className={styles.fieldGrow}>
+                    <label className={styles.label}>
+                      {t("lore.facet.fieldGroup", { defaultValue: "状态组" })}
+                      <span className={styles.labelOptional}>
+                        {t("lore.facet.optional", { defaultValue: "可选" })}
+                      </span>
+                      {prefilled.group && <span className={styles.prefillBadge}>{prefillLabel}</span>}
+                    </label>
+                    <Select
+                      className={styles.input}
+                      ariaLabel={t("lore.facet.fieldGroup")}
+                      value={group ? `id:${group}` : ""}
+                      options={[
+                        { value: "", label: t("lore.stateGroups.none") },
+                        ...knownIds.map((id) => ({ value: `id:${id}`, label: definition(id).name || t("lore.stateGroups.create") })),
+                        { value: "create", label: t("lore.stateGroups.create") },
+                      ]}
+                      onChange={(value) => {
+                        if (value === "create") {
+                          const id = crypto.randomUUID();
+                          setGroupEdits({ ...groupEdits, [id]: { id, name: "", description: "" } });
+                          setGroup(id);
+                        } else {
+                          setGroup(value.slice(3));
+                        }
+                        own("group");
+                      }}
+                    />
+                  </div>
+                  <div className={styles.fieldNarrow}>
+                    <label className={styles.label}>
+                      {t("lore.facet.fieldPriority", { defaultValue: "优先级" })}
+                      {prefilled.priority && <span className={styles.prefillBadge}>{prefillLabel}</span>}
+                    </label>
+                    <input
+                      className={styles.input}
+                      type="number"
+                      value={priority}
+                      onChange={(e) => { setPriority(Number(e.target.value)); own("priority"); }}
+                    />
+                  </div>
+                </div>
 
-          {activeGroup && (
-            <div className={styles.fieldGrow}>
-              <label className={styles.label} htmlFor="state-group-name">{t("lore.stateGroups.name")}</label>
-              <input className={styles.input} id="state-group-name" value={activeGroup.name} onChange={(e) => editGroup({ name: e.target.value })} />
-              <label className={styles.label} htmlFor="state-group-description">{t("lore.stateGroups.description")}</label>
-              <input className={styles.input} id="state-group-description" value={activeGroup.description} onChange={(e) => editGroup({ description: e.target.value })} />
-            </div>
-          )}
-
-          <div className={styles.bodyBlock}>
-            <div className={styles.bodyHead}>
-              <label className={styles.label}>
-                {t("lore.facet.fieldBody", { defaultValue: "正文" })}
-              </label>
-              <div className={styles.viewToggle}>
-                {(["editor", "preview"] as const).map((v) => (
-                  <button
-                    key={v}
-                    className={`${styles.viewBtn} ${bodyView === v ? styles.viewBtnActive : ""}`}
-                    onClick={() => setBodyView(v)}
-                  >
-                    {t(`editor.viewMode.${v}`)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {bodyView === "editor" ? (
-              <MarkdownTextarea
-                className={styles.bodyTextarea}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                spellCheck={false}
-                placeholder={t("lore.facet.bodyPlaceholder", { defaultValue: "这一特征的具体内容…" })}
-              />
-            ) : body.trim() ? (
-              // basePath: facet files live in the entity folder, so relative
-              // image links resolve against it.
-              <MarkdownPreview source={body} basePath={entity.dirPath} className={styles.bodyPreview} />
-            ) : (
-              <div className={`${styles.bodyPreview} ${styles.bodyPreviewEmpty}`}>
-                {t("lore.facet.previewEmpty", { defaultValue: "暂无内容" })}
-              </div>
-            )}
-            <div className={styles.bodyCount}>
-              {body.length} {isZh ? "字" : "ch"} ≈ {formatTokens(estimateTextTokens(body))} tokens
+                {activeGroup && (
+                  <div className={styles.fieldGrow}>
+                    <label className={styles.label} htmlFor="state-group-name">{t("lore.stateGroups.name")}</label>
+                    <input className={styles.input} id="state-group-name" value={activeGroup.name} onChange={(e) => editGroup({ name: e.target.value })} />
+                    <label className={styles.label} htmlFor="state-group-description">{t("lore.stateGroups.description")}</label>
+                    <input className={styles.input} id="state-group-description" value={activeGroup.description} onChange={(e) => editGroup({ description: e.target.value })} />
+                  </div>
+                )}
+              </div>}
             </div>
           </div>
-
-          <FacetImageEditor
-            key={`${entity.dirPath}/${file ?? ""}`}
-            images={entity.images}
-            thumbnails={imageDataUrls}
-            selections={imageSelections}
-            setSelections={setImageSelections}
-            disabled={!loaded || busy}
-          />
-
-          {error && <div className={styles.error}>{error}</div>}
         </div>
 
         <div className={styles.footer}>
           <button
+            type="button"
             className={styles.aiLink}
             onClick={() => setShowAi(true)}
             disabled={!loaded || busy}
@@ -547,11 +722,11 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
             {t("lore.facet.ai.linkLabel", { defaultValue: "AI 助手 · 就这个特征提问或改写" })}
           </button>
           <span className={styles.spacer} />
-          <button className={styles.btn} onClick={requestClose} disabled={busy}>
+          <button type="button" className={styles.btn} onClick={requestClose} disabled={busy}>
             {t("common.cancel", { defaultValue: "取消" })}
           </button>
           {/* btnPrimary 只带覆盖色，基础皮在 btn 上 (与其他模态一致) */}
-          <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleSave} disabled={!canSave}>
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleSave} disabled={!canSave}>
             {busy
               ? t("lore.facet.saving", { defaultValue: "保存中…" })
               : t("lore.facet.saveFacet", { defaultValue: "保存特征" })}

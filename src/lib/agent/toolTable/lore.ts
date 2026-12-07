@@ -166,6 +166,14 @@ export const LORE_TOOLS = {
               enum: ["auto", "always", "manual"],
               description: "auto = injected when a key matches (default), always = every time, manual = only when the author pins it",
             },
+            hidden: {
+              type: "boolean",
+              description: "Secret info: marked hidden to AI; isolated from other roleplay characters unless bound",
+            },
+            hidden_note: {
+              type: "string",
+              description: "Optional secrecy/disclosure rule when hidden is true",
+            },
             file: {
               type: "string",
               description: "Only to promote an EXISTING attachment of this entity into a facet — the .md filename read_lore_entity showed. Omit for a new facet: the filename comes from the title.",
@@ -405,6 +413,14 @@ export const LORE_TOOLS = {
               type: "string",
               enum: ["auto", "always", "manual"],
               description: "auto = keyword or narrative-state selection, always = always injected, manual = pin-only",
+            },
+            hidden: {
+              type: "boolean",
+              description: "Secret info: marked hidden to AI; isolated from other roleplay characters unless bound",
+            },
+            hidden_note: {
+              type: "string",
+              description: "Optional secrecy/disclosure rule when hidden is true; empty clears",
             },
           },
           required: ["entity", "file"],

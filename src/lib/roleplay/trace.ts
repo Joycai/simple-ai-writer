@@ -63,6 +63,8 @@ export interface ResidentPiece {
    * 区别，否则作者看到的是一条「常驻」而角色对它一无所知。
    */
   unexpanded: boolean;
+  /** True when this piece is a hidden facet. */
+  hidden?: boolean;
 }
 
 /** 一轮的取材事实。按轮号存在会话里，和执行日志同构。 */

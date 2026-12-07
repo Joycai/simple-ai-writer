@@ -23,12 +23,13 @@ import { selectLore, type LoreActivationReport } from "../context/loreSelect";
 import { facetImageCandidates, type FacetImageCandidate } from "../context/facetImages";
 import { assembleTurnInjection, type TaskExtras } from "../context/rag";
 import { readEntityFile } from "../lore/entity";
+import { isHiddenFacetIsolated, type HiddenFacetAccess } from "../lore/hidden";
 import type { LoreIndex } from "../lore/model";
 import type { LoreScope } from "../lore/collections";
 import { areaEntities, scanArea } from "./area";
 import {
   blockSizes, buildBoundContent, contextSignature, recordInlinedRefs, refreshMemoryBlock,
-  seedRoleplayHistory, type BoundContent, type RoleplaySessionMeta,
+  roleplayHiddenAccess, seedRoleplayHistory, type BoundContent, type RoleplaySessionMeta,
 } from "./context";
 import type { ConversationReader } from "./conversationTools";
 import { loadMemoryDoc } from "./memory";
@@ -45,11 +46,18 @@ import { loadTranscript } from "./transcript";
 // ─── 静态上下文 ──────────────────────────────────────────────────────────────
 
 /** Retry the same match using the current send options and gallery IDs. */
-export function refreshRoleplayFacetImages(candidates: readonly FacetImageCandidate[], loreIndex: LoreIndex): FacetImageCandidate[] {
+export function refreshRoleplayFacetImages(
+  candidates: readonly FacetImageCandidate[],
+  loreIndex: LoreIndex,
+  hiddenAccess?: HiddenFacetAccess,
+): FacetImageCandidate[] {
   const byDir = indexByDir(loreIndex);
   return candidates.flatMap((candidate) => {
     const entity = byDir.get(candidate.entityDir);
     const facet = entity?.facets.find((item) => item.file === candidate.facetFile);
+    if (entity && facet && isHiddenFacetIsolated(entity.dirPath, facet, hiddenAccess)) {
+      return [];
+    }
     const current = entity && facet
       ? facetImageCandidates(entity, facet, candidate.facetTitle, candidate.entityLabel)
           .find((item) => item.imageId === candidate.imageId)
@@ -515,6 +523,7 @@ export async function prepareContinuedHistory(opts: {
     coreDone,
     excludeFacets: injectedFacetsFor(meta, loreIndex),
     skipFacets: opts.hiddenFacets,
+    hiddenAccess: roleplayHiddenAccess(agent, loreIndex),
     stateGroups: opts.stateGroups,
     scope: opts.loreScope,
     loreBudgetChars: opts.loreBudgetChars,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useTranslation } from "react-i18next";
-import { Pencil } from "lucide-react";
+import { Pencil, EyeOff } from "lucide-react";
 import {
   type LoreEntity,
   type LoreFacet,
@@ -244,6 +244,9 @@ export function LoreReadView({
             defaultValue: `${f.charCount.toLocaleString("en-US")} 字`,
           }),
     );
+    if (f.hidden) {
+      parts.push(t("lore.read.hiddenTag", { defaultValue: "隐藏" }));
+    }
     if (degraded && f.slot) parts.push(t("lore.read.noSlot", { defaultValue: "无所属面" }));
     return parts;
   };
@@ -277,6 +280,12 @@ export function LoreReadView({
         <div className={`${s.mark} ${inGroup ? s.markAuto : MODE_MARK[f.mode]}`} />
         <div className={s.facetTitleRow}>
           <span className={s.facetTitle}>{f.title}</span>
+          {f.hidden && (
+            <span className={s.hiddenBadge}>
+              <EyeOff size={11} strokeWidth={2} />
+              {t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}
+            </span>
+          )}
           {inGroup && (
             <span className={s.prioPlain}>
               {t("lore.read.prio", { p: f.priority, defaultValue: `优先级 ${f.priority}` })}
@@ -284,6 +293,11 @@ export function LoreReadView({
           )}
         </div>
         <div className={`${s.metaLine} ${s.metaInline}`}>{metaParts.join(" · ")}</div>
+        {f.hidden && f.hiddenNote && (
+          <div className={s.hiddenRuleCallout}>
+            {t("lore.read.hiddenNotePrefix", { defaultValue: "保密条件：" })} {f.hiddenNote}
+          </div>
+        )}
         {failed ? (
           <div className={s.failedRow}>
             <span className={s.emptyNote}>

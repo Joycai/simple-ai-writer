@@ -18,7 +18,7 @@ import { semanticPrefs } from "./semanticPrefs";
 import type { SemanticRequest } from "./semanticLore";
 import i18n from "../../i18n";
 import type { MessageContent } from "../ai/types";
-import type { LoreEntity, LoreIndex, LoreScope } from "../lore";
+import type { HiddenFacetAccess, LoreEntity, LoreIndex, LoreScope } from "../lore";
 import { promptParams, sectionLabel } from "../profile/active";
 import { RECENT_WINDOW_MIN_CHARS } from "./budget";
 import { DEFAULT_LORE_BUDGET_CHARS, selectLore, type LoreActivationReport } from "./loreSelect";
@@ -663,6 +663,8 @@ export async function assembleTurnInjection(opts: {
   /** `dirPath#facetFile` keys already in context. See `selectLore`. */
   excludeFacets?: ReadonlySet<string>;
   skipFacets?: ReadonlySet<string>;
+  /** Structural isolation policy for roleplay characters. */
+  hiddenAccess?: HiddenFacetAccess;
   /** 取材范围，见 `TaskExtras.loreScope`。 */
   scope?: LoreScope;
   loreBudgetChars?: number;
@@ -697,6 +699,7 @@ export async function assembleTurnInjection(opts: {
       coreDone: opts.coreDone,
       excludeFacets: opts.excludeFacets,
       skipFacets: opts.skipFacets,
+      hiddenAccess: opts.hiddenAccess,
       scope: opts.scope ?? null,
       semantic: opts.semantic,
     },

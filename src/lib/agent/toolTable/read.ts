@@ -82,6 +82,7 @@ export const READ_TOOLS = {
       return readLoreEntity(
         call.id, entity, ctx.loreIndex, galleryViewer(ctx), args.file, cursorArg(args.start_line),
         ctx.allowedTools?.includes("rewrite_lore_lines") ?? false,
+        ctx.hiddenFacetAccess,
       );
     },
   },
@@ -117,7 +118,7 @@ export const READ_TOOLS = {
       if (!entity || !args.file) {
         return { toolCallId: call.id, content: "Error: 'entity' and 'file' arguments are required." };
       }
-      return readLoreImage(call.id, entity, args.file, ctx.loreIndex, ctx.multimodal);
+      return readLoreImage(call.id, entity, args.file, ctx.loreIndex, ctx.multimodal, ctx.hiddenFacetAccess);
     },
   },
 
@@ -145,7 +146,7 @@ export const READ_TOOLS = {
     execute: async (call, ctx) => {
       const args = parseArgs<{ path?: string }>(call.arguments);
       if (!args.path) return { toolCallId: call.id, content: "Error: 'path' argument is required." };
-      return readProjectImage(call.id, args.path, ctx.projectPath, ctx.multimodal);
+      return readProjectImage(call.id, args.path, ctx.projectPath, ctx.multimodal, ctx.loreIndex, ctx.hiddenFacetAccess);
     },
   },
 

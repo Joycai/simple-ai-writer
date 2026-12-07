@@ -203,7 +203,7 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
               }}/>
           </div>}
           <div className={styles.page} hidden={!!operation || page !== "bindings"}>
-            <RoleBindings primary={narrator ? null : primary} bound={bound} onChange={setBound}/>
+            <RoleBindings primary={narrator ? null : primary} isNarrator={narrator} bound={bound} onChange={setBound}/>
           </div>
           <div className={styles.page} hidden={!!operation || page !== "settings"}>
             <div className={styles.fields}>

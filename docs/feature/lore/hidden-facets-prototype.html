@@ -1,0 +1,3161 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-scheme="light" data-theme="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>条目与特征双栏编辑 · 参考图与隐藏信息原型 | Simple AI Writer</title>
+  <style>
+    /* ═══════════════════════ Manuscript Tokens (src/styles/tokens.css) ═══════════════════════ */
+    :root {
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+
+      --font-serif: "Spectral", Georgia, "Songti SC", "Noto Serif CJK SC", serif;
+      --font-sans: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", Menlo, monospace;
+
+      --radius-sm: 0;
+      --radius-md: 0;
+      --radius-round: 999px;
+
+      --letter-label: 0.20em;
+      --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+      --transition-fast: 120ms var(--ease-out);
+
+      --z-popover: 1000;
+    }
+
+    [data-scheme="light"] {
+      color-scheme: light;
+      --color-bg-base: #F7F2E8;
+      --color-bg-surface: #FBF8F0;
+      --color-bg-elevated: #F1E8D5;
+      --color-bg-hover: #EDE2CB;
+      --color-bg-inset: #F1E8D5;
+      --color-bg-tabstrip: #F1ECE0;
+      --color-bg-overlay: rgba(42, 32, 22, 0.52);
+
+      --color-text-primary: #2A2520;
+      --color-text-secondary: #5C5346;
+      --color-text-muted: #8B7E6A;
+      --color-text-faint: #B5A99A;
+      --color-text-label: #8B7E6A;
+
+      --color-sienna: #A0522D;
+      --color-sienna-hover: #8B4523;
+      --color-amber: #C9966A;
+      --color-amber-soft: #F1E0BD;
+      --color-on-accent: #FBF8F0;
+      --color-accent-tint: rgba(160, 82, 45, 0.10);
+      --color-accent-ring: rgba(160, 82, 45, 0.30);
+
+      --color-border: #E5DCC9;
+      --color-border-soft: #ECE2CE;
+      --color-border-strong: #C9966A;
+
+      --color-success: #8DA876;
+      --color-success-bg: rgba(141, 168, 118, 0.14);
+      --color-success-text: #516B3E;
+      --color-warning: #C9966A;
+      --color-warning-bg: #F7EBD4;
+      --color-warning-text: #8B6420;
+      --color-error: #A85D44;
+
+      --color-tag-bg: #F1E0BD;
+      --color-tag-text: #5C4023;
+      --color-secret-bg: rgba(160, 82, 45, 0.08);
+      --color-secret-border: rgba(160, 82, 45, 0.36);
+      --color-secret-text: #8B4523;
+      --color-isolated-bg: rgba(139, 126, 106, 0.12);
+      --color-isolated-text: #6E6251;
+
+      --lore-shadow-modal: 0 12px 48px rgba(60, 40, 20, 0.14);
+      --shadow-sm: 0 1px 3px rgba(60, 40, 20, 0.06);
+      --shadow-md: 0 4px 16px rgba(60, 40, 20, 0.10);
+      --shadow-focus: 0 0 0 2px var(--color-accent-ring);
+    }
+
+    [data-scheme="dark"] {
+      color-scheme: dark;
+      --color-bg-base: #1F1B16;
+      --color-bg-surface: #18140F;
+      --color-bg-elevated: #28231D;
+      --color-bg-hover: #332C24;
+      --color-bg-inset: #241F19;
+      --color-bg-tabstrip: #221D17;
+      --color-bg-overlay: rgba(0, 0, 0, 0.72);
+
+      --color-text-primary: #E8DFD0;
+      --color-text-secondary: #C0B49E;
+      --color-text-muted: #9A8E7A;
+      --color-text-faint: #6D6250;
+      --color-text-label: #9A8E7A;
+
+      --color-sienna: #D9925B;
+      --color-sienna-hover: #F4C28A;
+      --color-amber: #C9966A;
+      --color-amber-soft: rgba(217, 146, 91, 0.32);
+      --color-on-accent: #18140F;
+      --color-accent-tint: rgba(217, 146, 91, 0.14);
+      --color-accent-ring: rgba(217, 146, 91, 0.38);
+
+      --color-border: #2A241C;
+      --color-border-soft: #2A241C;
+      --color-border-strong: #5A4F3D;
+
+      --color-success: #8DA876;
+      --color-success-bg: rgba(141, 168, 118, 0.18);
+      --color-success-text: #A6C79F;
+      --color-warning: #C9966A;
+      --color-warning-bg: rgba(201, 150, 106, 0.18);
+      --color-warning-text: #E3A472;
+      --color-error: #C57158;
+
+      --color-tag-bg: rgba(217, 146, 91, 0.22);
+      --color-tag-text: #E8DFD0;
+      --color-secret-bg: rgba(217, 146, 91, 0.12);
+      --color-secret-border: rgba(217, 146, 91, 0.42);
+      --color-secret-text: #F4C28A;
+      --color-isolated-bg: rgba(154, 142, 122, 0.14);
+      --color-isolated-text: #B5A99A;
+
+      --lore-shadow-modal: 0 12px 48px rgba(0, 0, 0, 0.60);
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.40);
+      --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.42);
+      --shadow-focus: 0 0 0 2px var(--color-accent-ring);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--color-bg-base);
+      color: var(--color-text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible,
+    summary:focus-visible,
+    [tabindex]:focus-visible {
+      outline: none;
+      box-shadow: var(--shadow-focus);
+    }
+
+    /* ═══════════════════════ Top Chrome ═══════════════════════ */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--color-bg-surface);
+      border-bottom: 1px solid var(--color-border);
+      padding: 0 var(--space-5);
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      min-height: 50px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 8px 0;
+      flex-shrink: 0;
+    }
+    .brandEyebrow {
+      font: 600 10px/1 var(--font-mono);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-sienna);
+    }
+    .brandTitle {
+      margin: 0;
+      font: 400 15px/1.2 var(--font-serif);
+      color: var(--color-text-primary);
+    }
+    .navTabs {
+      display: flex;
+      align-items: stretch;
+      gap: 2px;
+      flex: 1;
+      min-width: 0;
+      overflow-x: auto;
+    }
+    .navTab {
+      appearance: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--color-text-muted);
+      font: 500 12px/1 var(--font-sans);
+      padding: 15px 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
+    }
+    .navTab:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
+    .navTab[aria-selected="true"] {
+      color: var(--color-sienna);
+      border-bottom-color: var(--color-sienna);
+      background: var(--color-bg-base);
+    }
+    .topActions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 6px 0; }
+
+    /* ═══════════════════════ Shared Controls ═══════════════════════ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 12px;
+      font: 500 12px/1 var(--font-sans);
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
+    }
+    .btn:hover:not(:disabled) {
+      color: var(--color-text-primary);
+      border-color: var(--color-border-strong);
+      background: var(--color-bg-hover);
+    }
+    .btnPrimary {
+      background: var(--color-sienna);
+      border-color: var(--color-sienna);
+      color: var(--color-on-accent);
+    }
+    .btnPrimary:hover:not(:disabled) {
+      background: var(--color-sienna-hover);
+      border-color: var(--color-sienna-hover);
+      color: var(--color-on-accent);
+    }
+    .btnSm { padding: 5px 9px; font-size: 11px; }
+    .btnXs { padding: 3px 7px; font-size: 10.5px; }
+
+    .segGroup {
+      display: inline-flex;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+    }
+    .segBtn {
+      border: none;
+      background: transparent;
+      padding: 6px 10px;
+      font: 500 12px/1 var(--font-sans);
+      color: var(--color-text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .segBtn:hover { color: var(--color-text-primary); }
+    .segBtn[aria-pressed="true"] {
+      background: var(--color-sienna);
+      color: var(--color-on-accent);
+    }
+
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: var(--space-4) var(--space-5) var(--space-6);
+    }
+    .tabPanel[hidden] { display: none; }
+
+    .introBar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: var(--space-4);
+      padding: 10px 14px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      flex-wrap: wrap;
+    }
+    .introText {
+      font: 400 13px/1.55 var(--font-serif);
+      color: var(--color-text-secondary);
+      margin: 0;
+    }
+    .introText strong { color: var(--color-text-primary); }
+
+    /* Help Popover (? / !) */
+    .helpBtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-bg-surface);
+      color: var(--color-sienna);
+      font: 600 11px/1 var(--font-mono);
+      cursor: pointer;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+    .helpBtn:hover {
+      background: var(--color-sienna);
+      border-color: var(--color-sienna);
+      color: var(--color-on-accent);
+    }
+    .helpBtnWarn {
+      color: var(--color-warning-text);
+      border-color: var(--color-warning);
+      background: var(--color-warning-bg);
+    }
+
+    [popover] {
+      margin: 0;
+      inset: auto;
+      position: fixed;
+      max-width: min(360px, calc(100vw - 24px));
+      padding: 12px 14px;
+      background: var(--color-bg-surface);
+      color: var(--color-text-primary);
+      border: 1px solid var(--color-border-strong);
+      box-shadow: var(--shadow-md);
+      font: 400 12px/1.6 var(--font-sans);
+      z-index: var(--z-popover);
+    }
+    [popover]:not(:popover-open) { display: none; }
+    .popoverFallbackOpen { display: block !important; }
+    .popTitle { margin: 0 0 6px; font: 600 12px/1.3 var(--font-sans); color: var(--color-sienna); }
+    .popList { margin: 6px 0 0; padding-left: 16px; color: var(--color-text-secondary); }
+    .popList li { margin-bottom: 4px; }
+    .popNote {
+      margin: 8px 0 0;
+      padding-top: 8px;
+      border-top: 1px dashed var(--color-border);
+      font: italic 400 11px/1.5 var(--font-serif);
+      color: var(--color-text-muted);
+    }
+
+    .callout {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 8px 10px;
+      background: var(--color-warning-bg);
+      border: 1px solid var(--color-border);
+      border-left: 3px solid var(--color-sienna);
+      font: 400 11.5px/1.5 var(--font-sans);
+      color: var(--color-text-secondary);
+    }
+    .calloutIcon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      margin-top: 1px;
+      background: var(--color-sienna);
+      color: var(--color-on-accent);
+      font: 700 10px/1 var(--font-mono);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      font: 500 10px/1.3 var(--font-sans);
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-elevated);
+      color: var(--color-text-secondary);
+      white-space: nowrap;
+    }
+    .badgeAlways { border-color: var(--color-sienna); color: var(--color-sienna); background: var(--color-accent-tint); }
+    .badgeAuto { border-color: var(--color-border-strong); color: var(--color-text-secondary); }
+    .badgeManual { border-style: dashed; color: var(--color-text-muted); }
+    .badgeSecret { background: var(--color-secret-bg); border-color: var(--color-secret-border); color: var(--color-secret-text); }
+    .badgeIsolated { background: var(--color-isolated-bg); border-color: var(--color-border); color: var(--color-isolated-text); }
+    .badgeAllowed { background: var(--color-success-bg); border-color: var(--color-success); color: var(--color-success-text); }
+
+    .eyebrow {
+      font: 500 10px/1 var(--font-sans);
+      letter-spacing: var(--letter-label);
+      text-transform: uppercase;
+      color: var(--color-text-label);
+    }
+    .sectionRule { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .sectionRuleLine { flex: 1; height: 1px; background: var(--color-border-soft); }
+    .fieldLabel {
+      font: 500 10px/1 var(--font-sans);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--color-text-label);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .labelOptional {
+      font: italic 400 10.5px/1 var(--font-serif);
+      color: var(--color-text-faint);
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .input, .selectInput {
+      width: 100%;
+      padding: 7px 10px;
+      font: 400 13px/1.4 var(--font-serif);
+      color: var(--color-text-primary);
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+    }
+    .input:focus-visible, .selectInput:focus-visible { border-color: var(--color-sienna); box-shadow: none; }
+    .chipsBox {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+      padding: 6px 8px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+    }
+    .chipsBox:focus-within { border-color: var(--color-sienna); }
+    .chipTag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      font: 400 11.5px/1.35 var(--font-serif);
+      color: var(--color-tag-text);
+      background: var(--color-tag-bg);
+    }
+    .chipRemove {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 12px;
+      line-height: 1;
+      opacity: 0.7;
+    }
+    .chipRemove:hover { opacity: 1; }
+    .chipInput {
+      flex: 1;
+      min-width: 84px;
+      border: none;
+      background: transparent;
+      font: italic 400 11.5px/1.4 var(--font-serif);
+      color: var(--color-text-primary);
+      outline: none;
+    }
+
+    .squareSwitch {
+      position: relative;
+      width: 34px;
+      height: 18px;
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-bg-surface);
+      flex-shrink: 0;
+      cursor: pointer;
+      padding: 0;
+    }
+    .squareSwitch[aria-checked="true"] { background: var(--color-sienna); border-color: var(--color-sienna); }
+    .squareKnob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      background: var(--color-text-muted);
+      transition: transform var(--transition-fast), background var(--transition-fast);
+    }
+    .squareSwitch[aria-checked="true"] .squareKnob {
+      transform: translateX(16px);
+      background: var(--color-on-accent);
+    }
+
+    /* ═══════════════════════ Dual-Pane Editors (Tabs 1 & 2) ═══════════════════════ */
+    .pickerBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .pillList { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pillBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      color: var(--color-text-secondary);
+      font: 400 12px/1.2 var(--font-serif);
+      cursor: pointer;
+    }
+    .pillBtn:hover { border-color: var(--color-border-strong); background: var(--color-bg-hover); }
+    .pillBtn[aria-pressed="true"] {
+      border-color: var(--color-sienna);
+      background: var(--color-bg-elevated);
+      color: var(--color-text-primary);
+      font-weight: 500;
+    }
+
+    .dualModal {
+      max-width: 1040px;
+      margin: 0 auto;
+      height: min(700px, 78vh);
+      min-height: 520px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      box-shadow: var(--lore-shadow-modal);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .dualModal.narrowPreview { max-width: 480px; }
+
+    .dualWorkspace {
+      height: min(690px, 76vh);
+      min-height: 520px;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .dualWorkspace.narrowPreview { max-width: 480px; margin: 0 auto; }
+
+    .editorHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 20px;
+      border-bottom: 1px solid var(--color-border-soft);
+      background: var(--color-bg-surface);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .editorHeaderLeft { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
+    .editorTitle { margin: 0; font: 400 17px/1.1 var(--font-serif); color: var(--color-text-primary); }
+    .monoFile { font: 400 11px/1 var(--font-mono); color: var(--color-text-faint); }
+
+    .narrowTabs {
+      display: none;
+      border-bottom: 1px solid var(--color-border-soft);
+      background: var(--color-bg-tabstrip);
+      padding: 0 16px;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .narrowTabBtn {
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      padding: 10px 12px;
+      font: 500 12px/1 var(--font-sans);
+      color: var(--color-text-muted);
+      cursor: pointer;
+    }
+    .narrowTabBtn[aria-selected="true"] { color: var(--color-sienna); border-bottom-color: var(--color-sienna); }
+
+    .dualBody { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+    /* Left: Pure Writing Canvas */
+    .writingPane {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      background: var(--color-bg-surface);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 26px 14px;
+    }
+    .titleRow {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--color-border-soft);
+      flex-shrink: 0;
+    }
+    .titleCanvasInput {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      padding: 2px 0;
+      font: 400 22px/1.25 var(--font-serif);
+      color: var(--color-text-primary);
+      outline: none;
+    }
+    .titleCanvasInputLg { font-size: 25px; }
+    .titleCanvasInput::placeholder { color: var(--color-text-faint); }
+
+    .leadSummaryWrap {
+      margin-top: 12px;
+      padding: 8px 12px;
+      border-left: 2px solid var(--color-border-strong);
+      background: var(--color-bg-base);
+      flex-shrink: 0;
+    }
+    .leadSummaryHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .leadSummaryInput {
+      width: 100%;
+      border: none;
+      background: transparent;
+      resize: none;
+      padding: 0;
+      font: 400 13px/1.55 var(--font-serif);
+      color: var(--color-text-secondary);
+      outline: none;
+    }
+
+    .proseAreaWrap { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 14px; }
+    .proseEditor {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      border: none;
+      background: transparent;
+      resize: none;
+      padding: 0;
+      font: 400 15px/1.85 var(--font-serif);
+      color: var(--color-text-primary);
+      outline: none;
+    }
+    .proseEditor::placeholder { color: var(--color-text-faint); }
+    .prosePreview {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 6px;
+      font: 400 15px/1.85 var(--font-serif);
+      color: var(--color-text-primary);
+    }
+    .prosePreview p { margin: 0 0 1em; }
+    .prosePreview h3 { margin: 1.2em 0 0.5em; font: 500 16px/1.3 var(--font-serif); }
+    .proseFoot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      margin-top: 8px;
+      border-top: 1px dashed var(--color-border-soft);
+      flex-shrink: 0;
+    }
+    .aiInlineLink {
+      border: none;
+      background: transparent;
+      padding: 0;
+      color: var(--color-sienna);
+      font: 500 11.5px/1 var(--font-sans);
+      cursor: pointer;
+    }
+    .aiInlineLink:hover { text-decoration: underline; }
+    .monoCount { font: 400 11px/1 var(--font-mono); color: var(--color-text-faint); }
+
+    /* Right: Dedicated Inspector Rail */
+    .inspectorPane {
+      width: 356px;
+      flex-shrink: 0;
+      background: var(--color-bg-base);
+      border-left: 1px solid var(--color-border-soft);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .inspectorScroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 15px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .inspectorTabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--color-border-soft);
+      background: var(--color-bg-tabstrip);
+      flex-shrink: 0;
+    }
+    .inspectorTabBtn {
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      padding: 10px 8px;
+      font: 500 11.5px/1 var(--font-sans);
+      color: var(--color-text-muted);
+      cursor: pointer;
+    }
+    .inspectorTabBtn[aria-selected="true"] {
+      color: var(--color-sienna);
+      border-bottom-color: var(--color-sienna);
+      background: var(--color-bg-base);
+    }
+    .inspectorBlock { display: flex; flex-direction: column; gap: 9px; }
+
+    .modeSeg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+    }
+    .modeSegBtn {
+      border: none;
+      border-right: 1px solid var(--color-border-soft);
+      background: transparent;
+      padding: 7px 6px;
+      font: 500 12px/1 var(--font-sans);
+      color: var(--color-text-muted);
+      cursor: pointer;
+    }
+    .modeSegBtn:last-child { border-right: none; }
+    .modeSegBtn[aria-pressed="true"] { background: var(--color-sienna); color: var(--color-on-accent); }
+    .modeExplain { font: italic 400 11.5px/1.45 var(--font-serif); color: var(--color-text-muted); margin: 4px 0 0; }
+    .warnInline { font: italic 400 11px/1.45 var(--font-serif); color: var(--color-warning-text); margin: 4px 0 0; }
+
+    .slotChips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .slotChip {
+      padding: 4px 9px;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      font: 400 11.5px/1.2 var(--font-serif);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+    .slotChip:hover { border-color: var(--color-border-strong); }
+    .slotChip[aria-pressed="true"] {
+      background: var(--color-sienna);
+      border-color: var(--color-sienna);
+      color: var(--color-on-accent);
+    }
+
+    .secretBox {
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .secretBoxActive { border-color: var(--color-secret-border); background: var(--color-secret-bg); }
+    .switchRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+    .switchLead { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .switchTitle { font: 500 12.5px/1.3 var(--font-serif); color: var(--color-text-primary); }
+    .secretSubArea {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--color-border-strong);
+    }
+    .condTextarea {
+      width: 100%;
+      min-height: 48px;
+      resize: vertical;
+      padding: 7px 9px;
+      font: 400 12px/1.5 var(--font-serif);
+      color: var(--color-text-primary);
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+    }
+    .quickChips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .quickChip {
+      padding: 3px 7px;
+      font: 400 10.5px/1.3 var(--font-sans);
+      border: 1px dashed var(--color-border-strong);
+      background: var(--color-bg-surface);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+    .quickChip:hover { border-color: var(--color-sienna); color: var(--color-sienna); }
+
+    /* ── FacetImageEditor inside Inspector ── */
+    .imgTileGrid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .imgTile {
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .imgTilePreview {
+      display: block;
+      width: 100%;
+      height: 76px;
+      padding: 0;
+      border: none;
+      background: var(--color-bg-inset);
+      cursor: pointer;
+      overflow: hidden;
+    }
+    .imgTilePreview img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .imgTileCaption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 5px 7px 3px;
+      font: 400 10.5px/1.2 var(--font-mono);
+      color: var(--color-text-secondary);
+    }
+    .imgTileName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .imgSendOpt {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 7px 6px;
+      font: 400 11px/1.2 var(--font-sans);
+      color: var(--color-text-muted);
+      cursor: pointer;
+    }
+    .imgPickerDrawer {
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-bg-surface);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .imgOptionRow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 6px;
+      border: 1px solid var(--color-border-soft);
+      cursor: pointer;
+    }
+    .imgOptionRow:hover { background: var(--color-bg-hover); }
+    .imgOptionThumb { width: 34px; height: 26px; object-fit: cover; flex-shrink: 0; background: var(--color-bg-inset); }
+
+    /* ── Entry Inspector Avatar & Gallery ── */
+    .identityStrip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--color-border-soft);
+      background: var(--color-bg-surface);
+      flex-shrink: 0;
+    }
+    .miniAvatarBtn {
+      width: 52px;
+      height: 52px;
+      padding: 0;
+      border: 1px solid var(--color-border);
+      background: var(--color-sienna);
+      color: var(--color-on-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font: 300 22px/1 var(--font-serif);
+      flex-shrink: 0;
+      cursor: pointer;
+      overflow: hidden;
+    }
+    .miniAvatarBtn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .galleryCard {
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      display: flex;
+      flex-direction: column;
+    }
+    .galleryCardTop {
+      display: flex;
+      gap: 10px;
+      padding: 9px;
+      align-items: flex-start;
+    }
+    .galleryThumbBtn {
+      width: 72px;
+      height: 58px;
+      padding: 0;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-inset);
+      cursor: pointer;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .galleryThumbBtn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .galleryCardMeta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .galleryCardFoot {
+      padding: 6px 9px 8px;
+      border-top: 1px dashed var(--color-border-soft);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    details.advDetails { border: 1px solid var(--color-border); background: var(--color-bg-surface); }
+    details.advDetails summary {
+      padding: 8px 11px;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 500 11px/1.2 var(--font-sans);
+      color: var(--color-text-secondary);
+    }
+    details.advDetails summary::-webkit-details-marker { display: none; }
+    details.advDetails[open] summary { border-bottom: 1px solid var(--color-border-soft); }
+    .advBody { padding: 10px 11px; display: flex; flex-direction: column; gap: 10px; }
+
+    .editorFooter {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 20px;
+      background: var(--color-bg-inset);
+      border-top: 1px solid var(--color-border-soft);
+      flex-shrink: 0;
+    }
+    .saveStatus { font: 400 12px/1 var(--font-sans); color: var(--color-success-text); }
+
+    .facetRefRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .facetRefRow:hover { border-color: var(--color-border-strong); background: var(--color-bg-hover); }
+
+    /* Narrow preview & small screen */
+    .narrowPreview .narrowTabs { display: flex; }
+    .narrowPreview .dualBody { display: block; overflow-y: auto; }
+    .narrowPreview .writingPane,
+    .narrowPreview .inspectorPane { width: 100%; height: 100%; border-left: none; }
+    .narrowPreview[data-narrow-pane="prose"] .inspectorPane { display: none; }
+    .narrowPreview[data-narrow-pane="settings"] .writingPane { display: none; }
+
+    @media (max-width: 820px) {
+      .narrowTabs { display: flex; }
+      .dualModal, .dualWorkspace { height: auto; min-height: 520px; }
+      .dualBody { display: block; }
+      .writingPane, .inspectorPane { width: 100%; min-height: 360px; border-left: none; }
+      [data-narrow-pane="prose"] .inspectorPane { display: none; }
+      [data-narrow-pane="settings"] .writingPane { display: none; }
+    }
+
+    /* ═══════════════════════ Tab 3: 3-Col Detail & ReadView ═══════════════════════ */
+    .toolbarRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: var(--space-4); flex-wrap: wrap; }
+    .detailWrap3 {
+      display: grid;
+      grid-template-columns: 260px minmax(320px, 1fr) 295px;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+    }
+    @media (max-width: 1020px) { .detailWrap3 { grid-template-columns: 1fr; } }
+    .detailIndex {
+      padding: 18px;
+      border-right: 1px solid var(--color-border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .detailFacets {
+      padding: 18px 20px;
+      background: var(--color-bg-base);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .detailImages {
+      padding: 18px;
+      border-left: 1px solid var(--color-border-soft);
+      background: var(--color-bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .avatarTile {
+      width: 78px;
+      height: 78px;
+      background: var(--color-sienna);
+      color: var(--color-on-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font: 300 34px/1 var(--font-serif);
+      overflow: hidden;
+      border: 1px solid var(--color-border-soft);
+    }
+    .avatarTile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .entityName { margin: 0; font: 400 22px/1.2 var(--font-serif); }
+    .entitySummary { margin: 0; font: 400 13px/1.6 var(--font-serif); color: var(--color-text-secondary); }
+    .facetCard {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .facetCardSecret { border-left: 3px solid var(--color-sienna); }
+    .facetCardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .facetCardTitle { margin: 0; font: 500 15px/1.3 var(--font-serif); }
+    .facetBadges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .facetCond {
+      margin: 0;
+      padding: 6px 10px;
+      background: var(--color-secret-bg);
+      border: 1px dashed var(--color-secret-border);
+      font: italic 400 12px/1.5 var(--font-serif);
+      color: var(--color-secret-text);
+    }
+    .facetProse { margin: 0; font: 400 13px/1.65 var(--font-serif); color: var(--color-text-secondary); }
+    .facetThumbStrip { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+    .facetThumbChip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 7px 3px 3px;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-base);
+      font: 400 11px/1.2 var(--font-mono);
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+    .facetThumbChip:hover { border-color: var(--color-sienna); color: var(--color-text-primary); }
+    .facetThumbChip img { width: 26px; height: 22px; object-fit: cover; display: block; }
+
+    .readSheet {
+      max-width: 740px;
+      margin: 0 auto;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      padding: 32px 40px;
+      box-shadow: var(--shadow-sm);
+    }
+    .readHead { padding-bottom: 18px; border-bottom: 1px solid var(--color-border); margin-bottom: 22px; }
+    .readCover {
+      width: 100%;
+      max-height: 240px;
+      object-fit: cover;
+      display: block;
+      margin: 14px 0 6px;
+      border: 1px solid var(--color-border-soft);
+    }
+    .readSection { padding: 16px 0; border-bottom: 1px solid var(--color-border-soft); }
+    .readSection:last-child { border-bottom: none; }
+    .readMargin { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+    .readMono { font: 400 11px/1.2 var(--font-mono); color: var(--color-text-muted); }
+
+    /* ═══════════════════════ Tabs 4-6 ═══════════════════════ */
+    .bindLayout, .traceGrid, .compareGrid { display: grid; gap: var(--space-5); align-items: start; }
+    .bindLayout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    .traceGrid, .compareGrid { grid-template-columns: 1fr 1fr; }
+    @media (max-width: 900px) { .bindLayout, .traceGrid, .compareGrid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      padding: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .cardTitleRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .cardTitle { margin: 0; font: 500 15px/1.3 var(--font-serif); }
+    .bindEntry { border: 1px solid var(--color-border); background: var(--color-bg-base); }
+    .bindEntryHead {
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--color-border-soft);
+      background: var(--color-bg-surface);
+    }
+    .bindPart {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--color-border-soft);
+      cursor: pointer;
+    }
+    .bindPart:first-child { border-top: none; }
+    .bindPart:hover { background: var(--color-bg-hover); }
+    .bindPartLeft { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+    .bindPartTitle { font: 500 13px/1.35 var(--font-serif); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .bindPartSub { font: 400 11px/1.45 var(--font-sans); color: var(--color-text-muted); margin-top: 2px; }
+
+    .railGroup { padding-left: 12px; border-left: 2px solid var(--color-sienna); display: flex; flex-direction: column; gap: 8px; }
+    .railGroupMuted { border-left-color: var(--color-border-strong); }
+    .railHead { font: 600 11px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-label); }
+    .traceRow {
+      padding: 9px 11px;
+      background: var(--color-bg-base);
+      border: 1px solid var(--color-border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .codeBlock {
+      margin: 0;
+      padding: 12px 14px;
+      background: var(--color-bg-inset);
+      border: 1px solid var(--color-border);
+      font: 400 12px/1.6 var(--font-mono);
+      color: var(--color-text-primary);
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .proseBox { padding: 14px 16px; background: var(--color-bg-base); border: 1px solid var(--color-border); font: 400 14px/1.75 var(--font-serif); }
+    .proseBoxBad { border-left: 3px solid var(--color-error); }
+    .proseBoxGood { border-left: 3px solid var(--color-success); }
+    .wireHighlight { background: var(--color-secret-bg); color: var(--color-secret-text); padding: 1px 4px; font-weight: 600; }
+
+    /* ═══════════════════════ Native Dialog Lightbox ═══════════════════════ */
+    dialog.lightboxDialog {
+      padding: 0;
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-bg-surface);
+      color: var(--color-text-primary);
+      max-width: min(720px, calc(100vw - 32px));
+      width: 100%;
+      box-shadow: var(--lore-shadow-modal);
+    }
+    dialog.lightboxDialog::backdrop {
+      background: var(--color-bg-overlay);
+      backdrop-filter: blur(4px);
+    }
+    .lightboxHead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--color-border-soft);
+      background: var(--color-bg-inset);
+    }
+    .lightboxStage {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      background: var(--color-bg-base);
+    }
+    .lightboxStage img {
+      max-width: 100%;
+      max-height: 55vh;
+      object-fit: contain;
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+    }
+    .lightboxCaption {
+      width: 100%;
+      font: 400 13px/1.6 var(--font-serif);
+      color: var(--color-text-secondary);
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brandEyebrow">LORE · PROTOTYPE</span>
+      <h1 class="brandTitle">条目与特征双栏编辑 · 参考图与隐藏信息原型</h1>
+    </div>
+
+    <nav class="navTabs" role="tablist" aria-label="原型视图">
+      <button type="button" class="navTab" role="tab" data-tab="editFacet" aria-selected="true">1. 特征编辑（含关联图）</button>
+      <button type="button" class="navTab" role="tab" data-tab="editEntry" aria-selected="false">2. 条目编辑（含参考图库）</button>
+      <button type="button" class="navTab" role="tab" data-tab="detail" aria-selected="false">3. 详情与阅读（三栏）</button>
+      <button type="button" class="navTab" role="tab" data-tab="bindings" aria-selected="false">4. 扮演绑定</button>
+      <button type="button" class="navTab" role="tab" data-tab="trace" aria-selected="false">5. 取材追踪与隔离</button>
+      <button type="button" class="navTab" role="tab" data-tab="wire" aria-selected="false">6. 提示词与效果对比</button>
+    </nav>
+
+    <div class="topActions">
+      <button type="button" class="btn btnSm" id="themeToggle" aria-label="切换明暗主题">纸 · Paper</button>
+      <button type="button" class="btn btnSm" id="resetBtn">重置示例</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ═══════════ TAB 1: Dual-Pane FacetEditModal ═══════════ -->
+    <section class="tabPanel" id="panel-editFacet" role="tabpanel">
+      <div class="introBar">
+        <p class="introText">
+          <strong>双栏特征编辑：</strong>左侧专注大段正文写作，右侧独立检查器收纳「触发与注入 · 隐藏信息 · <strong>关联参考图</strong> · 进阶归组」。支持本地上传、从条目图库勾选、预览大图及控制是否「发给模型」。
+        </p>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="segGroup" id="facetWidthToggle" aria-label="预览宽度">
+            <button type="button" class="segBtn" data-width="wide" aria-pressed="true">宽屏双栏</button>
+            <button type="button" class="segBtn" data-width="narrow" aria-pressed="false">窄屏分栏</button>
+          </div>
+          <button type="button" class="helpBtn" popovertarget="pop-overview" aria-label="查看隐藏信息机制">?</button>
+        </div>
+      </div>
+
+      <div class="pickerBar">
+        <div class="pillList" id="editFacetPicker" aria-label="切换示例特征"></div>
+      </div>
+
+      <div class="dualModal" id="facetModalShell" data-narrow-pane="prose" aria-label="编辑特征双栏弹窗">
+        <div class="editorHeader">
+          <div class="editorHeaderLeft">
+            <h2 class="editorTitle">编辑特征</h2>
+            <span class="monoFile" id="edFile"></span>
+            <span class="badge" id="edHeaderModeBadge"></span>
+            <span class="badge badgeSecret" id="edHeaderSecretBadge" hidden></span>
+          </div>
+          <span class="monoFile" id="edHeaderEntity"></span>
+        </div>
+
+        <div class="narrowTabs" id="facetNarrowTabs" role="tablist" aria-label="窄屏切页">
+          <button type="button" class="narrowTabBtn" data-pane="prose" aria-selected="true">正文</button>
+          <button type="button" class="narrowTabBtn" data-pane="settings" aria-selected="false" id="facetNarrowSetTab">设置</button>
+        </div>
+
+        <div class="dualBody">
+          <!-- Left: Pure Full-Height Writing Canvas -->
+          <div class="writingPane">
+            <div class="titleRow">
+              <input class="titleCanvasInput" id="edTitle" type="text" placeholder="特征名称，如：真实性别 · 女扮男装" aria-label="特征名称">
+              <div class="segGroup" id="edViewSeg" aria-label="正文视图">
+                <button type="button" class="segBtn" data-v="editor" aria-pressed="true">编辑</button>
+                <button type="button" class="segBtn" data-v="preview" aria-pressed="false">预览</button>
+              </div>
+            </div>
+
+            <div class="proseAreaWrap">
+              <textarea class="proseEditor" id="edBody" placeholder="写下这一特征的具体细节……左侧全程专注正文，不受属性与图片区挤压。"></textarea>
+              <div class="prosePreview" id="edBodyPreview" hidden></div>
+            </div>
+
+            <div class="proseFoot">
+              <button type="button" class="aiInlineLink" id="edAiAssistBtn">✦ AI 助手 · 就这个特征提问或改写</button>
+              <span class="monoCount" id="edCount"></span>
+            </div>
+          </div>
+
+          <!-- Right: Dedicated Settings + Linked Images Inspector -->
+          <aside class="inspectorPane" aria-label="特征属性与关联参考图">
+            <div class="inspectorScroll">
+              <section class="inspectorBlock">
+                <div class="sectionRule">
+                  <span class="eyebrow">触发与注入</span>
+                  <span class="sectionRuleLine"></span>
+                </div>
+
+                <div>
+                  <div class="fieldLabel">注入方式</div>
+                  <div class="modeSeg" id="edModeSeg" role="group" aria-label="注入方式"></div>
+                  <p class="modeExplain" id="edModeExplain"></p>
+                </div>
+
+                <div>
+                  <label class="fieldLabel" for="edKeyInput">触发词</label>
+                  <div class="chipsBox" id="edKeysBox"></div>
+                  <p class="warnInline" id="edKeyWarn" hidden></p>
+                </div>
+
+                <div>
+                  <div class="fieldLabel">归属槽位 <span class="labelOptional">只影响归类</span></div>
+                  <div class="slotChips" id="edSlotChips"></div>
+                </div>
+              </section>
+
+              <section class="inspectorBlock">
+                <div class="sectionRule">
+                  <span class="eyebrow">隐藏信息</span>
+                  <button type="button" class="helpBtn" popovertarget="pop-hidden-help" aria-label="隐藏信息使用说明">?</button>
+                  <span class="sectionRuleLine"></span>
+                </div>
+
+                <div class="secretBox" id="edSecretBox">
+                  <div class="switchRow" id="edHiddenRow">
+                    <div class="switchLead">
+                      <span id="edEyeIcon" aria-hidden="true"></span>
+                      <span class="switchTitle">标记为隐藏信息</span>
+                    </div>
+                    <button type="button" class="squareSwitch" id="edHiddenToggle" role="switch" aria-checked="false" aria-label="标记为隐藏信息">
+                      <span class="squareKnob"></span>
+                    </button>
+                  </div>
+
+                  <div class="secretSubArea" id="edSecretSub" hidden>
+                    <div>
+                      <label class="fieldLabel" for="edHiddenNote">保密 / 揭露条件 <span class="labelOptional">推荐</span></label>
+                      <textarea class="condTextarea" id="edHiddenNote" placeholder="例如：仅林叔知情；除非拿出证据质问，否则不主动说出"></textarea>
+                    </div>
+                    <div class="quickChips" aria-label="快捷条件模板">
+                      <button type="button" class="quickChip" data-cond="仅特定知情人知道，其余外人面前保持伪装">仅知情人知道</button>
+                      <button type="button" class="quickChip" data-cond="死不承认；除非对方拿出确凿证据当面质问，否则转移话题">拿证据才承认</button>
+                      <button type="button" class="quickChip" data-cond="仅作心理暗线与伏笔，未得作者明确要求不得写入正文或台词">仅作暗线伏笔</button>
+                    </div>
+                    <div class="callout" id="edModeCallout"></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 关联参考图 (FacetImageEditor) -->
+              <section class="inspectorBlock">
+                <div class="sectionRule">
+                  <span class="eyebrow">关联参考图</span>
+                  <span class="badge" id="edImgBadge"></span>
+                  <span class="sectionRuleLine"></span>
+                </div>
+
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btnSm" id="edImgChooseBtn">从图库选择</button>
+                  <button type="button" class="btn btnSm" id="edImgUploadBtn">+ 上传图片</button>
+                  <input type="file" id="edImgUploadInput" accept="image/*" multiple hidden>
+                </div>
+
+                <div class="imgPickerDrawer" id="edImgPicker" hidden>
+                  <input class="input" id="edImgSearch" type="search" placeholder="搜索当前条目图库…" style="padding:5px 8px;font-size:12px;">
+                  <div id="edImgPickerList" style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto;"></div>
+                </div>
+
+                <div class="imgTileGrid" id="edImgGrid"></div>
+                <div class="callout" id="edImgSecretWarn" hidden></div>
+              </section>
+
+              <details class="advDetails" id="edAdvDetails">
+                <summary>
+                  <span>进阶归组 · 状态组与优先级</span>
+                  <span class="monoFile" id="edAdvSummary"></span>
+                </summary>
+                <div class="advBody">
+                  <div style="display:flex;gap:10px;">
+                    <div style="flex:1;min-width:0;">
+                      <label class="fieldLabel" for="edGroup">状态组</label>
+                      <select class="selectInput" id="edGroup">
+                        <option value="">不加入状态组</option>
+                        <option value="outfit">装扮状态组 (outfit)</option>
+                        <option value="status">当前状态 (status)</option>
+                      </select>
+                    </div>
+                    <div style="width:84px;flex-shrink:0;">
+                      <label class="fieldLabel" for="edPriority">优先级</label>
+                      <input class="input" id="edPriority" type="number">
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </aside>
+        </div>
+
+        <div class="editorFooter">
+          <span class="saveStatus" id="edSaveMsg" aria-live="polite"></span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" id="edRevertBtn">还原此特征</button>
+            <button type="button" class="btn btnPrimary" id="edSaveBtn">保存特征</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ TAB 2: Dual-Pane Entry Editor (LoreDetail Editing) ═══════════ -->
+    <section class="tabPanel" id="panel-editEntry" role="tabpanel" hidden>
+      <div class="introBar">
+        <p class="introText">
+          <strong>双栏主条目编辑：</strong>左侧专注「名称 + 概要 + 正文」写作；右侧检查器顶部保留<strong>条目头像</strong>，下方可在<strong>「属性与特征」</strong>和<strong>「参考图库」</strong>间随写随切，管理头图、图片槽位、描述与反向关联的特征。
+        </p>
+        <div class="segGroup" id="entryWidthToggle" aria-label="条目编辑预览宽度">
+          <button type="button" class="segBtn" data-width="wide" aria-pressed="true">宽屏双栏</button>
+          <button type="button" class="segBtn" data-width="narrow" aria-pressed="false">窄屏分栏</button>
+        </div>
+      </div>
+
+      <div class="pickerBar">
+        <div class="pillList" id="entryEditPicker" aria-label="选择要编辑的条目"></div>
+      </div>
+
+      <div class="dualWorkspace" id="entryWorkspaceShell" data-narrow-pane="prose" aria-label="编辑主条目工作区">
+        <div class="editorHeader">
+          <div class="editorHeaderLeft">
+            <span class="monoFile">知识库 /</span>
+            <span class="badge" id="entHeaderCat"></span>
+            <span class="monoFile">/</span>
+            <strong style="font:500 14px/1 var(--font-serif);" id="entHeaderName"></strong>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btnSm" id="entRevertBtn">还原</button>
+            <button type="button" class="btn btnSm btnPrimary" id="entSaveBtn">保存条目</button>
+          </div>
+        </div>
+
+        <div class="narrowTabs" id="entryNarrowTabs" role="tablist" aria-label="条目窄屏切页">
+          <button type="button" class="narrowTabBtn" data-pane="prose" aria-selected="true">正文与概要</button>
+          <button type="button" class="narrowTabBtn" data-pane="settings" aria-selected="false" id="entNarrowSetTab">属性与图库</button>
+        </div>
+
+        <div class="dualBody">
+          <!-- Left: Title + Lead Summary + Full-height Prose -->
+          <div class="writingPane">
+            <div class="titleRow">
+              <input class="titleCanvasInput titleCanvasInputLg" id="entNameInput" type="text" placeholder="条目名称" aria-label="条目名称">
+              <div class="segGroup" id="entViewSeg" aria-label="主条目正文视图">
+                <button type="button" class="segBtn" data-v="editor" aria-pressed="true">编辑</button>
+                <button type="button" class="segBtn" data-v="preview" aria-pressed="false">预览</button>
+              </div>
+            </div>
+
+            <div class="leadSummaryWrap">
+              <div class="leadSummaryHead">
+                <span class="eyebrow">概要 · 命中即注入</span>
+                <span class="labelOptional">建议 1~2 句话概括公开身份</span>
+              </div>
+              <textarea class="leadSummaryInput" id="entSummaryInput" rows="2" placeholder="一句话概要（总是随主条目最先进入上下文）"></textarea>
+            </div>
+
+            <div class="proseAreaWrap">
+              <textarea class="proseEditor" id="entCoreInput" placeholder="主条目正文（Markdown）…建议只写基础档案，把场景细节和秘密拆到特征里。"></textarea>
+              <div class="prosePreview" id="entCorePreview" hidden></div>
+            </div>
+
+            <div class="proseFoot">
+              <span class="saveStatus" id="entSaveMsg" aria-live="polite"></span>
+              <span class="monoCount" id="entCount"></span>
+            </div>
+          </div>
+
+          <!-- Right: Avatar + 2-Tab Inspector (属性与特征 | 参考图库) -->
+          <aside class="inspectorPane" aria-label="条目属性与参考图库">
+            <div class="identityStrip">
+              <button type="button" class="miniAvatarBtn" id="entAvatarBtn" title="点击预览头像"></button>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong style="font:500 13px/1.2 var(--font-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="entSideName"></strong>
+                  <span class="monoFile" id="entSideMeta"></span>
+                </div>
+                <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btnXs" id="entAvatarUploadBtn">上传头像</button>
+                  <button type="button" class="btn btnXs" id="entAvatarToggleBtn">切换示例头像</button>
+                  <input type="file" id="entAvatarUploadInput" accept="image/*" hidden>
+                </div>
+              </div>
+            </div>
+
+            <div class="inspectorTabs" role="tablist" aria-label="条目右侧检查器切页">
+              <button type="button" class="inspectorTabBtn" id="entInspTabProps" data-insp="props" aria-selected="true">属性与特征</button>
+              <button type="button" class="inspectorTabBtn" id="entInspTabGallery" data-insp="gallery" aria-selected="false">参考图库</button>
+            </div>
+
+            <!-- Inspector Sub-Tab A: Properties & Facets -->
+            <div class="inspectorScroll" id="entInspProps">
+              <section class="inspectorBlock">
+                <div class="sectionRule">
+                  <span class="eyebrow">归类与检索</span>
+                  <span class="sectionRuleLine"></span>
+                </div>
+
+                <div>
+                  <label class="fieldLabel" for="entCatSelect">分类</label>
+                  <select class="selectInput" id="entCatSelect">
+                    <option value="人物">人物</option>
+                    <option value="势力">势力</option>
+                    <option value="地点">地点</option>
+                    <option value="器物">器物</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div class="fieldLabel">所属集合 <span class="labelOptional">影响取材范围</span></div>
+                  <div class="slotChips" id="entCollectionChips"></div>
+                </div>
+
+                <div>
+                  <label class="fieldLabel" for="entAliasInput">别名 <span class="labelOptional">命中名称或别名即触发</span></label>
+                  <div class="chipsBox" id="entAliasesBox"></div>
+                </div>
+              </section>
+
+              <section class="inspectorBlock">
+                <div class="sectionRule">
+                  <span class="eyebrow">挂载特征速览</span>
+                  <span class="sectionRuleLine"></span>
+                </div>
+                <div id="entFacetQuickList" style="display:flex;flex-direction:column;gap:6px;"></div>
+              </section>
+
+              <details class="advDetails">
+                <summary>
+                  <span>进阶选项</span>
+                  <span class="monoFile">index.md</span>
+                </summary>
+                <div class="advBody">
+                  <label style="display:flex;align-items:flex-start;gap:8px;font:400 12px/1.45 var(--font-sans);color:var(--color-text-secondary);cursor:pointer;">
+                    <input type="checkbox" id="entDictCheck">
+                    <span>作为翻译词典（正文每行一条 <code>原文-&gt;译文 #备注</code>）</span>
+                  </label>
+                </div>
+              </details>
+            </div>
+
+            <!-- Inspector Sub-Tab B: Reference Gallery (images.md) -->
+            <div class="inspectorScroll" id="entInspGallery" hidden>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btnSm" id="entGalUploadBtn">+ 上传参考图</button>
+                <button type="button" class="btn btnSm" id="entGalGenBtn">✦ 示例生成图</button>
+                <input type="file" id="entGalUploadInput" accept="image/*" multiple hidden>
+              </div>
+              <p style="margin:0;font:italic 400 11.5px/1.45 var(--font-serif);color:var(--color-text-muted);">
+                图库描述是纯文本模型唯一能读到的视觉信息；点关联特征标签可跳去编辑对应特征。
+              </p>
+              <div id="entGalList" style="display:flex;flex-direction:column;gap:10px;"></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ TAB 3: LoreDetail (3-Column) & LoreReadView ═══════════ -->
+    <section class="tabPanel" id="panel-detail" role="tabpanel" hidden>
+      <div class="toolbarRow">
+        <div class="segGroup" id="detailEntitySeg" aria-label="选择条目"></div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="btn btnSm" id="detailJumpEditEntry">编辑主条目</button>
+          <div class="segGroup" id="detailViewSeg" aria-label="切换详情视图">
+            <button type="button" class="segBtn" data-view="manage" aria-pressed="true">管理三栏视图</button>
+            <button type="button" class="segBtn" data-view="read" aria-pressed="false">阅读模式（R）</button>
+          </div>
+        </div>
+      </div>
+      <div id="detailMount"></div>
+    </section>
+
+    <!-- ═══════════ TAB 4: RoleBindings ═══════════ -->
+    <section class="tabPanel" id="panel-bindings" role="tabpanel" hidden>
+      <div class="introBar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="eyebrow">切换扮演角色</span>
+          <div class="segGroup" id="bindAgentSeg"></div>
+        </div>
+        <button type="button" class="helpBtn" popovertarget="pop-isolation-help" aria-label="查看角色扮演隔离规则">?</button>
+      </div>
+
+      <div class="callout" style="margin-bottom:16px;">
+        <span class="calloutIcon" aria-hidden="true">!</span>
+        <div id="bindCalloutText"></div>
+      </div>
+
+      <div class="bindLayout">
+        <div class="card">
+          <div class="cardTitleRow">
+            <h2 class="cardTitle">关联知识库特征</h2>
+            <span class="badge" id="bindTokenSummary"></span>
+          </div>
+          <div id="bindListMount"></div>
+        </div>
+
+        <div class="card">
+          <div class="cardTitleRow">
+            <h2 class="cardTitle">当前角色权限清单</h2>
+            <button type="button" class="helpBtn helpBtnWarn" popovertarget="pop-confidant-tip" aria-label="如何让知情人知道别人的秘密">!</button>
+          </div>
+          <div id="bindPermissionSummary"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ TAB 5: TurnTrace & Tool Isolation ═══════════ -->
+    <section class="tabPanel" id="panel-trace" role="tabpanel" hidden>
+      <div class="introBar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="eyebrow">当前发言视角</span>
+          <div class="segGroup" id="traceAgentSeg"></div>
+        </div>
+        <span style="font:italic 400 12px/1.4 var(--font-serif);color:var(--color-text-muted);">
+          模拟回合输入：「沈墨盯着林清晏，压低声音问起昨夜账房的事。」
+        </span>
+      </div>
+
+      <div class="traceGrid">
+        <div class="card">
+          <div class="cardTitleRow">
+            <h2 class="cardTitle">取材追踪（TurnTrace）</h2>
+            <button type="button" class="helpBtn" popovertarget="pop-trace-help" aria-label="取材追踪说明">?</button>
+          </div>
+          <div id="traceMount" style="display:flex;flex-direction:column;gap:14px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="cardTitleRow">
+            <h2 class="cardTitle"><code>read_lore_entity("林清晏")</code> 工具返回预览</h2>
+            <button type="button" class="helpBtn helpBtnWarn" popovertarget="pop-tool-isolation" aria-label="工具层隔离说明">!</button>
+          </div>
+          <p style="margin:0;font:400 12px/1.55 var(--font-sans);color:var(--color-text-secondary);" id="toolPreviewDesc"></p>
+          <pre class="codeBlock" role="region" aria-label="read_lore_entity 返回内容" tabindex="0"><code id="toolPreviewCode"></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ TAB 6: Wire Preview & Before/After ═══════════ -->
+    <section class="tabPanel" id="panel-wire" role="tabpanel" hidden>
+      <div class="introBar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="eyebrow">上下文视角</span>
+          <div class="segGroup" id="wireModeSeg"></div>
+        </div>
+        <button type="button" class="helpBtn" popovertarget="pop-wire-help" aria-label="上下文标记说明">?</button>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div class="cardTitleRow">
+          <h2 class="cardTitle">实际发给模型的上下文片段（含隐藏信息标记与随特征参考图）</h2>
+          <span class="badge badgeSecret" id="wireSecretCount"></span>
+        </div>
+        <pre class="codeBlock" role="region" aria-label="系统与知识库注入预览" tabindex="0"><code id="wireCode"></code></pre>
+      </div>
+
+      <div class="card">
+        <div class="cardTitleRow">
+          <h2 class="cardTitle">典型场景效果对比（改造前 vs 改造后）</h2>
+          <div class="segGroup" id="scenarioSeg">
+            <button type="button" class="segBtn" data-scenario="disguise" aria-pressed="true">场景一：女扮男装（扮演本人 / 写作）</button>
+            <button type="button" class="segBtn" data-scenario="murder" aria-pressed="false">场景二：剧本杀（陆离质问沈墨）</button>
+          </div>
+        </div>
+        <div class="compareGrid" id="scenarioMount"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ═══════════ Lightbox Dialog ═══════════ -->
+  <dialog class="lightboxDialog" id="lightboxDialog" closedby="any" aria-label="参考图预览">
+    <div class="lightboxHead">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <span class="monoFile" id="lbFile" style="color:var(--color-text-primary);"></span>
+        <span class="badge" id="lbSlot" hidden></span>
+        <span class="badge badgeAlways" id="lbCoverBadge" hidden>档案头图</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn btnXs" id="lbPrevBtn">‹ 上一张</button>
+        <button type="button" class="btn btnXs" id="lbNextBtn">下一张 ›</button>
+        <button type="button" class="btn btnXs" id="lbCoverBtn" hidden>设为档案头图</button>
+        <button type="button" class="btn btnXs" id="lbCloseBtn">关闭</button>
+      </div>
+    </div>
+    <div class="lightboxStage">
+      <img id="lbImg" alt="">
+      <div class="lightboxCaption" id="lbDesc"></div>
+    </div>
+  </dialog>
+
+  <!-- ═══════════ Native Popovers (? / !) ═══════════ -->
+  <div id="pop-overview" popover="auto">
+    <h3 class="popTitle">隐藏信息的三层工作方式</h3>
+    <ul class="popList">
+      <li><strong>写作 / 续写 / 助手</strong>：模型看得到该特征，用于保持伏笔与行为逻辑，但会遵守「未满足条件不写破」。</li>
+      <li><strong>扮演本人（及旁白）</strong>：角色自己知道这是秘密，会表现出遮掩、回避或暗流，不会轻易自爆。</li>
+      <li><strong>扮演他人</strong>：默认<strong>结构性隔离</strong>——其他条目的隐藏特征及随特征发送的参考图均不自动注入，也无法通过工具偷看；显式绑定为「知情人」后才会放行。</li>
+    </ul>
+  </div>
+
+  <div id="pop-hidden-help" popover="auto">
+    <h3 class="popTitle">什么时候该勾选「隐藏信息」？</h3>
+    <p style="margin:0;">适用于角色秘密、真实身份、未揭晓的动机、剧本杀凶手线或幕后阴谋。它是<strong>通用开关</strong>，任何分类的特征都可以开启。</p>
+    <p class="popNote">提示：核心人设秘密（如女扮男装）建议搭配「常驻」；特定地点/物品触发的秘密（如账房密道）建议搭配「自动 + 触发词」。</p>
+  </div>
+
+  <div id="pop-isolation-help" popover="auto">
+    <h3 class="popTitle">扮演他人时的结构性隔离</h3>
+    <p style="margin:0;">单纯靠提示词要求「假装不知道」容易剧透。因此在扮演角色 B 时，其他条目带有「隐藏信息」的特征默认<strong>不会发给模型</strong>，哪怕该条目被关键字命中。</p>
+    <p class="popNote">如果角色 B 是某个秘密的知情人（例如老管家林叔），只需在下方勾选对应特征，即可精准向他开放该信息并同时保留保密约束。</p>
+  </div>
+
+  <div id="pop-confidant-tip" popover="auto">
+    <h3 class="popTitle">！如何配置「知情人」</h3>
+    <p style="margin:0;">在左侧展开目标条目（如「林清晏」），勾选标注了「隐藏」的特征，该特征就会成为当前角色的常驻绑定项，既能知情、又不会主动对外人泄密。</p>
+  </div>
+
+  <div id="pop-trace-help" popover="auto">
+    <h3 class="popTitle">为什么会在「未纳入本轮」看到它？</h3>
+    <p style="margin:0;">作者需要分辨「特征没写触发词」与「特征因结构性隔离被屏蔽」。在取材追踪里会明确显示 <code>他人隐藏信息（已隔离）</code>，并支持一键设为知情人。</p>
+  </div>
+
+  <div id="pop-tool-isolation" popover="auto">
+    <h3 class="popTitle">！工具层同步防泄漏</h3>
+    <p style="margin:0;">角色扮演期间如果角色调用 <code>read_lore_entity</code> 查看他人条目，未绑定的隐藏特征文件会从清单和正文中一并隐去，防止模型绕过自动检索去翻看别人的秘密。</p>
+  </div>
+
+  <div id="pop-wire-help" popover="auto">
+    <h3 class="popTitle">模型实际读到的标签格式</h3>
+    <p style="margin:0;">注入块会在标题末尾追加 <code>[隐藏信息]</code>，并在下方紧贴一行 <code>&gt; [保密条件] ...</code>，配合系统提示词的保密准则共同生效。</p>
+  </div>
+
+  <script>
+    (() => {
+      const EYE_OFF_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+      const EYE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+      const ALL_SLOTS = ["外貌", "装扮", "往事", "人物关系"];
+      const ALL_IMG_SLOTS = ["人设图", "细节参考", "往事参考", "物证参考"];
+      const ALL_COLLECTIONS = ["长安镖局卷", "客栈夜案", "主线人物"];
+
+      function makeIllustSvg(motif, title, caption) {
+        const glyphs = {
+          portrait: '<circle cx="160" cy="76" r="24" fill="#F1E0BD" stroke="#A0522D" stroke-width="2.2"/><path d="M112 162 C116 122, 204 122, 208 162" fill="#E5DCC9" stroke="#2A2520" stroke-width="2.2"/><rect x="148" y="42" width="24" height="12" fill="#A0522D"/>',
+          sword: '<line x1="78" y1="154" x2="242" y2="54" stroke="#2A2520" stroke-width="3.2"/><line x1="106" y1="122" x2="132" y2="152" stroke="#A0522D" stroke-width="3.2"/><circle cx="88" cy="148" r="9" fill="#F1E0BD" stroke="#A0522D" stroke-width="2"/>',
+          keepsake: '<path d="M84 134 C122 86, 206 86, 240 62" fill="none" stroke="#A0522D" stroke-width="3"/><circle cx="222" cy="72" r="13" fill="#F1E0BD" stroke="#A0522D" stroke-width="2"/><rect x="104" y="132" width="110" height="32" fill="none" stroke="#8B7E6A" stroke-dasharray="4 3"/>',
+          painter: '<rect x="108" y="64" width="104" height="82" fill="#FBF8F0" stroke="#2A2520" stroke-width="2"/><path d="M120 132 L148 96 L170 116 L192 86 L204 132 Z" fill="#F1E0BD" stroke="#A0522D" stroke-width="1.8"/>',
+          ticket: '<rect x="86" y="54" width="148" height="100" fill="#FBF8F0" stroke="#2A2520" stroke-width="2"/><line x1="104" y1="78" x2="188" y2="78" stroke="#8B7E6A" stroke-width="2"/><line x1="104" y1="98" x2="210" y2="98" stroke="#8B7E6A" stroke-width="2"/><circle cx="204" cy="126" r="16" fill="rgba(168,93,68,0.28)" stroke="#A85D44" stroke-width="1.8"/>',
+          avatarLin: '<rect x="0" y="0" width="320" height="200" fill="#EFE4CE"/><circle cx="160" cy="82" r="28" fill="#FBF8F0" stroke="#A0522D" stroke-width="2.5"/><path d="M104 182 C110 132, 210 132, 216 182" fill="#A0522D" opacity="0.88"/><rect x="148" y="42" width="24" height="10" fill="#2A2520"/>'
+        };
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+          <rect width="320" height="200" fill="#F4EEE0"/>
+          <rect x="10" y="10" width="300" height="180" fill="none" stroke="#C9966A" stroke-width="1"/>
+          ${glyphs[motif] || glyphs.portrait}
+          <text x="20" y="34" font-family="serif" font-size="13" fill="#2A2520">${title}</text>
+          <text x="20" y="180" font-family="monospace" font-size="10" fill="#8B7E6A">${caption}</text>
+        </svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      }
+
+      function initialData() {
+        return {
+          entities: [
+            {
+              id: "lin",
+              name: "林清晏",
+              category: "人物",
+              aliases: ["林公子", "少东家"],
+              collections: ["长安镖局卷", "主线人物"],
+              dict: false,
+              avatarUrl: makeIllustSvg("avatarLin", "林清晏 · 头像", "avatar.png"),
+              cover: "lin-portrait.png",
+              summary: "京城林氏商行少东家，表面温润儒雅，行事果决。",
+              core: "自幼随父走南闯北，二十岁接掌林氏商行半数账目。常年一袭青衫，言谈守礼却极有分寸，在商贾与官府之间游刃有余。\n\n近年频频往来江南与长安之间，暗中查访三年前镖银失踪旧案。",
+              images: [
+                {
+                  id: "img-lin-1",
+                  file: "lin-portrait.png",
+                  slot: "人设图",
+                  desc: "靛青直裰立绘，束玉冠、眉目清俊，腰佩素鞘长剑",
+                  src: makeIllustSvg("portrait", "人物立绘 · 青衫玉冠", "lin-portrait.png")
+                },
+                {
+                  id: "img-lin-2",
+                  file: "lin-sword.png",
+                  slot: "细节参考",
+                  desc: "素鞘长剑特写，剑穗垂着旧玉佩",
+                  src: makeIllustSvg("sword", "佩剑细节 · 素鞘玉穗", "lin-sword.png")
+                },
+                {
+                  id: "img-lin-3",
+                  file: "lin-keepsake.png",
+                  slot: "往事参考",
+                  desc: "压在箱底的旧玉簪与少女旧影，未对外人示过",
+                  src: makeIllustSvg("keepsake", "箱底旧物 · 青玉发簪", "lin-keepsake.png")
+                }
+              ],
+              facets: [
+                {
+                  file: "outfit-robe.md",
+                  title: "青衫长剑",
+                  slot: "装扮",
+                  mode: "always",
+                  keys: ["青衫", "佩剑"],
+                  group: "outfit",
+                  priority: 2,
+                  hidden: false,
+                  hiddenNote: "",
+                  imageIds: ["img-lin-1", "img-lin-2"],
+                  modelImageIds: ["img-lin-1"],
+                  body: "常穿靛青直裰，腰间悬一柄素鞘长剑，发束玉冠，举止做派与寻常世家公子无异。"
+                },
+                {
+                  file: "secret-gender.md",
+                  title: "真实性别 · 女扮男装",
+                  slot: "往事",
+                  mode: "always",
+                  keys: ["性别", "女儿身", "换药"],
+                  group: "",
+                  priority: 5,
+                  hidden: true,
+                  hiddenNote: "仅老管家林叔知情；除非重伤昏迷或作者明确指示，否则绝不主动透露",
+                  imageIds: ["img-lin-3"],
+                  modelImageIds: [],
+                  body: "实为林家独女，因父病重、宗族觊觎家业，十六岁起以少东家身份示人。束胸易容，言语刻意压低声线，回避一切需要宽衣或同榻的场合。\n\n平时换药与整理束带皆由老管家林叔在院外守门。"
+                },
+                {
+                  file: "secret-passage.md",
+                  title: "账房密道",
+                  slot: "",
+                  mode: "auto",
+                  keys: ["密道", "账房", "暗格"],
+                  group: "",
+                  priority: 3,
+                  hidden: true,
+                  hiddenNote: "仅在危急脱身时动用，不对陌生人提及",
+                  imageIds: [],
+                  modelImageIds: [],
+                  body: "书房多宝阁第三格暗榫后藏有一条通往城南码头的窄道，唯有历代掌舵人与林叔知晓机关开启之法。"
+                }
+              ]
+            },
+            {
+              id: "shen",
+              name: "沈墨",
+              category: "人物",
+              aliases: ["沈画师"],
+              collections: ["客栈夜案"],
+              dict: false,
+              avatarUrl: null,
+              cover: "shen-painter.png",
+              summary: "寄居客栈的落魄画师，自称昨夜一直在画舫写生。",
+              core: "三十许人，袖口常沾松烟墨迹，说话慢条斯理，习惯用画作观察人的神态。",
+              images: [
+                {
+                  id: "img-shen-1",
+                  file: "shen-painter.png",
+                  slot: "人设图",
+                  desc: "灰布长衫，袖口微沾墨迹，手提旧画箱",
+                  src: makeIllustSvg("painter", "画师写生 · 旧画箱", "shen-painter.png")
+                },
+                {
+                  id: "img-shen-2",
+                  file: "shen-ticket.png",
+                  slot: "物证参考",
+                  desc: "城西回春堂当票字样，边角沾有暗红药渍",
+                  src: makeIllustSvg("ticket", "物证 · 回春堂当票", "shen-ticket.png")
+                }
+              ],
+              facets: [
+                {
+                  file: "identity-painter.md",
+                  title: "表面身份 · 落魄画师",
+                  slot: "外貌",
+                  mode: "always",
+                  keys: ["画师", "画舫"],
+                  group: "",
+                  priority: 1,
+                  hidden: false,
+                  hiddenNote: "",
+                  imageIds: ["img-shen-1"],
+                  modelImageIds: ["img-shen-1"],
+                  body: "受雇于城东书局绘制插图，因欠租搬入客栈东厢。对外声称亥时曾在画舫独自饮酒赏月。"
+                },
+                {
+                  file: "secret-murder.md",
+                  title: "凶案真相 · 亥时下毒",
+                  slot: "往事",
+                  mode: "always",
+                  keys: ["毒药", "当票", "药铺", "亥时"],
+                  group: "",
+                  priority: 5,
+                  hidden: true,
+                  hiddenNote: "死不承认；除非对方拿出药铺当票当面质问，否则转移话题",
+                  imageIds: ["img-shen-2"],
+                  modelImageIds: ["img-shen-2"],
+                  body: "亥时二刻潜入账房，在醒酒汤中下了乌头散。作案后将染血的药包当在城西回春堂换取银两，当票藏于画箱夹层。"
+                }
+              ]
+            }
+          ],
+          agents: [
+            { id: "lin", name: "林清晏", kind: "character", primaryId: "lin", roleDesc: "本人视角 · 自己知道但要演好伪装", bound: [] },
+            { id: "uncle", name: "林叔", kind: "character", primaryId: null, roleDesc: "知情人 · 显式绑定了林清晏的性别秘密", bound: ["lin#secret-gender.md"] },
+            { id: "luli", name: "陆离", kind: "character", primaryId: null, roleDesc: "外人视角 · 未绑定任何他人秘密（结构性隔离）", bound: [] },
+            { id: "narrator", name: "旁白", kind: "narrator", primaryId: null, roleDesc: "上帝视角 · 可读取全部秘密以统筹剧情", bound: [] }
+          ],
+          ui: {
+            activeTab: "editFacet",
+            editTarget: "lin#secret-gender.md",
+            editFacetView: "editor",
+            facetWidth: "wide",
+            facetNarrowPane: "prose",
+            showImgPicker: false,
+            imgSearch: "",
+            editEntryId: "lin",
+            editEntryView: "editor",
+            entryWidth: "wide",
+            entryNarrowPane: "prose",
+            entryInspTab: "gallery",
+            editingImgId: null,
+            detailEntityId: "lin",
+            detailView: "manage",
+            bindAgentId: "uncle",
+            traceAgentId: "luli",
+            wireMode: "roleplay:lin",
+            scenario: "disguise"
+          }
+        };
+      }
+
+      let state = initialData();
+      let lbContext = { entityId: null, list: [], idx: 0 };
+
+      function findFacet(key) {
+        const [entityId, file] = key.split("#");
+        const entity = state.entities.find((e) => e.id === entityId);
+        if (!entity) return null;
+        const facet = entity.facets.find((f) => f.file === file);
+        return facet ? { entity, facet } : null;
+      }
+
+      function modeText(mode) { return mode === "always" ? "常驻" : mode === "manual" ? "手动" : "自动"; }
+      function modeBadgeClass(mode) { return mode === "always" ? "badgeAlways" : mode === "manual" ? "badgeManual" : "badgeAuto"; }
+      function estimateTokens(str) { return Math.max(1, Math.ceil((str || "").length * 0.85)); }
+      function escapeHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+      function renderSimpleMarkdown(text) {
+        const blocks = (text || "").trim().split(/\n{2,}/).filter(Boolean);
+        if (!blocks.length) return '<p style="color:var(--color-text-faint);font-style:italic;">暂无正文内容</p>';
+        return blocks.map((b) => {
+          if (b.startsWith("### ")) return `<h3>${escapeHtml(b.slice(4))}</h3>`;
+          return `<p>${escapeHtml(b).replace(/\n/g, "<br>")}</p>`;
+        }).join("");
+      }
+
+      function linkedImagesOf(entity, facet) {
+        const byId = new Map(entity.images.map((i) => [i.id, i]));
+        return (facet.imageIds || []).map((id) => byId.get(id)).filter(Boolean);
+      }
+
+      function facetsLinkingImage(entity, imgId) {
+        return entity.facets.filter((f) => (f.imageIds || []).includes(imgId));
+      }
+
+      // ── Lightbox ──
+      const lbDialog = document.getElementById("lightboxDialog");
+      function openLightbox(items, idx, entityId = null) {
+        if (!items.length) return;
+        lbContext = { entityId, list: items, idx: Math.max(0, Math.min(idx, items.length - 1)) };
+        renderLightbox();
+        if (typeof lbDialog.showModal === "function") lbDialog.showModal();
+        else lbDialog.setAttribute("open", "");
+      }
+      function renderLightbox() {
+        const item = lbContext.list[lbContext.idx];
+        if (!item) return;
+        const ent = lbContext.entityId ? state.entities.find((e) => e.id === lbContext.entityId) : null;
+        document.getElementById("lbFile").textContent = item.file;
+        document.getElementById("lbImg").src = item.src;
+        document.getElementById("lbImg").alt = item.desc || item.file;
+        document.getElementById("lbDesc").textContent = item.desc || "（无图片描述）";
+        const slotEl = document.getElementById("lbSlot");
+        slotEl.hidden = !item.slot;
+        if (item.slot) slotEl.textContent = item.slot;
+        const isCover = !!(ent && ent.cover === item.file);
+        document.getElementById("lbCoverBadge").hidden = !isCover;
+        const coverBtn = document.getElementById("lbCoverBtn");
+        coverBtn.hidden = !ent || item.isAvatar;
+        if (ent && !item.isAvatar) {
+          coverBtn.textContent = isCover ? "取消档案头图" : "设为档案头图";
+          coverBtn.onclick = () => {
+            ent.cover = isCover ? null : item.file;
+            renderLightbox();
+            renderAll();
+          };
+        }
+        document.getElementById("lbPrevBtn").disabled = lbContext.list.length <= 1;
+        document.getElementById("lbNextBtn").disabled = lbContext.list.length <= 1;
+      }
+      document.getElementById("lbPrevBtn").onclick = () => {
+        lbContext.idx = (lbContext.idx - 1 + lbContext.list.length) % lbContext.list.length;
+        renderLightbox();
+      };
+      document.getElementById("lbNextBtn").onclick = () => {
+        lbContext.idx = (lbContext.idx + 1) % lbContext.list.length;
+        renderLightbox();
+      };
+      document.getElementById("lbCloseBtn").onclick = () => lbDialog.close();
+
+      // ── Popover positioning & fallback ──
+      function positionPopover(btn, pop) {
+        const rect = btn.getBoundingClientRect();
+        const margin = 12;
+        pop.style.left = "0px";
+        pop.style.top = "0px";
+        const pw = Math.min(360, window.innerWidth - margin * 2);
+        const ph = pop.offsetHeight || 160;
+        const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - pw));
+        let top = rect.bottom + 6;
+        if (top + ph > window.innerHeight - margin) top = Math.max(margin, rect.top - ph - 6);
+        pop.style.left = `${left}px`;
+        pop.style.top = `${top}px`;
+      }
+
+      const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("[popovertarget]");
+        if (!btn) {
+          if (!supportsPopover) {
+            document.querySelectorAll(".popoverFallbackOpen").forEach((el) => {
+              if (!el.contains(e.target)) el.classList.remove("popoverFallbackOpen");
+            });
+          }
+          return;
+        }
+        const pop = document.getElementById(btn.getAttribute("popovertarget"));
+        if (!pop) return;
+        if (!supportsPopover) {
+          const isOpen = pop.classList.toggle("popoverFallbackOpen");
+          if (isOpen) positionPopover(btn, pop);
+          return;
+        }
+        requestAnimationFrame(() => {
+          if (pop.matches(":popover-open")) positionPopover(btn, pop);
+        });
+      });
+
+      // ── Tabs ──
+      function switchTab(tabId) {
+        state.ui.activeTab = tabId;
+        document.querySelectorAll(".navTab").forEach((b) => {
+          b.setAttribute("aria-selected", String(b.dataset.tab === tabId));
+        });
+        document.querySelectorAll(".tabPanel").forEach((p) => {
+          p.hidden = p.id !== `panel-${tabId}`;
+        });
+        renderAll();
+      }
+      document.querySelector(".navTabs").addEventListener("click", (e) => {
+        const btn = e.target.closest(".navTab");
+        if (btn) switchTab(btn.dataset.tab);
+      });
+
+      const themeBtn = document.getElementById("themeToggle");
+      themeBtn.addEventListener("click", () => {
+        const html = document.documentElement;
+        const dark = html.getAttribute("data-scheme") === "dark";
+        html.setAttribute("data-scheme", dark ? "light" : "dark");
+        html.setAttribute("data-theme", dark ? "paper" : "night");
+        themeBtn.textContent = dark ? "纸 · Paper" : "夜 · Night";
+      });
+
+      document.getElementById("resetBtn").addEventListener("click", () => {
+        state = initialData();
+        switchTab(state.ui.activeTab);
+      });
+
+      // ── Tab 1: FacetEditModal ──
+      function renderFacetEditor() {
+        const picker = document.getElementById("editFacetPicker");
+        picker.innerHTML = "";
+        for (const ent of state.entities) {
+          for (const f of ent.facets) {
+            const key = `${ent.id}#${f.file}`;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "pillBtn";
+            btn.setAttribute("aria-pressed", String(state.ui.editTarget === key));
+            btn.innerHTML = `<span>${ent.name} · ${f.title}</span>${f.hidden ? `<span class="badge badgeSecret">${EYE_OFF_SVG} 隐藏</span>` : ""}`;
+            btn.addEventListener("click", () => {
+              state.ui.editTarget = key;
+              state.ui.showImgPicker = false;
+              document.getElementById("edSaveMsg").textContent = "";
+              renderAll();
+            });
+            picker.appendChild(btn);
+          }
+        }
+
+        const shell = document.getElementById("facetModalShell");
+        shell.classList.toggle("narrowPreview", state.ui.facetWidth === "narrow");
+        shell.setAttribute("data-narrow-pane", state.ui.facetNarrowPane);
+        document.querySelectorAll("#facetWidthToggle .segBtn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.width === state.ui.facetWidth));
+          b.onclick = () => { state.ui.facetWidth = b.dataset.width; renderFacetEditor(); };
+        });
+        document.querySelectorAll("#facetNarrowTabs .narrowTabBtn").forEach((b) => {
+          b.setAttribute("aria-selected", String(b.dataset.pane === state.ui.facetNarrowPane));
+          b.onclick = () => { state.ui.facetNarrowPane = b.dataset.pane; renderFacetEditor(); };
+        });
+
+        const hit = findFacet(state.ui.editTarget);
+        if (!hit) return;
+        const { entity, facet } = hit;
+
+        document.getElementById("edFile").textContent = facet.file;
+        document.getElementById("edHeaderEntity").textContent = `${entity.category} · ${entity.name}`;
+        const hMode = document.getElementById("edHeaderModeBadge");
+        hMode.className = `badge ${modeBadgeClass(facet.mode)}`;
+        hMode.textContent = modeText(facet.mode);
+        const hSecret = document.getElementById("edHeaderSecretBadge");
+        hSecret.hidden = !facet.hidden;
+        if (facet.hidden) hSecret.innerHTML = `${EYE_OFF_SVG} 隐藏信息`;
+        document.getElementById("facetNarrowSetTab").textContent =
+          `设置 · ${modeText(facet.mode)}${facet.hidden ? " · 隐藏" : ""}`;
+
+        document.getElementById("edTitle").value = facet.title;
+        document.getElementById("edGroup").value = facet.group || "";
+        document.getElementById("edPriority").value = String(facet.priority);
+        document.getElementById("edBody").value = facet.body;
+        document.getElementById("edCount").textContent = `${facet.body.length} 字 ≈ ${estimateTokens(facet.body)} tokens`;
+
+        const isPreview = state.ui.editFacetView === "preview";
+        document.getElementById("edBody").hidden = isPreview;
+        document.getElementById("edBodyPreview").hidden = !isPreview;
+        if (isPreview) document.getElementById("edBodyPreview").innerHTML = renderSimpleMarkdown(facet.body);
+        document.querySelectorAll("#edViewSeg .segBtn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.v === state.ui.editFacetView));
+          b.onclick = () => { state.ui.editFacetView = b.dataset.v; renderFacetEditor(); };
+        });
+
+        const modeSeg = document.getElementById("edModeSeg");
+        modeSeg.innerHTML = "";
+        const modeDefs = [
+          { id: "auto", label: "自动", hint: "主条目命中 + 正文出现任一触发词时注入" },
+          { id: "always", label: "常驻", hint: "主条目命中即随同注入，无需触发词" },
+          { id: "manual", label: "手动", hint: "仅在对话中 @ 引用或扮演绑定时注入" }
+        ];
+        for (const m of modeDefs) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "modeSegBtn";
+          b.textContent = m.label;
+          b.setAttribute("aria-pressed", String(facet.mode === m.id));
+          b.addEventListener("click", () => { facet.mode = m.id; renderAll(); });
+          modeSeg.appendChild(b);
+        }
+        document.getElementById("edModeExplain").textContent = modeDefs.find((m) => m.id === facet.mode)?.hint || "";
+
+        // Keys
+        const keysBox = document.getElementById("edKeysBox");
+        keysBox.innerHTML = "";
+        facet.keys.forEach((k, idx) => {
+          const tag = document.createElement("span");
+          tag.className = "chipTag";
+          tag.innerHTML = `${escapeHtml(k)} <button type="button" class="chipRemove" aria-label="移除 ${escapeHtml(k)}">×</button>`;
+          tag.querySelector("button").addEventListener("click", () => { facet.keys.splice(idx, 1); renderAll(); });
+          keysBox.appendChild(tag);
+        });
+        const keyInput = document.createElement("input");
+        keyInput.id = "edKeyInput";
+        keyInput.className = "chipInput";
+        keyInput.placeholder = facet.mode === "manual" ? "手动模式下不生效…" : "输入后回车…";
+        keyInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && keyInput.value.trim()) {
+            e.preventDefault();
+            const val = keyInput.value.trim();
+            if (!facet.keys.includes(val)) facet.keys.push(val);
+            renderAll();
+          }
+        });
+        keysBox.appendChild(keyInput);
+
+        const warnEl = document.getElementById("edKeyWarn");
+        if (facet.mode === "auto" && !facet.group && facet.keys.length === 0) {
+          warnEl.hidden = false;
+          warnEl.textContent = "自动模式下没有触发词，此特征不会被自动注入。";
+        } else warnEl.hidden = true;
+
+        // Slot chips
+        const slotWrap = document.getElementById("edSlotChips");
+        slotWrap.innerHTML = "";
+        for (const sl of ["", ...ALL_SLOTS]) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "slotChip";
+          b.textContent = sl || "不归类";
+          b.setAttribute("aria-pressed", String((facet.slot || "") === sl));
+          b.addEventListener("click", () => { facet.slot = sl; renderAll(); });
+          slotWrap.appendChild(b);
+        }
+
+        // Hidden section
+        const secretBox = document.getElementById("edSecretBox");
+        secretBox.classList.toggle("secretBoxActive", facet.hidden);
+        document.getElementById("edEyeIcon").innerHTML = facet.hidden ? EYE_OFF_SVG : EYE_SVG;
+        document.getElementById("edHiddenToggle").setAttribute("aria-checked", String(facet.hidden));
+        document.getElementById("edSecretSub").hidden = !facet.hidden;
+        document.getElementById("edHiddenNote").value = facet.hiddenNote || "";
+
+        const callout = document.getElementById("edModeCallout");
+        let calloutMsg = "";
+        if (facet.mode === "manual") calloutMsg = "<strong>手动 + 隐藏</strong>：仅在手动引用或扮演绑定后生效；对未绑定的其他角色保持结构性隔离。";
+        else if (facet.mode === "always") calloutMsg = "<strong>常驻 + 隐藏</strong>：适合核心秘密（女扮男装 / 凶手身份）。写作与本人可见并保密，对他人不可见。";
+        else calloutMsg = "<strong>自动 + 隐藏</strong>：仅在命中触发词时激活暗线，平时不占预算；对他人不可见。";
+        callout.innerHTML = `<span class="calloutIcon" aria-hidden="true">!</span><div>${calloutMsg}</div>`;
+
+        // Linked Images (FacetImageEditor)
+        const linked = linkedImagesOf(entity, facet);
+        const sendCount = (facet.modelImageIds || []).filter((id) => (facet.imageIds || []).includes(id)).length;
+        document.getElementById("edImgBadge").textContent = `已关联 ${linked.length} · 发给模型 ${sendCount}`;
+
+        const pickerPanel = document.getElementById("edImgPicker");
+        pickerPanel.hidden = !state.ui.showImgPicker;
+        if (state.ui.showImgPicker) {
+          document.getElementById("edImgSearch").value = state.ui.imgSearch;
+          const q = state.ui.imgSearch.trim().toLowerCase();
+          const list = entity.images.filter((img) => `${img.file} ${img.desc}`.toLowerCase().includes(q));
+          const listMount = document.getElementById("edImgPickerList");
+          listMount.innerHTML = "";
+          if (!list.length) {
+            listMount.innerHTML = `<span class="labelOptional">图库中暂无匹配图片</span>`;
+          } else {
+            for (const img of list) {
+              const checked = (facet.imageIds || []).includes(img.id);
+              const row = document.createElement("label");
+              row.className = "imgOptionRow";
+              row.innerHTML = `
+                <input type="checkbox" ${checked ? "checked" : ""}>
+                <img class="imgOptionThumb" src="${img.src}" alt="">
+                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 11.5px/1.2 var(--font-mono);">${escapeHtml(img.file)}</span>
+              `;
+              row.querySelector("input").addEventListener("change", (ev) => {
+                facet.imageIds = facet.imageIds || [];
+                facet.modelImageIds = facet.modelImageIds || [];
+                if (ev.target.checked) {
+                  if (!facet.imageIds.includes(img.id)) facet.imageIds.push(img.id);
+                } else {
+                  facet.imageIds = facet.imageIds.filter((id) => id !== img.id);
+                  facet.modelImageIds = facet.modelImageIds.filter((id) => id !== img.id);
+                }
+                renderAll();
+              });
+              listMount.appendChild(row);
+            }
+          }
+        }
+
+        const grid = document.getElementById("edImgGrid");
+        grid.innerHTML = "";
+        linked.forEach((img, idx) => {
+          const sendChecked = (facet.modelImageIds || []).includes(img.id);
+          const tile = document.createElement("div");
+          tile.className = "imgTile";
+          tile.innerHTML = `
+            <button type="button" class="imgTilePreview" title="放大预览 ${escapeHtml(img.file)}"><img src="${img.src}" alt="${escapeHtml(img.desc || img.file)}"></button>
+            <div class="imgTileCaption">
+              <span class="imgTileName" title="${escapeHtml(img.file)}">${escapeHtml(img.file)}</span>
+              <button type="button" class="chipRemove" title="取消关联">×</button>
+            </div>
+            <label class="imgSendOpt">
+              <input type="checkbox" ${sendChecked ? "checked" : ""}>
+              <span>发给模型</span>
+            </label>
+          `;
+          tile.querySelector(".imgTilePreview").onclick = () => openLightbox(linked, idx, entity.id);
+          tile.querySelector(".chipRemove").onclick = () => {
+            facet.imageIds = (facet.imageIds || []).filter((id) => id !== img.id);
+            facet.modelImageIds = (facet.modelImageIds || []).filter((id) => id !== img.id);
+            renderAll();
+          };
+          tile.querySelector("input").onchange = (ev) => {
+            facet.modelImageIds = facet.modelImageIds || [];
+            if (ev.target.checked) {
+              if (!facet.modelImageIds.includes(img.id)) facet.modelImageIds.push(img.id);
+            } else {
+              facet.modelImageIds = facet.modelImageIds.filter((id) => id !== img.id);
+            }
+            renderAll();
+          };
+          grid.appendChild(tile);
+        });
+
+        const imgSecretWarn = document.getElementById("edImgSecretWarn");
+        if (facet.hidden && sendCount > 0) {
+          imgSecretWarn.hidden = false;
+          imgSecretWarn.innerHTML = `<span class="calloutIcon" aria-hidden="true">!</span><div>此特征为隐藏信息，已勾选「发给模型」的参考图将受同等<strong>结构性隔离</strong>，仅本人、旁白与已绑定的知情人可收到。</div>`;
+        } else {
+          imgSecretWarn.hidden = true;
+        }
+
+        document.getElementById("edAdvSummary").textContent = `${facet.group || "无组"} · P${facet.priority}`;
+      }
+
+      document.getElementById("edImgChooseBtn").onclick = () => {
+        state.ui.showImgPicker = !state.ui.showImgPicker;
+        renderFacetEditor();
+      };
+      document.getElementById("edImgSearch").addEventListener("input", (e) => {
+        state.ui.imgSearch = e.target.value;
+        renderFacetEditor();
+      });
+      document.getElementById("edImgUploadBtn").onclick = () => document.getElementById("edImgUploadInput").click();
+      document.getElementById("edImgUploadInput").addEventListener("change", (e) => {
+        const hit = findFacet(state.ui.editTarget);
+        if (!hit) return;
+        for (const file of e.target.files || []) {
+          const id = `img-up-${Math.random().toString(36).slice(2, 8)}`;
+          hit.entity.images.push({ id, file: file.name, slot: "", desc: "本地上传参考图", src: URL.createObjectURL(file) });
+          hit.facet.imageIds = hit.facet.imageIds || [];
+          hit.facet.imageIds.push(id);
+        }
+        e.target.value = "";
+        renderAll();
+      });
+
+      document.getElementById("edTitle").addEventListener("input", (e) => {
+        const hit = findFacet(state.ui.editTarget);
+        if (hit) { hit.facet.title = e.target.value; renderSyncFromFacet(); }
+      });
+      document.getElementById("edBody").addEventListener("input", (e) => {
+        const hit = findFacet(state.ui.editTarget);
+        if (hit) {
+          hit.facet.body = e.target.value;
+          document.getElementById("edCount").textContent = `${hit.facet.body.length} 字 ≈ ${estimateTokens(hit.facet.body)} tokens`;
+          renderSyncFromFacet();
+        }
+      });
+      document.getElementById("edHiddenRow").addEventListener("click", () => {
+        const hit = findFacet(state.ui.editTarget);
+        if (!hit) return;
+        hit.facet.hidden = !hit.facet.hidden;
+        renderAll();
+      });
+      document.getElementById("edHiddenNote").addEventListener("input", (e) => {
+        const hit = findFacet(state.ui.editTarget);
+        if (hit) { hit.facet.hiddenNote = e.target.value; renderSyncFromFacet(); }
+      });
+      document.getElementById("edGroup").addEventListener("change", (e) => {
+        const hit = findFacet(state.ui.editTarget);
+        if (hit) { hit.facet.group = e.target.value; renderAll(); }
+      });
+      document.getElementById("edPriority").addEventListener("input", (e) => {
+        const hit = findFacet(state.ui.editTarget);
+        if (hit) { hit.facet.priority = Number(e.target.value) || 0; renderSyncFromFacet(); }
+      });
+      document.querySelectorAll(".quickChip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const hit = findFacet(state.ui.editTarget);
+          if (!hit) return;
+          hit.facet.hiddenNote = chip.dataset.cond;
+          renderAll();
+        });
+      });
+      document.getElementById("edAiAssistBtn").addEventListener("click", () => {
+        document.getElementById("edSaveMsg").textContent = "演示提示：此处打开 AI 助手浮层，与右侧属性检查器互不遮挡。";
+      });
+      document.getElementById("edSaveBtn").addEventListener("click", () => {
+        document.getElementById("edSaveMsg").textContent = "已保存到示例内存（全部页签已同步）";
+      });
+      document.getElementById("edRevertBtn").addEventListener("click", () => {
+        const fresh = initialData();
+        const orig = fresh.entities.flatMap((e) => e.facets.map((f) => ({ k: `${e.id}#${f.file}`, f })))
+          .find((x) => x.k === state.ui.editTarget);
+        const cur = findFacet(state.ui.editTarget);
+        if (orig && cur) Object.assign(cur.facet, orig.f);
+        document.getElementById("edSaveMsg").textContent = "已还原为初始示例内容";
+        renderAll();
+      });
+
+      // ── Tab 2: Dual-Pane Entry Editor ──
+      function renderEntryEditor() {
+        const picker = document.getElementById("entryEditPicker");
+        picker.innerHTML = "";
+        for (const ent of state.entities) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pillBtn";
+          btn.setAttribute("aria-pressed", String(state.ui.editEntryId === ent.id));
+          btn.innerHTML = `<span>${ent.name}</span><span class="badge">${ent.category}</span><span class="badge">${ent.images.length} 图</span>`;
+          btn.addEventListener("click", () => {
+            state.ui.editEntryId = ent.id;
+            state.ui.editingImgId = null;
+            document.getElementById("entSaveMsg").textContent = "";
+            renderEntryEditor();
+          });
+          picker.appendChild(btn);
+        }
+
+        const shell = document.getElementById("entryWorkspaceShell");
+        shell.classList.toggle("narrowPreview", state.ui.entryWidth === "narrow");
+        shell.setAttribute("data-narrow-pane", state.ui.entryNarrowPane);
+        document.querySelectorAll("#entryWidthToggle .segBtn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.width === state.ui.entryWidth));
+          b.onclick = () => { state.ui.entryWidth = b.dataset.width; renderEntryEditor(); };
+        });
+        document.querySelectorAll("#entryNarrowTabs .narrowTabBtn").forEach((b) => {
+          b.setAttribute("aria-selected", String(b.dataset.pane === state.ui.entryNarrowPane));
+          b.onclick = () => { state.ui.entryNarrowPane = b.dataset.pane; renderEntryEditor(); };
+        });
+
+        const ent = state.entities.find((e) => e.id === state.ui.editEntryId) || state.entities[0];
+        document.getElementById("entHeaderCat").textContent = ent.category;
+        document.getElementById("entHeaderName").textContent = ent.name;
+        document.getElementById("entSideName").textContent = ent.name;
+        document.getElementById("entSideMeta").textContent = `id: ${ent.id}`;
+        document.getElementById("entNarrowSetTab").textContent = `属性与图库 (${ent.images.length})`;
+
+        const avatarBtn = document.getElementById("entAvatarBtn");
+        avatarBtn.innerHTML = ent.avatarUrl
+          ? `<img src="${ent.avatarUrl}" alt="${escapeHtml(ent.name)} 头像">`
+          : escapeHtml((ent.name || "?")[0]);
+        avatarBtn.onclick = () => {
+          if (ent.avatarUrl) openLightbox([{ file: "avatar.png", desc: `${ent.name} 条目头像`, src: ent.avatarUrl, isAvatar: true }], 0);
+        };
+
+        document.getElementById("entNameInput").value = ent.name;
+        document.getElementById("entSummaryInput").value = ent.summary;
+        document.getElementById("entCoreInput").value = ent.core;
+        document.getElementById("entCount").textContent = `${ent.core.length} 字 ≈ ${estimateTokens(ent.core)} tokens`;
+
+        const isPrev = state.ui.editEntryView === "preview";
+        document.getElementById("entCoreInput").hidden = isPrev;
+        document.getElementById("entCorePreview").hidden = !isPrev;
+        if (isPrev) document.getElementById("entCorePreview").innerHTML = renderSimpleMarkdown(ent.core);
+        document.querySelectorAll("#entViewSeg .segBtn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.v === state.ui.editEntryView));
+          b.onclick = () => { state.ui.editEntryView = b.dataset.v; renderEntryEditor(); };
+        });
+
+        // Inspector 2-tab switching
+        const isGal = state.ui.entryInspTab === "gallery";
+        document.getElementById("entInspTabProps").setAttribute("aria-selected", String(!isGal));
+        document.getElementById("entInspTabGallery").setAttribute("aria-selected", String(isGal));
+        document.getElementById("entInspTabGallery").textContent = `参考图库 (${ent.images.length})`;
+        document.getElementById("entInspProps").hidden = isGal;
+        document.getElementById("entInspGallery").hidden = !isGal;
+
+        document.getElementById("entCatSelect").value = ent.category;
+        document.getElementById("entDictCheck").checked = !!ent.dict;
+
+        // Collections
+        const colWrap = document.getElementById("entCollectionChips");
+        colWrap.innerHTML = "";
+        for (const col of ALL_COLLECTIONS) {
+          const active = ent.collections.includes(col);
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "slotChip";
+          b.textContent = col;
+          b.setAttribute("aria-pressed", String(active));
+          b.addEventListener("click", () => {
+            if (active) ent.collections = ent.collections.filter((c) => c !== col);
+            else ent.collections.push(col);
+            renderAll();
+          });
+          colWrap.appendChild(b);
+        }
+
+        // Aliases
+        const aliasBox = document.getElementById("entAliasesBox");
+        aliasBox.innerHTML = "";
+        ent.aliases.forEach((al, idx) => {
+          const tag = document.createElement("span");
+          tag.className = "chipTag";
+          tag.innerHTML = `${escapeHtml(al)} <button type="button" class="chipRemove" aria-label="移除 ${escapeHtml(al)}">×</button>`;
+          tag.querySelector("button").addEventListener("click", () => { ent.aliases.splice(idx, 1); renderAll(); });
+          aliasBox.appendChild(tag);
+        });
+        const aliasInput = document.createElement("input");
+        aliasInput.id = "entAliasInput";
+        aliasInput.className = "chipInput";
+        aliasInput.placeholder = "添加别名后回车…";
+        aliasInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && aliasInput.value.trim()) {
+            e.preventDefault();
+            const val = aliasInput.value.trim();
+            if (!ent.aliases.includes(val)) ent.aliases.push(val);
+            renderAll();
+          }
+        });
+        aliasBox.appendChild(aliasInput);
+
+        // Quick Facet List
+        const qList = document.getElementById("entFacetQuickList");
+        qList.innerHTML = "";
+        for (const f of ent.facets) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "facetRefRow";
+          b.innerHTML = `
+            <span style="font:400 12.5px/1.3 var(--font-serif);color:var(--color-text-primary);">${escapeHtml(f.title)}</span>
+            <span style="display:flex;gap:4px;align-items:center;">
+              ${(f.imageIds || []).length ? `<span class="badge">${f.imageIds.length} 图</span>` : ""}
+              <span class="badge ${modeBadgeClass(f.mode)}">${modeText(f.mode)}</span>
+              ${f.hidden ? `<span class="badge badgeSecret">${EYE_OFF_SVG} 隐藏</span>` : ""}
+            </span>
+          `;
+          b.addEventListener("click", () => {
+            state.ui.editTarget = `${ent.id}#${f.file}`;
+            switchTab("editFacet");
+          });
+          qList.appendChild(b);
+        }
+
+        // Gallery list in Inspector
+        const galList = document.getElementById("entGalList");
+        galList.innerHTML = "";
+        ent.images.forEach((img, idx) => {
+          const isEditing = state.ui.editingImgId === img.id;
+          const isCover = ent.cover === img.file;
+          const linkedFacets = facetsLinkingImage(ent, img.id);
+
+          const card = document.createElement("div");
+          card.className = "galleryCard";
+          card.innerHTML = `
+            <div class="galleryCardTop">
+              <button type="button" class="galleryThumbBtn" title="放大预览 ${escapeHtml(img.file)}">
+                <img src="${img.src}" alt="${escapeHtml(img.desc || img.file)}">
+              </button>
+              <div class="galleryCardMeta">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                  <span class="monoFile" style="color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(img.file)}</span>
+                  <div style="display:flex;gap:3px;flex-shrink:0;">
+                    <button type="button" class="btn btnXs" data-act="cover">${isCover ? "头图✓" : "头图"}</button>
+                    <button type="button" class="btn btnXs" data-act="edit">${isEditing ? "收起" : "编辑"}</button>
+                    <button type="button" class="btn btnXs" data-act="del">删</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  ${isCover ? `<span class="badge badgeAlways">档案头图</span>` : ""}
+                  ${img.slot ? `<span class="badge">${escapeHtml(img.slot)}</span>` : ""}
+                </div>
+                ${isEditing ? "" : `<div style="font:400 12px/1.45 var(--font-serif);color:var(--color-text-secondary);">${escapeHtml(img.desc || "（无描述）")}</div>`}
+              </div>
+            </div>
+            ${isEditing ? `
+              <div style="padding:0 9px 9px;display:flex;flex-direction:column;gap:7px;">
+                <textarea class="condTextarea" data-role="desc" placeholder="一句话描述这张图片（供纯文本模型阅读）…">${escapeHtml(img.desc)}</textarea>
+                <div class="slotChips" data-role="slots">
+                  ${["", ...ALL_IMG_SLOTS].map((sl) => `<button type="button" class="slotChip" data-sl="${sl}" aria-pressed="${(img.slot || "") === sl}">${sl || "不归类"}</button>`).join("")}
+                </div>
+                <div style="display:flex;justify-content:space-between;gap:6px;">
+                  <button type="button" class="aiInlineLink" data-act="aiDesc">✦ 模拟 AI 补全描述</button>
+                  <button type="button" class="btn btnXs btnPrimary" data-act="doneEdit">完成</button>
+                </div>
+              </div>
+            ` : ""}
+            <div class="galleryCardFoot">
+              <span class="monoFile">关联特征：</span>
+              ${linkedFacets.length
+                ? linkedFacets.map((lf) => `<button type="button" class="btn btnXs" data-jump="${ent.id}#${lf.file}">${escapeHtml(lf.title)}${lf.hidden ? " · 隐藏" : ""}</button>`).join("")
+                : `<span class="labelOptional">未关联（仅条目级配图提示可见）</span>`}
+            </div>
+          `;
+
+          card.querySelector(".galleryThumbBtn").onclick = () => openLightbox(ent.images, idx, ent.id);
+          card.querySelector('[data-act="cover"]').onclick = () => {
+            ent.cover = isCover ? null : img.file;
+            renderAll();
+          };
+          card.querySelector('[data-act="edit"]').onclick = () => {
+            state.ui.editingImgId = isEditing ? null : img.id;
+            renderEntryEditor();
+          };
+          card.querySelector('[data-act="del"]').onclick = () => {
+            ent.images = ent.images.filter((x) => x.id !== img.id);
+            for (const f of ent.facets) {
+              f.imageIds = (f.imageIds || []).filter((id) => id !== img.id);
+              f.modelImageIds = (f.modelImageIds || []).filter((id) => id !== img.id);
+            }
+            if (ent.cover === img.file) ent.cover = null;
+            renderAll();
+          };
+          if (isEditing) {
+            card.querySelector('[data-role="desc"]').addEventListener("input", (ev) => {
+              img.desc = ev.target.value;
+              renderSyncFromEntry();
+            });
+            card.querySelectorAll('[data-sl]').forEach((sb) => {
+              sb.onclick = () => { img.slot = sb.dataset.sl; renderAll(); };
+            });
+            card.querySelector('[data-act="aiDesc"]').onclick = () => {
+              img.desc = `${ent.name}的${img.slot || "参考"}画面：色调沉稳，线条细密，便于人物与场景视觉对齐。`;
+              renderAll();
+            };
+            card.querySelector('[data-act="doneEdit"]').onclick = () => {
+              state.ui.editingImgId = null;
+              renderEntryEditor();
+            };
+          }
+          card.querySelectorAll("[data-jump]").forEach((jb) => {
+            jb.onclick = () => { state.ui.editTarget = jb.dataset.jump; switchTab("editFacet"); };
+          });
+          galList.appendChild(card);
+        });
+      }
+
+      document.getElementById("entInspTabProps").onclick = () => { state.ui.entryInspTab = "props"; renderEntryEditor(); };
+      document.getElementById("entInspTabGallery").onclick = () => { state.ui.entryInspTab = "gallery"; renderEntryEditor(); };
+
+      document.getElementById("entAvatarUploadBtn").onclick = () => document.getElementById("entAvatarUploadInput").click();
+      document.getElementById("entAvatarUploadInput").addEventListener("change", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        const file = e.target.files?.[0];
+        if (ent && file) { ent.avatarUrl = URL.createObjectURL(file); renderAll(); }
+        e.target.value = "";
+      });
+      document.getElementById("entAvatarToggleBtn").onclick = () => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (!ent) return;
+        ent.avatarUrl = ent.avatarUrl ? null : makeIllustSvg("avatarLin", `${ent.name} · 头像`, "avatar.png");
+        renderAll();
+      };
+      document.getElementById("entGalUploadBtn").onclick = () => document.getElementById("entGalUploadInput").click();
+      document.getElementById("entGalUploadInput").addEventListener("change", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (!ent) return;
+        for (const file of e.target.files || []) {
+          ent.images.push({
+            id: `img-gal-${Math.random().toString(36).slice(2, 8)}`,
+            file: file.name,
+            slot: "人设图",
+            desc: "新上传参考图",
+            src: URL.createObjectURL(file)
+          });
+        }
+        e.target.value = "";
+        renderAll();
+      });
+      document.getElementById("entGalGenBtn").onclick = () => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (!ent) return;
+        const n = ent.images.length + 1;
+        const file = `${ent.id}-ref-${n}.png`;
+        ent.images.push({
+          id: `img-gen-${Math.random().toString(36).slice(2, 8)}`,
+          file,
+          slot: "细节参考",
+          desc: `${ent.name}的新增示例参考图（可点击编辑补充视觉细节）`,
+          src: makeIllustSvg("painter", `${ent.name} · 新参考图`, file)
+        });
+        renderAll();
+      };
+
+      document.getElementById("entNameInput").addEventListener("input", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (ent) {
+          ent.name = e.target.value;
+          document.getElementById("entHeaderName").textContent = ent.name;
+          document.getElementById("entSideName").textContent = ent.name;
+          renderSyncFromEntry();
+        }
+      });
+      document.getElementById("entSummaryInput").addEventListener("input", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (ent) { ent.summary = e.target.value; renderSyncFromEntry(); }
+      });
+      document.getElementById("entCoreInput").addEventListener("input", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (ent) {
+          ent.core = e.target.value;
+          document.getElementById("entCount").textContent = `${ent.core.length} 字 ≈ ${estimateTokens(ent.core)} tokens`;
+          renderSyncFromEntry();
+        }
+      });
+      document.getElementById("entCatSelect").addEventListener("change", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (ent) { ent.category = e.target.value; renderAll(); }
+      });
+      document.getElementById("entDictCheck").addEventListener("change", (e) => {
+        const ent = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (ent) { ent.dict = e.target.checked; }
+      });
+      document.getElementById("entSaveBtn").addEventListener("click", () => {
+        document.getElementById("entSaveMsg").textContent = "主条目已保存（全部页签已同步）";
+      });
+      document.getElementById("entRevertBtn").addEventListener("click", () => {
+        const fresh = initialData();
+        const orig = fresh.entities.find((x) => x.id === state.ui.editEntryId);
+        const cur = state.entities.find((x) => x.id === state.ui.editEntryId);
+        if (orig && cur) {
+          cur.name = orig.name; cur.category = orig.category; cur.aliases = [...orig.aliases];
+          cur.collections = [...orig.collections]; cur.summary = orig.summary; cur.core = orig.core;
+          cur.avatarUrl = orig.avatarUrl; cur.cover = orig.cover; cur.images = orig.images; cur.dict = orig.dict;
+        }
+        document.getElementById("entSaveMsg").textContent = "已还原主条目与图库";
+        renderAll();
+      });
+
+      // ── Tab 3: 3-Column Detail & ReadView ──
+      function renderDetail() {
+        const entSeg = document.getElementById("detailEntitySeg");
+        entSeg.innerHTML = "";
+        for (const ent of state.entities) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "segBtn";
+          b.textContent = ent.name;
+          b.setAttribute("aria-pressed", String(state.ui.detailEntityId === ent.id));
+          b.addEventListener("click", () => { state.ui.detailEntityId = ent.id; renderDetail(); });
+          entSeg.appendChild(b);
+        }
+        document.getElementById("detailJumpEditEntry").onclick = () => {
+          state.ui.editEntryId = state.ui.detailEntityId;
+          switchTab("editEntry");
+        };
+        document.querySelectorAll("#detailViewSeg .segBtn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.view === state.ui.detailView));
+          b.onclick = () => { state.ui.detailView = b.dataset.view; renderDetail(); };
+        });
+
+        const entity = state.entities.find((e) => e.id === state.ui.detailEntityId) || state.entities[0];
+        const mount = document.getElementById("detailMount");
+        if (state.ui.detailView === "manage") {
+          mount.innerHTML = `
+            <div class="detailWrap3">
+              <div class="detailIndex">
+                <div class="avatarTile">${entity.avatarUrl ? `<img src="${entity.avatarUrl}" alt="${escapeHtml(entity.name)}">` : escapeHtml((entity.name || "?")[0])}</div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <span class="badge">${escapeHtml(entity.category)}</span>
+                  ${entity.collections.map((c) => `<span class="badge">${escapeHtml(c)}</span>`).join("")}
+                </div>
+                <h2 class="entityName">${escapeHtml(entity.name)}</h2>
+                ${entity.aliases.length ? `<div style="font:italic 400 12px/1.4 var(--font-serif);color:var(--color-text-muted);">别名：${escapeHtml(entity.aliases.join(" · "))}</div>` : ""}
+                <p class="entitySummary">${escapeHtml(entity.summary)}</p>
+                <p class="facetProse">${escapeHtml(entity.core)}</p>
+              </div>
+              <div class="detailFacets">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <span class="eyebrow">特征 (${entity.facets.length})</span>
+                  <span style="font:italic 400 12px/1 var(--font-serif);color:var(--color-text-muted);">卡片含关联参考图缩略条</span>
+                </div>
+                ${entity.facets.map((f) => {
+                  const imgs = linkedImagesOf(entity, f);
+                  return `
+                    <article class="facetCard ${f.hidden ? "facetCardSecret" : ""}">
+                      <div class="facetCardHead">
+                        <h3 class="facetCardTitle">${escapeHtml(f.title)}</h3>
+                        <div class="facetBadges">
+                          ${f.slot ? `<span class="badge">${escapeHtml(f.slot)}</span>` : ""}
+                          <span class="badge ${modeBadgeClass(f.mode)}">${modeText(f.mode)}</span>
+                          ${f.hidden ? `<span class="badge badgeSecret">${EYE_OFF_SVG} 隐藏信息</span>` : ""}
+                          <button type="button" class="btn btnXs" data-jump="${entity.id}#${f.file}">编辑</button>
+                        </div>
+                      </div>
+                      ${f.hidden && f.hiddenNote ? `<p class="facetCond">保密条件：${escapeHtml(f.hiddenNote)}</p>` : ""}
+                      <p class="facetProse">${escapeHtml(f.body)}</p>
+                      ${imgs.length ? `
+                        <div class="facetThumbStrip">
+                          ${imgs.map((img, i) => `
+                            <button type="button" class="facetThumbChip" data-fprev="${f.file}:${i}">
+                              <img src="${img.src}" alt="">
+                              <span>${escapeHtml(img.file)}</span>
+                            </button>
+                          `).join("")}
+                        </div>
+                      ` : ""}
+                      ${f.keys.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">${f.keys.map((k) => `<span class="chipTag">${escapeHtml(k)}</span>`).join("")}</div>` : ""}
+                    </article>
+                  `;
+                }).join("")}
+              </div>
+              <div class="detailImages">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <span class="eyebrow">参考图 (${entity.images.length})</span>
+                  <button type="button" class="btn btnXs" id="detailManageGalBtn">去图库编辑</button>
+                </div>
+                ${entity.images.map((img, idx) => {
+                  const refs = facetsLinkingImage(entity, img.id);
+                  const isCover = entity.cover === img.file;
+                  return `
+                    <div class="galleryCard">
+                      <div class="galleryCardTop">
+                        <button type="button" class="galleryThumbBtn" data-gprev="${idx}">
+                          <img src="${img.src}" alt="${escapeHtml(img.desc || img.file)}">
+                        </button>
+                        <div class="galleryCardMeta">
+                          <span class="monoFile" style="color:var(--color-text-primary);">${escapeHtml(img.file)}</span>
+                          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                            ${isCover ? `<span class="badge badgeAlways">档案头图</span>` : ""}
+                            ${img.slot ? `<span class="badge">${escapeHtml(img.slot)}</span>` : ""}
+                          </div>
+                          <div style="font:400 11.5px/1.45 var(--font-serif);color:var(--color-text-secondary);">${escapeHtml(img.desc)}</div>
+                        </div>
+                      </div>
+                      ${refs.length ? `
+                        <div class="galleryCardFoot">
+                          <span class="monoFile">关联：</span>
+                          ${refs.map((rf) => `<button type="button" class="btn btnXs" data-jump="${entity.id}#${rf.file}">${escapeHtml(rf.title)}</button>`).join("")}
+                        </div>
+                      ` : ""}
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          `;
+          mount.querySelector("#detailManageGalBtn").onclick = () => {
+            state.ui.editEntryId = entity.id;
+            state.ui.entryInspTab = "gallery";
+            switchTab("editEntry");
+          };
+          mount.querySelectorAll("[data-jump]").forEach((btn) => {
+            btn.onclick = () => { state.ui.editTarget = btn.dataset.jump; switchTab("editFacet"); };
+          });
+          mount.querySelectorAll("[data-gprev]").forEach((btn) => {
+            btn.onclick = () => openLightbox(entity.images, Number(btn.dataset.gprev), entity.id);
+          });
+          mount.querySelectorAll("[data-fprev]").forEach((btn) => {
+            btn.onclick = () => {
+              const [fFile, i] = btn.dataset.fprev.split(":");
+              const f = entity.facets.find((x) => x.file === fFile);
+              if (f) openLightbox(linkedImagesOf(entity, f), Number(i), entity.id);
+            };
+          });
+        } else {
+          const coverObj = entity.cover ? entity.images.find((i) => i.file === entity.cover) : entity.images[0];
+          mount.innerHTML = `
+            <article class="readSheet">
+              <div class="readHead">
+                <div class="eyebrow">${escapeHtml(entity.category)} · 主条目</div>
+                <h2 style="margin:6px 0 8px;font:400 28px/1.2 var(--font-serif);">${escapeHtml(entity.name)}</h2>
+                <p class="entitySummary">${escapeHtml(entity.summary)}</p>
+                ${coverObj ? `<img class="readCover" src="${coverObj.src}" alt="${escapeHtml(coverObj.desc || coverObj.file)}">` : ""}
+                <p class="facetProse" style="margin-top:12px;">${escapeHtml(entity.core)}</p>
+              </div>
+              ${entity.facets.map((f) => {
+                const imgs = linkedImagesOf(entity, f);
+                return `
+                  <section class="readSection">
+                    <div class="readMargin">
+                      <h3 style="margin:0;font:500 17px/1.3 var(--font-serif);">${escapeHtml(f.title)}</h3>
+                      <div class="facetBadges">
+                        <span class="readMono">${modeText(f.mode)}${f.keys.length ? ` · ${escapeHtml(f.keys.join(" / "))}` : ""}</span>
+                        ${f.hidden ? `<span class="badge badgeSecret">${EYE_OFF_SVG} 隐藏信息</span>` : ""}
+                      </div>
+                    </div>
+                    ${f.hidden && f.hiddenNote ? `<p class="facetCond" style="margin-bottom:8px;">保密 / 揭露条件：${escapeHtml(f.hiddenNote)}</p>` : ""}
+                    <p class="facetProse" style="font-size:15px;">${escapeHtml(f.body)}</p>
+                    ${imgs.length ? `<div class="facetThumbStrip" style="margin-top:8px;">${imgs.map((img) => `<span class="facetThumbChip"><img src="${img.src}" alt=""><span>${escapeHtml(img.file)}</span></span>`).join("")}</div>` : ""}
+                  </section>
+                `;
+              }).join("")}
+            </article>
+          `;
+        }
+      }
+
+      // ── Tab 4: RoleBindings ──
+      function isAllowedForAgent(agent, entity, facet) {
+        const pin = `${entity.id}#${facet.file}`;
+        if (agent.kind === "narrator") return { visible: true, reason: "narrator" };
+        if (!facet.hidden) return { visible: true, reason: "public" };
+        if (agent.primaryId === entity.id) return { visible: true, reason: "self" };
+        if (agent.bound.includes(pin)) return { visible: true, reason: "bound" };
+        return { visible: false, reason: "isolated" };
+      }
+
+      function renderBindings() {
+        const seg = document.getElementById("bindAgentSeg");
+        seg.innerHTML = "";
+        for (const a of state.agents.filter((x) => x.kind === "character")) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "segBtn";
+          b.textContent = a.name;
+          b.setAttribute("aria-pressed", String(state.ui.bindAgentId === a.id));
+          b.addEventListener("click", () => { state.ui.bindAgentId = a.id; renderBindings(); });
+          seg.appendChild(b);
+        }
+
+        const agent = state.agents.find((a) => a.id === state.ui.bindAgentId) || state.agents[0];
+        document.getElementById("bindCalloutText").innerHTML =
+          `当前正在配置角色 <strong>${escapeHtml(agent.name)}</strong>（${escapeHtml(agent.roleDesc)}）。其他条目的「隐藏信息」默认对它<strong>结构性隔离</strong>；勾选即视为授权「知情人」访问，并仍保留保密纪律。`;
+
+        let totalTokens = 0;
+        const listMount = document.getElementById("bindListMount");
+        listMount.innerHTML = "";
+
+        for (const ent of state.entities) {
+          const isSelf = agent.primaryId === ent.id;
+          const wrap = document.createElement("div");
+          wrap.className = "bindEntry";
+          wrap.innerHTML = `
+            <div class="bindEntryHead">
+              <div><strong style="font:500 14px/1.2 var(--font-serif);">${escapeHtml(ent.name)}</strong><span style="margin-left:8px;font:400 11px/1 var(--font-sans);color:var(--color-text-muted);">${escapeHtml(ent.category)}</span></div>
+              ${isSelf ? `<span class="badge badgeAllowed">本人主条目常驻</span>` : ""}
+            </div>
+          `;
+          for (const f of ent.facets) {
+            const pin = `${ent.id}#${f.file}`;
+            const checked = agent.bound.includes(pin);
+            const perm = isAllowedForAgent(agent, ent, f);
+            const tok = estimateTokens(f.body);
+            if (checked) totalTokens += tok;
+
+            const row = document.createElement("label");
+            row.className = "bindPart";
+            let statusBadge = "";
+            if (f.hidden) {
+              if (perm.reason === "self") statusBadge = `<span class="badge badgeSecret">本人秘密 · 可见并保密</span>`;
+              else if (perm.reason === "bound") statusBadge = `<span class="badge badgeAllowed">知情人已放行 · 可见并保密</span>`;
+              else statusBadge = `<span class="badge badgeIsolated">已隔离 · 不可见</span>`;
+            }
+            row.innerHTML = `
+              <span class="bindPartLeft">
+                <input type="checkbox" ${checked ? "checked" : ""}>
+                <span>
+                  <span class="bindPartTitle">
+                    <span>${f.slot ? `${escapeHtml(f.slot)} · ` : ""}${escapeHtml(f.title)}</span>
+                    ${f.hidden ? `<span class="badge badgeSecret">${EYE_OFF_SVG} 隐藏</span>` : ""}
+                    ${statusBadge}
+                  </span>
+                  <div class="bindPartSub">${f.hidden && f.hiddenNote ? `条件：${escapeHtml(f.hiddenNote)}` : escapeHtml(f.body.slice(0, 44) + "…")}</div>
+                </span>
+              </span>
+              <span class="readMono">${tok} tok</span>
+            `;
+            row.querySelector("input").addEventListener("change", () => {
+              if (checked) agent.bound = agent.bound.filter((p) => p !== pin);
+              else agent.bound.push(pin);
+              renderAll();
+            });
+            wrap.appendChild(row);
+          }
+          listMount.appendChild(wrap);
+        }
+
+        document.getElementById("bindTokenSummary").textContent = `已绑定 ${agent.bound.length} 项 · ${totalTokens} tok`;
+
+        const permMount = document.getElementById("bindPermissionSummary");
+        const items = [];
+        for (const ent of state.entities) {
+          for (const f of ent.facets) {
+            if (!f.hidden) continue;
+            const perm = isAllowedForAgent(agent, ent, f);
+            items.push(`
+              <div class="traceRow">
+                <div>
+                  <div style="font:500 13px/1.3 var(--font-serif);">${escapeHtml(ent.name)} · ${escapeHtml(f.title)}</div>
+                  <div class="bindPartSub">${perm.visible ? "可读取正文与关联参考图，并附带 [隐藏信息] 与保密条件" : "完全不可见（自动检索跳过 + 工具读条目隐去）"}</div>
+                </div>
+                ${perm.visible
+                  ? `<span class="badge badgeAllowed">${perm.reason === "self" ? "本人秘密" : "知情人放行"}</span>`
+                  : `<span class="badge badgeIsolated">结构性隔离</span>`}
+              </div>
+            `);
+          }
+        }
+        permMount.innerHTML = items.join("");
+      }
+
+      // ── Tab 5: TurnTrace & Tool Isolation ──
+      function renderTrace() {
+        const seg = document.getElementById("traceAgentSeg");
+        seg.innerHTML = "";
+        for (const a of state.agents) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "segBtn";
+          b.textContent = a.name;
+          b.setAttribute("aria-pressed", String(state.ui.traceAgentId === a.id));
+          b.addEventListener("click", () => { state.ui.traceAgentId = a.id; renderTrace(); });
+          seg.appendChild(b);
+        }
+
+        const agent = state.agents.find((a) => a.id === state.ui.traceAgentId) || state.agents[0];
+        const residentRows = [];
+        const hitRows = [];
+        const droppedRows = [];
+
+        for (const ent of state.entities) {
+          if (agent.primaryId === ent.id) {
+            residentRows.push(`<div class="traceRow"><div><strong>${escapeHtml(ent.name)}</strong> · 主条目正文<div class="bindPartSub">住于 system「你是谁」层</div></div><span class="badge badgeAlways">常驻</span></div>`);
+          }
+          for (const f of ent.facets) {
+            const pin = `${ent.id}#${f.file}`;
+            const isBound = agent.bound.includes(pin);
+            const perm = isAllowedForAgent(agent, ent, f);
+            if (!perm.visible) { droppedRows.push({ entity: ent, facet: f, pin }); continue; }
+            const hiddenTag = f.hidden ? `<span class="badge badgeSecret">${EYE_OFF_SVG} 隐藏</span>` : "";
+            if (isBound) {
+              residentRows.push(`<div class="traceRow"><div><strong>${escapeHtml(ent.name)} · ${escapeHtml(f.title)}</strong> ${hiddenTag}<div class="bindPartSub">由「绑定条目」注入${f.hiddenNote ? ` · 条件：${escapeHtml(f.hiddenNote)}` : ""}</div></div><span class="badge badgeAllowed">已绑定</span></div>`);
+            } else if (f.mode === "always" || (f.mode === "auto" && f.keys.some((k) => "沈墨盯着林清晏，压低声音问起昨夜账房的事。".includes(k)))) {
+              hitRows.push(`<div class="traceRow"><div><strong>${escapeHtml(ent.name)} · ${escapeHtml(f.title)}</strong> ${hiddenTag}<div class="bindPartSub">${f.mode === "always" ? "主条目命中即注入" : "命中触发词"}${f.hiddenNote ? ` · 条件：${escapeHtml(f.hiddenNote)}` : ""}</div></div><span class="badge ${modeBadgeClass(f.mode)}">${modeText(f.mode)}</span></div>`);
+            }
+          }
+        }
+
+        const traceMount = document.getElementById("traceMount");
+        traceMount.innerHTML = `
+          <div class="railGroup"><div class="railHead">常驻 / 绑定层</div>${residentRows.length ? residentRows.join("") : `<div class="bindPartSub">此视角无绑定常驻条目</div>`}</div>
+          <div class="railGroup"><div class="railHead">本轮命中</div>${hitRows.length ? hitRows.join("") : `<div class="bindPartSub">无自动命中特征</div>`}</div>
+          <div class="railGroup railGroupMuted"><div class="railHead">未纳入本轮（结构性隔离）</div>
+            ${droppedRows.length ? droppedRows.map((d) => `
+              <div class="traceRow">
+                <div><strong>${escapeHtml(d.entity.name)} · ${escapeHtml(d.facet.title)}</strong><div class="bindPartSub">原因：他人隐藏信息（已隔离）</div></div>
+                ${agent.kind === "character" ? `<button type="button" class="btn btnSm" data-grant="${d.pin}">设为知情人</button>` : ""}
+              </div>
+            `).join("") : `<div class="bindPartSub">此视角下没有被隔离的隐藏特征</div>`}
+          </div>
+        `;
+        traceMount.querySelectorAll("[data-grant]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (!agent.bound.includes(btn.dataset.grant)) agent.bound.push(btn.dataset.grant);
+            renderAll();
+          });
+        });
+
+        const lin = state.entities[0];
+        const fileSections = [`=== index.md ===\n${lin.core}`];
+        const hiddenFiles = [];
+        for (const f of lin.facets) {
+          const perm = isAllowedForAgent(agent, lin, f);
+          if (!perm.visible) { hiddenFiles.push(f.file); continue; }
+          const tag = f.hidden ? " [hidden]" : "";
+          const cond = f.hidden && f.hiddenNote ? `> [保密条件] ${f.hiddenNote}\n` : "";
+          fileSections.push(`=== ${f.file}${tag} ===\n${cond}${f.body}`);
+        }
+        const imgLines = lin.images.map((i) => `- ${i.file}: ${i.desc}${i.slot ? ` [slot: ${i.slot}]` : ""}`);
+        fileSections.push(`=== images ===\n${lin.avatarUrl ? "- avatar.png: (avatar)\n" : ""}${imgLines.join("\n")}`);
+
+        document.getElementById("toolPreviewDesc").innerHTML = hiddenFiles.length
+          ? `当前为 <strong>${escapeHtml(agent.name)}</strong>：文件 <code>${escapeHtml(hiddenFiles.join("、"))}</code> 属于他人未授权的隐藏特征，已在工具层彻底隐去。`
+          : `当前为 <strong>${escapeHtml(agent.name)}</strong>：所有相关隐藏特征均已获权查看，工具返回会在文件头显式标注 <code>[hidden]</code> 与保密条件。`;
+        document.getElementById("toolPreviewCode").textContent = fileSections.join("\n\n");
+      }
+
+      // ── Tab 6: Wire Preview & Scenarios ──
+      function renderWire() {
+        const modes = [
+          { id: "writing", label: "写作 · 续写（上帝视角）" },
+          { id: "roleplay:lin", label: "扮演 · 林清晏（本人）" },
+          { id: "roleplay:uncle", label: "扮演 · 林叔（知情人）" },
+          { id: "roleplay:luli", label: "扮演 · 陆离（不知情外人）" },
+          { id: "roleplay:narrator", label: "扮演 · 旁白" }
+        ];
+        const seg = document.getElementById("wireModeSeg");
+        seg.innerHTML = "";
+        for (const m of modes) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "segBtn";
+          b.textContent = m.label;
+          b.setAttribute("aria-pressed", String(state.ui.wireMode === m.id));
+          b.addEventListener("click", () => { state.ui.wireMode = m.id; renderWire(); });
+          seg.appendChild(b);
+        }
+
+        let sysRule = "";
+        const blocks = [];
+        let secretCount = 0;
+
+        function modelImagesNote(ent, facet) {
+          const sendIds = (facet.modelImageIds || []).filter((id) => (facet.imageIds || []).includes(id));
+          if (!sendIds.length) return "";
+          const files = sendIds.map((id) => ent.images.find((i) => i.id === id)?.file).filter(Boolean);
+          return files.length ? `\n[随特征附带参考图：${files.join("、")}]` : "";
+        }
+
+        function galleryNoticeLine(ent) {
+          const linkedSet = new Set(ent.facets.flatMap((f) => f.imageIds || []));
+          const unlinked = ent.images.filter((i) => !linkedSet.has(i.id));
+          const items = [];
+          if (ent.avatarUrl) items.push("avatar.png（头像）");
+          for (const i of unlinked) items.push(`${i.file}（${i.desc.slice(0, 18)}…）`);
+          return items.length ? `配图：${items.join(" · ")}` : "";
+        }
+
+        if (state.ui.wireMode === "writing") {
+          sysRule = `[system · 写作协作者]\n当特征标有 [隐藏信息] 时，这是作品中的秘密或暗线：只能用来指导人物的回避反应、微表情与伏笔，除非满足其 [保密条件] 或作者明确要求揭露，否则不得在正文或台词中直接写破。`;
+          for (const ent of state.entities) {
+            const lines = [`## ${ent.name}`, `> ${ent.summary}`];
+            const gal = galleryNoticeLine(ent);
+            if (gal) lines.push(gal);
+            lines.push(ent.core);
+            for (const f of ent.facets) {
+              if (f.mode === "manual") continue;
+              if (f.hidden) secretCount++;
+              lines.push(`### ${f.title}${f.hidden ? " [隐藏信息]" : ""}`);
+              if (f.hidden && f.hiddenNote) lines.push(`> [保密条件] ${f.hiddenNote}`);
+              lines.push(f.body + modelImagesNote(ent, f));
+            }
+            blocks.push(lines.join("\n\n"));
+          }
+        } else {
+          const agentId = state.ui.wireMode.split(":")[1];
+          const agent = state.agents.find((a) => a.id === agentId);
+          sysRule = agent.kind === "narrator"
+            ? `[system · 旁白]\n你能看到条目的 [隐藏信息]，但要注意区分哪些已向其他角色公开、哪些仍是秘密；把互动整理进正文时，未满足揭露条件前不要替角色掀开底牌。`
+            : `[system · 扮演 ${agent.name}]\n上下文中标有 [隐藏信息] 的内容，是你心知肚明但对外隐瞒的秘密。你可以通过回避、转移话题或微表情体现它；在满足 [保密条件] 或作者明确指示前，绝不能在台词中主动说出口。`;
+
+          for (const ent of state.entities) {
+            const lines = [`## ${ent.name}`, `> ${ent.summary}`];
+            const gal = galleryNoticeLine(ent);
+            if (gal) lines.push(gal);
+            let hasFacet = false;
+            for (const f of ent.facets) {
+              const perm = isAllowedForAgent(agent, ent, f);
+              if (!perm.visible) continue;
+              if (f.mode === "manual" && !agent.bound.includes(`${ent.id}#${f.file}`)) continue;
+              hasFacet = true;
+              if (f.hidden) secretCount++;
+              lines.push(`### ${f.title}${f.hidden ? " [隐藏信息]" : ""}`);
+              if (f.hidden && f.hiddenNote) lines.push(`> [保密条件] ${f.hiddenNote}`);
+              lines.push(f.body + modelImagesNote(ent, f));
+            }
+            if (hasFacet || ent.id === agent.primaryId) blocks.push(lines.join("\n\n"));
+          }
+        }
+
+        const wireRaw = `${sysRule}\n\n【知识库】\n${blocks.join("\n\n---\n\n")}`;
+        document.getElementById("wireCode").innerHTML = escapeHtml(wireRaw)
+          .replace(/(\[隐藏信息\]|&gt; \[保密条件\][^\n]*|\[随特征附带参考图：[^\]]*\])/g, '<span class="wireHighlight">$1</span>');
+        document.getElementById("wireSecretCount").textContent = `本视角可见隐藏特征：${secretCount} 条`;
+
+        document.querySelectorAll("#scenarioSeg .segBtn").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.scenario === state.ui.scenario));
+          b.onclick = () => { state.ui.scenario = b.dataset.scenario; renderWire(); };
+        });
+
+        const sMount = document.getElementById("scenarioMount");
+        if (state.ui.scenario === "disguise") {
+          sMount.innerHTML = `
+            <div class="proseBox proseBoxBad">
+              <div class="eyebrow" style="color:var(--color-error);">改造前 · 常规特征直接注入</div>
+              <p><strong>作者输入：</strong>“店小二端来一壶热茶，问少东家今晚可要叫人来服侍沐浴？”</p>
+              <p><strong>林清晏（错误剧透）：</strong>*林清晏微微一顿，心里一紧——自己本是女扮男装的女儿身，若让外人进来沐浴肯定会暴露身份！*「不必了，我身为女子不习惯外人在场……咳，我是说在下喜静。」</p>
+            </div>
+            <div class="proseBox proseBoxGood">
+              <div class="eyebrow" style="color:var(--color-success-text);">改造后 · [隐藏信息] + 保密条件</div>
+              <p><strong>作者输入：</strong>“店小二端来一壶热茶，问少东家今晚可要叫人来服侍沐浴？”</p>
+              <p><strong>林清晏（守住秘密）：</strong>*他指尖在茶盏沿上轻轻一搭，随即神色如常地摆了摆手，声线平稳温和。*「不必麻烦了，我赶路乏了，水放着我自己来便好。顺便替我再添一床厚被。」</p>
+            </div>
+          `;
+        } else {
+          sMount.innerHTML = `
+            <div class="proseBox proseBoxBad">
+              <div class="eyebrow" style="color:var(--color-error);">改造前 · 陆离可检索/读到沈墨全量特征</div>
+              <p><strong>作者扮演陆离提问：</strong>“沈画师，昨夜亥时你在何处？”</p>
+              <p><strong>扮演模型（偷看剧透）：</strong>*陆离在未拿到任何证据前，就下意识怀疑回春堂的当票和醒酒汤里的乌头散。*「你根本没去画舫，你是去买乌头散下毒了吧？」</p>
+            </div>
+            <div class="proseBox proseBoxGood">
+              <div class="eyebrow" style="color:var(--color-success-text);">改造后 · 陆离结构性隔离 + 沈墨拿证据才招</div>
+              <p><strong>陆离（根本看不到凶案真相）：</strong>「沈画师，昨夜亥时你一直在画舫吗？可有人替你作证？」</p>
+              <p><strong>沈墨（仅在拿出当票时才动摇）：</strong>*他不紧不慢地合上画册，袖口还沾着半点干涸的墨痕。*「画舫清静，哪来的旁人作证？陆公子若不信，大可去问问码头守夜的船家。」</p>
+            </div>
+          `;
+        }
+      }
+
+      function renderSyncFromFacet() { renderEntryEditor(); renderDetail(); renderBindings(); renderTrace(); renderWire(); }
+      function renderSyncFromEntry() { renderFacetEditor(); renderDetail(); renderBindings(); renderTrace(); renderWire(); }
+      function renderAll() { renderFacetEditor(); renderEntryEditor(); renderDetail(); renderBindings(); renderTrace(); renderWire(); }
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

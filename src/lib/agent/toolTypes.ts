@@ -13,7 +13,7 @@ import type { LintFinding } from "../pptx/lint";
 import type { DocFormat, DocFormatPreset, SpecRow } from "../docx/format";
 import type { SheetSpec, SheetSummary } from "../xlsx/sheets";
 import type { FormatChange, FormatOrigin } from "../docx/resolve";
-import { type LoreEntityAddress, type LoreIndex, type LoreScope } from "../lore";
+import { type HiddenFacetAccess, type LoreEntityAddress, type LoreIndex, type LoreScope } from "../lore";
 import type { ToolCall, ToolResult, WritingFileSnapshot } from "./tools";
 import { type LorePlan, type PlanDecision, type PlanGate } from "./plan";
 import type { ShellInfo } from "../cli/shell";
@@ -1010,6 +1010,8 @@ export interface ToolContext {
    * 缺席意味着当前 surface 不是扮演面板，记忆工具直接说明而不是静默无操作。
    */
   agentMemory?: AgentMemoryStore;
+  /** Structural isolation policy for roleplay characters (omitted outside character roleplay). */
+  hiddenFacetAccess?: HiddenFacetAccess;
 }
 
 /**

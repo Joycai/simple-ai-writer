@@ -279,6 +279,13 @@ export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
   const priority = Number(data.priority);
   const mode =
     data.mode === "always" || data.mode === "manual" ? data.mode : "auto";
+  const hidden = data.hidden === true || data.hidden === "true";
+  const rawHiddenNote = typeof data.hiddenNote === "string"
+    ? data.hiddenNote
+    : typeof data.hidden_note === "string"
+      ? data.hidden_note
+      : "";
+  const hiddenNote = rawHiddenNote.trim();
 
   return {
     file,
@@ -288,6 +295,8 @@ export function parseFacetMeta(raw: string, file: string): LoreFacet | null {
     group,
     priority: Number.isFinite(priority) ? priority : 0,
     mode,
+    ...(hidden ? { hidden: true } : {}),
+    ...(hidden && hiddenNote ? { hiddenNote } : {}),
     ...(imageIds.length ? { imageIds } : {}),
     ...(modelImageIds.length ? { modelImageIds } : {}),
     ...(group && mode !== "manual" ? { summary: content.split(/\r?\n\s*\r?\n/, 1)[0].replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
@@ -317,6 +326,11 @@ export function serializeFacetFrontmatter(meta: FacetMeta): string {
   if (meta.group) lines.push(`stateGroup: ${JSON.stringify(meta.group)}`);
   if (meta.priority !== 0) lines.push(`priority: ${meta.priority}`);
   if (meta.mode !== "auto") lines.push(`mode: ${meta.mode}`);
+  if (meta.hidden) {
+    lines.push("hidden: true");
+    const note = meta.hiddenNote?.replace(/\r\n/g, "\n").trim();
+    if (note) lines.push(`hiddenNote: ${JSON.stringify(note)}`);
+  }
   if (meta.imageIds?.length) lines.push(`imageIds: ${JSON.stringify([...new Set(meta.imageIds)])}`);
   const modelImageIds = selectedModelImageIds(meta.imageIds, meta.modelImageIds);
   if (modelImageIds.length) lines.push(`modelImageIds: ${JSON.stringify(modelImageIds)}`);
@@ -341,8 +355,12 @@ export async function saveFacetFile(
   const previous = original ? parseFacetMeta(original, file) : null;
   const imageIds = meta.imageIds ?? previous?.imageIds;
   const modelImageIds = meta.modelImageIds ?? previous?.modelImageIds;
+  const hidden = meta.hidden !== undefined ? meta.hidden : previous?.hidden;
+  const hiddenNote = meta.hidden !== undefined
+    ? (meta.hidden ? meta.hiddenNote : undefined)
+    : (meta.hiddenNote !== undefined ? meta.hiddenNote : previous?.hiddenNote);
   return publishFacet(dirPath, file, meta.group,
-    serializeFacetFrontmatter({ ...meta, imageIds, modelImageIds }) + "\n" + body.trimStart(), original);
+    serializeFacetFrontmatter({ ...meta, imageIds, modelImageIds, hidden, hiddenNote }) + "\n" + body.trimStart(), original);
 }
 
 /** Save the editor's facet, its state-group changes and its gallery links. */

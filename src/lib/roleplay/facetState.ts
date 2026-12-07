@@ -5,7 +5,9 @@ import { facetKey } from "../context/loreSelect";
 import { prepareStateGroups, type StateGroupRequest } from "../context/stateGroups";
 import { readFile } from "../fs/fileio";
 import { isSamePath } from "../paths";
+import { isHiddenFacetIsolated } from "../lore/hidden";
 import type { LoreIndex } from "../lore/model";
+import { roleplayHiddenAccess } from "./context";
 import type { FacetStateChange, RoleplayAgent, SceneTurn } from "./model";
 import { listArchives } from "./store";
 import { parseTranscript } from "./transcript";
@@ -71,6 +73,7 @@ export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, 
   const memberLabels = new Map<string, string>();
   const unidentifiedDirs = new Set<string>();
   const entries = Object.values(index).flat();
+  const access = roleplayHiddenAccess(agent, index);
   const primaryDir = entries.find((entry) => isSamePath(entry.dirPath, agent.primaryDirPath))?.dirPath;
   const bindings = [...resolveLorePins(agent.boundPaths, entries).values()];
   const boundDirs = new Set(bindings.map(({ entity }) => entity.dirPath));
@@ -81,9 +84,22 @@ export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, 
   const mentionedName = (word: string) => !!word.trim() && lower.includes(word.toLowerCase());
   for (const [category, entries] of Object.entries(index)) {
     visible[category] = await Promise.all(entries.map(async (entry) => {
-      if (entry.dirPath === primaryDir || !entry.stateGroups?.length) return entry;
+      if (entry.dirPath === primaryDir) return entry;
+      if (!entry.stateGroups?.length) {
+        if (!entry.facets.some((facet) => isHiddenFacetIsolated(entry.dirPath, facet, access))) return entry;
+        const kept = entry.facets.filter((facet) => {
+          if (!isHiddenFacetIsolated(entry.dirPath, facet, access)) return true;
+          hidden.add(facetKey(entry.dirPath, facet.file));
+          return false;
+        });
+        return { ...entry, facets: kept };
+      }
       if (!mentionedName(entry.name) && !boundCores.has(entry.dirPath)) unidentifiedDirs.add(entry.dirPath);
       const projected = await Promise.all(entry.facets.map(async (facet) => {
+        if (isHiddenFacetIsolated(entry.dirPath, facet, access)) {
+          hidden.add(facetKey(entry.dirPath, facet.file));
+          return null;
+        }
         if (!facet.group) return facet;
         const key = facetKey(entry.dirPath, facet.file);
         if (boundFacets.has(key)) {

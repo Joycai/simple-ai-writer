@@ -109,6 +109,8 @@ export interface FacetRow {
    * 是最确定的一类。
    */
   ridesAlong: boolean;
+  /** True when the facet carries the hidden-info flag. */
+  hidden?: boolean;
 }
 
 export interface HitRow {
@@ -139,6 +141,7 @@ function toHitRow(e: LoreEntityReport): HitRow {
         matchedKeys: l.matchedKeys ?? [],
         // pin 有自己的记号，不算「随条目进入」。
         ridesAlong: !(l.matchedKeys?.length) && !l.pinned,
+        ...(l.hidden ? { hidden: true } : {}),
       });
     } else {
       chips.push({
@@ -192,7 +195,7 @@ export interface DropRow {
   label: string;
   /** 落选的是一段特征，还是没装下的配图清单。 */
   kind: "facet" | "images";
-  reason: "no-key" | "budget" | "manual-only" | "resident";
+  reason: "no-key" | "budget" | "manual-only" | "resident" | "hidden";
   /** `no-key`：它现有的关键字——作者最常改的就是这一条，不列出来等于让他去翻。 */
   keys: string[];
   /** `budget`：这一段需要多少字符——即提高预算能换回什么。 */
@@ -200,6 +203,9 @@ export interface DropRow {
   /** `images`：没装下几张 / 清单里装下了几张。 */
   imageCount: number | null;
   imagesKept: number | null;
+  /** Target coordinates for one-click binding (`reason === "hidden"`). */
+  dirPath?: string;
+  facetFile?: string;
 }
 
 /**
@@ -220,6 +226,8 @@ export function dropRows(report: LoreActivationReport | null): DropRow[] {
         neededChars: d.neededChars ?? null,
         imageCount: null,
         imagesKept: null,
+        dirPath: e.dirPath,
+        facetFile: d.file,
       });
     }
     if (e.droppedImages) {

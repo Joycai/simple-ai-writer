@@ -829,3 +829,93 @@ describe("selectLore — 引用扩展", () => {
     expect(after.report).toEqual(before.report);
   });
 });
+
+describe("selectLore — 隐藏信息 (hidden facets)", () => {
+  beforeEach(() => {
+    files.clear();
+  });
+
+  function hiddenIndex(): LoreIndex {
+    const BOB = "/proj/.ai-writer/lore/characters/bob";
+    files.set(`${ARIA}/index.md`, "Aria summary prose.");
+    files.set(`${ARIA}/public.md`, "Surface identity: roaming painter.");
+    files.set(`${ARIA}/secret.md`, "Secret: disguised princess fleeing the capital.");
+    files.set(`${BOB}/index.md`, "Bob summary prose.");
+    files.set(`${BOB}/bob-secret.md`, "Bob secret: working for the crown.");
+    return {
+      characters: [
+        entity({
+          dirPath: ARIA,
+          name: "Aria",
+          summary: "Roaming painter",
+          facets: [
+            facet({ file: "public.md", title: "Surface", mode: "always", charCount: 33 }),
+            facet({
+              file: "secret.md",
+              title: "True Gender",
+              mode: "always",
+              charCount: 44,
+              hidden: true,
+              hiddenNote: "Only old steward knows",
+            }),
+          ],
+        }),
+        entity({
+          dirPath: BOB,
+          name: "Bob",
+          summary: "Steward",
+          facets: [
+            facet({
+              file: "bob-secret.md",
+              title: "Allegiance",
+              mode: "always",
+              charCount: 34,
+              hidden: true,
+              hiddenNote: "Never speak first",
+            }),
+          ],
+        }),
+      ],
+    };
+  }
+
+  it("写作 / 旁白模式下隐藏特征带 [隐藏信息] 与保密条件正常注入", async () => {
+    const { text, report } = await selectLore("Aria met the guard.", hiddenIndex(), []);
+    expect(text).toContain("True Gender [");
+    expect(text).toContain("Only old steward knows");
+    expect(text).toContain("Secret: disguised princess fleeing the capital.");
+    const ariaRep = report.entities.find((e) => e.name === "Aria");
+    expect(ariaRep?.layers.find((f) => f.file === "secret.md")?.hidden).toBe(true);
+  });
+
+  it("扮演角色模式下，他人隐藏信息结构性隔离进 droppedFacets(reason: 'hidden')，自己与知情人放行", async () => {
+    const BOB = "/proj/.ai-writer/lore/characters/bob";
+    const bobAsReader = {
+      primaryDirPath: BOB,
+      allowedFacets: new Set<string>(),
+    };
+
+    // Bob mentions Aria without confidant binding -> Aria's hidden facet is dropped cleanly
+    const isolated = await selectLore("Aria met Bob.", hiddenIndex(), [], undefined, {
+      hiddenAccess: bobAsReader,
+    });
+    expect(isolated.text).toContain("Surface identity: roaming painter.");
+    expect(isolated.text).not.toContain("disguised princess");
+    expect(isolated.text).not.toContain("Only old steward knows");
+    const ariaRep = isolated.report.entities.find((e) => e.name === "Aria");
+    expect(ariaRep?.droppedFacets).toContainEqual(
+      expect.objectContaining({ file: "secret.md", reason: "hidden" }),
+    );
+    // Bob sees his own hidden facet
+    expect(isolated.text).toContain("Bob secret: working for the crown.");
+
+    // Grant confidant access to Aria's secret
+    const withConfidant = await selectLore("Aria met Bob.", hiddenIndex(), [], undefined, {
+      hiddenAccess: {
+        primaryDirPath: BOB,
+        allowedFacets: new Set([`${ARIA}#secret.md`]),
+      },
+    });
+    expect(withConfidant.text).toContain("Secret: disguised princess fleeing the capital.");
+  });
+});

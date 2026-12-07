@@ -59,6 +59,7 @@ const SYSTEM_PROMPT = [
   "- `quote` must be copied character-for-character from the segment and occur exactly once in it.",
   "  Prefer short quotes: one clause is easier to locate and safer to replace than a paragraph.",
   "- Report only what the material actually establishes. If the knowledge base is silent, it is not a conflict.",
+  "- Entries or facets tagged [隐藏信息] / [Hidden Info] are undisclosed secrets: a character concealing, deflecting, or lying to protect them is NOT a conflict; only report if the prose contradicts the underlying truth or reveals the secret against its stated disclosure condition.",
   "- A deliberate-looking change (a character's mood, a nickname dropped once) is a warning, not a conflict.",
   "- Suggest a replacement only when a single local edit genuinely fixes the problem.",
   "- Style, pacing and word choice are not your business. Only facts, names, numbers and ordering.",
