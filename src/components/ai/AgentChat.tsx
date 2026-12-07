@@ -1,7 +1,6 @@
 import { useActiveChatModel } from "./useActiveChatModel";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveModelSelection } from "../../lib/ai/modelGroups";
-import { ModelGroupResponse } from "./ModelGroupResponse";
 import { SessionPermissionsBand } from "./SessionPermissionsMenu";
 import { isCliEnabled } from "../../lib/cli/flag";
 import { IS_TAURI } from "../../lib/platform";
@@ -154,6 +153,9 @@ export function AgentChat() {
   const chatError = useActiveChat((c) => c.error);
   const retryChat = useAgentStore((s) => s.retryChat);
   const retryAvailable = useAgentStore((s) => canRetryChat(s, s.activeChatKey));
+  const retryHandler = useCallback(() => {
+    void retryChat(activeKey);
+  }, [retryChat, activeKey]);
   const allPending = useAgentStore((s) => s.pending);
   const allPlans = useAgentStore((s) => s.pendingPlans);
   const allRoundLimits = useAgentStore((s) => s.pendingRoundLimits);
@@ -846,7 +848,7 @@ export function AgentChat() {
           belongs to the bottom of the *scroller*, and the chrome below it
           (approval cards, task band, composer) changes height constantly. */}
       <div className={styles.viewport}>
-        <div ref={messagesRef} className={`${styles.messages} ${waiting ? styles.messagesDim : ""}`}>
+        <div ref={messagesRef} className={`${styles.messages} with-scrollbar ${waiting ? styles.messagesDim : ""}`}>
           {turns.length === 0 && (
             // 设计稿 02b 屏 1g/1j: two lines, no sample prompts — the other tabs are
             // still working, this one need not be loud. The one exception is the
@@ -928,6 +930,7 @@ export function AgentChat() {
                 exports={turn.exports}
                 doomed={rewindIndex >= 0 && foldAt + i > rewindIndex}
                 isLive={chatRunning && turn.id === turns[turns.length - 1]?.id}
+                onRetry={turn.id === turns[turns.length - 1]?.id && retryAvailable ? retryHandler : undefined}
                 onCtx={snippetSave.onMessageContextMenu}
                 handoffOpen={handoffs.byTurn.get(turn.id)?.open ?? null}
                 handoffDone={handoffs.byTurn.get(turn.id)?.done ?? null}
@@ -996,13 +999,22 @@ export function AgentChat() {
         </div>
       )}
 
-      {chatError && (
-        <ChatError
-          key={`${activeKey}:${chatError}`}
-          error={chatError}
-          onRetry={retryAvailable ? () => { void retryChat(activeKey); } : undefined}
-        />
-      )}
+      {(() => {
+        if (!chatError) return null;
+        const lastTurn = turns[turns.length - 1];
+        const errorShownInLog = Boolean(
+          lastTurn?.role === "assistant" &&
+          lastTurn.log.some((e) => e.kind === "run-error"),
+        );
+        if (errorShownInLog) return null;
+        return (
+          <ChatError
+            key={`${activeKey}:${chatError}`}
+            error={chatError}
+            onRetry={retryAvailable ? () => { void retryChat(activeKey); } : undefined}
+          />
+        );
+      })()}
 
       {/* Lore plans + manuscript edits + questions + round-cap cards — the loop is blocked on these */}
       {(pendingPlans.length > 0 || pending.length > 0 || pendingRoundLimits.length > 0
@@ -1493,7 +1505,7 @@ const UserTurn = memo(function UserTurn({ turn, onCtx, onRewind, confirm, doomed
  * callbacks being `useCallback`'d up there.
  */
 const AssistantTurn = memo(function AssistantTurn({
-  chatKey, turnId, text, log, images, exports, isLive, doomed, onCtx, handoffOpen, handoffDone, firstHandoff,
+  chatKey, turnId, text, log, images, exports, isLive, doomed, onRetry, onCtx, handoffOpen, handoffDone, firstHandoff,
   degradedOrdinal, onDisableWriter, onOpenSettings, onChangeModel,
 }: {
   /** Which conversation and turn this is — strings, so the memo holds. */
@@ -1507,6 +1519,7 @@ const AssistantTurn = memo(function AssistantTurn({
   isLive: boolean;
   /** Would go with the pending rewind — see UserTurn. */
   doomed?: boolean;
+  onRetry?: () => void;
   onCtx: SnippetSave["onMessageContextMenu"];
   /** This turn's handoff events, when the writer produced its text. */
   handoffOpen: TurnHandoff["open"] | null;
@@ -1544,12 +1557,13 @@ const AssistantTurn = memo(function AssistantTurn({
     >
       <span className={`${styles.turnMarker} ${isLive ? styles.turnMarkerLive : ""}`} />
       <div className={styles.turnContent}>
-        {!handoff && (isLive || text) && <ModelGroupResponse log={log} running={isLive} />}
         {log.length > 0 && (
           <AgentLog
             log={log}
             isRunning={isLive}
             compact
+            liveOutputText={isLive ? text : undefined}
+            onRetry={onRetry}
             onUndo={(ids) => useAgentStore.getState().undoTurnWrites(chatKey, turnId, ids)}
           />
         )}

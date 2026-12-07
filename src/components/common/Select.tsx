@@ -21,12 +21,28 @@ import { ChevronDown, Search } from "lucide-react";
 import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import styles from "./Select.module.css";
 
-interface SelectOption {
+export interface SelectOption {
   value: string;
   label: string;
   /** Consecutive options sharing a group get one non-interactive header —
    *  the flat-list spelling of `<optgroup>`. */
   group?: string;
+  disabled?: boolean;
+}
+
+function stepEnabled(list: SelectOption[], from: number, delta: 1 | -1): number {
+  for (let i = from + delta; i >= 0 && i < list.length; i += delta) {
+    if (!list[i].disabled) return i;
+  }
+  return from;
+}
+
+function edgeEnabled(list: SelectOption[], fromEnd: boolean): number {
+  if (!fromEnd) return list.findIndex((o) => !o.disabled);
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!list[i].disabled) return i;
+  }
+  return -1;
 }
 
 const ROW_HEIGHT = 30;
@@ -111,11 +127,14 @@ export function Select({
     });
     composition.current = { composing: false, endedAt: -Infinity };
     setQuery("");
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    const currentIdx = options.findIndex((o) => o.value === value && !o.disabled);
+    setActive(currentIdx >= 0 ? currentIdx : edgeEnabled(options, false));
     setOpen(true);
   };
 
   const pick = (v: string) => {
+    const opt = shown.find((o) => o.value === v) ?? options.find((o) => o.value === v);
+    if (opt?.disabled) return;
     setOpen(false);
     // Picking unmounts the focused filter input or option button.
     triggerRef.current?.focus();
@@ -181,31 +200,31 @@ export function Select({
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        setActive((i) => Math.min(i + 1, shown.length - 1));
+        setActive((i) => (i < 0 ? edgeEnabled(shown, false) : stepEnabled(shown, i, 1)));
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActive((i) => Math.max(i - 1, 0));
+        setActive((i) => (i < 0 ? edgeEnabled(shown, true) : stepEnabled(shown, i, -1)));
         break;
       case "Home":
       case "End":
         // In the filter field these move the text caret — that wins.
         if (fromSearch) break;
         e.preventDefault();
-        setActive(e.key === "Home" ? 0 : shown.length - 1);
+        setActive(edgeEnabled(shown, e.key === "End"));
         break;
       case " ":
         // Space types a space in the filter field; it only picks from the trigger.
         if (!fromSearch) {
           e.preventDefault();
-          if (shown[active]) pick(shown[active].value);
+          if (shown[active] && !shown[active].disabled) pick(shown[active].value);
         }
         break;
       case "Enter":
         // preventDefault also swallows the button's native click, which would
         // otherwise re-toggle the menu right after pick() closed it.
         e.preventDefault();
-        if (shown[active]) pick(shown[active].value);
+        if (shown[active] && !shown[active].disabled) pick(shown[active].value);
         break;
       case "Tab":
         setOpen(false);
@@ -252,8 +271,13 @@ export function Select({
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
                   onChange={(e) => {
-                    setQuery(e.target.value);
-                    setActive(0);
+                    const nextVal = e.target.value;
+                    const nextQ = nextVal.trim().toLowerCase();
+                    const nextShown = nextQ
+                      ? options.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(nextQ))
+                      : options;
+                    setQuery(nextVal);
+                    setActive(edgeEnabled(nextShown, false));
                   }}
                   onCompositionStart={() => { composition.current.composing = true; }}
                   onCompositionEnd={() => { composition.current = { composing: false, endedAt: performance.now() }; }}
@@ -273,12 +297,14 @@ export function Select({
                   id={`${menuId}-${i}`}
                   type="button"
                   role="option"
+                  disabled={o.disabled}
+                  aria-disabled={o.disabled || undefined}
                   aria-selected={o.value === value}
-                  className={`${styles.option} ${i === active ? styles.optionActive : ""} ${
+                  className={`${styles.option} ${i === active && !o.disabled ? styles.optionActive : ""} ${
                     o.value === value ? styles.optionSelected : ""
-                  }`}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => pick(o.value)}
+                  } ${o.disabled ? styles.optionDisabled : ""}`}
+                  onMouseEnter={() => { if (!o.disabled) setActive(i); }}
+                  onClick={() => { if (!o.disabled) pick(o.value); }}
                 >
                   <span className={styles.optionLabel}>{o.label}</span>
                 </button>

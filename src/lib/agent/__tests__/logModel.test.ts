@@ -423,3 +423,67 @@ describe("buildLogModel — the round's measured input", () => {
     expect(model.rounds.map((r) => r.actualInputTokens)).toEqual([1000, 4200]);
   });
 });
+
+describe("buildLogModel — enriched summary metadata", () => {
+  it("tracks modelName, modelGroupName, durationMs, and truncated flag", () => {
+    const t0 = 1_700_000_100_000;
+    const log: AgentEvent[] = [
+      { kind: "run-start", task: "chat", modelName: "Fallback Base", agentic: true, at: t0 },
+      {
+        kind: "model-group-attempt",
+        attempt: {
+          groupName: "主力组",
+          modelId: "m2",
+          modelName: "Claude Sonnet 4.5",
+          position: 1,
+          state: "completed",
+        },
+        round: 1,
+        at: t0 + 500,
+      },
+      { kind: "round-start", round: 1, maxRounds: 8, estInputTokens: 1000, at: t0 + 100 },
+      { kind: "output-truncated", round: 1, cause: "output-cap", at: t0 + 4200 },
+      { kind: "run-done", inputTokens: 1200, outputTokens: 800, at: t0 + 4200 },
+    ];
+    const model = buildLogModel(log, false);
+    expect(model.summary.modelName).toBe("Claude Sonnet 4.5");
+    expect(model.summary.modelGroupName).toBe("主力组");
+    expect(model.summary.startedAt).toBe(t0);
+    expect(model.summary.endedAt).toBe(t0 + 4200);
+    expect(model.summary.durationMs).toBe(4200);
+    expect(model.summary.truncated).toBe(true);
+  });
+
+  it("tracks the latest failed candidate or later completed candidate across failovers", () => {
+    const t0 = 1_700_000_200_000;
+    const allFailed: AgentEvent[] = [
+      { kind: "run-start", task: "chat", modelName: "Primary", agentic: true, at: t0 },
+      {
+        kind: "model-group-attempt",
+        attempt: { groupName: "主力组", modelId: "m1", modelName: "Model A", position: 1, state: "failed", reason: "429" },
+        round: 1,
+        at: t0 + 100,
+      },
+      {
+        kind: "model-group-attempt",
+        attempt: { groupName: "主力组", modelId: "m2", modelName: "Model B", position: 2, state: "failed", reason: "503" },
+        round: 1,
+        at: t0 + 200,
+      },
+      { kind: "run-error", message: "503", at: t0 + 300 },
+    ];
+    expect(buildLogModel(allFailed, false).summary.modelName).toBe("Model B");
+
+    const recovered: AgentEvent[] = [
+      ...allFailed.slice(0, 2),
+      {
+        kind: "model-group-attempt",
+        attempt: { groupName: "主力组", modelId: "m2", modelName: "Model B", position: 2, state: "completed" },
+        round: 1,
+        at: t0 + 250,
+      },
+      { kind: "run-done", inputTokens: 100, outputTokens: 50, at: t0 + 400 },
+    ];
+    expect(buildLogModel(recovered, false).summary.modelName).toBe("Model B");
+  });
+});

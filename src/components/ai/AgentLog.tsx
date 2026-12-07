@@ -1,40 +1,22 @@
 import { SemanticReport } from "./SemanticReport";
 import { FacetImageTrace } from "./FacetImageTrace";
+import { errorPreview } from "./ChatError";
 /**
- * Execution log — the shared live view of an agent run. Used by AiPanel for
- * editor tasks, by AgentChat per assistant turn, and by the lore AI modals.
+ * Unified execution trace card — shared by AgentChat, AiPanel, ConsistencyCheck,
+ * RoleplayChat, and the lore AI modals.
  *
- * **Three bands, not one list.** The event stream is flat and chronological,
- * which is right for the wire and wrong for reading: a twelve-round run with a
- * delegation in it arrives as sixty peer rows, and "what is it doing now", "what
- * did round 3 do" and "how did the search subagent get on" are three different
- * questions competing for the same undifferentiated column. So:
- *
- *   ① header — one line: the run's state, its live activity, its progress.
- *      Opens onto the tail of the log, which is the answer to "and now?".
- *   ② rounds — the finished iterations, newest first, as an accordion: one open
- *      at a time, because two expanded rounds are already taller than the panel.
- *   ③ subagents — one card per **sub-run**, carrying the nested log it brought
- *      back: a delegation, a `run_pack` dispatch, or anything else that forwards
- *      events under its step id (the rule is structural — see logModel.SubRunVia).
- *      Absent entirely when nothing dispatched. Finished ones stay, marked done:
- *      what the search found is usually why the answer says what it says.
- *
- * The shape is computed by `lib/agent/logModel` (pure, tested); everything here
- * is presentation. The task plan is a fourth band, owned by the session rather
- * than by one turn, and lives outside this component — it is on disk, not in
- * this stream (docs/feature/agent/subagent-lld.md §3.3).
- *
- * Three presentations, same bands:
- *   boxed (default)   — bordered card. Used where the log appears without
- *                       surrounding context (the lore modals).
- *   compact (`compact`) — the same card without timestamps, for the chat rail.
- *   flat (`flat`)     — no border, for surfaces that already frame the section.
- *
- * Rows that stand for a call the author may want to audit — a tool step, a run
- * error — open in place onto the detail the runtime kept (full arguments, the
- * head of the result). The one-line form stays the default: the log is read
- * while a run is live, and a wall of JSON there answers no question.
+ * Design principles:
+ *   - Settled collapsed state: a calm, borderless 1-line ledger row with status,
+ *     concise run counts, model, elapsed time, and token total.
+ *   - Live running state: framed stream card with GPU shimmer hairline, live
+ *     tok/s readout (or waiting / tool-progress state), active round + clock,
+ *     masked 4-line streaming reasoning (no top slicing), and in-place tool-args
+ *     -> tool-step upgrade.
+ *   - Expanded state: single-layer animated collapse (grid-template-rows 0fr->1fr),
+ *     bill header, flattened single-round steps (accordion for multi-round),
+ *     subagents/segments, and inline error retry actions.
+ *   - File-change receipts: live plan ledger while running, collapsed to a 1-line
+ *     receipt bar under the finished card with inline diff + undo.
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -42,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { findTask, taskLabel, taskPackLabel } from "../../lib/profile";
 import { useTerms } from "../../stores/projectStore";
-import { ChevronDown, ChevronRight, Bot, Eye, FileText, Globe, ScrollText } from "lucide-react";
+import { ChevronRight, Bot, Eye, FileText, Globe, RotateCw, ScrollText } from "lucide-react";
 import type { AgentEvent, ToolStep } from "../../lib/agent/events";
 import { buildPlanLedgers, summarizeTurnWrites } from "../../lib/agent/planLedger";
 import { PlanLedgerBand, type UndoHandler } from "./PlanLedger";
@@ -55,27 +37,29 @@ import {
   type SubAgentRun,
 } from "../../lib/agent/logModel";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
+import { baseName } from "../../lib/paths";
 import {
   TOOL_ARGS_DETAIL_CHARS,
   TOOL_RESULT_DETAIL_CHARS,
   detailTruncated,
+  formatDurationShort,
+  formatStepSummary,
   formatTokenCount,
-  formatToolArgs,
   formatToolArgsDetail,
-  formatToolResult,
+  formatToolArgsDisplay,
 } from "../../lib/agent/logFormat";
 import styles from "./AgentLog.module.css";
 
-/**
- * The estimate/measurement pair for one round, when it exists and means
- * something (see `round-done` in lib/agent/events).
- *
- * `null` covers three different silences and deliberately does not distinguish
- * them here: the round is still in flight, the log predates the event, or the
- * runtime marked the pair incomparable. In all three the honest display is the
- * estimate alone — a drift figure the app cannot stand behind is worse than no
- * drift figure.
- */
+type MarkerState = "pending" | "running" | "done" | "error" | "warning";
+
+const MARKER_CLASS: Record<MarkerState, string> = {
+  pending: styles.markerPending,
+  running: styles.markerSpinner,
+  done: styles.markerDone,
+  error: styles.markerError,
+  warning: styles.markerWarning,
+};
+
 function measuredPair(round: {
   estInputTokens: number;
   toolTokens: number;
@@ -88,15 +72,12 @@ function measuredPair(round: {
   return { est, actual, pct: Math.round(((actual - est) / est) * 100) };
 }
 
-/** `+7%` / `−3%` — signed, because the direction is the whole point. */
 function measuredDelta(round: Parameters<typeof measuredPair>[0]): string | null {
   const pair = measuredPair(round);
   if (!pair) return null;
-  // A real minus sign, not a hyphen: this sits in a mono run of digits.
   return pair.pct >= 0 ? `+${pair.pct}%` : `−${Math.abs(pair.pct)}%`;
 }
 
-/** The hover's second sentence: what was estimated, what was charged. */
 function measuredSuffix(
   t: TFunction,
   round: Parameters<typeof measuredPair>[0],
@@ -111,33 +92,8 @@ function measuredSuffix(
   });
 }
 
-/** Rounds shown before the rest fold away — the same window the chat transcript uses. */
 const ROUND_WINDOW = 5;
 
-/** How much of the log's tail the header opens onto. */
-const TAIL_ROWS = 6;
-
-/**
- * Seconds a round must have been running before its timer appears.
- *
- * Most rounds settle in two or three, and a clock that shows up at 0:01 and
- * vanishes at 0:04 is jitter on every round in exchange for nothing. It earns
- * its place only once the round has gone quiet — which is exactly the case it
- * exists for: a model streaming a long tool argument (a rewritten chapter, a
- * whole .html page) emits NOTHING until it is finished, because every adapter
- * hands tool calls over whole. Minutes can pass with "思考中…" as the only sign
- * of life, and an author cannot tell that from a hung endpoint.
- */
-const ROUND_TIMER_FLOOR_S = 5;
-
-/**
- * The sentence for a truncation the run did not recover from.
- *
- * Four, because the remedies differ — a thinking setting, a larger window, a
- * larger output cap — and the one sentence there used to be sent everyone to
- * the output cap, which helps neither of the first two
- * (docs/feature/agent/window-edge-plan.md M3).
- */
 function unrecoveredTruncation(
   event: Extract<AgentEvent, { kind: "output-truncated" }>,
 ): { key: string; defaultValue: string } {
@@ -158,7 +114,6 @@ function unrecoveredTruncation(
 
 type TruncationRecovery = NonNullable<Extract<AgentEvent, { kind: "output-truncated" }>["recovery"]>;
 
-/** The sentence for a truncation the runtime did something about. */
 function recoverySentence(t: TFunction, recovery: TruncationRecovery): string {
   switch (recovery.kind) {
     case "text":
@@ -186,30 +141,123 @@ function recoverySentence(t: TFunction, recovery: TruncationRecovery): string {
   }
 }
 
-/**
- * How long the live round has been going, `M:SS`, ticking once a second.
- *
- * Null when no round is live, and until the floor above is crossed. The
- * one-second re-render costs nothing: `buildLogModel` is memoised on the log,
- * so only the header line re-renders, and during a text round the transcript is
- * already re-rendering per streamed chunk anyway.
- *
- * It keeps counting while a round is blocked on an approval card, which is
- * deliberate: that is the case where the author walked away, came back, and
- * needs to know the run has been waiting on *them* for six minutes.
- */
-function useRoundElapsed(startedAt: number | null): string | null {
+/** Smooth 1s live clock starting immediately at `0:00` while a run is live. */
+function useRunElapsed(isRunning: boolean, startedAt: number | undefined): string {
+  const fallbackStartRef = useRef<number | null>(null);
+  if (isRunning && fallbackStartRef.current === null) {
+    fallbackStartRef.current = startedAt ?? Date.now();
+  } else if (!isRunning) {
+    fallbackStartRef.current = null;
+  }
+  const effectiveStart = startedAt ?? fallbackStartRef.current;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (startedAt === null) return;
+    if (!isRunning) return;
     setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [startedAt]);
-  if (startedAt === null) return null;
-  const secs = Math.floor((now - startedAt) / 1000);
-  if (secs < ROUND_TIMER_FLOOR_S) return null;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isRunning]);
+
+  const secs = effectiveStart ? Math.max(0, Math.floor((now - effectiveStart) / 1000)) : 0;
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+/** Compute live streamed output tokens without double-counting prose already included in `round-done`. */
+function useStreamedTokens(
+  isRunning: boolean,
+  log: readonly AgentEvent[],
+  liveOutputText?: string,
+): number {
+  const prevRoundDoneCountRef = useRef(0);
+  const proseBaselineRef = useRef(0);
+
+  if (!isRunning) {
+    prevRoundDoneCountRef.current = 0;
+    proseBaselineRef.current = 0;
+    return 0;
+  }
+
+  let maxRoundDoneOut = 0;
+  let roundDoneCount = 0;
+  let activeReasoningTk = 0;
+  let activeArgsTk = 0;
+
+  for (const e of log) {
+    if (e.parentStep) continue;
+    if (e.kind === "round-done" && e.runUsage) {
+      roundDoneCount++;
+      maxRoundDoneOut = Math.max(maxRoundDoneOut, e.runUsage.outputTokens);
+    } else if (e.kind === "reasoning" && !e.done) {
+      activeReasoningTk = Math.max(activeReasoningTk, estimateTextTokens(e.text));
+    } else if (e.kind === "tool-args" && !e.done) {
+      activeArgsTk = Math.max(activeArgsTk, Math.round(e.chars / 2));
+    }
+  }
+
+  const proseTk = liveOutputText ? estimateTextTokens(liveOutputText) : 0;
+  if (roundDoneCount > prevRoundDoneCountRef.current) {
+    prevRoundDoneCountRef.current = roundDoneCount;
+    proseBaselineRef.current = proseTk;
+  } else if (proseTk < proseBaselineRef.current) {
+    // If output text was cleared between rounds, re-anchor the baseline so new tokens still register.
+    proseBaselineRef.current = proseTk;
+  }
+
+  return maxRoundDoneOut + activeReasoningTk + activeArgsTk + Math.max(0, proseTk - proseBaselineRef.current);
+}
+
+/**
+ * Sliding-window token rate (tok/s) while actively streaming.
+ * Returns `null` when idle or stalled >2s (e.g. blocked in tool execution) so the
+ * UI never displays a misleading `0 tok/s`.
+ */
+function useLiveTokenRate(isRunning: boolean, streamedTokens: number): number | null {
+  const samplesRef = useRef<Array<{ at: number; tokens: number }>>([]);
+  const [rate, setRate] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isRunning) {
+      samplesRef.current = [];
+      setRate(null);
+      return;
+    }
+    const now = Date.now();
+    const samples = samplesRef.current;
+    const prev = samples[samples.length - 1];
+    if (!prev || streamedTokens > prev.tokens) {
+      samples.push({ at: now, tokens: streamedTokens });
+    }
+    const cutoff = now - 2500;
+    while (samples.length > 2 && samples[0].at < cutoff) {
+      samples.shift();
+    }
+    if (samples.length >= 2) {
+      const oldest = samples[0];
+      const latest = samples[samples.length - 1];
+      const dtSec = (latest.at - oldest.at) / 1000;
+      const dTok = latest.tokens - oldest.tokens;
+      if (now - latest.at > 2000) {
+        setRate(null);
+      } else if (dtSec >= 0.25 && dTok > 0) {
+        setRate(Math.max(1, Math.round(dTok / dtSec)));
+      }
+    }
+  }, [isRunning, streamedTokens]);
+
+  // Clear stale speed if no tokens arrive for >2s (e.g., model blocked inside a tool)
+  useEffect(() => {
+    if (!isRunning) return;
+    const id = window.setInterval(() => {
+      const samples = samplesRef.current;
+      const latest = samples[samples.length - 1];
+      if (latest && Date.now() - latest.at > 2000) {
+        setRate(null);
+      }
+    }, 600);
+    return () => window.clearInterval(id);
+  }, [isRunning]);
+
+  return rate;
 }
 
 function formatLogTime(at: number): string {
@@ -218,37 +266,54 @@ function formatLogTime(at: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/** Status marker: a small square whose fill carries the state. */
-function Marker({ state }: { state: "pending" | "running" | "done" | "error" }) {
-  if (state === "running") return <span className={styles.markerSpinner} />;
-  return <span className={`${styles.marker} ${styles[`marker_${state}`]}`} />;
+function Marker({ state }: { state: MarkerState }) {
+  if (state === "running") return <span className={styles.markerSpinner} aria-hidden="true" />;
+  return <span className={`${styles.marker} ${MARKER_CLASS[state]}`} aria-hidden="true" />;
 }
 
-/** A log row plus the round it belongs to (folded in from the round marker). */
 interface Row {
   event: AgentEvent;
   round?: {
-    round: number; maxRounds: number;
-    /** Messages only. */
+    round: number;
+    maxRounds: number;
     estInputTokens: number;
-    /** Tool schemas on top of that; 0 on logs persisted before 1.22. */
     toolTokens: number;
-    /** What the endpoint charged, when the two are comparable (round-done). */
     actualInputTokens?: number;
     at: number;
   };
 }
 
-/**
- * Collapse the raw event stream into display rows: round markers are absorbed
- * into the next row rather than occupying one of their own.
- */
-function toRows(log: AgentEvent[], filterTopLevel = true): Row[] {
+function baseRowKey(event: AgentEvent): string {
+  switch (event.kind) {
+    case "tool-step":
+      return `step:${event.step.toolCallId}:${event.step.name}`;
+    case "tool-args":
+      return `args:${event.round}`;
+    case "reasoning":
+      return `reasoning:${event.round}`;
+    case "round-start":
+      return `round-start:${event.round}`;
+    case "round-done":
+      return `round-done:${event.round}`;
+    case "model-group-attempt":
+      return `attempt:${event.round ?? 0}:${event.attempt.position}:${event.attempt.modelId}:${event.attempt.state}`;
+    default:
+      return `${event.kind}:${"at" in event ? event.at : 0}`;
+  }
+}
+
+function assignRowKeys(rows: readonly Row[]): Array<{ row: Row; key: string }> {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const base = baseRowKey(row.event);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return { row, key: count === 0 ? base : `${base}#${count}` };
+  });
+}
+
+function toRows(log: AgentEvent[], filterTopLevel = true, isRunning = false): Row[] {
   const targetLog = filterTopLevel ? log.filter((e) => !e.parentStep) : log;
-  // Read ahead for the measurements: `round-done` arrives at the *end* of its
-  // round, long after the marker has been attached to the round's first row, so
-  // it cannot be folded in during the same pass. It never becomes a row of its
-  // own — it did not happen in the round, it describes it.
   const measured = new Map<number, number>();
   for (const event of targetLog) {
     if (event.kind === "round-done" && !event.incomparable) {
@@ -269,29 +334,23 @@ function toRows(log: AgentEvent[], filterTopLevel = true): Row[] {
       };
       continue;
     }
-    // The one exception: a round whose request the endpoint quietly rewrote
-    // gets a line, because nothing else on screen would ever say so.
     if (event.kind === "round-done") {
       if (event.wireRewrites?.length) rows.push({ event });
+      continue;
+    }
+    // Suppress finished `tool-args` drafting rows once the actual tool call takes over.
+    if (event.kind === "tool-args" && (event.done || !isRunning)) {
       continue;
     }
     rows.push({ event, round: pending });
     pending = undefined;
   }
-  // A round that hasn't produced a row yet (request in flight) still deserves a
-  // line, so the log doesn't look stalled between rounds.
-  if (pending) {
+  if (pending && isRunning) {
     rows.push({ event: { kind: "round-start", ...pending }, round: pending });
   }
   return rows;
 }
 
-/**
- * One labelled block of the expanded detail. `truncated` is the runtime's own
- * record from the slice site; events persisted before the flag existed carry
- * none, and for those `cap` drives the length-heuristic fallback (a body
- * sitting on the cap was probably cut) — see `detailTruncated`.
- */
 function DetailBlock({ label, body, cap, truncated }: {
   label: string;
   body: string;
@@ -314,16 +373,11 @@ function DetailBlock({ label, body, cap, truncated }: {
   );
 }
 
-/**
- * A row that hides a detail block. The header is a button so the whole line is
- * the hit target and the keyboard reaches it — one row, one disclosure.
- */
 function ExpandableRow({ className = "", header, detail }: {
   className?: string;
   header: ReactNode;
   detail: ReactNode;
 }) {
-  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <li className={styles.rowGroup}>
@@ -332,11 +386,10 @@ function ExpandableRow({ className = "", header, detail }: {
         className={`${styles.row} ${styles.rowExpandable} ${className}`}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        title={t("ai.agent.log.detailToggle", { defaultValue: "展开详情" })}
       >
         {header}
-        <span className={styles.rowChevron}>
-          {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+        <span className={`${styles.rowChevron} ${open ? styles.rowChevronOpen : ""}`} aria-hidden="true">
+          <ChevronRight size={11} />
         </span>
       </button>
       {open && <div className={styles.detail}>{detail}</div>}
@@ -344,29 +397,23 @@ function ExpandableRow({ className = "", header, detail }: {
   );
 }
 
-/**
- * A round's thinking.
- *
- * Not an `ExpandableRow` because the collapsed state still has to say something:
- * "思考过程 · 2.1s" alone tells the author a thing happened but nothing about
- * what — and the whole reason to surface reasoning is that its *first line* is
- * usually the tell (did it understand the selection? did it find the entry?).
- * So the head of the text rides along, clipped to one line.
- *
- * While it streams the row is open and follows the tail; once the answer starts
- * it collapses back to that one line. Reading thinking is an audit the author
- * does occasionally, not the thing they are waiting for.
- */
-function ReasoningRow({ event }: { event: Extract<AgentEvent, { kind: "reasoning" }> }) {
+function ReasoningRow({
+  event,
+  isRunning,
+}: {
+  event: Extract<AgentEvent, { kind: "reasoning" }>;
+  isRunning: boolean;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const live = !event.done;
-  const body = useRef<HTMLDivElement>(null);
+  const live = isRunning && !event.done;
+  const trimmed = event.text.trim();
+  const tokens = estimateTextTokens(event.text);
 
-  // Follow the tail while it streams, the same way the transcript does.
-  useEffect(() => {
-    if (live && body.current) body.current.scrollTop = body.current.scrollHeight;
-  }, [live, event.text]);
+  // Silence micro placeholder reasoning like `...` (1 tk) on finished turns.
+  if (!live && (trimmed.length <= 3 || tokens <= 2)) {
+    return null;
+  }
 
   return (
     <li className={styles.rowGroup}>
@@ -375,7 +422,6 @@ function ReasoningRow({ event }: { event: Extract<AgentEvent, { kind: "reasoning
         className={`${styles.row} ${styles.rowExpandable}`}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={live || open}
-        title={t("ai.agent.log.detailToggle", { defaultValue: "展开详情" })}
       >
         <Marker state={live ? "running" : "done"} />
         <span className={styles.rowName}>
@@ -385,29 +431,30 @@ function ReasoningRow({ event }: { event: Extract<AgentEvent, { kind: "reasoning
         </span>
         <span className={styles.rowMetaRight}>
           {event.elapsedMs !== undefined && `${(event.elapsedMs / 1000).toFixed(1)}s · `}
-          {formatTokenCount(estimateTextTokens(event.text))} tk
+          {formatTokenCount(tokens)} tk
         </span>
-        <span className={styles.rowChevron}>
-          {live || open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+        <span className={`${styles.rowChevron} ${live || open ? styles.rowChevronOpen : ""}`} aria-hidden="true">
+          <ChevronRight size={11} />
         </span>
       </button>
-      {live || open ? (
-        <div ref={body} className={styles.reasoningBody}>{event.text}</div>
+      {live ? (
+        <div className={styles.reasoningWrap}>
+          <div className={styles.reasoningLive}>
+            {event.text}
+            <span className={styles.reasoningCaret} aria-hidden="true" />
+          </div>
+        </div>
+      ) : open ? (
+        <div className={styles.reasoningWrap}>
+          <div className={styles.reasoningFull}>{event.text}</div>
+        </div>
       ) : (
-        <div className={styles.reasoningPeek}>{event.text}</div>
+        <div className={styles.reasoningPeek}>{trimmed}</div>
       )}
     </li>
   );
 }
 
-/**
- * A tool call's arguments and result.
- *
- * Nothing nested here: `delegate` is the only tool that carries a log of its
- * own, and it is rendered as a subagent card (band ③) rather than two
- * disclosures deep inside a row — which is where the most expensive part of a
- * run used to hide.
- */
 function ToolStepDetail({ step }: { step: ToolStep }) {
   const { t } = useTranslation();
   const args = formatToolArgsDetail(step.argumentSummary);
@@ -435,25 +482,17 @@ function ToolStepDetail({ step }: { step: ToolStep }) {
   );
 }
 
-/**
- * A tool call as one row.
- *
- * While the call is in flight the right-hand slot carries its progress instead
- * of the result it does not have yet (`ToolStep.progress`) — a long call is
- * otherwise a row that sits still for minutes, which reads exactly like a hung
- * endpoint. The hairline under the row is the same figure again, coarsely: the
- * text answers "how far", the bar answers it without being read.
- */
-function ToolStepRow({ step }: { step: ToolStep }) {
-  const { t } = useTranslation();
+function ToolStepRow({ step, isRunning }: { step: ToolStep; isRunning: boolean }) {
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.language.startsWith("zh");
   const terms = useTerms();
-  const args = formatToolArgs(step.argumentSummary);
-  const running = step.status === "running";
+  const args = formatToolArgsDisplay(step.argumentSummary, isZh);
+  const running = isRunning && step.status === "running";
   const progress = running ? step.progress : undefined;
-  const result = running ? "" : formatToolResult(step.resultSummary);
+  const result = running ? "" : formatStepSummary(step, isZh);
   return (
     <>
-      <Marker state={running ? "running" : step.status === "done" ? "done" : "error"} />
+      <Marker state={running ? "running" : step.status === "error" ? "error" : "done"} />
       <span className={styles.rowName}>
         {t(`ai.agent.tool.${step.name}`, { defaultValue: step.name, doc: terms.doc, entry: terms.entry })}
         {args && <span className={styles.rowArgs} title={step.argumentSummary}> · {args}</span>}
@@ -472,7 +511,7 @@ function ToolStepRow({ step }: { step: ToolStep }) {
         <span className={styles.rowProgress} aria-hidden="true">
           <span
             className={styles.rowProgressFill}
-            style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress.ratio))})` }}
+            style={{ transform: `scaleX(${Math.min(1, Math.max(0.05, progress.ratio))})` }}
           />
         </span>
       )}
@@ -480,20 +519,11 @@ function ToolStepRow({ step }: { step: ToolStep }) {
   );
 }
 
-/**
- * A round-cap decision as one muted line. Rendered by the shell after band ②'s
- * accordion (the mockup's standalone bottom line), and by `AgentLogRow` for the
- * copies that still live inside a stream (nested subagent logs).
- */
 function RoundLimitLine({ event, showTime }: {
   event: Extract<AgentEvent, { kind: "round-limit" }>;
   showTime: boolean;
 }) {
   const { t } = useTranslation();
-  // Belt to the deserializer's braces (lib/agent/chatSession migrates the
-  // pre-1.13 `granted` shape): a log row also arrives straight from a live
-  // run, and no single line of history is worth taking the whole drawer
-  // down for through the error boundary.
   const decision = event.decision ?? { action: "finish" as const };
   return (
     <li className={`${styles.row} ${styles.rowMeta}`}>
@@ -520,11 +550,10 @@ function RoundLimitLine({ event, showTime }: {
   );
 }
 
-function AgentLogRow({ row, showTime, runStatus }: {
+function AgentLogRow({ row, showTime, isRunning, runStatus }: {
   row: Row;
   showTime: boolean;
-  /** The enclosing run's terminal status — only a subagent card's nested log
-      sees its run-start row, so only SubAgentCard passes this. */
+  isRunning: boolean;
   runStatus?: ToolStep["status"];
 }) {
   const { t, i18n } = useTranslation();
@@ -559,40 +588,37 @@ function AgentLogRow({ row, showTime, runStatus }: {
   switch (event.kind) {
     case "run-start":
       return (
-        <li className={styles.row}>
-          {/* Error stays "done" here: this row states that the run started,
-              and the failure is stated once, by the run-error row. */}
-          <Marker state={runStatus === undefined || runStatus === "running" ? "pending" : "done"} />
-          <span className={styles.rowName}>
-            {t("ai.agent.log.start", {
-              // The active profile's wording for the task; falls back to the
-              // raw id, which is what a log line from another profile has.
-              task: (() => {
-                const def = findTask(event.task);
-                if (!def) return event.task;
-                // A secondary pack's task carries its pack, like the menu.
-                const pack = taskPackLabel(def, isZh);
-                return pack ? `${taskLabel(def, isZh, t)} · ${pack}` : taskLabel(def, isZh, t);
-              })(),
-              model: event.modelName,
-            })}
-          </span>
-          {roundChip}
-          {time}
+        <li className={styles.rowGroup}>
+          <div className={styles.row}>
+            <Marker state={runStatus === undefined || runStatus === "running" ? "pending" : "done"} />
+            <span className={styles.rowName}>
+              {t("ai.agent.log.start", {
+                task: (() => {
+                  const def = findTask(event.task);
+                  if (!def) return event.task;
+                  const pack = taskPackLabel(def, isZh);
+                  return pack ? `${taskLabel(def, isZh, t)} · ${pack}` : taskLabel(def, isZh, t);
+                })(),
+                model: event.modelName,
+              })}
+            </span>
+            {roundChip}
+            {time}
+          </div>
         </li>
       );
     case "round-done":
-      // Only rows for a round whose request the endpoint rewrote (toRows).
-      // Warning-shaped like a truncation: the answer is real, the setting wasn't.
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.rowIndent} />
-          <span className={styles.rowMetaText}>
-            {(event.wireRewrites ?? []).map((r) => t("ai.agent.log.wireRewrite", {
-              defaultValue: "端点把 {{field}} 从 {{sent}} 改成了 {{echoed}}",
-              field: r.field, sent: r.sent, echoed: r.echoed,
-            })).join(" · ")}
-          </span>
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <span className={styles.rowIndent} />
+            <span className={styles.rowMetaText}>
+              {(event.wireRewrites ?? []).map((r) => t("ai.agent.log.wireRewrite", {
+                defaultValue: "端点把 {{field}} 从 {{sent}} 改成了 {{echoed}}",
+                field: r.field, sent: r.sent, echoed: r.echoed,
+              })).join(" · ")}
+            </span>
+          </div>
         </li>
       );
     case "model-group-attempt": {
@@ -600,7 +626,7 @@ function AgentLogRow({ row, showTime, runStatus }: {
       const label = t(`ai.modelGroupAttempt.${state}`);
       const content = (
         <>
-          <Marker state={state === "trying" ? "running" : state === "failed" ? "error" : state === "skipped" ? "pending" : "done"} />
+          <Marker state={isRunning && state === "trying" ? "running" : state === "failed" ? "error" : state === "skipped" ? "pending" : "done"} />
           <span className={styles.rowName}>{groupName}<span className={styles.rowArgs}> · {position}. {modelName} · {label}</span></span>
           {roundChip}
           {time}
@@ -608,15 +634,16 @@ function AgentLogRow({ row, showTime, runStatus }: {
       );
       return reason
         ? <ExpandableRow header={content} detail={<div className={styles.rowMetaText}>{reason}</div>} />
-        : <li className={styles.row}>{content}</li>;
+        : <li className={styles.rowGroup}><div className={styles.row}>{content}</div></li>;
     }
     case "round-start":
-      // Only reachable for an in-flight round with no row of its own yet.
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.markerSpinner} />
-          <span className={styles.rowMetaText}>{t("ai.agent.log.thinking", { defaultValue: "思考中…" })}</span>
-          {roundChip}
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <Marker state={isRunning ? "running" : "done"} />
+            <span className={styles.rowMetaText}>{t("ai.agent.log.thinking", { defaultValue: "思考中…" })}</span>
+            {roundChip}
+          </div>
         </li>
       );
     case "tool-step":
@@ -624,7 +651,7 @@ function AgentLogRow({ row, showTime, runStatus }: {
         <ExpandableRow
           header={
             <>
-              <ToolStepRow step={event.step} />
+              <ToolStepRow step={event.step} isRunning={isRunning} />
               {roundChip}
               {time}
             </>
@@ -633,183 +660,194 @@ function AgentLogRow({ row, showTime, runStatus }: {
         />
       );
     case "context-seeded":
-      // Two facts, two rows — the manuscript that came along, and what the lore
-      // index matched. A miss (0 entities) is reported just as loudly as a hit.
       return (
         <>
-          {event.semanticReport && <li className={`${styles.row} ${styles.semanticRow}`}>
-            <Marker state={event.semanticReport.semantic?.status === "complete" ? "done" : "error"} />
-            <SemanticReport report={event.semanticReport} />
-          </li>}
-          {!!event.facetImages?.length && <li className={`${styles.row} ${styles.semanticRow}`}>
-            <Marker state="done" />
-            <FacetImageTrace images={event.facetImages} />
-          </li>}
-          {/* A named document with no window: the assistant was told which file
-              is open and left to read it if the question turns out to be about
-              it (lib/context/docFocus). Muted, because nothing was spent. */}
+          {event.semanticReport && (
+            <li className={styles.rowGroup}>
+              <div className={`${styles.row} ${styles.semanticRow}`}>
+                <Marker state={event.semanticReport.semantic?.status === "complete" ? "done" : "error"} />
+                <SemanticReport report={event.semanticReport} />
+              </div>
+            </li>
+          )}
+          {!!event.facetImages?.length && (
+            <li className={styles.rowGroup}>
+              <div className={`${styles.row} ${styles.semanticRow}`}>
+                <Marker state="done" />
+                <FacetImageTrace images={event.facetImages} />
+              </div>
+            </li>
+          )}
           {event.recentChars === 0 && event.documentName && (
-            <li className={`${styles.row} ${styles.rowMuted}`}>
-              <Marker state="done" />
-              <span className={styles.rowName}>
-                {t("ai.agent.log.docNamed", { defaultValue: "当前文档" })}
-                <span className={styles.rowArgs}> · {event.documentName}</span>
-                <span className={styles.rowArgs}>
-                  {" · "}
-                  {t("ai.agent.log.docNotInjected", { defaultValue: "未注入正文" })}
+            <li className={styles.rowGroup}>
+              <div className={`${styles.row} ${styles.rowMuted}`}>
+                <Marker state="done" />
+                <span className={styles.rowName}>
+                  {t("ai.agent.log.docNamed", { defaultValue: "当前文档" })}
+                  <span className={styles.rowArgs}> · {event.documentName}</span>
+                  <span className={styles.rowArgs}>
+                    {" · "}
+                    {t("ai.agent.log.docNotInjected", { defaultValue: "未注入正文" })}
+                  </span>
                 </span>
-              </span>
-              {time}
+                {time}
+              </div>
             </li>
           )}
           {event.recentChars > 0 && (
-            <li className={styles.row}>
+            <li className={styles.rowGroup}>
+              <div className={styles.row}>
+                <Marker state="done" />
+                <span className={styles.rowName}>
+                  {t("ai.agent.log.seededContext", { defaultValue: "读取上下文" })}
+                  {event.documentName && <span className={styles.rowArgs}> · {event.documentName}</span>}
+                  <span className={styles.rowArgs}>
+                    {" · "}
+                    {t("ai.agent.log.seededChars", {
+                      defaultValue: "{{chars}} 字",
+                      chars: event.recentChars.toLocaleString(),
+                    })}
+                  </span>
+                </span>
+                {event.memoryChars > 0 && (
+                  <span className={styles.rowMetaRight}>
+                    {t("ai.agent.log.seededMemory", {
+                      defaultValue: "前情 {{chars}} 字",
+                      chars: event.memoryChars.toLocaleString(),
+                    })}
+                  </span>
+                )}
+                {time}
+              </div>
+            </li>
+          )}
+          <li className={styles.rowGroup}>
+            <div className={`${styles.row} ${event.loreEntities === 0 ? styles.rowMuted : ""}`}>
               <Marker state="done" />
               <span className={styles.rowName}>
-                {t("ai.agent.log.seededContext", { defaultValue: "读取上下文" })}
-                {event.documentName && <span className={styles.rowArgs}> · {event.documentName}</span>}
+                {t("ai.agent.log.seededLore", { defaultValue: "检索{{entry}}", entry: terms.entry })}
                 <span className={styles.rowArgs}>
                   {" · "}
-                  {t("ai.agent.log.seededChars", {
-                    defaultValue: "{{chars}} 字",
-                    chars: event.recentChars.toLocaleString(),
-                  })}
+                  {event.loreEntities > 0
+                    ? t("ai.agent.log.seededLoreHits", {
+                        defaultValue: "命中 {{n}} 条",
+                        n: event.loreEntities,
+                      })
+                    : t("ai.agent.log.seededLoreNone", { defaultValue: "未命中" })}
                 </span>
               </span>
-              {event.memoryChars > 0 && (
+              {event.loreChars > 0 && (
                 <span className={styles.rowMetaRight}>
-                  {t("ai.agent.log.seededMemory", {
-                    defaultValue: "前情 {{chars}} 字",
-                    chars: event.memoryChars.toLocaleString(),
+                  {t("ai.agent.log.seededChars", {
+                    defaultValue: "{{chars}} 字",
+                    chars: event.loreChars.toLocaleString(),
                   })}
                 </span>
               )}
-              {time}
-            </li>
-          )}
-          <li className={`${styles.row} ${event.loreEntities === 0 ? styles.rowMuted : ""}`}>
-            <Marker state="done" />
-            <span className={styles.rowName}>
-              {t("ai.agent.log.seededLore", { defaultValue: "检索{{entry}}", entry: terms.entry })}
-              <span className={styles.rowArgs}>
-                {" · "}
-                {event.loreEntities > 0
-                  ? t("ai.agent.log.seededLoreHits", {
-                      defaultValue: "命中 {{n}} 条",
-                      n: event.loreEntities,
-                    })
-                  : t("ai.agent.log.seededLoreNone", { defaultValue: "未命中" })}
-              </span>
-            </span>
-            {event.loreChars > 0 && (
-              <span className={styles.rowMetaRight}>
-                {t("ai.agent.log.seededChars", {
-                  defaultValue: "{{chars}} 字",
-                  chars: event.loreChars.toLocaleString(),
-                })}
-              </span>
-            )}
-            {roundChip}
+              {roundChip}
+            </div>
           </li>
         </>
       );
     case "round-limit":
-      // Reached only through a nested subagent log or a stitched stream —
-      // `buildLogModel` hoists top-level ones into `model.roundLimits`, rendered
-      // after the round accordion. Kept so no source of the event goes blank.
       return <RoundLimitLine event={event} showTime={showTime} />;
     case "tool-args":
-      // The one row that exists purely because a tool call arrives whole: while
-      // its arguments stream there is nothing else to show, and afterwards the
-      // number is the only record of how big the thing the model wrote was.
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          {event.done ? <span className={styles.rowIndent} /> : <span className={styles.markerSpinner} />}
-          <span className={styles.rowMetaText}>
-            {t(event.done ? "ai.agent.log.toolArgsDone" : "ai.agent.log.toolArgs", {
-              defaultValue: event.done ? "调用参数 {{tool}} · {{chars}} 字" : "正在写 {{tool}} · {{chars}} 字",
-              tool: t(`ai.agent.tool.${event.name}`, {
-                defaultValue: event.name,
-                doc: terms.doc,
-                entry: terms.entry,
-              }),
-              chars: event.chars.toLocaleString(),
-            })}
-          </span>
-          {roundChip}
-          {time}
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            {event.done || !isRunning ? <span className={styles.rowIndent} /> : <span className={styles.markerSpinner} aria-hidden="true" />}
+            <span className={styles.rowMetaText}>
+              {t(event.done ? "ai.agent.log.toolArgsDone" : "ai.agent.log.toolArgs", {
+                defaultValue: event.done ? "调用参数 {{tool}} · {{chars}} 字" : "正在写 {{tool}} · {{chars}} 字",
+                tool: t(`ai.agent.tool.${event.name}`, {
+                  defaultValue: event.name,
+                  doc: terms.doc,
+                  entry: terms.entry,
+                }),
+                chars: event.chars.toLocaleString(),
+              })}
+            </span>
+            {roundChip}
+            {time}
+          </div>
         </li>
       );
     case "turn-resumed":
-      // Why one round is taking several requests' worth of time and money.
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.rowIndent} />
-          <span className={styles.rowMetaText}>
-            {t(event.final ? "ai.agent.log.turnResumedFinal" : "ai.agent.log.turnResumed", {
-              leg: event.leg,
-            })}
-          </span>
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <span className={styles.rowIndent} />
+            <span className={styles.rowMetaText}>
+              {t(event.final ? "ai.agent.log.turnResumedFinal" : "ai.agent.log.turnResumed", {
+                leg: event.leg,
+              })}
+            </span>
+          </div>
         </li>
       );
     case "output-truncated":
-      // Warning-shaped, not error-shaped: the text that did arrive is real and
-      // usable, it just isn't all of it — and when the runtime recovered, the
-      // row says so, because "被截断" alone reads like something was lost.
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.rowIndent} />
-          <span className={styles.rowMetaText}>
-            {event.recovery
-              ? recoverySentence(t, event.recovery)
-              : (() => {
-                  const sentence = unrecoveredTruncation(event);
-                  return t(sentence.key, { defaultValue: sentence.defaultValue });
-                })()}
-            {event.stopReason && ` · ${event.stopReason}`}
-          </span>
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <Marker state="warning" />
+            <span className={styles.rowMetaText}>
+              {event.recovery
+                ? recoverySentence(t, event.recovery)
+                : (() => {
+                    const sentence = unrecoveredTruncation(event);
+                    return t(sentence.key, { defaultValue: sentence.defaultValue });
+                  })()}
+              {event.stopReason && ` · ${event.stopReason}`}
+            </span>
+          </div>
         </li>
       );
     case "truncation-limit":
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.rowIndent} />
-          <span className={styles.rowMetaText}>
-            {t(
-              event.decision.action === "continue"
-                ? "ai.agent.log.truncationContinue"
-                : "ai.agent.log.truncationStop",
-              {
-                defaultValue:
-                  event.decision.action === "continue"
-                    ? "连续 {{n}} 次被截断 — 作者选择继续重试"
-                    : "连续 {{n}} 次被截断 — 作者选择到此为止",
-                n: event.recoveries,
-              },
-            )}
-          </span>
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <span className={styles.rowIndent} />
+            <span className={styles.rowMetaText}>
+              {t(
+                event.decision.action === "continue"
+                  ? "ai.agent.log.truncationContinue"
+                  : "ai.agent.log.truncationStop",
+                {
+                  defaultValue:
+                    event.decision.action === "continue"
+                      ? "连续 {{n}} 次被截断 — 作者选择继续重试"
+                      : "连续 {{n}} 次被截断 — 作者选择到此为止",
+                  n: event.recoveries,
+                },
+              )}
+            </span>
+          </div>
         </li>
       );
     case "tools-loaded":
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.rowIndent} />
-          <span className={styles.rowMetaText}>
-            {t("ai.agent.log.toolsLoaded", {
-              defaultValue: "已装载 {{count}} 个{{group}}工具",
-              count: event.names.length,
-              group: t(`ai.agent.log.toolGroup.${event.group}`, { defaultValue: "" }),
-            })}
-          </span>
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <span className={styles.rowIndent} />
+            <span className={styles.rowMetaText}>
+              {t("ai.agent.log.toolsLoaded", {
+                defaultValue: "已装载 {{count}} 个{{group}}工具",
+                count: event.names.length,
+                group: t(`ai.agent.log.toolGroup.${event.group}`, { defaultValue: "" }),
+              })}
+            </span>
+          </div>
         </li>
       );
     case "context-trimmed":
       return (
-        <li className={`${styles.row} ${styles.rowMeta}`}>
-          <span className={styles.rowIndent} />
-          <span className={styles.rowMetaText}>
-            {t("ai.agent.log.trimmed", { count: event.count })}
-          </span>
+        <li className={styles.rowGroup}>
+          <div className={`${styles.row} ${styles.rowMeta}`}>
+            <span className={styles.rowIndent} />
+            <span className={styles.rowMetaText}>
+              {t("ai.agent.log.trimmed", { count: event.count })}
+            </span>
+          </div>
         </li>
       );
     case "context-compacted":
@@ -846,24 +884,22 @@ function AgentLogRow({ row, showTime, runStatus }: {
         />
       );
     case "reasoning":
-      return <ReasoningRow event={event} />;
+      return <ReasoningRow event={event} isRunning={isRunning} />;
     case "run-done":
       return (
-        <li className={styles.row}>
-          <Marker state="done" />
-          <span className={styles.rowName}>
-            {t("ai.agent.log.done", {
-              input: event.inputTokens.toLocaleString(),
-              output: event.outputTokens.toLocaleString(),
-            })}
-          </span>
-          {time}
+        <li className={styles.rowGroup}>
+          <div className={styles.row}>
+            <Marker state="done" />
+            <span className={styles.rowName}>
+              {t("ai.agent.log.done", {
+                input: event.inputTokens.toLocaleString(),
+                output: event.outputTokens.toLocaleString(),
+              })}
+            </span>
+            {time}
+          </div>
         </li>
       );
-    // Both get a card of their own in band ③ (logModel.roundRows filters them
-    // out here), so a row would be the same handoff printed twice. Cased
-    // rather than left to fall through: this switch returns nothing for an
-    // unhandled kind, and React treats that as a render error.
     case "handoff":
     case "handoff-done":
       return null;
@@ -875,7 +911,7 @@ function AgentLogRow({ row, showTime, runStatus }: {
             <>
               <Marker state="error" />
               <span className={styles.rowName}>
-                {event.message.length > 160 ? event.message.slice(0, 160) + "…" : event.message}
+                {errorPreview(event.message) || t("ai.agent.log.headError", { defaultValue: "运行出错" })}
               </span>
               {time}
             </>
@@ -893,15 +929,6 @@ function AgentLogRow({ row, showTime, runStatus }: {
 
 // ─── ① Header ─────────────────────────────────────────────────────────────────
 
-/**
- * One line for the whole run: state on the left, activity in the middle,
- * progress or cost on the right.
- *
- * The activity is described from the *event* rather than from a status string,
- * so "正在执行" is never all it says — a run blocked on a 40-second file read and
- * one blocked on a web search look identical otherwise, and which one it is
- * decides whether the author waits or intervenes.
- */
 function useHeadline(model: AgentLogModel): string {
   const { t, i18n } = useTranslation();
   const terms = useTerms();
@@ -909,7 +936,11 @@ function useHeadline(model: AgentLogModel): string {
   const { current, summary, start } = model;
 
   if (summary.state === "error") {
-    return summary.errorMessage ?? t("ai.agent.log.headError", { defaultValue: "运行出错" });
+    const preview = summary.errorMessage ? errorPreview(summary.errorMessage) : "";
+    return preview || t("ai.agent.log.headError", { defaultValue: "运行出错" });
+  }
+  if (summary.truncated) {
+    return t("ai.agent.log.headTruncated", { defaultValue: "输出被上限截断" });
   }
   if (summary.state === "idle") {
     return start
@@ -925,8 +956,9 @@ function useHeadline(model: AgentLogModel): string {
       : t("ai.agent.log.title");
   }
   if (summary.state === "done") {
-    // A single-shot task has no loop to report on — "0 轮 · 0 次工具" is an
-    // accounting of things that were never going to happen.
+    if (summary.toolCount === 0) {
+      return t("ai.agent.log.headDoneSimple", { defaultValue: "完成" });
+    }
     return summary.rounds === 0
       ? t("ai.agent.log.headDoneSimple", { defaultValue: "完成" })
       : t("ai.agent.log.headDone", {
@@ -936,7 +968,6 @@ function useHeadline(model: AgentLogModel): string {
         });
   }
 
-  // Running — say what it is doing, not that it is doing something.
   if (!current) return t("ai.agent.log.thinking", { defaultValue: "思考中…" });
   switch (current.kind) {
     case "tool-step": {
@@ -945,12 +976,7 @@ function useHeadline(model: AgentLogModel): string {
         doc: terms.doc,
         entry: terms.entry,
       });
-      const args = formatToolArgs(current.step.argumentSummary);
-      // The collapsed header is the only line an author watching a long call
-      // sees, so progress belongs here and not only in the row below — and it
-      // *replaces* the arguments rather than following them: this line clips
-      // from the right, the path is static and one row down, and the numbers
-      // are the half that has to survive the clip.
+      const args = formatToolArgsDisplay(current.step.argumentSummary, isZh);
       const progress = current.step.status === "running" ? current.step.progress?.label : undefined;
       if (progress) return `${name} · ${progress}`;
       return args ? `${name} · ${args}` : name;
@@ -1003,21 +1029,15 @@ function useHeadline(model: AgentLogModel): string {
 
 // ─── ② Rounds ─────────────────────────────────────────────────────────────────
 
-/**
- * One finished round, collapsed to a line that still carries its content.
- *
- * "第 3 轮" alone is a table of contents entry for a document nobody can see —
- * the author scanning for where a file got read has to open every round to find
- * it. So the collapsed line names the tools the round actually called.
- */
 function RoundBlock({
-  group, rows, open, onToggle, showTime,
+  group, rows, open, onToggle, showTime, isRunning,
 }: {
   group: RoundGroup;
   rows: AgentEvent[];
   open: boolean;
   onToggle: () => void;
   showTime: boolean;
+  isRunning: boolean;
 }) {
   const { t } = useTranslation();
   const terms = useTerms();
@@ -1065,27 +1085,22 @@ function RoundBlock({
           }
         >
           {formatTokenCount(group.estInputTokens + group.toolTokens)} tk
-          {/* The endpoint's own count, beside the estimate that predicted it —
-              the only place in the app where those two numbers meet. Shown as
-              the signed gap because the absolute pair is already one hover
-              away, and it is the gap that says whether the meter can be
-              trusted. Absent whenever the two would not describe the same
-              bytes (server tools, images, a relay that reports nothing). */}
           {measuredDelta(group) !== null && (
             <span className={styles.roundDrift}>{measuredDelta(group)}</span>
           )}
         </span>
-        <span className={styles.rowChevron}>
-          {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+        <span className={`${styles.rowChevron} ${open ? styles.rowChevronOpen : ""}`} aria-hidden="true">
+          <ChevronRight size={11} />
         </span>
       </button>
       {open && (
-        <ul className={`${styles.list} ${styles.roundBody}`}>
-          {toRows(rows, false).map((row, i) => (
+        <ul className={styles.roundBody}>
+          {assignRowKeys(toRows(rows, false, isRunning)).map(({ row, key }) => (
             <AgentLogRow
-              key={`${i}-${row.event.kind}`}
+              key={key}
               row={row}
               showTime={showTime}
+              isRunning={isRunning}
             />
           ))}
         </ul>
@@ -1094,7 +1109,7 @@ function RoundBlock({
   );
 }
 
-// ─── ③ Subagents ──────────────────────────────────────────────────────────────
+// ─── ③ Subagents / Segments ───────────────────────────────────────────────────
 
 const SUB_ICONS: Record<string, typeof Bot> = {
   search: Globe,
@@ -1103,30 +1118,18 @@ const SUB_ICONS: Record<string, typeof Bot> = {
   pdf: FileText,
 };
 
-/**
- * One delegation, with the specialist's own execution log inside it.
- *
- * Until now this lived two disclosures deep — inside the `delegate` row's
- * expanded detail — which is where the most expensive part of a run went to
- * hide. A delegation is the one step whose *internals* the author has a reason
- * to read: it ran on a different model, spent its own budget, and returned a
- * summary that everything after it depends on.
- */
 function SubAgentCard({
-  run, open, onToggle, showTime,
+  run, open, onToggle, showTime, isParentRunning,
 }: {
   run: SubAgentRun;
   open: boolean;
   onToggle: () => void;
   showTime: boolean;
+  isParentRunning: boolean;
 }) {
   const { t } = useTranslation();
   const terms = useTerms();
-  // Three vocabularies, because three different things dispatch a sub-run and
-  // calling them all 子代理 would be wrong twice: a pack is the author's own
-  // model doing the writing, not a specialist on another model. `via: "tool"`
-  // is whatever dispatcher this component has not been told about yet — it
-  // still gets a card, labelled with its own tool name (logModel.SubRunVia).
+  const subRunning = isParentRunning && run.status === "running";
   const Icon = (run.via === "delegate" && run.kind && SUB_ICONS[run.kind]) || Bot;
   const kindLabel =
     run.via === "delegate"
@@ -1155,36 +1158,37 @@ function SubAgentCard({
         onClick={onToggle}
         aria-expanded={open}
       >
-        <Marker state={run.status === "running" ? "running" : run.status === "done" ? "done" : "error"} />
+        <Marker state={subRunning ? "running" : run.status === "error" ? "error" : "done"} />
         <span className={styles.subIcon}><Icon size={11} /></span>
         <span className={styles.rowName}>
           {kindLabel}
           {run.task && <span className={styles.rowArgs} title={run.task}> · {run.task}</span>}
         </span>
         <span className={styles.rowMetaRight}>
-          {run.status === "running"
+          {subRunning
             ? t("ai.agent.log.subRunning", { defaultValue: "进行中" })
             : run.status === "error"
               ? t("ai.agent.log.subFailed", { defaultValue: "失败" })
               : t("ai.agent.log.subDone", { defaultValue: "已完成" })}
         </span>
-        <span className={styles.rowChevron}>
-          {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+        <span className={`${styles.rowChevron} ${open ? styles.rowChevronOpen : ""}`} aria-hidden="true">
+          <ChevronRight size={11} />
         </span>
       </button>
       {open && (
         <div className={styles.subBody}>
           <ul className={styles.list}>
-            {toRows(run.events, false).map((row, i) => (
+            {assignRowKeys(toRows(run.events, false, subRunning)).map(({ row, key }) => (
               <AgentLogRow
-                key={`${i}-${row.event.kind}`}
+                key={key}
                 row={row}
                 showTime={showTime}
+                isRunning={subRunning}
                 runStatus={run.status}
               />
             ))}
           </ul>
-          {run.status !== "running" && (
+          {!subRunning && (
             <div className={styles.subResult}>
               <DetailBlock
                 label={
@@ -1207,68 +1211,70 @@ function SubAgentCard({
 // ─── The card ─────────────────────────────────────────────────────────────────
 
 export function AgentLog({
-  log, isRunning, flat = false, compact = false, headline: headlineOverride, subRunsLabel, onUndo,
+  log,
+  isRunning,
+  compact = false,
+  defaultOpen = false,
+  headline: headlineOverride,
+  subRunsLabel,
+  onUndo,
+  liveOutputText,
+  onRetry,
+  onSwitchModelRetry,
+  retryLabel,
+  errorExtra,
 }: {
   log: AgentEvent[];
   isRunning: boolean;
-  flat?: boolean;
   compact?: boolean;
-  /**
-   * Replace the header's own sentence while the run is live. The consistency
-   * check's synthetic parent run has no rounds of its own — its "now" is
-   * 「2/4 段核对中 · 1 完成 · 1 等待」, which only the caller can say.
-   */
+  defaultOpen?: boolean;
   headline?: string;
-  /** The band ③ label, when the sub-runs are not subagents (段, not 子代理). */
   subRunsLabel?: string;
-  /**
-   * Undo writes from this log's plan ledger. Only surfaces that keep the log
-   * (and can rescan the knowledge base) pass it; without it the ledger is
-   * read-only.
-   */
   onUndo?: UndoHandler;
+  /** Live streamed response text (used solely for live tok/s rate calculation). */
+  liveOutputText?: string;
+  /** Retry handler shown directly on failed/truncated headers and error boxes. */
+  onRetry?: () => void;
+  /** Optional alternate-model retry action inside expanded error detail. */
+  onSwitchModelRetry?: () => void;
+  /** Override label for the retry button (defaults to 重试 / 继续重试). */
+  retryLabel?: string;
+  /** Extra diagnostic actions rendered inside expanded `.errorBox`. */
+  errorExtra?: ReactNode;
 }) {
   const { t } = useTranslation();
   const model = useMemo(() => buildLogModel(log, isRunning), [log, isRunning]);
-  // Approved lore plans and their receipts (设计稿 02h 1i). Built from the same
-  // persisted log, so a restarted session still has its account of what the
-  // plan turned into.
   const ledgers = useMemo(() => buildPlanLedgers(log), [log]);
-  // Everything the turn wrote, for the band at its foot (设计稿 02h 1j).
   const writes = useMemo(() => summarizeTurnWrites(log), [log]);
   const ownHeadline = useHeadline(model);
   const headline = headlineOverride && model.summary.state === "running" ? headlineOverride : ownHeadline;
-  // The live round's own start, not the run's: a run is long for honest reasons
-  // (twelve rounds of real work), whereas one round that has been going for two
-  // minutes is the thing worth noticing.
-  const elapsed = useRoundElapsed(
-    model.currentRound ? (model.rounds[model.rounds.length - 1]?.at ?? null) : null,
-  );
+
+  const elapsed = useRunElapsed(isRunning, model.summary.startedAt);
+  const streamedTokens = useStreamedTokens(isRunning, log, liveOutputText);
+  const liveTokPerSec = useLiveTokenRate(isRunning, streamedTokens);
   const showTime = !compact;
 
-  // The header's disclosure follows the run: open while it is live (that is the
-  // one time the tail answers a question), shut when it ends. A manual toggle in
-  // between sticks until the next transition.
-  const [tailOpen, setTailOpen] = useState(isRunning);
+  // Open automatically while live; settle to collapsed unless the run just failed.
+  const [open, setOpen] = useState(isRunning || defaultOpen);
   const wasRunning = useRef(isRunning);
   useEffect(() => {
     if (wasRunning.current !== isRunning) {
       wasRunning.current = isRunning;
-      setTailOpen(isRunning);
+      if (isRunning) {
+        setOpen(true);
+      } else if (model.summary.state !== "error") {
+        setOpen(false);
+      }
     }
-  }, [isRunning]);
+  }, [isRunning, model.summary.state]);
 
-  // Accordions: one round and one subagent at a time. Two open rounds already
-  // overflow the rail, and the panel scrolling itself away mid-run is worse than
-  // having to click twice.
   const [openRound, setOpenRound] = useState<number | null>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
   const [showAllRounds, setShowAllRounds] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
 
-  const tailRef = useRef<HTMLUListElement>(null);
+  const stepsScrollRef = useRef<HTMLDivElement>(null);
 
-  // Rounds are grouped; the seeded-context rows that arrived before round 1 ride
-  // with it, because that is the context round 1 opened with.
   const groups = useMemo(
     () =>
       model.rounds.map((group, i) => ({
@@ -1281,179 +1287,441 @@ export function AgentLog({
     [model],
   );
 
-  // The live round belongs to the header, not to the history below it: "现在"
-  // and "刚才" are different questions, and listing the in-flight round in both
-  // places is how the old log came to say everything twice.
-  const finished = model.currentRound ? groups.slice(0, -1) : groups;
-  const hiddenRounds = showAllRounds ? 0 : Math.max(0, finished.length - ROUND_WINDOW);
-  const visible = finished.slice(hiddenRounds);
-
-  // While a round is in flight the tail is *that round's* rows and nothing else:
-  // spilling into earlier rounds would print them twice, once here and once in
-  // band ② below, which is the duplication this layout exists to end. A round
-  // that has only just started has nothing of its own yet, so it falls back to
-  // the log's last rows rather than making the disclosure blink out of
-  // existence between rounds.
-  const tailRows = useMemo(() => {
-    const live = model.currentRound ? groups[groups.length - 1]?.rows : undefined;
-    const all = groups.length > 0 ? groups.flatMap((g) => g.rows) : model.preamble;
-    const source = live && live.length > 0 ? live : all;
-    return toRows(source.slice(-TAIL_ROWS), false);
-  }, [groups, model.preamble, model.currentRound]);
-
-  // Follow the newest entry while the run is live; leave scroll alone afterwards
-  // so the user can inspect the log without it jumping.
+  // Auto-open the failed last round at most once per failure so user toggles persist.
+  const autoOpenedErrorRef = useRef<number | null>(null);
   useEffect(() => {
-    if (isRunning && tailOpen && tailRef.current) {
-      tailRef.current.scrollTop = tailRef.current.scrollHeight;
+    if (isRunning || model.summary.state !== "error" || groups.length <= 1) {
+      autoOpenedErrorRef.current = null;
+      return;
     }
-  }, [log, isRunning, tailOpen]);
+    const lastRound = groups[groups.length - 1].group.round;
+    if (autoOpenedErrorRef.current !== lastRound) {
+      autoOpenedErrorRef.current = lastRound;
+      setOpenRound(lastRound);
+    }
+  }, [isRunning, model.summary.state, groups]);
 
-  // A header with nothing behind it is a control that does nothing when clicked.
-  // The lore modals mount the log before their run starts, so this is a state
-  // the component reaches on every open, not an edge case.
-  const hasTail = tailRows.length > 0;
+  const liveRows = useMemo(() => {
+    if (!isRunning) return [];
+    if (groups.length === 0) return toRows(model.preamble, false, true);
+    if (groups.length === 1) return toRows(groups[0].rows, false, true);
+    const prevDone = groups.slice(0, -1).flatMap((g) => g.rows);
+    const active = groups[groups.length - 1].rows;
+    return toRows([...prevDone, ...active], false, true);
+  }, [isRunning, groups, model.preamble]);
 
-  const head = (
+  const singleRoundFlatRows = useMemo(() => {
+    if (isRunning || groups.length > 1) return [];
+    const source = groups.length === 1 ? groups[0].rows : model.preamble;
+    return toRows(source, false, false);
+  }, [isRunning, groups, model.preamble]);
+
+  // Auto-scroll single container during live run
+  useEffect(() => {
+    if (isRunning && open && stepsScrollRef.current) {
+      stepsScrollRef.current.scrollTop = stepsScrollRef.current.scrollHeight;
+    }
+  }, [log, liveOutputText, isRunning, open]);
+
+  const hasExpandableBody =
+    model.preamble.length > 0 ||
+    groups.length > 0 ||
+    model.subagents.length > 0 ||
+    model.roundLimits.length > 0 ||
+    model.summary.state === "error";
+
+  const { summary } = model;
+  const activeToolProgress =
+    isRunning &&
+    model.current?.kind === "tool-step" &&
+    model.current.step.status === "running"
+      ? model.current.step.progress?.label
+      : undefined;
+
+  const avgTokPerSec =
+    !isRunning && summary.durationMs && summary.durationMs > 200 && summary.outputTokens > 0
+      ? Math.round(summary.outputTokens / (summary.durationMs / 1000))
+      : 0;
+
+  const showRetryAction = !isRunning && Boolean(onRetry) && (summary.state === "error" || Boolean(summary.truncated));
+  const resolvedRetryLabel =
+    retryLabel ??
+    (summary.truncated
+      ? t("ai.agent.log.retryTruncated", { defaultValue: "继续重试" })
+      : t("ai.agent.log.retry", { defaultValue: "重试" }));
+
+  const markerState: MarkerState =
+    summary.state === "running"
+      ? "running"
+      : summary.state === "error"
+        ? "error"
+        : summary.truncated
+          ? "warning"
+          : summary.state === "idle"
+            ? "pending"
+            : "done";
+
+  const hiddenRounds = showAllRounds ? 0 : Math.max(0, groups.length - ROUND_WINDOW);
+  const visibleGroups = groups.slice(hiddenRounds);
+
+  // Compact receipt bar metadata for finished runs with file/lore mutations
+  const hasMutations = !isRunning && (writes.rows.length > 0 || ledgers.length > 0);
+  const standingRows = writes.rows.filter((r) => r.undo?.outcome !== "undone");
+  const standingIds = standingRows.map((r) => r.toolCallId);
+  const firstStanding = standingRows[0] ?? writes.rows[0];
+  const firstWriteFile = firstStanding
+    ? baseName(firstStanding.change.path) || firstStanding.change.path
+    : ledgers[0]?.steps[0]?.step.file || ledgers[0]?.steps[0]?.step.entity || "";
+  const totalAdded = standingRows.reduce((n, r) => n + r.added, 0);
+  const totalRemoved = standingRows.reduce((n, r) => n + r.removed, 0);
+  const mutationCount = writes.rows.length;
+  const allUndone = mutationCount > 0 && standingIds.length === 0;
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  const cardClass = [
+    styles.card,
+    isRunning ? styles.cardLive : "",
+    open ? styles.cardExpanded : "",
+    summary.state === "error" ? styles.headError : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const billItems: ReactNode[] = [];
+  if (!isRunning) {
+    if (summary.modelName) {
+      billItems.push(
+        <span key="model">
+          {t("ai.agent.log.billModel", { defaultValue: "模型" })}{" "}
+          <strong>{summary.modelName}</strong>
+          {summary.modelGroupName ? `（${summary.modelGroupName}）` : ""}
+        </span>,
+      );
+    }
+    if (summary.durationMs !== undefined) {
+      billItems.push(
+        <span key="elapsed">
+          {t("ai.agent.log.billElapsed", {
+            defaultValue: "耗时 {{duration}}",
+            duration: formatDurationShort(summary.durationMs),
+          })}
+        </span>,
+      );
+    }
+    if (avgTokPerSec > 0) {
+      billItems.push(
+        <span key="rate">
+          {t("ai.agent.log.avgSpeed", {
+            defaultValue: "均值 {{rate}} tok/s",
+            rate: avgTokPerSec,
+          })}
+        </span>,
+      );
+    }
+    if (summary.inputTokens > 0 || summary.outputTokens > 0) {
+      billItems.push(
+        <span key="tokens">
+          {t("ai.agent.log.billTokens", {
+            defaultValue: "{{input}} 入 / {{output}} 出 tk",
+            input: formatTokenCount(summary.inputTokens),
+            output: formatTokenCount(summary.outputTokens),
+          })}
+        </span>,
+      );
+    }
+  }
+
+  const headContent = (
     <>
-      <Marker
-          state={
-            model.summary.state === "running"
-              ? "running"
-              : model.summary.state === "error"
-                ? "error"
-                : model.summary.state === "idle"
-                  ? "pending"
-                  : "done"
-          }
-        />
+      <span className={styles.headLeft}>
+        <Marker state={markerState} />
         <span className={styles.headName}>{headline}</span>
-        <span className={styles.headMeta}>
-          {model.currentRound
-            ? [
-                t("ai.agent.log.roundShort", {
-                  defaultValue: "{{round}}/{{max}} 轮",
-                  round: model.currentRound.round,
-                  max: model.currentRound.maxRounds,
-                }),
-                // The clock rides with the round chip rather than with the
-                // headline: the headline is already the busiest line in the
-                // component (a tool's own progress lands there), and "which
-                // round, how long" is one thought.
-                elapsed,
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : model.summary.outputTokens > 0
-              ? `${formatTokenCount(model.summary.inputTokens)} / ${formatTokenCount(model.summary.outputTokens)} tk`
-              : null}
-        </span>
-      {hasTail && (
-        <span className={styles.rowChevron}>
-          {tailOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-        </span>
-      )}
+      </span>
+      <span className={styles.headMeta}>
+        {isRunning ? (
+          <>
+            {activeToolProgress ? (
+              <span className={styles.waitLabel}>{activeToolProgress}</span>
+            ) : liveTokPerSec !== null ? (
+              <span className={styles.tokSpeed}>
+                <span className={styles.tokDot} aria-hidden="true" />
+                {liveTokPerSec} tok/s
+              </span>
+            ) : (
+              <span className={styles.waitLabel}>
+                {t("ai.agent.log.waitingFirstToken", { defaultValue: "等待首字" })}
+              </span>
+            )}
+            {model.currentRound && (
+              <>
+                <span className={`${styles.metaSep} ${styles.metaRounds}`}>·</span>
+                <span className={styles.metaRounds}>
+                  {t("ai.agent.log.roundShort", {
+                    defaultValue: "{{round}}/{{max}} 轮",
+                    round: model.currentRound.round,
+                    max: model.currentRound.maxRounds,
+                  })}
+                </span>
+              </>
+            )}
+            <span className={styles.metaSep}>·</span>
+            <span>{elapsed}</span>
+          </>
+        ) : (
+          <>
+            {summary.modelName && (
+              <span
+                className={styles.metaModel}
+                title={summary.modelGroupName ? `${summary.modelName}（${summary.modelGroupName}）` : summary.modelName}
+              >
+                {summary.modelName}
+              </span>
+            )}
+            {summary.durationMs !== undefined && (
+              <>
+                {summary.modelName && <span className={styles.metaSep}>·</span>}
+                <span>{formatDurationShort(summary.durationMs)}</span>
+              </>
+            )}
+            {(summary.inputTokens > 0 || summary.outputTokens > 0) && (
+              <>
+                {(summary.modelName || summary.durationMs !== undefined) && (
+                  <span className={styles.metaSep}>·</span>
+                )}
+                <span>
+                  {summary.inputTokens > 0 && (
+                    <span className={styles.metaTokIn}>
+                      {formatTokenCount(summary.inputTokens)} /{" "}
+                    </span>
+                  )}
+                  {formatTokenCount(summary.outputTokens)} tk
+                </span>
+              </>
+            )}
+          </>
+        )}
+        {hasExpandableBody && (
+          <span className={`${styles.rowChevron} ${open ? styles.rowChevronOpen : ""}`} aria-hidden="true">
+            <ChevronRight size={11} />
+          </span>
+        )}
+      </span>
     </>
   );
 
-  const body = (
-    <>
-      {hasTail ? (
-        <button
-          type="button"
-          className={`${styles.head} ${model.summary.state === "error" ? styles.headError : ""}`}
-          onClick={() => setTailOpen((v) => !v)}
-          aria-expanded={tailOpen}
-          title={t("ai.agent.log.title")}
-        >
-          {head}
-        </button>
-      ) : (
-        <div className={`${styles.head} ${styles.headStatic} ${model.summary.state === "error" ? styles.headError : ""}`}>
-          {head}
+  return (
+    <div className={styles.cardWrap}>
+      <div className={cardClass}>
+        {isRunning && <div className={styles.liveSheen} aria-hidden="true" />}
+
+        <div className={styles.headRow}>
+          {hasExpandableBody ? (
+            <button
+              type="button"
+              className={styles.head}
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+            >
+              {headContent}
+            </button>
+          ) : (
+            <div className={`${styles.head} ${styles.headStatic}`}>{headContent}</div>
+          )}
+
+          {showRetryAction && (
+            <button type="button" className={styles.retryBtn} onClick={onRetry}>
+              <RotateCw size={11} aria-hidden="true" />
+              {resolvedRetryLabel}
+            </button>
+          )}
+        </div>
+
+        <div className={`${styles.collapse} ${open && hasExpandableBody ? styles.collapseOpen : ""}`}>
+          <div className={styles.collapseInner} inert={!(open && hasExpandableBody)}>
+            <div className={styles.body}>
+              {billItems.length > 0 && (
+                <div className={styles.billBar}>
+                  {billItems.flatMap((item, idx) =>
+                    idx === 0 ? [item] : [<span key={`sep-${idx}`}>·</span>, item],
+                  )}
+                </div>
+              )}
+
+              <div ref={stepsScrollRef} className={`${styles.stepsScroll} with-scrollbar`}>
+                {isRunning && <PlanLedgerBand ledgers={ledgers} onUndo={undefined} />}
+
+                {isRunning ? (
+                  liveRows.length > 0 && (
+                    <ul className={styles.list}>
+                      {assignRowKeys(liveRows).map(({ row, key }) => (
+                        <AgentLogRow
+                          key={key}
+                          row={row}
+                          showTime={showTime}
+                          isRunning={true}
+                        />
+                      ))}
+                    </ul>
+                  )
+                ) : groups.length > 1 ? (
+                  <ul className={styles.list}>
+                    {hiddenRounds > 0 && (
+                      <li>
+                        <button
+                          type="button"
+                          className={styles.foldBar}
+                          onClick={() => setShowAllRounds(true)}
+                        >
+                          <ChevronRight size={11} />
+                          {t("ai.agent.log.showEarlierRounds", {
+                            defaultValue: "更早的 {{n}} 轮",
+                            n: hiddenRounds,
+                          })}
+                        </button>
+                      </li>
+                    )}
+                    {visibleGroups.map(({ group, rows }) => (
+                      <RoundBlock
+                        key={group.round}
+                        group={group}
+                        rows={rows}
+                        open={openRound === group.round}
+                        onToggle={() => setOpenRound((v) => (v === group.round ? null : group.round))}
+                        showTime={showTime}
+                        isRunning={false}
+                      />
+                    ))}
+                    {model.roundLimits.map((e, i) => (
+                      <RoundLimitLine key={`limit-${i}`} event={e} showTime={showTime} />
+                    ))}
+                  </ul>
+                ) : (
+                  (singleRoundFlatRows.length > 0 || model.roundLimits.length > 0) && (
+                    <ul className={styles.list}>
+                      {assignRowKeys(singleRoundFlatRows).map(({ row, key }) => (
+                        <AgentLogRow
+                          key={key}
+                          row={row}
+                          showTime={showTime}
+                          isRunning={false}
+                        />
+                      ))}
+                      {model.roundLimits.map((e, i) => (
+                        <RoundLimitLine key={`limit-${i}`} event={e} showTime={showTime} />
+                      ))}
+                    </ul>
+                  )
+                )}
+
+                {model.subagents.length > 0 && (
+                  <>
+                    <div className={styles.sectionLabel}>
+                      {subRunsLabel ?? t("ai.agent.log.subAgents", { defaultValue: "子代理" })}
+                    </div>
+                    <ul className={styles.list}>
+                      {model.subagents.map((run) => (
+                        <SubAgentCard
+                          key={run.toolCallId}
+                          run={run}
+                          open={openSub === run.toolCallId}
+                          onToggle={() =>
+                            setOpenSub((v) => (v === run.toolCallId ? null : run.toolCallId))
+                          }
+                          showTime={showTime}
+                          isParentRunning={isRunning}
+                        />
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+
+              {!isRunning && summary.state === "error" && summary.errorMessage && (
+                <div className={styles.errorBox}>
+                  <div>{summary.errorMessage}</div>
+                  {(onRetry || onSwitchModelRetry || errorExtra) && (
+                    <div className={styles.errorActions}>
+                      {onRetry && (
+                        <button type="button" className={styles.retryInline} onClick={onRetry}>
+                          <RotateCw size={11} aria-hidden="true" />
+                          {t("ai.agent.log.retry", { defaultValue: "重试" })}
+                        </button>
+                      )}
+                      {onSwitchModelRetry && (
+                        <button type="button" className={styles.switchInline} onClick={onSwitchModelRetry}>
+                          {t("ai.agent.log.switchModelRetry", { defaultValue: "切换模型重试" })}
+                        </button>
+                      )}
+                      {errorExtra}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {hasMutations && (
+        <div className={styles.receiptWrap}>
+          <div className={styles.receiptBar}>
+            <span>
+              {mutationCount === 0
+                ? `↳ ${t("ai.agent.log.receiptPlanEmpty", { defaultValue: "方案未写入" })}`
+                : allUndone
+                  ? `↳ ${t("ai.agent.log.receiptUndone", { defaultValue: "已撤回全部修改" })}`
+                  : `↳ ${t("ai.agent.log.receiptModified", { defaultValue: "已修改 {{n}} 处", n: standingIds.length })}`}
+            </span>
+            {!allUndone && (totalAdded > 0 || totalRemoved > 0) && (
+              <span className={styles.receiptStats}>
+                <span className={styles.receiptAdd}>+{totalAdded}</span>{" "}
+                <span className={styles.receiptDel}>−{totalRemoved}</span>
+              </span>
+            )}
+            {firstWriteFile && (
+              <span className={styles.receiptFile} title={firstWriteFile}>
+                {firstWriteFile}
+              </span>
+            )}
+            <span className={styles.receiptSpacer} />
+            <button
+              type="button"
+              className={styles.receiptAction}
+              onClick={() => setReceiptOpen((v) => !v)}
+              aria-expanded={receiptOpen}
+            >
+              {receiptOpen
+                ? t("ai.agent.log.receiptHideDiff", { defaultValue: "收起改动" })
+                : t("ai.agent.log.receiptViewDiff", { defaultValue: "查看改动" })}
+            </button>
+            {onUndo && standingIds.length > 0 && (
+              <button
+                type="button"
+                className={styles.receiptAction}
+                disabled={undoBusy}
+                onClick={async () => {
+                  setUndoBusy(true);
+                  try {
+                    await onUndo(standingIds);
+                  } catch {
+                    // Undo refusals/errors are recorded on the log by the store.
+                  } finally {
+                    setUndoBusy(false);
+                  }
+                }}
+              >
+                {t("ai.agent.log.receiptUndoAll", { defaultValue: "撤回" })}
+              </button>
+            )}
+          </div>
+          {receiptOpen && (
+            <div className={styles.receiptDetail}>
+              <PlanLedgerBand ledgers={ledgers} onUndo={onUndo} />
+              <TurnWritesBand summary={writes} onUndo={onUndo} />
+            </div>
+          )}
         </div>
       )}
-
-      {hasTail && tailOpen && (
-        <ul ref={tailRef} className={`${styles.list} ${styles.tail}`}>
-          {tailRows.map((row, i) => (
-            <AgentLogRow
-              key={`${i}-${row.event.kind}`}
-              row={row}
-              showTime={showTime}
-            />
-          ))}
-        </ul>
-      )}
-
-      {/* The plan band sits above the rounds, not inside the round that
-          approved it: finished rounds are collapsed, and an account that has to
-          be dug out of an accordion is not one anybody reads. */}
-      {/* No undo while the run is live: the next write could land on the very
-          file being restored, and the undo rule's "later write" check only sees
-          writes that have already finished. */}
-      <PlanLedgerBand ledgers={ledgers} onUndo={isRunning ? undefined : onUndo} />
-
-      {(visible.length > 0 || model.roundLimits.length > 0) && (
-        <ul className={styles.list}>
-          {hiddenRounds > 0 && (
-            <li>
-              <button className={styles.foldBar} onClick={() => setShowAllRounds(true)}>
-                <ChevronRight size={11} />
-                {t("ai.agent.log.showEarlierRounds", {
-                  defaultValue: "更早的 {{n}} 轮",
-                  n: hiddenRounds,
-                })}
-              </button>
-            </li>
-          )}
-          {visible.map(({ group, rows }) => (
-            <RoundBlock
-              key={group.round}
-              group={group}
-              rows={rows}
-              open={openRound === group.round}
-              onToggle={() => setOpenRound((v) => (v === group.round ? null : group.round))}
-              showTime={showTime}
-            />
-          ))}
-          {/* Cap decisions close the band: they punctuate the accordion as a
-              whole, not any single round's body — see logModel.roundLimits. */}
-          {model.roundLimits.map((e, i) => (
-            <RoundLimitLine key={`limit-${i}`} event={e} showTime={showTime} />
-          ))}
-        </ul>
-      )}
-
-      {/* ③ Only when something was delegated — an empty section here would be a
-          permanent reminder of a feature the author may not use. */}
-      {model.subagents.length > 0 && (
-        <>
-          <div className={styles.sectionLabel}>
-            {subRunsLabel ?? t("ai.agent.log.subAgents", { defaultValue: "子代理" })}
-          </div>
-          <ul className={styles.list}>
-            {model.subagents.map((run) => (
-              <SubAgentCard
-                key={run.toolCallId}
-                run={run}
-                open={openSub === run.toolCallId}
-                onToggle={() =>
-                  setOpenSub((v) => (v === run.toolCallId ? null : run.toolCallId))
-                }
-                showTime={showTime}
-              />
-            ))}
-          </ul>
-        </>
-      )}
-
-      {/* The foot of a finished turn: what it wrote, and the line that sums it.
-          Not while it runs — the tail above is already the live account, and a
-          total that keeps changing under the reader is not a total. */}
-      {!isRunning && <TurnWritesBand summary={writes} onUndo={onUndo} />}
-    </>
+    </div>
   );
-
-  return <div className={flat ? styles.bare : styles.box}>{body}</div>;
 }

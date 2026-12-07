@@ -15,6 +15,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalShell, useModalClose } from "./ModalShell";
+import { Button } from "./Button";
 import styles from "./ConfirmDialog.module.css";
 
 interface Props {
@@ -86,18 +87,18 @@ function ConfirmDialogPanel({
       <div className={styles.title}>{title}</div>
       <div className={styles.message}>{message}</div>
       <div className={styles.actions}>
-        <button ref={cancelRef} className={styles.cancelBtn} onClick={requestClose}>
+        <Button ref={cancelRef} variant="outline" onClick={requestClose}>
           {cancelLabel ?? t("common.cancel")}
-        </button>
-        <button
-          className={`${styles.confirmBtn} ${danger ? styles.confirmBtnDanger : ""}`}
+        </Button>
+        <Button
+          variant={danger ? "danger" : "primary"}
           onClick={() => {
             onConfirm();
             requestClose();
           }}
         >
           {confirmLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );

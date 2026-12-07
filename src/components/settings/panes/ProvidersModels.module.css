@@ -277,7 +277,7 @@
    container can't clip it — same treatment as the Select menu. */
 .orderMenu {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-popover);
   width: 186px;
   padding: var(--space-1) 0;
   background: var(--color-bg-surface);

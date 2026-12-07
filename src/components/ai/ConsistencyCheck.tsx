@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActiveChatModel } from "./useActiveChatModel";
-import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Crosshair, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Crosshair, X } from "lucide-react";
 import { useTerms, useProjectStore } from "../../stores/projectStore";
 import { useAppStore } from "../../stores/appStore";
 import { useAiStore } from "../../stores/aiStore";
@@ -688,7 +688,6 @@ function RunningBody({ elapsedMs }: { elapsedMs: number }) {
         <AgentLog
           log={log}
           isRunning
-          flat
           headline={windowsHeadline(windows, t as never)}
           subRunsLabel={t("ai.consistency.segments", { defaultValue: "段" })}
         />
@@ -760,7 +759,6 @@ function ReportBody({ report, docText, openFilePath, selected, onSelect }: {
 
   const [filter, setFilter] = useState<string>(ALL);
   const [showPassed, setShowPassed] = useState(false);
-  const [showLog, setShowLog] = useState(false);
 
   const open = useMemo(() => openIssues(report.issues, ignored, applied), [report, ignored, applied]);
   const onTarget = isSamePath(report.filePath, openFilePath);
@@ -888,9 +886,6 @@ function ReportBody({ report, docText, openFilePath, selected, onSelect }: {
               <button className={styles.btnSecondary} onClick={() => void scan()}>
                 {t("ai.consistency.retry", { defaultValue: "重试" })}
               </button>
-              <button className={styles.btnGhost} onClick={() => setShowLog((v) => !v)}>
-                {t("ai.consistency.viewLog", { defaultValue: "看日志" })}
-              </button>
             </div>
           </div>
         )}
@@ -936,18 +931,12 @@ function ReportBody({ report, docText, openFilePath, selected, onSelect }: {
         )}
 
         {log.length > 0 && (
-          <>
-            <button className={styles.logLine} onClick={() => setShowLog((v) => !v)} aria-expanded={showLog}>
-              {showLog ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-              {t("ai.agent.log.title")}
-              <span className={styles.logLineMeta}>
-                {t("ai.consistency.logMeta", { defaultValue: "{{n}} 段 · {{r}} 轮", n: report.windows.length, r: rounds })}
-              </span>
-            </button>
-            {showLog && (
-              <AgentLog log={log} isRunning={false} flat subRunsLabel={t("ai.consistency.segments", { defaultValue: "段" })} />
-            )}
-          </>
+          <AgentLog
+            log={log}
+            isRunning={false}
+            subRunsLabel={t("ai.consistency.segments", { defaultValue: "段" })}
+            onRetry={() => void scan()}
+          />
         )}
       </div>
 

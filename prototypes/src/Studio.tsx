@@ -23,8 +23,10 @@ import { ModelGroupsReview } from "./ModelGroupsReview";
 import { themes } from "./fixtures";
 
 import { RoleEditor } from "./RoleEditor";
+import { ExecutionTraceReview } from "./ExecutionTraceReview";
 
 const pages = [
+  { id: "execution-trace", label: "执行过程卡片", number: "15", icon: Layers },
   { id: "role-editor", label: "角色编辑", number: "14", icon: BookOpen },
   { id: "parallel-writing", label: "多模型并行写作", number: "13", icon: Layers },
   { id: "model-groups", label: "模型组", number: "12", icon: Layers },
@@ -147,11 +149,12 @@ export function Studio() {
           id="studio-content"
           tabIndex={-1}
           className={
-            (page === "model-groups" || page === "consistency-workspace" || page === "workspace" || page === "mcp" || page === "generate-workspace" || page === "parallel-writing")
+            (page === "execution-trace" || page === "model-groups" || page === "consistency-workspace" || page === "workspace" || page === "mcp" || page === "generate-workspace" || page === "parallel-writing")
               ? "studio-content workspace-content"
               : "studio-content"
           }
         >
+          {page === "execution-trace" && <ExecutionTraceReview key={revision} />}
           {page === "model-groups" && <ModelGroupsReview key={revision} />}
           {page === "consistency-workspace" && <ConsistencyWorkspace key={revision} />}
           {page === "generate-workspace" && <GenerateWorkspace key={revision} />}

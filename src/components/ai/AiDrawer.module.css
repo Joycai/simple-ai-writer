@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   background: var(--color-bg-overlay);
-  z-index: 90;
+  z-index: calc(var(--z-panel) - 10);
   /* enter/exit handled by Motion (AnimatePresence) — see AiDrawer.tsx */
 }
 
@@ -23,7 +23,7 @@
   box-shadow: var(--shadow-drawer);
   display: flex;
   flex-direction: column;
-  z-index: 100;
+  z-index: var(--z-panel);
   /* enter/exit handled by Motion (AnimatePresence) — see AiDrawer.tsx */
 }
 

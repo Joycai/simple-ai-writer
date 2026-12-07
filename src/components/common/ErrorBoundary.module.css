@@ -8,7 +8,7 @@
 .appOverlay {
   position: fixed;
   inset: 0;
-  z-index: 999; /* above every modal — the app boundary is the outermost surface */
+  z-index: var(--z-critical); /* above every modal — the app boundary is the outermost surface */
   display: flex;
   align-items: center;
   justify-content: center;

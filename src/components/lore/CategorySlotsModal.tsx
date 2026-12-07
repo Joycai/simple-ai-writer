@@ -4,6 +4,7 @@ import { categoryLabel, MAX_SLOTS, newFacetSlotId, resolveWorkspace, slotLabel, 
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { ModalShell } from "../common/ModalShell";
+import { Select } from "../common/Select";
 import styles from "./CategorySlotsModal.module.css";
 
 const emptySlot = (): FacetSlot => ({ id: newFacetSlotId(), labelZh: "", labelEn: "" });
@@ -131,10 +132,16 @@ function SlotFields({ slot, onChange }: { slot: FacetSlot; onChange: (next: Face
     <details><summary>{t("lore.slotEditor.defaults")}</summary>
       <p className={styles.note}>{t("lore.slotEditor.defaultsNote")}</p>
       <div className={styles.fields}>
-        <label>{t("lore.slotEditor.mode")}<select value={defaults.mode ?? ""} onChange={(e) => setDefault({ mode: (e.target.value || undefined) as typeof defaults.mode })}>
-          <option value="">{t("lore.slotEditor.unset")}</option>
-          {["auto", "always", "manual"].map((mode) => <option key={mode} value={mode}>{t(`lore.slotEditor.${mode}`)}</option>)}
-        </select></label>
+        <label>{t("lore.slotEditor.mode")}<Select
+          className={styles.selectTrigger}
+          ariaLabel={t("lore.slotEditor.mode")}
+          value={defaults.mode ?? ""}
+          options={[
+            { value: "", label: t("lore.slotEditor.unset") },
+            ...["auto", "always", "manual"].map((mode) => ({ value: mode, label: t(`lore.slotEditor.${mode}`) })),
+          ]}
+          onChange={(v) => setDefault({ mode: (v || undefined) as typeof defaults.mode })}
+        /></label>
         <label>{t("lore.slotEditor.priority")}<input type="number" value={defaults.priority ?? ""} onChange={(e) => setDefault({ priority: e.target.value === "" ? undefined : Number(e.target.value) })} /></label>
         <label>{t("lore.slotEditor.group")}<input maxLength={40} value={defaults.group ?? ""} onChange={(e) => setDefault({ group: e.target.value || undefined })} /></label>
         <label>{t("lore.slotEditor.keys")}<input value={(defaults.keys ?? []).join(",")} onChange={(e) => setDefault({ keys: e.target.value.split(/[,，]/) })} /></label>

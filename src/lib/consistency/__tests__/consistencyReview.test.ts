@@ -41,7 +41,7 @@ it.each([1, 2])("marks empty review incomplete and emits no successful parent co
   const events: AgentEvent[] = [];
   const { results } = await runConsistencyReview(args(events, count));
   expect(results.every((r) => r.outcome.status === "incomplete" && r.outcome.empty)).toBe(true);
-  expect(events.some((e) => e.kind === "run-error" && !e.parentStep)).toBe(true);
+  expect(events.filter((e) => e.kind === "run-error" && !e.parentStep)).toHaveLength(1);
   expect(events.some((e) => e.kind === "run-done")).toBe(false);
 });
 
@@ -82,4 +82,24 @@ it("forwards the correct window's budget decision and retains live usage on stop
   const { results } = await runConsistencyReview(input);
   expect(ask).toHaveBeenCalledWith(input.windows[0], 11);
   expect(results[0].outcome).toMatchObject({ status: "aborted", rounds: 11, roundBudget: 14, inputTokens: 120, outputTokens: 30 });
+});
+
+it("propagates window failure messages to the top-level run-error", async () => {
+  vi.mocked(runAgent).mockRejectedValue(new Error("504 Gateway Timeout"));
+  const events: AgentEvent[] = [];
+  const { results } = await runConsistencyReview(args(events, 1));
+  expect(results[0].outcome.status).toBe("failed");
+  const topErrors = events.filter((e) => e.kind === "run-error" && !e.parentStep);
+  expect(topErrors).toHaveLength(1);
+  expect(topErrors[0]).toMatchObject({ kind: "run-error", message: "504 Gateway Timeout" });
+  expect(events.some((e) => e.kind === "run-done")).toBe(false);
+});
+
+it("emits neither run-done nor run-error when the run is aborted", async () => {
+  vi.mocked(runAgent).mockRejectedValue(new DOMException("Stopped", "AbortError"));
+  const events: AgentEvent[] = [];
+  const { results } = await runConsistencyReview(args(events, 1));
+  expect(results[0].outcome.status).toBe("aborted");
+  expect(events.some((e) => e.kind === "run-done")).toBe(false);
+  expect(events.some((e) => e.kind === "run-error")).toBe(false);
 });

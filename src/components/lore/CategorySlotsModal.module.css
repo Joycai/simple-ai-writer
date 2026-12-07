@@ -1,4 +1,4 @@
-.overlay { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: var(--color-bg-overlay); }
+.overlay { position: fixed; inset: 0; z-index: var(--z-modal-nested); display: grid; place-items: center; background: var(--color-bg-overlay); }
 .modal { width: min(640px, calc(100vw - 32px)); max-height: 88vh; display: flex; flex-direction: column; font-family: var(--font-sans); background: var(--color-bg-surface); color: var(--color-text-primary); border: 1px solid var(--color-border); box-shadow: var(--lore-shadow-modal); }
 .header { padding: var(--space-5); border-bottom: 1px solid var(--color-border); }
 .header h2 { margin: 0 0 var(--space-2); font-size: 20px; }
@@ -6,7 +6,8 @@
 .body { overflow-y: auto; padding: var(--space-5); }
 .fields { display: grid; gap: var(--space-3); border: 0; margin: 0; padding: 0; min-width: 0; }
 .fields label { display: grid; gap: var(--space-2); font-size: 12px; }
-.fields input:not([type="checkbox"]), .fields textarea, .fields select { width: 100%; box-sizing: border-box; border: 1px solid var(--color-border); background: var(--color-bg-surface); color: var(--color-text-primary); padding: var(--space-2); border-radius: 0; font: inherit; }
+.fields input:not([type="checkbox"]), .fields textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--color-border); background: var(--color-bg-surface); color: var(--color-text-primary); padding: var(--space-2); border-radius: 0; font: inherit; }
+.selectTrigger.selectTrigger { width: 100%; background: var(--color-bg-surface); padding: var(--space-2); }
 .fields textarea { min-height: 64px; resize: vertical; }
 .fields h3 { margin: 0; font-size: 13px; }
 .fields .checkbox { display: flex; align-items: center; }

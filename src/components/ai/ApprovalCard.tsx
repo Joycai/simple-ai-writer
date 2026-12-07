@@ -51,6 +51,7 @@ import { editWindows, type EditWindows, type WindowRow } from "../../lib/diff/wi
 import { rewriteWindows, type BlockChangeKind, type RewriteWindows } from "../../lib/diff/blocks";
 import { BlockWindows } from "./BlockWindows";
 import { useNarrow } from "../common/useNarrow";
+import { Select } from "../common/Select";
 import { modifiedLabel } from "../../lib/fs/modified";
 import { ChangeWindows, WindowRows } from "./ChangeWindows";
 import { useAgentStore, type PendingApproval } from "../../stores/agentStore";
@@ -1746,17 +1747,17 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
             an existing batch. */}
         {proposal.kind === "command" && autoApproveKey !== undefined && canGrantCommand(proposal) && (
           <div className={styles.batchGroup}>
-            <select
+            <Select
               className={styles.batchCount}
-              value={batchCount}
-              onChange={(e) => setBatchCount(parseInt(e.target.value, 10))}
+              value={String(batchCount)}
+              onChange={(v) => setBatchCount(parseInt(v, 10))}
               disabled={deciding}
-              aria-label={t("ai.approval.commandBatchCount", { defaultValue: "连批命令数" })}
-            >
-              {Array.from({ length: COMMAND_GRANT_MAX }, (_, i) => (
-                <option key={i + 1} value={i + 1}>{i + 1}</option>
-              ))}
-            </select>
+              ariaLabel={t("ai.approval.commandBatchCount", { defaultValue: "连批命令数" })}
+              options={Array.from({ length: COMMAND_GRANT_MAX }, (_, i) => ({
+                value: String(i + 1),
+                label: String(i + 1),
+              }))}
+            />
             <button
               className={styles.btnApproveAlways}
               onClick={() => {
@@ -1801,17 +1802,17 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
             amount — the next N pictures of this run — never a mode. */}
         {proposal.kind === "illustrate" && autoApproveKey !== undefined && (
           <div className={styles.batchGroup}>
-            <select
+            <Select
               className={styles.batchCount}
-              value={batchCount}
-              onChange={(e) => setBatchCount(parseInt(e.target.value, 10))}
+              value={String(batchCount)}
+              onChange={(v) => setBatchCount(parseInt(v, 10))}
               disabled={deciding}
-              aria-label={t("ai.approval.illustrateBatchCount", { defaultValue: "连批张数" })}
-            >
-              {Array.from({ length: ILLUSTRATE_GRANT_MAX }, (_, i) => (
-                <option key={i + 1} value={i + 1}>{i + 1}</option>
-              ))}
-            </select>
+              ariaLabel={t("ai.approval.illustrateBatchCount", { defaultValue: "连批张数" })}
+              options={Array.from({ length: ILLUSTRATE_GRANT_MAX }, (_, i) => ({
+                value: String(i + 1),
+                label: String(i + 1),
+              }))}
+            />
             <button
               className={styles.btnApproveAlways}
               onClick={() => {

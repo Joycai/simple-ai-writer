@@ -822,7 +822,15 @@ export function LoreWall() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <span className={styles.searchKey} onClick={() => setShowCommandPalette(true)} style={{ cursor: "pointer" }}>{MOD_K_SPACED}</span>
+            <button
+              type="button"
+              className={styles.searchKey}
+              aria-label={t("sidebar.search")}
+              onClick={() => setShowCommandPalette(true)}
+              style={{ cursor: "pointer" }}
+            >
+              {MOD_K_SPACED}
+            </button>
           </div>
 
           <ScopeButton scope={scope} onOpen={setScopeMenu} />
@@ -869,16 +877,20 @@ export function LoreWall() {
 
         <div className={styles.main}>
             <div className={styles.filters}>
-              <span
+              <button
+                type="button"
+                aria-pressed={filter === "all"}
                 className={`${styles.chip} ${filter === "all" ? styles.chipActive : ""}`}
                 onClick={() => setFilter("all")}
               >
                 {isZh ? "全部" : "All"}
                 <span className={styles.chipCount}>{counts.all}</span>
-              </span>
+              </button>
               {cats.map((cat) => (
-                <span
+                <button
+                  type="button"
                   key={cat.id}
+                  aria-pressed={filter === cat.id}
                   className={`${styles.chip} ${filter === cat.id ? styles.chipActive : ""}`}
                   style={filter === cat.id ? undefined : { borderLeft: `3px solid ${categoryColor(cat.id)}` }}
                   onClick={() => setFilter(cat.id)}
@@ -898,19 +910,21 @@ export function LoreWall() {
                 >
                   {categoryLabel(cat, isZh)}
                   <span className={styles.chipCount}>{counts[cat.id] ?? 0}</span>
-                </span>
+                </button>
               ))}
-              <span
+              <button
+                type="button"
                 className={styles.chip}
                 onClick={() => setShowNewCategory(true)}
                 title={t("lore.newCategory.hint", { defaultValue: isZh ? "新建一个知识库分类" : "Create a knowledge-base category" })}
               >
                 <Plus size={11} strokeWidth={2.2} />
                 {t("lore.newCategory.cta", { defaultValue: isZh ? "新建分类" : "New category" })}
-              </span>
+              </button>
               <span style={{ flex: 1 }} />
               {selectMode ? (
-                <span
+                <button
+                  type="button"
                   className={cs.railFootLink}
                   onClick={() => {
                     setSelected(new Set(filtered.map((e) => e.dirPath)));
@@ -918,7 +932,7 @@ export function LoreWall() {
                   }}
                 >
                   {t("lore.collections.select.selectAll", { n: filtered.length })}
-                </span>
+                </button>
               ) : (
                 <span className={cs.chipsNote}>
                   {scope !== null
@@ -937,7 +951,7 @@ export function LoreWall() {
           <div className={styles.gridArea}>
         <div
           ref={gridRef}
-          className={styles.gridWrap}
+          className={`${styles.gridWrap} with-scrollbar`}
           onPointerDown={onGridPointerDown}
           onContextMenu={(ev) => {
             ev.preventDefault();

@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 200;
+  z-index: var(--z-modal);
 }
 .panel {
   width: 640px;
@@ -143,12 +143,6 @@
 .row:hover .rowAction,
 .rowAction:focus-visible { opacity: 1; }
 .rowAction:hover { color: var(--color-accent); }
-
-.empty {
-  padding: 28px 22px;
-  font: italic 400 13px/1.6 var(--font-serif);
-  color: var(--color-text-faint);
-}
 
 .foot {
   padding: 12px 22px;

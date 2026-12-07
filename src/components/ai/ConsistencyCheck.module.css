@@ -544,25 +544,6 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
 .failedLine b { font: 500 11px/1 var(--font-mono); }
 .failedLine .spacer { flex: 1; }
 
-/* The folded execution-log line after a run. */
-.logLine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 0;
-  background: none;
-  border: none;
-  border-top: 1px solid var(--color-hairline);
-  border-bottom: 1px solid var(--color-hairline);
-  text-align: left;
-  font: 400 11px/1.4 var(--font-sans);
-  color: var(--color-text-dim);
-  cursor: pointer;
-}
-.logLine:hover { color: var(--color-text-primary); }
-.logLineMeta { margin-left: auto; font-family: var(--font-mono); }
-
 /* Filters */
 .filterTabs {
   display: flex;

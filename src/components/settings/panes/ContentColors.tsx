@@ -1,15 +1,83 @@
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../../stores/appStore";
 import { useThemeStore } from "../../../stores/themeStore";
-import { displayThemeName } from "../../../lib/theme/registry";
-import type { ContentMode } from "../../../lib/theme/contentColors";
+import {
+  contrastGrade, contrastRatio, resolvedContentPalette, resolveContentTheme, type ContentMode,
+} from "../../../lib/theme/contentColors";
+import { displayThemeName, usableCount, type ThemeEntry } from "../../../lib/theme/registry";
+import { useScheme, type ColorScheme } from "../../../lib/theme/scheme";
+import { Badge } from "../../common/Badge";
 import { MarkdownPreview } from "../../common/MarkdownPreview";
-import { Section, Row } from "./bits";
+import { SegmentedControl } from "../../common/SegmentedControl";
+import { ThemeCard } from "./AppearanceThemes";
+import { Row, Section } from "./bits";
+import bands from "./ThemeCards.module.css";
+import ui from "../settingsUi.module.css";
 import styles from "./ContentColors.module.css";
 
+const MODE_OPTIONS: { value: ContentMode; labelKey: string }[] = [
+  { value: "follow", labelKey: "systemSettings.appearance.contentColors.modeShortFollow" },
+  { value: "auto", labelKey: "systemSettings.appearance.contentColors.modeShortAuto" },
+  { value: "light", labelKey: "systemSettings.appearance.contentColors.modeShortLight" },
+  { value: "dark", labelKey: "systemSettings.appearance.contentColors.modeShortDark" },
+];
+
+function ContentSwatch({ entry }: { entry: ThemeEntry }) {
+  const { t } = useTranslation();
+  const palette = useMemo(() => resolvedContentPalette(entry), [entry]);
+  const dots = [
+    palette["--md-color-h1"],
+    palette["--md-color-h2"],
+    palette["--md-color-h3"],
+    palette["--md-color-link"],
+    palette["--md-color-quote-1"],
+  ];
+
+  return (
+    <div
+      className={styles.swatch}
+      style={{ background: palette["--md-color-bg"], borderColor: palette["--md-color-border"] }}
+      aria-hidden
+    >
+      <div className={styles.swatchHead} style={{ color: palette["--md-color-h1"] }}>
+        {t("systemSettings.appearance.contentColors.swatchHeading")}
+      </div>
+      <div className={styles.swatchSub} style={{ color: palette["--md-color-h2"] }}>
+        {t("systemSettings.appearance.contentColors.swatchSubheading")}
+      </div>
+      <div className={styles.swatchBody} style={{ color: palette["--md-color-text"] }}>
+        {t("systemSettings.appearance.contentColors.swatchBody")}{" "}
+        <span
+          className={styles.swatchLink}
+          style={{ color: palette["--md-color-link"], borderBottomColor: palette["--md-color-link-decoration"] }}
+        >
+          {t("systemSettings.appearance.contentColors.swatchLink")}
+        </span>
+      </div>
+      <div
+        className={styles.swatchQuote}
+        style={{
+          background: palette["--md-color-quote-bg"],
+          borderLeftColor: palette["--md-color-quote-1"],
+          color: palette["--md-color-dim"],
+        }}
+      >
+        {t("systemSettings.appearance.contentColors.swatchQuote")}
+      </div>
+      <div className={styles.swatchDots}>
+        {dots.map((color, idx) => (
+          <span key={idx} className={styles.swatchDot} style={{ background: color }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ContentColors() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const zh = i18n.language.startsWith("zh");
+  const schemeNow = useScheme();
   const mode = useAppStore((s) => s.contentMode);
   const light = useAppStore((s) => s.contentLight);
   const dark = useAppStore((s) => s.contentDark);
@@ -17,26 +85,94 @@ export function ContentColors() {
   const entries = useThemeStore((s) => s.content);
   const mdId = useAppStore((s) => s.markdownTheme);
   const legacyColors = useThemeStore((s) => s.markdown.find((e) => e.id === mdId)?.ownColors);
-  return <Section label={zh ? "Markdown 配色" : "Markdown colours"}>
-    <Row title={zh ? "配色模式" : "Colour mode"} desc={zh ? "仅影响正文展示；菜单、按钮和编辑器继续使用界面配色。" : "Applies to rendered content. Menus, controls and the source editor keep the interface palette."}>
-      <select className={styles.select} aria-label={zh ? "Markdown 配色模式" : "Markdown colour mode"} value={mode} onChange={(e) => set(e.target.value as ContentMode)}>
-        <option value="follow">{zh ? "跟随界面配色" : "Follow interface colours"}</option>
-        <option value="auto">{zh ? "独立配色 · 跟随明暗" : "Independent · follow light/dark"}</option>
-        <option value="light">{zh ? "独立配色 · 固定浅色" : "Independent · always light"}</option>
-        <option value="dark">{zh ? "独立配色 · 固定深色" : "Independent · always dark"}</option>
-      </select>
-    </Row>
-    {mode !== "follow" && (["light", "dark"] as const).filter((s) => mode === "auto" || mode === s).map((scheme) =>
-      <Row key={scheme} title={zh ? (scheme === "light" ? "浅色内容" : "深色内容") : `${scheme} content`}>
-        <select className={styles.select} aria-label={zh ? `${scheme === "light" ? "浅色" : "深色"}内容配色` : `${scheme} content palette`}
-          value={scheme === "light" ? light : dark} onChange={(e) => set(mode, scheme === "light" ? e.target.value : light, scheme === "dark" ? e.target.value : dark)}>
-          {entries.filter((e) => e.scheme === scheme || e.id === (scheme === "light" ? light : dark)).map((e) => <option key={`${e.source}:${e.path ?? e.id}`} value={e.id} disabled={!e.usable || e.scheme !== scheme}>
-            {displayThemeName(e, zh)}{!e.usable || e.scheme !== scheme ? (zh ? "（不可用，使用基础配色）" : " (unavailable; using base palette)") : ""}
-          </option>)}
-        </select>
-      </Row>)}
-    {legacyColors && <p className={styles.note}>{zh ? "当前排版含自定义颜色，部分元素可能保留原色。" : "This typography includes custom colours; some elements may retain them."}</p>}
-    {entries.some((e) => e.problems.length) && <p className={styles.note}>{zh ? "部分内容主题声明未通过校验；仅加载支持的六位十六进制颜色变量。内置主题如需修改，请复制并更改文件名。" : "Some declarations were rejected. Only supported six-digit hex colour tokens are loaded. Rename a copy to customise a built-in palette."}</p>}
-    <div className={styles.preview}><MarkdownPreview source={zh ? "# 暖棕标题\n\n## 豆绿章节\n\n### 灰紫小节\n\n正文与 **重点**，以及 [链接](https://example.com)。\n\n> 引用内容与 `行内代码`。" : "# Clay heading\n\n## Sage section\n\n### Muted purple\n\nBody text with **emphasis** and a [link](https://example.com).\n\n> A quote with `inline code`."} /></div>
-  </Section>;
+
+  const activeBands: ColorScheme[] = mode === "auto" ? ["light", "dark"] : mode === "follow" ? [] : [mode];
+  const previewScheme: ColorScheme = mode === "auto" || mode === "follow" ? schemeNow : mode;
+  const activeEntry = resolveContentTheme(entries, previewScheme === "dark" ? dark : light, previewScheme);
+  const activePalette = useMemo(() => resolvedContentPalette(activeEntry), [activeEntry]);
+  const textRatio = contrastRatio(activePalette["--md-color-text"], activePalette["--md-color-bg"]);
+  const linkRatio = contrastRatio(activePalette["--md-color-link"], activePalette["--md-color-bg"]);
+  const grade = textRatio !== null ? contrastGrade(textRatio) : null;
+
+  return (
+    <Section
+      label={t("systemSettings.appearance.contentColors.sectionLabel")}
+      action={<span className={bands.tag}>{t("systemSettings.appearance.contentThemeCount", { count: usableCount(entries) })}</span>}
+    >
+      <Row
+        title={t("systemSettings.appearance.contentColors.modeLabel")}
+        desc={t("systemSettings.appearance.contentColors.modeDesc")}
+      >
+        <SegmentedControl
+          size="sm"
+          ariaLabel={t("systemSettings.appearance.contentColors.modeLabel")}
+          value={mode}
+          options={MODE_OPTIONS.map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
+          onChange={(v) => set(v)}
+        />
+      </Row>
+      {activeBands.length > 0 && (
+        <div className={ui.rowStacked}>
+          {activeBands.map((scheme) => {
+            const selectedId = scheme === "light" ? light : dark;
+            const resolved = resolveContentTheme(entries, selectedId, scheme);
+            const cards = entries.filter((e) => e.scheme === scheme || (e.missing && e.id === selectedId));
+            return (
+              <div key={scheme} className={bands.band}>
+                <div className={bands.bandHead}>
+                  <span>{t(scheme === "light" ? "systemSettings.appearance.bandLight" : "systemSettings.appearance.bandDark")}</span>
+                  <span className={bands.bandRule} />
+                  <span className={bands.bandCurrent}>{displayThemeName(resolved, zh)}</span>
+                </div>
+                <div className={bands.grid}>
+                  {cards.map((entry) => (
+                    <ThemeCard
+                      key={`${entry.source}:${entry.path ?? entry.id}`}
+                      entry={entry}
+                      active={resolved.id === entry.id}
+                      isZh={zh}
+                      onPick={() => set(mode, scheme === "light" ? entry.id : light, scheme === "dark" ? entry.id : dark)}
+                      sample={<ContentSwatch entry={entry} />}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {legacyColors && (
+        <p className={styles.note}>{t("systemSettings.appearance.contentColors.legacyColorsNote")}</p>
+      )}
+      {mode === "follow" && entries.some((e) => e.problems.length) && (
+        <p className={styles.note}>{t("systemSettings.appearance.contentColors.problemsNote")}</p>
+      )}
+      <div className={styles.previewWrap}>
+        <div className={styles.previewHead}>
+          <span className={styles.previewTitle}>
+            {t("systemSettings.appearance.contentColors.previewTitle")} ·{" "}
+            {mode === "follow"
+              ? t("systemSettings.appearance.contentColors.followShort")
+              : displayThemeName(activeEntry, zh)}
+          </span>
+          {mode !== "follow" && textRatio !== null && grade !== null && (
+            <Badge
+              tone={grade === "AAA" || grade === "AA" ? "success" : "warning"}
+              title={linkRatio !== null
+                ? t("systemSettings.appearance.contentColors.linkContrastTitle", { ratio: linkRatio.toFixed(1) })
+                : undefined}
+            >
+              {t("systemSettings.appearance.contentColors.contrastLabel", {
+                ratio: textRatio.toFixed(1),
+                grade: grade === "low" ? t("systemSettings.appearance.contentColors.gradeLow") : grade,
+              })}
+            </Badge>
+          )}
+        </div>
+        <div className={styles.preview}>
+          <MarkdownPreview source={t("systemSettings.appearance.contentColors.sampleMarkdown")} />
+        </div>
+      </div>
+    </Section>
+  );
 }

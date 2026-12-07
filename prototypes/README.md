@@ -158,4 +158,8 @@ apply actions are simulated in memory; no project files or providers are accesse
 `/consistency-live.html` mounts the production review component with isolated
 fixture stores. Scope persistence, model updates and scan/resume are replaced
 with memory-only actions; selection/apply/undo exercise the real text pipeline
+
+## 执行过程卡片
+
+打开 `/#execution-trace` 或 `/execution-trace.html`。可切换对话助手、生成（单模型 / 多模型并行）、一致性检查与扮演四个入口，重播流式 `tok/s`、阻塞进度条、顶部渐隐思考流与自动平滑折叠动画，并对比标准/极简收起行、文件回执位置、出错/截断态及 760px/360px 栏宽自适应。所有数据与执行流均为内存模拟。
 against fictional text. No author files or provider requests are involved.

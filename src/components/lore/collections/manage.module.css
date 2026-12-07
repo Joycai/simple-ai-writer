@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 200;
+  z-index: var(--z-modal);
 }
 .panel {
   width: 620px;
@@ -131,7 +131,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 210;
+  z-index: calc(var(--z-modal) + 10);
 }
 .confirmPanel {
   width: 520px;

@@ -889,6 +889,20 @@ function ErrorBlock({
   );
 }
 
+function ErrorPromptAction({ messages }: { messages: StreamMessage[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={styles.btnSecondary} onClick={() => setOpen(true)}>
+        <FileSearch size={10} strokeWidth={1.8} />
+        {t("ai.panel.viewPrompt", { defaultValue: "查看完整提示词" })}
+      </button>
+      {open && <PromptViewer messages={messages} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
 export function AiPanel() {
@@ -2126,7 +2140,7 @@ export function AiPanel() {
                 action={<ParallelWritingDetails
                   report={loreReport ? <LoreReportSection report={loreReport} charsPerToken={charsPerToken}
                     onRaiseBudget={raiseLoreBudget} collapseDropped /> : undefined}
-                  log={agentLog.length > 0 ? <AgentLog log={agentLog} isRunning={resultRunning} flat /> : undefined}
+                  log={agentLog.length > 0 ? <AgentLog log={agentLog} isRunning={resultRunning} liveOutputText={resultRunning ? output : undefined} onRetry={canRun ? handleRun : undefined} /> : undefined}
                   usage={usage && hasResults ? (
                     <div className={styles.usageBar}>
                       <span>{t("ai.panel.inputTokens", { tokens: usage.inputTokens.toLocaleString() })}</span>
@@ -2256,11 +2270,16 @@ export function AiPanel() {
             {/* Execution log: run lifecycle, rounds, tool calls */}
             {(agentLog.length > 0 || error) && (
               <div className={styles.resultSection}>
-                <SectionHead
-                  label={t("ai.panel.runSection", { defaultValue: "运行" })}
-                  meta={t("ai.panel.runCount", { defaultValue: "{{n}} 条", n: agentLog.length })}
-                />
-                {agentLog.length > 0 && <AgentLog log={agentLog} isRunning={resultRunning} flat />}
+                {agentLog.length > 0 && (
+                  <AgentLog
+                    log={agentLog}
+                    isRunning={resultRunning}
+                    liveOutputText={resultRunning ? output : undefined}
+                    onRetry={canRun ? handleRun : undefined}
+                    onSwitchModelRetry={canRun && !parallelModelIds ? switchModelAndRetry : undefined}
+                    errorExtra={lastMessages && lastMessages.length > 0 ? <ErrorPromptAction messages={lastMessages} /> : undefined}
+                  />
+                )}
                 {/* Band ④ — the plan, when the agent split the work. Read off
                     disk (see TaskPanel.tsx), so it also shows a task resumed
                     from an earlier session. */}
@@ -2270,7 +2289,7 @@ export function AiPanel() {
                   revision={taskDocRevision([agentLog])}
                   tokens={sumTokens([agentLog])}
                 />
-                {error && (
+                {error && !agentLog.some((e) => e.kind === "run-error") && (
                   <ErrorBlock
                     message={error}
                     onRetry={canRun ? handleRun : null}
@@ -2282,7 +2301,7 @@ export function AiPanel() {
             )}
 
             {/* Waiting for the first token */}
-            {resultRunning && !output && !agentLog.some((e) => e.kind === "tool-step") && (
+            {resultRunning && !output && (Boolean(retrievalProgress) || agentLog.length === 0) && (
               <div className={styles.thinking}>
                 <span className={styles.spinner} />
                 {retrievalProgress ? <RetrievalProgressText progress={retrievalProgress} /> : t("ai.panel.thinking")}
@@ -2335,30 +2354,37 @@ export function AiPanel() {
                   ))}
                 </div>
               )}
-              {activeDraft?.error && (
-                <ErrorBlock
-                  key={activeDraft.id}
-                  message={activeDraft.error}
-                  onRetry={canRun ? handleRun : null}
-                  onSwitchModel={parallelModelIds ? undefined : switchModelAndRetry}
-                  messages={lastMessages}
-                />
-              )}
-              {!activeDraft?.error && (output ? (
-                <div className={styles.output} ref={outputRef} key={activeDraft?.id}>
-                  {output}
-                  {resultRunning && !activeDraft?.done && <span className={styles.cursor}>▌</span>}
-                </div>
-              ) : (
-                <div className={styles.resultEmpty}>
-                  <span>{t("ai.panel.resultsPlaceholder")}</span>
-                  <span className={styles.resultEmptySub}>
-                    {t("ai.panel.resultsPlaceholderSub", {
-                      defaultValue: "可对比、替换或插入到文档",
-                    })}
-                  </span>
-                </div>
-              ))}
+              {(() => {
+                const singleDraftErrorInLog = drafts.length === 1 && agentLog.some((e) => e.kind === "run-error");
+                return (
+                  <>
+                    {activeDraft?.error && !singleDraftErrorInLog && (
+                      <ErrorBlock
+                        key={activeDraft.id}
+                        message={activeDraft.error}
+                        onRetry={canRun ? handleRun : null}
+                        onSwitchModel={parallelModelIds ? undefined : switchModelAndRetry}
+                        messages={lastMessages}
+                      />
+                    )}
+                    {(!activeDraft?.error || singleDraftErrorInLog) && (output ? (
+                      <div className={styles.output} ref={outputRef} key={activeDraft?.id}>
+                        {output}
+                        {resultRunning && !activeDraft?.done && <span className={styles.cursor}>▌</span>}
+                      </div>
+                    ) : (
+                      <div className={styles.resultEmpty}>
+                        <span>{t("ai.panel.resultsPlaceholder")}</span>
+                        <span className={styles.resultEmptySub}>
+                          {t("ai.panel.resultsPlaceholderSub", {
+                            defaultValue: "可对比、替换或插入到文档",
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                );
+              })()}
             </div>
 
             {/* The model hit its max-output length rather than finishing on its

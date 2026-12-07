@@ -1,5 +1,104 @@
-.select { max-width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg-surface); color: var(--color-text-primary); font: inherit; }
-.select:focus-visible { outline: 2px solid var(--color-sienna); outline-offset: 2px; }
-.note { color: var(--color-text-secondary); font-size: 12px; }
-.preview { margin-top: 16px; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
-.preview > div { padding: 20px; }
+.swatch {
+  height: 104px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.swatchHead {
+  font-family: var(--font-serif);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatchSub {
+  font-family: var(--font-serif);
+  font-size: var(--font-size-2xs);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatchBody {
+  font-family: var(--font-serif);
+  font-size: var(--font-size-2xs);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatchLink {
+  border-bottom: 1px solid transparent;
+}
+
+.swatchQuote {
+  padding: 2px var(--space-2);
+  border-left: 2px solid transparent;
+  font-family: var(--font-serif);
+  font-size: var(--font-size-2xs);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatchDots {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.swatchDot {
+  width: 10px;
+  height: 4px;
+}
+
+.note {
+  margin-top: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+.previewWrap {
+  margin-top: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+  overflow: hidden;
+}
+
+.previewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border-soft);
+  background: var(--color-bg-elevated);
+}
+
+.previewTitle {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview > div {
+  padding: var(--space-5);
+}

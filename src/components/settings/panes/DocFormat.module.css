@@ -575,8 +575,7 @@
 
 /* 控件 */
 
-.textInput,
-.select {
+.textInput {
   font-family: var(--font-sans);
   font-size: 12.5px;
   color: var(--stg-text);
@@ -584,14 +583,23 @@
   border: 1px solid var(--stg-border-mid);
   padding: 6px 8px;
   outline: none;
-  min-width: 0;
+  flex: 1;
+  min-width: 120px;
 }
 
-.textInput { flex: 1; min-width: 120px; }
-.select { max-width: 100%; }
+.select.select {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--stg-text);
+  background: var(--stg-bg-input);
+  border: 1px solid var(--stg-border-mid);
+  padding: 6px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
 
 .textInput:focus,
-.select:focus,
+.select.select:focus-visible,
 .numInput:focus { border-color: var(--stg-accent); box-shadow: var(--shadow-focus); }
 
 .numWrap {
@@ -691,32 +699,6 @@
   box-shadow: inset 2px 0 0 var(--stg-accent);
 }
 .sizeRowPt { color: var(--stg-text-desc); }
-
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--stg-border-mid);
-  background: var(--stg-bg-input);
-}
-
-.segBtn {
-  font-size: 11.5px;
-  color: var(--stg-text-secondary);
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--stg-border-mid);
-  padding: 6px 10px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.segBtn:last-child { border-right: none; }
-.segBtn:hover { background: var(--color-bg-hover); }
-
-.segBtnOn,
-.segBtnOn:hover {
-  background: var(--stg-accent);
-  color: var(--color-on-accent);
-}
 
 .switch {
   flex: none;

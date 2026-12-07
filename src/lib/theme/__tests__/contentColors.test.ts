@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BUILTIN_CONTENT_THEMES, CONTENT_TOKENS, contentCompatibleCss, contentPaletteCss, resolveContentTheme } from "../contentColors";
+import { BUILTIN_CONTENT_THEMES, CONTENT_TOKENS, contentCompatibleCss, contentPaletteCss, contrastGrade, contrastRatio, resolvedContentPalette, resolveContentTheme } from "../contentColors";
 import { validateContentRules, type RuleLike } from "../validate";
 import { buildRegistry, type ScannedThemeFile } from "../registry";
 import { ensureSelectedLoaded, fileBackedIds, selectedContentCss } from "../install";
@@ -94,5 +94,20 @@ describe("independent content colours", () => {
     expect(selectedContentCss()).toContain('[data-scheme="dark"]');
     expect(selectedContentCss(true)).toContain("@media (prefers-color-scheme: dark)");
     await ensureSelectedLoaded(selected);
+  });
+  it("resolves palette defaults and computes WCAG contrast ratios", () => {
+    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 4);
+    expect(contrastRatio("#fff", "#000")).toBeCloseTo(21, 4);
+    expect(contrastRatio("not-hex", "#ffffff")).toBeNull();
+    expect(contrastGrade(7.5)).toBe("AAA");
+    expect(contrastGrade(4.6)).toBe("AA");
+    expect(contrastGrade(3.2)).toBe("AA-large");
+    expect(contrastGrade(2.1)).toBe("low");
+    for (const entry of BUILTIN_CONTENT_THEMES) {
+      const palette = resolvedContentPalette(entry);
+      const ratio = contrastRatio(palette["--md-color-text"], palette["--md-color-bg"]);
+      expect(ratio).not.toBeNull();
+      expect(ratio!).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

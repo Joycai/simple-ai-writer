@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useAppStore, type ThemeMode } from "../../stores/appStore";
 import { useThemeStore } from "../../stores/themeStore";
 import { displayThemeName, type ThemeEntry } from "../../lib/theme/registry";
+import { resolveContentTheme } from "../../lib/theme/contentColors";
 import { useScheme } from "../../lib/theme/scheme";
 import { themeMenuPosition } from "./themeMenuPosition";
 import styles from "./ThemeMenu.module.css";
@@ -22,8 +23,11 @@ export function ThemeMenu() {
   const markdown = useAppStore((s) => s.markdownTheme);
   const scheme = useScheme();
   const contentMode = useAppStore((s) => s.contentMode);
+  const contentLight = useAppStore((s) => s.contentLight);
+  const contentDark = useAppStore((s) => s.contentDark);
   const ui = useThemeStore((s) => s.ui);
   const md = useThemeStore((s) => s.markdown);
+  const contentEntries = useThemeStore((s) => s.content);
   const loading = useThemeStore((s) => s.loading);
   const [error, setError] = useState(false);
   const [open, setOpen] = useState(false);
@@ -42,6 +46,18 @@ export function ThemeMenu() {
     const entry = entries.find((e) => e.id === id);
     return entry ? name(entry) : id;
   };
+  const contentScheme = contentMode === "auto" ? scheme : contentMode === "follow" ? scheme : contentMode;
+  const contentSub = contentMode === "follow"
+    ? t("systemSettings.appearance.contentColors.followShort")
+    : name(resolveContentTheme(contentEntries, contentScheme === "dark" ? contentDark : contentLight, contentScheme));
+  const labelForPage = (p: Page) =>
+    t(p === "ui" ? "themeMenu.appearance" : p === "content" ? "themeMenu.content" : "themeMenu.markdown");
+  const CONTENT_MODE_KEYS = {
+    follow: "systemSettings.appearance.contentColors.modeFollow",
+    auto: "systemSettings.appearance.contentColors.modeAuto",
+    light: "systemSettings.appearance.contentColors.modeLight",
+    dark: "systemSettings.appearance.contentColors.modeDark",
+  } as const;
   const close = () => { setOpen(false); setPage(null); trigger.current?.focus(); };
   const back = () => { returnBranch.current = page; setPage(null); };
   const select = (action: () => void) => { close(); action(); };
@@ -154,8 +170,8 @@ export function ThemeMenu() {
           onMouseEnter={() => { if (!position.stacked) enter(value); }} onClick={() => enter(value, true)}
           onFocus={() => { if (page && page !== value) setPage(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); enter(value, true); } }}>
-          <span className={styles.label}>{value === "content" ? (isZh ? "Markdown 配色" : "Markdown colours") : t(value === "ui" ? "themeMenu.appearance" : "themeMenu.markdown")}
-            <small>{value === "ui" ? selectedName(ui, scheme === "dark" ? dark : light) : value === "content" ? (contentMode === "follow" ? (isZh ? "跟随界面" : "Follow interface") : (isZh ? "独立配色" : "Independent")) : selectedName(md, markdown)}</small></span>
+          <span className={styles.label}>{labelForPage(value)}
+            <small>{value === "ui" ? selectedName(ui, scheme === "dark" ? dark : light) : value === "content" ? contentSub : selectedName(md, markdown)}</small></span>
           <ChevronRight size={14} />
         </button>)}
         {(loading || error) && <p className={styles.note} role="status">{t(error ? "themeMenu.loadFailed" : "themeMenu.loading")}</p>}
@@ -163,17 +179,17 @@ export function ThemeMenu() {
         <button role="menuitem" className={styles.item} onFocus={() => setPage(null)} onMouseEnter={(e) => leaveChild(e.currentTarget)}
           onClick={() => select(() => useAppStore.getState().openSettings("appearance"))}>{t("themeMenu.settings")}</button>
       </div>
-      {page && <div ref={child} role="menu" aria-label={page === "content" ? (isZh ? "Markdown 配色" : "Markdown colours") : t(page === "ui" ? "themeMenu.appearance" : "themeMenu.markdown")}
+      {page && <div ref={child} role="menu" aria-label={labelForPage(page)}
         className={styles.menu} style={{ left: position.childLeft, top: position.childTop }}
         onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => keys(e, true)}>
         {position.stacked && <button role="menuitem" className={styles.item} onClick={back}><ArrowLeft size={14} />{t("themeMenu.back")}</button>}
         {page === "content" ? <>
-          {(["follow", "auto", "light", "dark"] as const).map((value, i) => <button key={value} role="menuitemradio" aria-checked={contentMode === value} className={styles.item}
+          {(["follow", "auto", "light", "dark"] as const).map((value) => <button key={value} role="menuitemradio" aria-checked={contentMode === value} className={styles.item}
             onClick={() => select(() => useAppStore.getState().setContentColors(value))}>
-            {isZh ? ["跟随界面配色", "独立配色 · 跟随明暗", "独立配色 · 固定浅色", "独立配色 · 固定深色"][i] : ["Follow interface colours", "Independent · follow light/dark", "Independent · always light", "Independent · always dark"][i]}
+            {t(CONTENT_MODE_KEYS[value])}
             {contentMode === value && <Check size={14} aria-hidden="true" />}
           </button>)}
-          <button role="menuitem" className={styles.item} onClick={() => select(() => useAppStore.getState().openSettings("appearance"))}>{isZh ? "选择内容色板…" : "Choose content palettes…"}</button>
+          <button role="menuitem" className={styles.item} onClick={() => select(() => useAppStore.getState().openSettings("appearance"))}>{t("themeMenu.chooseContentPalettes")}</button>
         </> : page === "ui" ? (mode === "system" ? ["light", "dark"] as const : [mode]).map((polarity) =>
           <div key={polarity} role="group" aria-label={t(`settings.${polarity}`)}>
             <p className={styles.note}>{t(`settings.${polarity}`)}</p>

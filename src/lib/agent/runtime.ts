@@ -1279,6 +1279,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         onChunk: (chunk) => {
           if ("reasoning" in chunk) {
             if (!reasoningText) reasoningStart = Date.now();
+            reasoningDone = false;
             reasoningText += chunk.reasoning;
             reportReasoning(false);
             thinkingTokens += estimateTextTokens(chunk.reasoning);

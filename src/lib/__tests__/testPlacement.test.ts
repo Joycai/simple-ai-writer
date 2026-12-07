@@ -84,6 +84,7 @@ const REPO_WIDE_TESTS: Readonly<Record<string, string>> = {
   "sourceNulBytes.test.ts": "扫全部源码——不许有裸 NUL 字节",
   "storeSelectorFreshObjects.test.ts": "扫 src/ 全部 store selector——不许返回 providerFor 之类现造的对象（React #185）",
   "testPlacement.test.ts": "扫 src/lib/ 的测试位置——就是本文件",
+  "uiContract.test.ts": "扫 src/components/——禁用原生 select/datalist，并守住全局零圆角契约",
 };
 
 const LISTED = [...Object.keys(ROOT_MODULE_TESTS), ...Object.keys(REPO_WIDE_TESTS)];

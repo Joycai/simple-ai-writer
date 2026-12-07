@@ -7,6 +7,8 @@ import type { ModelGroup } from "../../../lib/ai/modelGroups";
 import { useImeGuard } from "../../../lib/ime";
 import { useAiStore } from "../../../stores/aiStore";
 import { ModalShell } from "../../common/ModalShell";
+import { Button } from "../../common/Button";
+import { EmptyState } from "../../common/EmptyState";
 import form from "../settingsCommon.module.css";
 import ui from "../settingsUi.module.css";
 import { Pane, PaneHeader } from "./bits";
@@ -112,17 +114,23 @@ export function ModelGroupsPane({ onEscapeInterceptChange }: Props) {
             })}
           </ul>
         ) : (
-          <div className={styles.empty}>
-            {groups.length ? <Search size={21} aria-hidden="true" /> : <ListOrdered size={23} aria-hidden="true" />}
-            <strong>{t(groups.length ? "noMatches" : "empty")}</strong>
-            <p>{t(groups.length ? "noMatchesHint" : "emptyHint")}</p>
-            {groups.length > 0 && (
-              <button type="button" className={ui.rowBtn} onClick={() => {
-                setQuery("");
-                filterInput.current?.focus();
-              }}>{translate("aiConfig.hub.clearSearch")}</button>
-            )}
-          </div>
+          <EmptyState
+            icon={groups.length ? <Search size={21} aria-hidden="true" /> : <ListOrdered size={23} aria-hidden="true" />}
+            title={t(groups.length ? "noMatches" : "empty")}
+            description={t(groups.length ? "noMatchesHint" : "emptyHint")}
+            action={groups.length > 0 ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery("");
+                  filterInput.current?.focus();
+                }}
+              >
+                {translate("aiConfig.hub.clearSearch")}
+              </Button>
+            ) : undefined}
+          />
         )}
       </section>
       <p className={styles.notice} role="status">{notice}</p>

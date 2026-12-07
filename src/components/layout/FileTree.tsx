@@ -2168,7 +2168,7 @@ export function FileTree() {
             project's children, not the project). */}
         <div
           ref={treeRef}
-          className={`${styles.tree} ${dragOverDir === projectPath ? styles.rootDropTarget : ""}`}
+          className={`${styles.tree} with-scrollbar ${dragOverDir === projectPath ? styles.rootDropTarget : ""}`}
           tabIndex={0}
           onKeyDown={onTreeKeyDown}
           onContextMenu={(e) => openMenu(e, null)}

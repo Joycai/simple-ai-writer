@@ -14,6 +14,7 @@
  */
 
 import { baseName } from "../paths";
+import type { ToolStep } from "./events";
 
 /**
  * How much of a call the runtime keeps for the expanded row. Defined here, next
@@ -148,4 +149,60 @@ export function formatToolResult(raw: string | undefined): string {
   if (!raw) return "";
   const line = raw.replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
   return clip(line, MAX_RESULT_CHARS);
+}
+
+/** Compact wall-clock duration for trace headers: `< 60s` → `"4.2s"`, `>= 60s` → `"1m 24s"`. */
+export function formatDurationShort(ms: number): string {
+  const safeMs = Math.max(0, ms);
+  const sec = safeMs / 1000;
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const totalSec = Math.round(sec);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}m ${s}s`;
+}
+
+/** Format compact arguments with localized boolean qualifiers for display rows. */
+export function formatToolArgsDisplay(raw: string, isZh: boolean): string {
+  const compact = formatToolArgs(raw);
+  if (!compact || !isZh) return compact;
+  return compact.replace(/(^|\s·\s)replace_all$/g, "$1全部替换");
+}
+
+/**
+ * Human-readable single-line step outcome for execution cards.
+ * Keeps raw English tool output out of the Chinese main view while still
+ * letting authors expand the detail drawer for full receipts.
+ */
+export function formatStepSummary(step: ToolStep, isZh: boolean): string {
+  if (step.change) {
+    if (step.change.action === "create") {
+      return isZh ? `新增 ${step.change.afterChars} 字` : `Created (${step.change.afterChars} chars)`;
+    }
+    if (step.change.action === "delete") {
+      return isZh ? "已删除" : "Deleted";
+    }
+    if (isZh && step.resultSummary) {
+      const occ = /\(all (\d+) occurrences\)/i.exec(step.resultSummary);
+      if (occ) return `替换 ${occ[1]} 处`;
+    }
+    return isZh ? "已修改" : "Updated";
+  }
+
+  const raw = step.resultSummary;
+  if (!raw) return "";
+  if (!isZh) return formatToolResult(raw);
+
+  const allOcc = /^Replaced \d+ chars with \d+.*?\(all (\d+) occurrences\)/i.exec(raw);
+  if (allOcc) return `替换 ${allOcc[1]} 处`;
+  if (/^Replaced \d+ chars with \d+/i.test(raw)) return "已替换";
+  if (/^(?:No|0) matches/i.test(raw)) return "无命中";
+  const found = /^Found (\d+) match/i.exec(raw);
+  if (found) return `命中 ${found[1]} 处`;
+  const readLines = /^Read (\d+) lines/i.exec(raw);
+  if (readLines) return `已读 ${readLines[1]} 行`;
+  const wroteChars = /^Wrote (\d+) chars/i.exec(raw);
+  if (wroteChars) return `写入 ${wroteChars[1]} 字`;
+
+  return formatToolResult(raw);
 }

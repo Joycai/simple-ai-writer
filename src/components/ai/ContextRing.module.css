@@ -11,7 +11,7 @@
 .injected { color:var(--color-success); }
 .conversation { color:var(--color-sienna); }
 .free { color:var(--color-bar-track); }
-.popover { position:fixed; z-index:1000; box-sizing:border-box; overflow:auto; overscroll-behavior:contain; padding:18px; border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-lg); background:var(--color-bg-elevated); color:var(--color-text-primary); font:var(--font-size-md)/1.6 var(--font-sans); }
+.popover { position:fixed; z-index:var(--z-popover); box-sizing:border-box; overflow:auto; overscroll-behavior:contain; padding:18px; border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-lg); background:var(--color-bg-elevated); color:var(--color-text-primary); font:var(--font-size-md)/1.6 var(--font-sans); }
 .header { display:flex; justify-content:space-between; align-items:center; }
 .close { display:grid; place-items:center; width:28px; height:28px; border:0; background:transparent; color:var(--color-text-muted); cursor:pointer; }
 .close:hover { background:var(--color-bg-hover); }

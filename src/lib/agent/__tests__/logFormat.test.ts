@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   detailTruncated,
+  formatDurationShort,
+  formatStepSummary,
   formatToolArgs,
   formatToolArgsDetail,
+  formatToolArgsDisplay,
   formatToolResult,
 } from "../logFormat";
 
@@ -104,5 +107,46 @@ describe("detailTruncated", () => {
 
   it("never badges a capless block", () => {
     expect(detailTruncated(undefined, "x".repeat(10_000))).toBe(false);
+  });
+});
+
+describe("formatDurationShort / formatStepSummary / formatToolArgsDisplay", () => {
+  it("formats durations cleanly under and over one minute", () => {
+    expect(formatDurationShort(4200)).toBe("4.2s");
+    expect(formatDurationShort(84_000)).toBe("1m 24s");
+  });
+
+  it("localizes replace_all in compact display args", () => {
+    expect(formatToolArgsDisplay('{"file":"角色.md","replace_all":true}', true)).toBe("角色 · 全部替换");
+    expect(formatToolArgsDisplay('{"file":"角色.md","replace_all":true}', false)).toBe("角色 · replace_all");
+  });
+
+  it("translates common English tool receipts into concise Chinese summaries", () => {
+    expect(
+      formatStepSummary(
+        {
+          round: 1,
+          toolCallId: "1",
+          name: "edit_lore",
+          argumentSummary: "{}",
+          status: "done",
+          resultSummary: 'Replaced 2 chars with 2 in foo.md (all 3 occurrences).',
+        },
+        true,
+      ),
+    ).toBe("替换 3 处");
+    expect(
+      formatStepSummary(
+        {
+          round: 1,
+          toolCallId: "2",
+          name: "search_lore",
+          argumentSummary: "{}",
+          status: "done",
+          resultSummary: "Found 5 matches across 2 files",
+        },
+        true,
+      ),
+    ).toBe("命中 5 处");
   });
 });

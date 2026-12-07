@@ -150,7 +150,7 @@
 .popoverUp {
   position: fixed;
   top: auto;
-  z-index: 1000;
+  z-index: var(--z-popover);
   max-width: none;
   animation-name: riseIn;
   transform-origin: bottom left;

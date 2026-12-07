@@ -16,6 +16,7 @@ export const TOKEN_CONTRACT: TokenContract = {
     "--font-serif",
     "--font-serif-settings",
     "--font-size-2xl",
+    "--font-size-2xs",
     "--font-size-3xl",
     "--font-size-base",
     "--font-size-lg",
@@ -54,7 +55,14 @@ export const TOKEN_CONTRACT: TokenContract = {
     "--titlebar-height",
     "--transition-base",
     "--transition-fast",
-    "--transition-slow"
+    "--transition-slow",
+    "--z-critical",
+    "--z-drawer",
+    "--z-lightbox",
+    "--z-modal",
+    "--z-modal-nested",
+    "--z-panel",
+    "--z-popover"
   ],
   "core": [
     "--color-amber",

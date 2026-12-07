@@ -14,14 +14,13 @@ interface Props {
 }
 
 export function EditorBottomStrip({ paragraph, sentence, refsCount = 0 }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const setShowCommandPalette = useAppStore((s) => s.setShowCommandPalette);
   const wordCount = useEditorStore((s) => s.wordCount);
   const activeFilePath = useProjectStore((s) => s.activeFilePath);
   const editorView = useEditorStore((s) => s.editorView);
   const aiTarget = useEditorStore((s) => s.aiTarget);
   const terms = useTerms();
-  const isZh = i18n.language === "zh-CN";
 
   // Marking is the durable alternative to dragging: the range lives in editor
   // state, survives clicking into the AI panel, and is mapped through edits.
@@ -101,19 +100,19 @@ export function EditorBottomStrip({ paragraph, sentence, refsCount = 0 }: Props)
             document's length under another file. */}
         {!!activeFilePath && isTextKind(docKindOf(activeFilePath)) && (
           <span className={styles.total}>
-            {isZh ? "累计 " : "Total "}
+            {t("editorStrip.totalPrefix")}
             <span className={styles.value}>{wordCount.toLocaleString()}</span>
-            {isZh ? " 字" : " words"}
+            {t("editorStrip.totalSuffix")}
           </span>
         )}
         <span className={styles.refs}>
-          {isZh ? "引用 " : ""}
+          {t("editorStrip.refsPrefix")}
           <span className={styles.value}>{refsCount}</span>
-          {" "}{isZh ? terms.entry : terms.entries}
+          {" "}{terms.entries}
         </span>
-        <span className={styles.summon} onClick={() => setShowCommandPalette(true)}>
+        <button type="button" className={styles.summon} onClick={() => setShowCommandPalette(true)}>
           {t("editorStrip.summon", { mod: MOD_KEY })}
-        </span>
+        </button>
       </span>
     </div>
   );

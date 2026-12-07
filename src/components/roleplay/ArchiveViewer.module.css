@@ -4,7 +4,7 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-drawer);
   background: var(--color-bg-overlay);
 }
 
@@ -13,7 +13,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 61;
+  z-index: calc(var(--z-drawer) + 1);
   width: 760px;
   max-width: 96vw;
   background: var(--rp-canvas);

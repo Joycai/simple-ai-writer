@@ -5,7 +5,7 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: calc(var(--z-panel) + 20);
   background: var(--color-bg-overlay);
 }
 

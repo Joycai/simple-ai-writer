@@ -27,6 +27,7 @@ import {
   displayThemeName, resolveMarkdownTheme, resolveUiTheme, usableCount, type ThemeEntry,
 } from "../../../lib/theme/registry";
 import { SCHEME_ATTR, THEME_ATTR, useScheme, type ColorScheme } from "../../../lib/theme/scheme";
+import { resolveContentTheme } from "../../../lib/theme/contentColors";
 import { exportThemeToFolder } from "../../../lib/theme/exportFile";
 import { TOKEN_CONTRACT } from "../../../lib/theme/contractData";
 import { inlinedMarkdownCss, selectedContentCss } from "../../../lib/theme/install";
@@ -175,7 +176,7 @@ export function MarkdownThemeGrid() {
 // ─── 此刻：三根轴叠在一扇窗里 ────────────────────────────────────────────────
 
 /** Which section a 「此刻」 caption jumps to. */
-export type AppearanceAxis = "ui" | "font" | "md";
+export type AppearanceAxis = "ui" | "font" | "content" | "md";
 
 /** A 「此刻」 page is read, not thumbnailed: reading size, two paragraphs. */
 const NOW_SAMPLE = { size: 13, padding: "20px 34px", long: true };
@@ -184,13 +185,13 @@ const NOW_SAMPLE = { size: 13, padding: "20px 34px", long: true };
  * 「此刻」 (设计稿 05m 1a): the appearance theme in force, drawn as a small
  * window — side panel and AI rail from its own tokens, as the swatch does —
  * with a real page of the typography theme in the middle, set in the current
- * font scheme. The three grids below each show one axis; this is the only
+ * font scheme. The grids below each show one axis; this is the only
  * place they are seen stacked, which is how they meet while writing
- * (typography borrows the appearance's colours; the font scheme sets its body
- * face unless the theme brings its own).
+ * (typography borrows the appearance's colours unless a content palette is
+ * selected; the font scheme sets its body face unless the theme brings its own).
  *
  * It is a picture like the cards' samples: no hover, not in the tab order.
- * The three names under it are the only controls — each jumps to its section,
+ * The names under it are the only controls — each jumps to its section,
  * since after reading the combination the author changes one axis.
  */
 export function NowSpecimen({ fontName, onJump }: { fontName: string; onJump: (axis: AppearanceAxis) => void }) {
@@ -201,18 +202,32 @@ export function NowSpecimen({ fontName, onJump }: { fontName: string; onJump: (a
   const themeDark = useAppStore((st) => st.themeDark);
   const markdownTheme = useAppStore((st) => st.markdownTheme);
   const fontScheme = useAppStore((st) => st.fontScheme);
+  const contentMode = useAppStore((st) => st.contentMode);
+  const contentLight = useAppStore((st) => st.contentLight);
+  const contentDark = useAppStore((st) => st.contentDark);
   const uiEntries = useThemeStore((st) => st.ui);
   const mdEntries = useThemeStore((st) => st.markdown);
+  const contentEntries = useThemeStore((st) => st.content);
   const scheme = useScheme();
 
   const appearance = resolveUiTheme(uiEntries, scheme, scheme === "light" ? themeLight : themeDark);
   const md = resolveMarkdownTheme(mdEntries, markdownTheme);
+  const activeContentScheme = contentMode === "auto" ? scheme : contentMode === "follow" ? scheme : contentMode;
+  const contentEntry = resolveContentTheme(
+    contentEntries,
+    activeContentScheme === "dark" ? contentDark : contentLight,
+    activeContentScheme,
+  );
+  const contentName = contentMode === "follow"
+    ? t("systemSettings.appearance.contentColors.followShort")
+    : displayThemeName(contentEntry, isZh);
   const schemeWord = t(scheme === "light" ? "settings.light" : "settings.dark");
   const modeNote = mode === "system" ? t("systemSettings.appearance.nowFollow", { scheme: schemeWord }) : schemeWord;
 
   const parts: { axis: AppearanceAxis; label: string; name: string }[] = [
     { axis: "ui", label: t("systemSettings.appearance.nowUi"), name: displayThemeName(appearance, isZh) },
     { axis: "font", label: t("systemSettings.appearance.nowFont"), name: fontName },
+    { axis: "content", label: t("systemSettings.appearance.nowContent"), name: contentName },
     { axis: "md", label: t("systemSettings.appearance.nowMd"), name: displayThemeName(md, isZh) },
   ];
 
@@ -265,7 +280,7 @@ export function NowSpecimen({ fontName, onJump }: { fontName: string; onJump: (a
 
 // ─── One card ────────────────────────────────────────────────────────────────
 
-function ThemeCard({
+export function ThemeCard({
   entry, active, isZh, onPick, sample,
 }: {
   entry: ThemeEntry;
@@ -278,12 +293,15 @@ function ThemeCard({
   const [open, setOpen] = useState(false);
   const name = displayThemeName(entry, isZh);
   const md = entry.kind === "markdown";
+  const isContent = entry.kind === "markdown-color";
   const schemeTag = md
     ? ""
     : t(entry.scheme === "light" ? "systemSettings.appearance.schemeLight" : "systemSettings.appearance.schemeDark");
   const base = md
     ? displayThemeName(entry.missing ? { name: { zh: "手稿", en: "Manuscript" } } : baseOf(entry), isZh)
-    : t(entry.extends === "paper" ? "systemSettings.appearance.builtinPaper" : "systemSettings.appearance.builtinNight");
+    : t(isContent
+      ? (entry.scheme === "dark" ? "systemSettings.appearance.builtinNight" : "systemSettings.appearance.builtinPaper")
+      : (entry.extends === "paper" ? "systemSettings.appearance.builtinPaper" : "systemSettings.appearance.builtinNight"));
 
   const absent = !!entry.missing;
   const unreadable = !entry.usable && !absent;
@@ -302,7 +320,7 @@ function ThemeCard({
       ? shortPath(entry)
       : entry.source === "project"
         ? `${shortPath(entry)} · ${t("systemSettings.appearance.sourceProject")}`
-        : md
+        : md || isContent
           ? shortPath(entry)
           : `${shortPath(entry)} · ${t("systemSettings.appearance.sourceOn", { base })}`;
 
@@ -588,7 +606,11 @@ export function ThemeFiles() {
   /** What one reload found, as the trace line says it. */
   const diffLine = (diff: { uiCount: number; mdCount: number; added: { kind: ThemeEntry["kind"]; name: string }[]; removed: { kind: ThemeEntry["kind"]; name: string }[] }, auto: boolean) => {
     const unit = (kind: ThemeEntry["kind"]) =>
-      t(kind === "ui" ? "systemSettings.appearance.uiThemeUnit" : "systemSettings.appearance.mdThemeUnit");
+      t(kind === "ui"
+        ? "systemSettings.appearance.uiThemeUnit"
+        : kind === "markdown-color"
+          ? "systemSettings.appearance.contentThemeUnit"
+          : "systemSettings.appearance.mdThemeUnit");
     const parts = [
       ...diff.added.map((d) => `+1 ${unit(d.kind)} · ${d.name}`),
       ...diff.removed.map((d) => `−1 ${unit(d.kind)} · ${d.name}`),

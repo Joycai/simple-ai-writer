@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { Select } from '../common/Select';
 import { mergeLoreSchema, type LoreSchema, type SchemaChoices } from '../../lib/profile/transferSchema';
 import type { FacetSlot } from '../../lib/profile/model';
 
@@ -25,17 +26,27 @@ export function SchemaMergePanel({ source, target, choices, onChange, disabled =
   return <section style={{ margin: '12px 0', font: '400 12px/1.6 var(--font-sans)' }}>
     <strong>{t('lore.schemaTransfer.title')}</strong>
     <p>{t('lore.schemaTransfer.description', { categories: source.categories.length, slots: source.categories.reduce((n,c) => n + (c.slots?.length ?? 0), 0) + Object.values(source.categoryExtensions).reduce((n,e) => n + e.slots.length, 0) })}</p>
-    {conflicts.map(c => <div key={c.key} style={{ padding: '8px 0', borderTop: '1px solid var(--color-border)' }}>
-      <label>{i18n.language.startsWith('zh') ? (c.source as FacetSlot).labelZh : (c.source as FacetSlot).labelEn} <small>({c.key})</small>{' '}
-        <select disabled={disabled} value={choices[c.key] ?? 'target'} onChange={e => onChange({ ...choices, [c.key]: e.target.value as 'target' | 'source' })}>
-          <option value="target">{t('lore.schemaTransfer.keep')}</option>
-          <option value="source">{t('lore.schemaTransfer.replace')}</option>
-        </select>
-      </label>
-      <details><summary>{t('lore.schemaTransfer.compare')}</summary>
-        <div>{t('lore.schemaTransfer.keep')}<Definition value={c.target} /></div>
-        <div>{t('lore.schemaTransfer.replace')}<Definition value={c.source} /></div>
-      </details>
-    </div>)}
+    {conflicts.map(c => {
+      const slotName = i18n.language.startsWith('zh') ? (c.source as FacetSlot).labelZh : (c.source as FacetSlot).labelEn;
+      return <div key={c.key} style={{ padding: '8px 0', borderTop: '1px solid var(--color-border)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+          <span>{slotName} <small>({c.key})</small></span>
+          <Select
+            disabled={disabled}
+            ariaLabel={`${slotName} (${c.key})`}
+            value={choices[c.key] ?? 'target'}
+            options={[
+              { value: 'target', label: t('lore.schemaTransfer.keep') },
+              { value: 'source', label: t('lore.schemaTransfer.replace') },
+            ]}
+            onChange={(v) => onChange({ ...choices, [c.key]: v as 'target' | 'source' })}
+          />
+        </div>
+        <details><summary>{t('lore.schemaTransfer.compare')}</summary>
+          <div>{t('lore.schemaTransfer.keep')}<Definition value={c.target} /></div>
+          <div>{t('lore.schemaTransfer.replace')}<Definition value={c.source} /></div>
+        </details>
+      </div>;
+    })}
   </section>;
 }

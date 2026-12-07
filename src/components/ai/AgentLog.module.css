@@ -1,62 +1,256 @@
-/* Execution log — shared by AiPanel (flat), AgentChat + the lore AI modals (boxed).
-   Three bands stack inside one frame: header, rounds, subagents. See AgentLog.tsx. */
+/* Unified execution trace card — Manuscript dialect: zero radius, single accent,
+   1px hairlines, bare 1-line settled footprint, and single-layer live stream. */
 
-/* ── Frames ──────────────────────────────────────────────────────── */
-.box {
-  border: 1px solid var(--color-border-panel);
-  background: var(--color-bg-stream);
-  overflow: hidden;
+.cardWrap {
+  container-type: inline-size;
+  container-name: agent-log;
 }
-/* Flat: the surface around it already frames the section — the log's own chrome
-   is the timeline spine its list draws (see .bare > .list). */
-.bare { display: block; }
 
-/* ── ① Header ────────────────────────────────────────────────────── */
-/* One line for the whole run. It is the card's first row, not a bar above it —
-   a title strip saying 「执行日志」 spends a line to repeat what the surrounding
-   panel already said. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background var(--transition-base), border-color var(--transition-base);
+}
+
+.cardLive,
+.cardExpanded {
+  background: var(--color-bg-stream);
+  border-color: var(--color-border-panel);
+}
+
+/* Running GPU shimmer hairline along top edge */
+.liveSheen {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.liveSheen::after {
+  content: "";
+  display: block;
+  width: 38%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-sienna) 50%,
+    transparent 100%
+  );
+  animation: agentLogSheen 1.6s var(--ease-in-out) infinite;
+}
+
+/* ── ① Header row ────────────────────────────────────────────────── */
+.headRow {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
 .head {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 8px var(--space-3);
+  padding: 5px 6px;
   background: transparent;
   border: none;
   font: 400 12px/1.5 var(--font-sans);
   color: var(--color-text-soft);
   text-align: left;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast), padding var(--transition-base);
 }
-.bare .head { padding-left: 0; padding-right: 0; }
-.head:hover { background: var(--color-bg-hover); }
-/* Nothing to disclose (a log mounted before its run starts) — a line, not a
-   control, so the pointer doesn't promise a click that does nothing. */
-.headStatic { cursor: default; }
-.headStatic:hover { background: transparent; }
-.headError .headName { color: var(--color-error-text-strong); }
+
+.cardLive .head,
+.cardExpanded .head {
+  padding: 8px var(--space-3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .head:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text-primary);
+  }
+}
+
+.headStatic {
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .headStatic:hover {
+    background: transparent;
+    color: var(--color-text-soft);
+  }
+}
+
+.headLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 auto;
+}
 
 .headName {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--color-text-muted);
+  transition: color var(--transition-fast);
 }
+
+.cardLive .headName {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.headError .headName {
+  color: var(--color-error-text-strong);
+  font-weight: 500;
+}
+
 .headMeta {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--color-text-hint);
-  font: 400 10px/1.6 var(--font-mono);
+  font: 400 10.5px/1.5 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* The tail the header opens onto: the last few rows, and nothing else. Sunk a
-   shade so it reads as the header's detail rather than as a third band. */
-.tail {
-  background: var(--color-bg-inset);
+.metaSep {
+  color: var(--color-border-strong);
+}
+
+.metaModel {
+  color: var(--color-text-dim);
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metaTokIn {
+  display: inline;
+}
+
+.metaRounds {
+  display: inline;
+}
+
+.tokSpeed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-accent-text);
+  font-weight: 500;
+}
+
+.tokDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-sienna);
+  animation: agentLogDotPulse 1.1s var(--ease-in-out) infinite;
+}
+
+.waitLabel {
+  color: var(--color-text-muted);
+}
+
+.retryBtn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--color-hairline);
+  font: 400 11px/1.5 var(--font-sans);
+  color: var(--color-sienna);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .retryBtn:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-accent-text);
+  }
+}
+
+/* Container-responsive degradation in narrow rail */
+@container agent-log (max-width: 440px) {
+  .metaModel {
+    max-width: 82px;
+  }
+  .metaTokIn,
+  .metaRounds {
+    display: none;
+  }
+}
+
+/* ── Animated collapse container ────────────────────────────────── */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms var(--ease-settle);
+}
+
+.collapseOpen {
+  grid-template-rows: 1fr;
+}
+
+.collapseInner {
+  overflow: hidden;
+  min-height: 0;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.collapseOpen > .collapseInner {
+  opacity: 1;
+}
+
+.body {
   border-top: 1px solid var(--color-hairline);
-  max-height: 160px;
+}
+
+.billBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px var(--space-3);
+  background: var(--color-bg-inset);
+  border-bottom: 1px solid var(--color-hairline);
+  font: 400 10.5px/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-dim);
+}
+
+.billBar strong {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+/* Single outer scrollport for the card's steps */
+.stepsScroll {
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 /* ── Rows ────────────────────────────────────────────────────────── */
@@ -64,17 +258,10 @@
   list-style: none;
   margin: 0;
   padding: var(--space-1) 0;
-  max-height: 280px;
-  overflow-y: auto;
 }
-.box > .list { border-top: 1px solid var(--color-border-panel); }
-/* Boxed rows read as one merged tool list — hairlines between entries. */
-.box > .list > li + li { border-top: 1px solid var(--color-hairline); }
-/* Flat (run stream): the list hangs off a timeline spine. */
-.bare > .list {
-  padding-left: 14px;
-  padding-right: 0;
-  border-left: 1px solid var(--color-border-panel);
+
+.list > li + li {
+  border-top: 1px solid var(--color-hairline);
 }
 
 /* ── ② Rounds ────────────────────────────────────────────────────── */
@@ -84,6 +271,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .roundNum {
   flex-shrink: 0;
   color: var(--color-text-hint);
@@ -91,14 +279,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* The open round's rows, indented under their header and free of the outer
-   list's own scroll — one scrollport per card, not one per round. */
+
 .roundBody {
-  max-height: none;
-  overflow: visible;
+  list-style: none;
+  margin: 0 0 0 calc(var(--space-3) + 4px);
   padding: 0 0 var(--space-1) var(--space-3);
   border-left: 1px solid var(--color-hairline);
-  margin-left: calc(var(--space-3) + 4px);
 }
 
 .foldBar {
@@ -115,18 +301,22 @@
   cursor: pointer;
   transition: color var(--transition-fast);
 }
-.foldBar:hover { color: var(--color-sienna); }
 
-/* ── ③ Subagents ─────────────────────────────────────────────────── */
+@media (hover: hover) and (pointer: fine) {
+  .foldBar:hover {
+    color: var(--color-sienna);
+  }
+}
+
+/* ── ③ Subagents / Segments ──────────────────────────────────────── */
 .sectionLabel {
-  padding: 4px var(--space-3) 2px;
+  padding: 5px var(--space-3) 3px;
   border-top: 1px solid var(--color-hairline);
   color: var(--color-text-label);
   font: 500 9px/1.4 var(--font-sans);
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
-.bare .sectionLabel { padding-left: 0; padding-right: 0; }
 
 .subIcon {
   flex-shrink: 0;
@@ -134,33 +324,41 @@
   align-self: center;
   color: var(--color-text-muted);
 }
-/* A delegation's instruction is a paragraph by design — it names the card, it
-   does not get to wrap the row into a block. */
+
 .subHead .rowName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .subBody {
   padding: 0 var(--space-3) var(--space-2) 0;
   margin-left: calc(var(--space-3) + 4px);
   border-left: 1px solid var(--color-hairline);
 }
-.subBody > .list { max-height: none; overflow: visible; padding-left: var(--space-3); }
-.subResult { padding: 0 0 0 var(--space-3); }
 
-.row {
-  position: relative; /* 承载运行中那根进度线，见 .rowProgress */
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 4px var(--space-3);
-  font: 400 11px/1.6 var(--font-sans);
+.subBody > .list {
+  padding-left: var(--space-3);
 }
 
-/* 运行中的工具行底压一根 1px 进度线——与 SyncPresence 同一套语汇：行本身不
-   变形、不加高，只有一根线在走。收在行的内缘（左右各留 var(--space-3)），
-   所以它读起来属于这一行，而不是把日志横切成两段。 */
+.subResult {
+  padding: 0 0 0 var(--space-3);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-3);
+  font: 400 11.5px/1.55 var(--font-sans);
+}
+
+.rowGroup {
+  display: block;
+  animation: agentLogRowEnter 180ms var(--ease-out);
+}
+
 .rowProgress {
   position: absolute;
   left: var(--space-3);
@@ -168,33 +366,18 @@
   bottom: 0;
   height: 1px;
   background: var(--color-bar-track);
+  pointer-events: none;
 }
-.bare .rowProgress { left: 0; right: 0; }
+
 .rowProgressFill {
   display: block;
   width: 100%;
   height: 100%;
   background: var(--color-sienna);
-  /* scaleX 而不是 width：width 是布局属性，而这条线在长工具调用里每 ~150ms
-     就换一次值（PROGRESS_EVERY_MS，lib/agent/tools.ts），同一时刻日志本身
-     还在随流式分片重渲染。transform 走合成层。范本：AiPanel.module.css 的 .progressFill。
-     时长用 --transition-fast 而非 --base：200ms 比数据到达间隔（150ms）还长，
-     条会永远追一个已过期的目标。 */
   transform-origin: left;
   transition: transform var(--transition-fast);
 }
-.bare > .list > .row,
-.bare > .list > .rowGroup > .row { padding-left: 0; padding-right: 0; }
 
-/* ── Expandable rows ─────────────────────────────────────────────── */
-/* The <li> holds a header row plus its detail, so it stacks instead of
-   inheriting the row's own flex layout. */
-.rowGroup { display: block; }
-
-/* The header is a <button>, so it has to be un-styled back into a row before
-   the shared `.row` rules read the same as on a plain <li>. No `font:` here —
-   this block follows `.row` in the file, so resetting it would win over the
-   row's own type and the line would come out in the UA button font. */
 .rowExpandable {
   width: 100%;
   margin: 0;
@@ -205,26 +388,37 @@
   cursor: pointer;
   transition: background var(--transition-fast);
 }
-.rowExpandable:hover { background: var(--color-bg-hover); }
+
+@media (hover: hover) and (pointer: fine) {
+  .rowExpandable:hover {
+    background: var(--color-bg-hover);
+  }
+}
+
 .rowChevron {
   flex-shrink: 0;
   align-self: center;
   display: flex;
   color: var(--color-text-hint);
-  transition: color var(--transition-fast);
+  transition: transform 180ms var(--ease-out), color var(--transition-fast);
 }
-.rowExpandable:hover .rowChevron { color: var(--color-sienna); }
+
+.rowChevronOpen {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rowExpandable:hover .rowChevron,
+  .head:hover .rowChevron {
+    color: var(--color-sienna);
+  }
+}
 
 .detail {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  /* Aligned under the row name: marker width + the row's own gap. */
-  padding: 2px var(--space-3) 8px calc(var(--space-3) + 8px + var(--space-2));
-}
-.bare > .list > .rowGroup > .detail {
-  padding-left: calc(8px + var(--space-2));
-  padding-right: 0;
+  padding: 2px var(--space-3) 8px calc(var(--space-3) + 9px + var(--space-2));
 }
 
 .detailLabel {
@@ -236,7 +430,11 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-.detailClipped { color: var(--color-text-muted); letter-spacing: 0.04em; }
+
+.detailClipped {
+  color: var(--color-text-muted);
+  letter-spacing: 0.04em;
+}
 
 .detailBody {
   margin: 0;
@@ -253,45 +451,37 @@
   flex: 1;
   min-width: 0;
   color: var(--color-text-soft);
-  word-break: break-word;
-}
-/* Inside a disclosure the rows are dense and the reader is scanning, so a long
-   argument clips rather than wrapping the line into a paragraph — with the
-   round chip stranded on the first line and the text flowing under it. The full
-   value is one more click away, and stays in the row's `title`. */
-.tail .rowName,
-.roundBody .rowName,
-.subBody .rowName {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .rowArgs {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
 }
+
 .rowMetaRight {
   flex-shrink: 0;
   color: var(--color-text-muted);
-  font: 400 10px/1.6 var(--font-mono);
+  font: 400 10.5px/1.55 var(--font-mono);
   font-variant-numeric: tabular-nums;
-  max-width: 40%;
+  max-width: 44%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 估算和端点实计的差，贴在这一轮的 token 数后面（S1 · token-estimate-calibration-plan）。
-   一档更淡：主角是那个 token 数，这一小段是「它准不准」的注脚。不上红绿——偏高
-   偏低都不是错误，是这把尺子的偏差，而作者要读的是它稳不稳。 */
+
 .roundDrift {
   margin-left: 5px;
   color: var(--color-text-kbd);
 }
 
-/* 进度比一句结果摘要长，而它左边那半行（工具名 + 参数）此刻恰好是最不需要读全的
-   一半——参数在运行期间一个字都不会变。所以让出去。 */
-.rowMetaProgress { max-width: 62%; }
+.rowMetaProgress {
+  max-width: 62%;
+}
+
 .rowTime {
   flex-shrink: 0;
   color: var(--color-text-faint);
@@ -299,7 +489,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Round progress, folded in from the round marker it replaces. */
 .rowRound {
   flex-shrink: 0;
   color: var(--color-text-faint);
@@ -308,95 +497,318 @@
   white-space: nowrap;
 }
 
-/* Quiet meta rows (round markers, trim notices) align under the row names. */
-.rowMeta { padding-top: 2px; padding-bottom: 2px; }
-.rowIndent { width: 8px; flex-shrink: 0; }
+.rowMeta {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.rowIndent {
+  width: 9px;
+  flex-shrink: 0;
+}
+
 .rowMetaText {
   flex: 1;
   min-width: 0;
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: 10.5px;
   letter-spacing: 0.02em;
 }
 
-.rowError .rowName { color: var(--color-error-text-strong); }
+.rowError .rowName {
+  color: var(--color-error-text-strong);
+}
 
-/* A retrieval that matched nothing — still reported, but it shouldn't read as
-   an accomplishment. */
-.rowMuted .rowName { color: var(--color-text-muted); }
+.rowMuted .rowName {
+  color: var(--color-text-muted);
+}
 
 /* ── Status markers ──────────────────────────────────────────────── */
-/* Square timeline nodes: pending is an outline; completion fills success green
-   and carries the checkbox glyph sized down (progress semantics, like
-   TaskPanel's pips); a failure fills solid with no glyph. */
 .marker {
   width: 9px;
   height: 9px;
   flex-shrink: 0;
   align-self: center;
 }
-.marker_pending { box-shadow: inset 0 0 0 1px var(--color-border-muted); }
-.marker_done {
+
+.markerPending {
+  box-shadow: inset 0 0 0 1px var(--color-border-muted);
+}
+
+.markerDone {
   background: var(--color-success);
   display: inline-grid;
   place-content: center;
+  animation: agentLogCheckPop 180ms var(--ease-out);
 }
-.marker_done::before {
+
+.markerDone::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   background: var(--color-on-accent);
   clip-path: polygon(13% 47%, 0 63%, 41% 100%, 100% 19%, 84% 6%, 39% 74%);
 }
-.marker_error { background: var(--color-error-node); }
+
+.markerError {
+  background: var(--color-error-node);
+}
+
+.markerWarning {
+  box-shadow: inset 0 0 0 1.5px var(--color-warning);
+  background: var(--color-bg-accent-wash);
+}
 
 .markerSpinner {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   flex-shrink: 0;
   align-self: center;
   border: 1.5px solid var(--color-sienna);
   border-top-color: transparent;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin 0.78s linear infinite;
 }
 
-/* ── A round's thinking ────────────────────────────────────────────────────
-   Italic serif, set apart by a rule rather than a box: this is the model
-   talking to itself, and it must never be mistaken for the prose it produced.
-   The peek line is the collapsed form — one line, clipped. */
-.reasoningPeek,
-.reasoningBody {
-  margin: 4px 0 2px 16px;
+/* ── Reasoning stream (top fade mask, no nested scrollbar) ───────── */
+.reasoningWrap {
+  margin: 2px var(--space-3) 8px calc(var(--space-3) + 9px + var(--space-2));
   padding-left: var(--space-3);
   border-left: 1px solid var(--color-border-muted);
+}
+
+.reasoningLive {
+  max-height: 82px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font: italic 400 12px/1.7 var(--font-serif);
+  color: var(--color-text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 30%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 30%, #000 100%);
+}
+
+.reasoningFull {
   font: italic 400 12px/1.7 var(--font-serif);
   color: var(--color-text-dim);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
 .reasoningPeek {
+  margin: 0 var(--space-3) 6px calc(var(--space-3) + 9px + var(--space-2));
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--color-border-muted);
+  font: italic 400 11.5px/1.6 var(--font-serif);
+  color: var(--color-text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Capped so a long chain can't push the answer off screen — the log is read
-   while a run is live. Scrolls itself, and follows the tail while streaming. */
-.reasoningBody {
-  max-height: 190px;
-  overflow-y: auto;
+
+.reasoningCaret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  vertical-align: -0.15em;
+  margin-left: 2px;
+  background: var(--color-sienna);
+  animation: blink 1s steps(1, end) infinite;
 }
 
-/* reduced-motion 下加载指示仍需转动——静止的残环与卡死无法区分。
-   本地类 + !important 压过 global.css 的一刀切兜底（specificity 0,1,0 > 0,0,0）。 */
+/* ── Error detail & retry actions ────────────────────────────────── */
+.errorBox {
+  margin: 4px var(--space-3) 8px;
+  padding: 8px 10px;
+  background: var(--color-error-surface);
+  border-left: 2px solid var(--color-error-node);
+  font: 400 11px/1.6 var(--font-mono);
+  color: var(--color-error-text-strong);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.errorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.retryInline,
+.switchInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-accent);
+  font: 400 11px/1.5 var(--font-sans);
+  color: var(--color-accent-text);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.switchInline {
+  border-color: var(--color-border-muted);
+  color: var(--color-text-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .retryInline:hover {
+    background: var(--color-bg-accent-wash);
+    border-color: var(--color-sienna);
+  }
+  .switchInline:hover {
+    background: var(--color-bg-hover);
+    border-color: var(--color-border-emphasis);
+  }
+}
+
+/* ── Compact settled file-change receipt bar ─────────────────────── */
+.receiptWrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.receiptBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 10px;
+  background: var(--color-bg-inset);
+  border: 1px solid var(--color-hairline);
+  font: 400 11px/1.5 var(--font-sans);
+  color: var(--color-text-soft);
+}
+
+.receiptStats {
+  font: 400 10.5px/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.receiptAdd {
+  color: var(--color-diff-add-text);
+}
+
+.receiptDel {
+  color: var(--color-diff-del-text);
+}
+
+.receiptFile {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 10.5px/1.5 var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.receiptSpacer {
+  flex: 1;
+}
+
+.receiptAction {
+  padding: 0;
+  background: none;
+  border: none;
+  font: 400 11px/1.5 var(--font-mono);
+  color: var(--color-sienna);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .receiptAction:hover {
+    text-decoration: underline;
+  }
+}
+
+.receiptDetail {
+  border: 1px solid var(--color-border-panel);
+  border-top: none;
+  background: var(--color-bg-stream);
+}
+
+.semanticRow {
+  align-items: flex-start;
+}
+
+.semanticRow > .marker {
+  align-self: flex-start;
+  margin-top: var(--space-1);
+}
+
+/* ── Keyframes (uniquely prefixed, scaled by --motion-shift) ──────── */
+@keyframes agentLogSheen {
+  0% {
+    transform: translateX(calc(-110% * var(--motion-shift)));
+  }
+  100% {
+    transform: translateX(calc(300% * var(--motion-shift)));
+  }
+}
+
+@keyframes agentLogDotPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(calc(1 - 0.12 * var(--motion-shift)));
+  }
+  50% {
+    opacity: 1;
+    transform: scale(calc(1 + 0.1 * var(--motion-shift)));
+  }
+}
+
+@keyframes agentLogCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(calc(1 - 0.15 * var(--motion-shift)));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes agentLogRowEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(4px * var(--motion-shift)));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .liveSheen,
+  .tokDot {
+    animation: none;
+  }
+  .liveSheen {
+    background: var(--color-border-accent);
+  }
+  .liveSheen::after {
+    display: none;
+  }
+  .rowGroup,
+  .markerDone {
+    animation: none;
+  }
+  .collapse,
+  .collapseInner,
+  .rowChevron,
+  .rowProgressFill {
+    transition-duration: 0ms;
+  }
   .markerSpinner {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }
 }
-
-
-/* Multiline retrieval status aligns its marker with the first line. */
-.semanticRow { align-items: flex-start; }
-.semanticRow > .marker { align-self: flex-start; margin-top: var(--space-1); }
