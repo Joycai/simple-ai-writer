@@ -1,18 +1,13 @@
 /**
- * 取材范围（scope）的三个部件：常驻的骑缝带、头部的按钮、以及两者共用的切换器弹层。
- * 设计稿 03b 屏 25/26。
+ * 取材范围（scope）的三个部件：单行骑缝带、筛选行按钮、以及供 AI 侧栏使用的切换弹层。
  *
- * 这一组件存在的理由是**围栏必须一直看得见**。范围指向一个空集合、或者作者忘了自己
- * 上次切过——这两种情况下 AI 一条设定也找不到，而唯一的止损就是界面上始终写着当前
- * 生效的是哪一个。所以带子是常驻的，不是一个可关掉的提示。
- *
- * 与普通筛选的分界写在样式里而不是文案里：**3px double 的骑缝线只属于围栏**，
- * 分类 chips 和装订栏的筛选永远不产生它（见 collections.module.css 的注释）。
+ * 与普通筛选的分界写在样式里：**3px double 的骑缝线只属于围栏**，
+ * 分类 chips 和集合浏览筛选永远不产生它。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Search } from "lucide-react";
+import { HelpCircle, Search } from "lucide-react";
 import {
   UNGROUPED,
   collectionBreakdown,
@@ -30,31 +25,28 @@ import { categoryLabel, findCategory } from "../../../lib/profile";
 import styles from "./collections.module.css";
 
 /**
- * 取材范围的一句话摘要，供头部按钮与骑缝带显示「立在几摊上」。
+ * 取材范围的一句话摘要，供按钮与骑缝带显示。
  *   null            → 全部
  *   ["小说A"]        → 小说A
  *   ["小说A","共享"] → 小说A ＋1（title 列全名）
- *   含未归集         → 把「未归集」也算一份
  */
-function useScopeSummary(scope: LoreScope): { label: string; title: string; multi: boolean } {
+function useScopeSummary(scope: LoreScope): { label: string; title: string } {
   const { t } = useTranslation();
   if (!scope || scope.length === 0) {
     const all = t("lore.collections.all");
-    return { label: all, title: all, multi: false };
+    return { label: all, title: all };
   }
   const parts = concreteScopeCollections(scope);
   if (scopeHas(scope, UNGROUPED)) parts.push(t("lore.collections.ungrouped"));
   const title = parts.join(" · ");
-  if (parts.length <= 1) return { label: parts[0] ?? title, title, multi: false };
+  if (parts.length <= 1) return { label: parts[0] ?? title, title };
   return {
     label: t("lore.collections.scope.summary", { first: parts[0], n: parts.length - 1 }),
     title,
-    multi: true,
   };
 }
 
-/** 超过这个数就折起，并显示过滤框——设计稿 03b 屏 26-C 的退化规则。 */
-const FOLD_AFTER = 8;
+const SEARCH_AFTER = 6;
 
 export interface ScopeMenuAnchor {
   x: number;
@@ -79,9 +71,7 @@ function useCollectionRows(index: LoreIndex, declared: string[], isZh: boolean) 
 }
 
 /**
- * 切换器弹层。`variant`:
- *   - "wall"   墙头部：带分类分布、说明区、管理入口
- *   - "narrow" AI 面板：只留条目数（窄栏塞不下分布，塞进去就是两行折行）
+ * AI 面板 / 对话侧使用的取材范围切换弹层（多选并集）。
  */
 export function ScopeMenu({
   index,
@@ -107,7 +97,6 @@ export function ScopeMenu({
   const rows = useCollectionRows(index, declared, isZh);
   const total = loreEntityCount(index);
   const unfiled = ungroupedCount(index);
-  // 并集：去重后真正的候选数，和「按归属计的各摊之和」不同——算式行就是把这差额说清楚。
   const candidates = loreEntityCount(scopeLoreIndex(index, scope));
   const pickedCount = scope?.length ?? 0;
   const memberParts = [
@@ -116,19 +105,15 @@ export function ScopeMenu({
   ];
   const memberships = memberParts.reduce((a, b) => a + b, 0);
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const narrow = variant === "narrow";
-  const needsFilter = rows.length > FOLD_AFTER;
+  const needsFilter = rows.length > SEARCH_AFTER;
   const filtered = query.trim()
     ? rows.filter((r) => r.name.toLowerCase().includes(query.trim().toLowerCase()))
     : rows;
-  const folded = needsFilter && !expanded && !query.trim();
-  const shown = folded ? filtered.slice(0, FOLD_AFTER) : filtered;
 
-  // 位置在挂载后量一次：弹层的高度取决于集合数量，先渲染再摆位比预估靠谱。
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -139,14 +124,13 @@ export function ScopeMenu({
       ? Math.max(margin, anchor.y - rect.height)
       : Math.min(anchor.y, window.innerHeight - rect.height - margin);
     setPos({ left, top: Math.max(margin, top) });
-  }, [anchor.x, anchor.y, anchor.above, shown.length]);
+  }, [anchor.x, anchor.y, anchor.above, filtered.length]);
 
   useEffect(() => {
     const onDown = (ev: MouseEvent) => {
       if (!ref.current?.contains(ev.target as Node)) onClose();
     };
     const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") onClose(); };
-    // capture: a click on the trigger would otherwise re-open it immediately.
     document.addEventListener("mousedown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -155,8 +139,6 @@ export function ScopeMenu({
     };
   }, [onClose]);
 
-  // 多选：切一个成员的在/不在，**不关闭**弹层（作者要连勾好几个）；「全部」是复位。
-  // 关闭走点空白 / Esc。
   const toggle = (name: string) => onPick(toggleScope(scope, name));
   const setAll = () => onPick(null);
 
@@ -165,7 +147,7 @@ export function ScopeMenu({
       ref={ref}
       className={styles.menu}
       style={{
-        width: narrow ? 300 : 400,
+        width: narrow ? 300 : 360,
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
         visibility: pos ? "visible" : "hidden",
@@ -174,20 +156,18 @@ export function ScopeMenu({
     >
       <div className={styles.menuHead}>
         <div className={styles.menuHeadRow}>
-          <span className={styles.bandEyebrow}>{t("lore.collections.scope.eyebrow")}</span>
+          <span className={styles.bandEyebrow}>{t("lore.collections.scope.label")}</span>
           <span style={{ flex: 1 }} />
-          {scope !== null && (
+          {scope !== null ? (
             <span className={styles.menuHeadCount}>
               {t("lore.collections.scope.unionCount", { picked: pickedCount, n: candidates })}
             </span>
-          )}
-          {needsFilter && (
+          ) : (
             <span className={styles.rowCount}>
               {t("lore.collections.scope.collectionCount", { n: rows.length })}
             </span>
           )}
         </div>
-        {!narrow && <span className={styles.menuHint}>{t("lore.collections.scope.remember")}</span>}
       </div>
 
       {needsFilter && (
@@ -204,7 +184,6 @@ export function ScopeMenu({
       )}
 
       <div className={styles.menuList}>
-        {/* 「全部」不带勾选框：它是复位项，一个勾都没有＝它生效（设计稿 03b 屏 26）。 */}
         <button
           type="button"
           className={`${styles.row} ${styles.rowAll} ${narrow ? styles.rowNarrow : ""} ${scope === null ? styles.rowActive : ""}`}
@@ -218,7 +197,11 @@ export function ScopeMenu({
           </span>
         </button>
 
-        {shown.map((row) => {
+        {query.trim() && filtered.length === 0 && (
+          <div className={styles.colMenuEmpty}>{t("lore.collections.menu.noMatch")}</div>
+        )}
+
+        {filtered.map((row) => {
           const active = scopeHas(scope, row.name);
           return (
             <button
@@ -244,25 +227,6 @@ export function ScopeMenu({
           );
         })}
 
-        {folded && filtered.length > FOLD_AFTER && (() => {
-          // 折起不丢勾：候选照算，只是展开才看得见。折行也报一下藏了几个已勾的。
-          const hiddenPicked = filtered.slice(FOLD_AFTER).filter((r) => scopeHas(scope, r.name)).length;
-          return (
-            <button type="button" className={styles.menuFold} onClick={() => setExpanded(true)}>
-              {t("lore.collections.scope.more", { n: filtered.length - FOLD_AFTER })}
-              {hiddenPicked > 0 && (
-                <span className={styles.menuFoldPicked}>
-                  {t("lore.collections.scope.morePicked", { n: hiddenPicked })}
-                </span>
-              )}
-              <span style={{ flex: 1 }} />
-              <span className={styles.menuFoldNote}>{t("lore.collections.scope.moreOrder")}</span>
-            </button>
-          );
-        })()}
-
-        {/* 未归集是并集的合法成员：多选之后「小说A ＋ 还没归类的散条目」是常态需求，
-            所以它在切换器里也可勾（单选时代它在这里只作为一个数字出现）。 */}
         {(() => {
           const active = scopeHas(scope, UNGROUPED);
           return (
@@ -282,7 +246,6 @@ export function ScopeMenu({
                   <span className={`${styles.rowName} ${styles.rowNameGhost}`}>
                     {t("lore.collections.ungrouped")}
                   </span>
-                  {!narrow && <span className={styles.rowHint}>{t("lore.collections.scope.ungroupedScopeHint")}</span>}
                 </div>
                 <span style={{ flex: 1 }} />
                 <span className={styles.rowCount}>
@@ -293,7 +256,6 @@ export function ScopeMenu({
           );
         })()}
 
-        {/* 并集算式：各摊按归属计，之和会大于去重后的候选数——勾了 ≥2 摊时把这差额说清楚。 */}
         {memberParts.length >= 2 && (
           <div className={styles.menuUnion}>
             <span className={styles.menuUnionSum}>
@@ -303,50 +265,27 @@ export function ScopeMenu({
                 candidates,
               })}
             </span>
-            {memberships > candidates && (
-              <>
-                <span style={{ flex: 1 }} />
-                <span className={styles.menuUnionNote}>{t("lore.collections.scope.unionDedup")}</span>
-              </>
-            )}
           </div>
         )}
       </div>
 
-      {narrow ? (
-        <div className={styles.menuNote}>
-          <span className={styles.menuNoteMono}>{t("lore.collections.scope.narrowNote")}</span>
-        </div>
-      ) : (
-        <div className={styles.menuNote}>
-          <span className={styles.menuNoteZh}>{t("lore.collections.scope.passes")}</span>
-          <span className={styles.menuNoteEn}>{t("lore.collections.scope.passesEn")}</span>
-        </div>
-      )}
+      <div className={styles.menuNote}>
+        <span className={styles.menuNoteMono}>{t("lore.collections.scope.passesConcise")}</span>
+      </div>
 
-      {needsFilter && (
-        <div className={styles.menuNote}>
-          <span className={styles.menuNoteMono}>{t("lore.collections.scope.degradeNote")}</span>
-        </div>
-      )}
-
-      <div className={styles.menuFoot}>
-        {onManage && (
+      {onManage && (
+        <div className={styles.menuFoot}>
           <button type="button" className={styles.menuFootLink} onClick={() => { onManage(); onClose(); }}>
             {t("lore.collections.manageLink")}
           </button>
-        )}
-        <span style={{ flex: 1 }} />
-        {/* 复位就是点「全部」那一行——所以脚里不再放「退回全部」按钮，改放这条自动行为
-            的说明（勾任意一摊＝离开全部；取消到零＝回到全部）。设计稿 03b 屏 26。 */}
-        <span className={styles.menuFootHint}>{t("lore.collections.scope.autoAll")}</span>
-      </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
 }
 
-/** 头部的取材范围按钮：「全部」是虚线边（围栏没立起来），生效是实线赭石。 */
+/** 筛选行右侧的 AI 取材范围按钮：「全部」为虚线边，生效为实线赭石。 */
 export function ScopeButton({
   scope,
   onOpen,
@@ -359,32 +298,38 @@ export function ScopeButton({
   return (
     <button
       type="button"
+      data-col-menu-trigger
       className={`${styles.scopeButton} ${scope !== null ? styles.scopeButtonActive : ""}`}
       onClick={(ev) => {
         const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-        onOpen({ x: r.left, y: r.bottom + 4 });
+        onOpen({ x: r.right - 360, y: r.bottom + 6 });
       }}
+      title={summary.title}
     >
-      <span className={styles.scopeButtonLabel}>{t("lore.collections.scope.label")}</span>
-      <span className={styles.scopeButtonValue} title={summary.title}>{summary.label}</span>
+      <span className={styles.scopeButtonLabel}>{t("lore.collections.scope.shortLabel")}</span>
+      <span className={styles.scopeButtonValue}>{summary.label}</span>
       <span className={styles.scopeButtonCaret}>▾</span>
     </button>
   );
 }
 
 /**
- * 常驻的骑缝带。只在范围生效时渲染——「全部」不是一种需要通告的状态。
+ * 紧凑单行骑缝带。只在取材范围生效时渲染。
  */
 export function ScopeBand({
   index,
   scope,
   variant = "wall",
+  onlyInScope,
+  onToggleOnlyInScope,
   onSwitch,
   onReset,
 }: {
   index: LoreIndex;
   scope: LoreScope;
   variant?: "wall" | "narrow";
+  onlyInScope?: boolean;
+  onToggleOnlyInScope?: () => void;
   onSwitch: (anchor: ScopeMenuAnchor) => void;
   onReset: () => void;
 }) {
@@ -415,27 +360,33 @@ export function ScopeBand({
 
   return (
     <div className={styles.band}>
-      <span className={styles.bandEyebrow}>{t("lore.collections.scope.eyebrow")}</span>
+      <span className={styles.bandEyebrow}>{t("lore.collections.scope.label")}</span>
       <span className={styles.bandRule} />
       <span className={styles.bandName} title={summary.title}>{summary.label}</span>
       <span className={styles.bandCount}>{t("lore.collections.scope.candidates", { n: inScope })}</span>
-      <span className={styles.bandRule} />
-      <div className={styles.bandExplain}>
-        <span className={styles.bandExplainZh}>
-          {t("lore.collections.scope.explain", { n: inScope })}
-        </span>
-        <span className={styles.bandExplainEn}>{t("lore.collections.scope.explainEn")}</span>
-      </div>
+      <span
+        className={styles.bandHelp}
+        title={t("lore.collections.scope.passes")}
+        aria-label={t("lore.collections.scope.passes")}
+      >
+        <HelpCircle size={12} strokeWidth={1.8} />
+      </span>
       <span style={{ flex: 1 }} />
+      {onToggleOnlyInScope && (
+        <button type="button" className={styles.bandLink} onClick={onToggleOnlyInScope}>
+          {onlyInScope ? t("lore.collections.scope.showAll") : t("lore.collections.scope.onlyInScope")}
+        </button>
+      )}
       <button
         type="button"
+        data-col-menu-trigger
         className={styles.bandLink}
         onClick={(ev) => {
           const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-          onSwitch({ x: r.left - 320, y: r.bottom + 6 });
+          onSwitch({ x: r.right - 360, y: r.bottom + 6 });
         }}
       >
-        {t("lore.collections.scope.switch")}
+        {t("lore.collections.scope.adjust")}
       </button>
       <button type="button" className={styles.bandReset} onClick={onReset}>
         {t("lore.collections.scope.reset")}
