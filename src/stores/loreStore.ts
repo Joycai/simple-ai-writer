@@ -122,6 +122,7 @@ interface LoreState {
   saveNow: () => Promise<void>;
   createNewEntity: (projectPath: string, category: CategoryId, id: string, name: string) => Promise<void>;
   deleteEntity: (projectPath: string, entity: LoreEntity) => Promise<void>;
+  deleteEntities: (projectPath: string, entities: readonly LoreEntity[]) => Promise<void>;
   /**
    * 把一批条目搬进另一个分类（知识库墙多选之后的那一下）。返回真搬了哪些（旧 → 新
    * dirPath）、跳过多少（本来就在那儿）、哪几条没搬成——三样界面要分开说。
@@ -458,6 +459,29 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     await get().scanProject(projectPath);
     if (get().selectedEntity?.id === entity.id) {
       set({ selectedEntity: null, selectedFile: null, fileContent: "" });
+    }
+  },
+
+  deleteEntities: async (projectPath, entities) => {
+    if (entities.length === 0) return;
+    const backups = `${projectPath}/.ai-writer/backups`;
+    await makeDir(backups);
+    const stamp = Date.now();
+    for (let i = 0; i < entities.length; i++) {
+      const entity = entities[i];
+      await relocateLoreEntry(
+        entity.dirPath,
+        `${backups}/lore-${stamp}-${i}-${entity.category}-${entity.id}`,
+      );
+    }
+    await get().scanProject(projectPath);
+    const deletedDirs = new Set(entities.map((e) => e.dirPath));
+    const { selectedEntity, detailPath } = get();
+    if (selectedEntity && deletedDirs.has(selectedEntity.dirPath)) {
+      set({ selectedEntity: null, selectedFile: null, fileContent: "" });
+    }
+    if (detailPath && deletedDirs.has(detailPath)) {
+      set({ detailPath: null });
     }
   },
 

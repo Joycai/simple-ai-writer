@@ -30,6 +30,7 @@ export function CollectionsManageModal({
   index,
   declared,
   scope,
+  initialDelete,
   onClose,
   onReorder,
   onCreate,
@@ -39,6 +40,7 @@ export function CollectionsManageModal({
   index: LoreIndex;
   declared: string[];
   scope: LoreScope;
+  initialDelete?: string | null;
   onClose: () => void;
   onReorder: (next: string[]) => Promise<void>;
   onCreate: (name: string) => Promise<void>;
@@ -50,7 +52,7 @@ export function CollectionsManageModal({
   const [draft, setDraft] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(initialDelete ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dragFrom = useRef<string | null>(null);
@@ -221,7 +223,6 @@ export function CollectionsManageModal({
 
         <div className={styles.foot}>
           {t("lore.collections.manage.emptyOk")}
-          <span className={styles.footEn}> {t("lore.collections.manage.emptyOkEn")}</span>
         </div>
       </div>
 

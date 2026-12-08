@@ -1,20 +1,14 @@
 /**
- * 归集勾选清单（设计稿 03b 屏 27/28）。三种用法共用一份：
+ * 归集勾选清单。两种用法共用一份：
  *
- *   single — 详情页的「改 ▾」和墙上右键的子菜单。**点一下立即生效、不弹确认**，
- *            因为改的是一个字段而不是文件，且 ⌘Z 之外还有再点一下。
- *   add    — 多选状态下的「归入集合 ▾」。**只加不减**：勾一个集合的意思是「这批
- *            都进去」，而不是「这批的归属变成这一个」——后者会在作者只想补一个
- *            标签时静静抹掉别的归属。
- *   remove — 「移出集合 ▾」，减的那一半，单独一个入口。
- *
- * 批量里的三态是必须的：勾＝全部已在/将全部归入，空＝一条都不在，**短横＝部分已在**。
- * 少了短横这一态，同样一个空框既可能是「都不在」也可能是「有几条在」，而作者据此
- * 做的两种操作后果完全不同。
+ *   single — 详情页的「改 ▾」和墙上右键的子菜单。点一下立即生效、不弹确认。
+ *   batch  — 多选悬浮条上的「集合 ▾」。三态勾选（勾＝全部归入、空＝全部移出、
+ *            短横＝保持部分已在的现状），点「应用」一次提交增删。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { Search } from "lucide-react";
 import {
   collectionViews,
   entityCollections,
@@ -23,9 +17,19 @@ import {
   type LoreIndex,
 } from "../../../lib/lore";
 import { useImeGuard } from "../../../lib/ime";
+import {
+  collectAssignCommit,
+  deltaOf,
+  nextBatchDelta,
+  rowDisplayState,
+  withDelta,
+  type AssignDelta,
+} from "./assignState";
 import styles from "./collections.module.css";
 
-export type AssignMode = "single" | "add" | "remove";
+export type AssignMode = "single" | "batch";
+
+const SEARCH_AFTER = 6;
 
 export function CollectionAssignMenu({
   index,
@@ -42,14 +46,16 @@ export function CollectionAssignMenu({
   entities: LoreEntity[];
   mode: AssignMode;
   anchor: { x: number; y: number; above?: boolean };
-  /** 加入哪些集合 / 移出哪些集合。single 每次只带一个。 */
+  /** 加入哪些集合 / 移出哪些集合。single 每次只带一个；batch 一次带入增删两列。 */
   onCommit: (add: string[], remove: string[]) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [changes, setChanges] = useState<Record<string, AssignDelta>>({});
+  const [pendingNew, setPendingNew] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   const ime = useImeGuard();
@@ -57,17 +63,25 @@ export function CollectionAssignMenu({
   const total = entities.length;
   const rows = useMemo(() => {
     const views = collectionViews(index, declared);
-    return views.map((v) => {
+    const list = views.map((v) => {
       const inCount = entities.filter((e) =>
         entityCollections(e).some((c) => sameCollection(c, v.name)),
       ).length;
       return { name: v.name, inCount };
     });
-  }, [index, declared, entities]);
+    for (const extra of pendingNew) {
+      if (!list.some((r) => sameCollection(r.name, extra))) {
+        list.push({ name: extra, inCount: 0 });
+      }
+    }
+    return list;
+  }, [index, declared, entities, pendingNew]);
 
-  // remove 模式只列这批条目**真的在**的集合：列一个谁都不在的集合，点它什么也不会
-  // 发生，而作者会以为自己漏点了。
-  const visible = mode === "remove" ? rows.filter((r) => r.inCount > 0) : rows;
+  const needsFilter = rows.length > SEARCH_AFTER;
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
+  }, [rows, query]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -85,46 +99,64 @@ export function CollectionAssignMenu({
     const onDown = (ev: MouseEvent) => {
       if (!ref.current?.contains(ev.target as Node)) onClose();
     };
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") onClose(); };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      if (creating) return;
+      onClose();
+    };
     document.addEventListener("mousedown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("keydown", onKey);
     };
-  }, [onClose]);
-
-  const isPicked = (name: string) => picked.some((p) => sameCollection(p, name));
+  }, [onClose, creating]);
 
   const clickRow = (name: string, inCount: number) => {
     if (mode === "single") {
-      // 单条：inCount 只可能是 0 或 1，点一下就是反转。
       if (inCount > 0) onCommit([], [name]);
       else onCommit([name], []);
       onClose();
       return;
     }
-    setPicked((cur) =>
-      isPicked(name) ? cur.filter((p) => !sameCollection(p, name)) : [...cur, name],
-    );
+    setChanges((cur) => nextBatchDelta(cur, name, inCount, total));
   };
 
   const commitNew = () => {
     const name = draft.trim();
     if (!name) { setCreating(false); return; }
-    // 新建即归入——这个入口的名字就是「新建集合并归入」。声明由调用方在提交时补上。
     if (mode === "single") { onCommit([name], []); onClose(); return; }
-    setPicked((cur) => (isPicked(name) ? cur : [...cur, name]));
+    if (!rows.some((r) => sameCollection(r.name, name))) {
+      setPendingNew((cur) => [...cur, name]);
+    }
+    setChanges((cur) => withDelta(cur, name, "add"));
     setDraft("");
     setCreating(false);
   };
 
+  const { add: addList, remove: removeList } = useMemo(
+    () => collectAssignCommit(changes),
+    [changes],
+  );
+
   const apply = () => {
-    if (picked.length === 0) { onClose(); return; }
-    if (mode === "remove") onCommit([], picked);
-    else onCommit(picked, []);
+    if (addList.length === 0 && removeList.length === 0) {
+      onClose();
+      return;
+    }
+    onCommit(addList, removeList);
     onClose();
   };
+
+  const changeHint = useMemo(() => {
+    if (addList.length === 0 && removeList.length === 0) {
+      return t("lore.collections.assign.batchNoChange");
+    }
+    const parts: string[] = [];
+    if (addList.length > 0) parts.push(`+${addList.length}`);
+    if (removeList.length > 0) parts.push(`-${removeList.length}`);
+    return parts.join(" · ");
+  }, [addList.length, removeList.length, t]);
 
   return createPortal(
     <div
@@ -140,22 +172,38 @@ export function CollectionAssignMenu({
         <span className={styles.assignTitle}>
           {mode === "single"
             ? t("lore.collections.assign.title")
-            : mode === "remove"
-              ? t("lore.collections.select.removeFrom")
-              : t("lore.collections.assign.batchTitle", { n: total })}
+            : t("lore.collections.assign.batchTitle", { n: total })}
         </span>
         <span className={mode === "single" ? styles.assignHint : styles.assignHintMono}>
           {mode === "single"
             ? t("lore.collections.assign.hint")
-            : t("lore.collections.assign.batchHint")}
+            : t("lore.collections.assign.batchTriHint")}
         </span>
       </div>
 
+      {needsFilter && (
+        <div className={styles.menuFilter}>
+          <Search size={11} color="var(--color-text-muted)" strokeWidth={1.8} />
+          <input
+            className={styles.menuFilterInput}
+            autoFocus
+            value={query}
+            placeholder={t("lore.collections.scope.filter")}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+
       <div className={styles.assignList}>
+        {query.trim() && visible.length === 0 && (
+          <div className={styles.colMenuEmpty}>{t("lore.collections.menu.noMatch")}</div>
+        )}
         {visible.map(({ name, inCount }) => {
-          const all = inCount === total;
-          const some = inCount > 0 && inCount < total;
-          const checked = mode === "single" ? all : isPicked(name);
+          const d = mode === "batch" ? deltaOf(changes, name) : undefined;
+          const { checked, indeterminate } = mode === "single"
+            ? { checked: total > 0 && inCount === total, indeterminate: false }
+            : rowDisplayState(d, inCount, total);
+
           return (
             <button
               type="button"
@@ -164,13 +212,13 @@ export function CollectionAssignMenu({
               onClick={() => clickRow(name, inCount)}
             >
               <span
-                className={`${styles.check} ${checked ? styles.checkOn : some ? styles.checkSome : ""}`}
+                className={`${styles.check} ${checked ? styles.checkOn : indeterminate ? styles.checkSome : ""}`}
               >
-                {checked ? "✓" : some ? <span className={styles.checkDash} /> : null}
+                {checked ? "✓" : indeterminate ? <span className={styles.checkDash} /> : null}
               </span>
               <span className={styles.assignName} title={name}>{name}</span>
               <span style={{ flex: 1 }} />
-              {mode !== "single" && (
+              {mode === "batch" && (
                 <span className={`${styles.assignCount} ${inCount > 0 ? styles.assignCountSome : ""}`}>
                   {inCount > 0
                     ? t("lore.collections.assign.partial", { n: inCount, total })
@@ -182,42 +230,38 @@ export function CollectionAssignMenu({
         })}
       </div>
 
-      {mode !== "remove" && (
-        creating ? (
-          <div className={styles.assignNewRow}>
-            <input
-              className={styles.assignNewInput}
-              autoFocus
-              value={draft}
-              placeholder={t("lore.collections.assign.newPlaceholder")}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                // IME 拥有这一下时直接让开：组字中的 Enter 是「选这个候选」，
-                // Escape 是「丢掉候选」，两个都不是提交或取消。
-                if (ime.isComposing(e)) return;
-                if (e.key === "Enter") commitNew();
-                if (e.key === "Escape") { e.stopPropagation(); setCreating(false); }
-              }}
-              {...ime.imeProps}
-            />
-          </div>
-        ) : (
-          <button type="button" className={styles.assignNew} onClick={() => setCreating(true)}>
-            {t("lore.collections.assign.newAndFile")}
-          </button>
-        )
+      {creating ? (
+        <div className={styles.assignNewRow}>
+          <input
+            className={styles.assignNewInput}
+            autoFocus
+            value={draft}
+            placeholder={t("lore.collections.assign.newPlaceholder")}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (ime.isComposing(e)) return;
+              if (e.key === "Enter") commitNew();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+                setCreating(false);
+              }
+            }}
+            {...ime.imeProps}
+          />
+        </div>
+      ) : (
+        <button type="button" className={styles.assignNew} onClick={() => setCreating(true)}>
+          {t("lore.collections.assign.newAndFile")}
+        </button>
       )}
 
-      {mode !== "single" && (
+      {mode === "batch" && (
         <div className={styles.assignFoot}>
-          <span className={styles.assignFootHint}>
-            {mode === "add" ? t("lore.collections.assign.onlyAdds") : ""}
-          </span>
+          <span className={styles.assignFootHint}>{changeHint}</span>
           <span style={{ flex: 1 }} />
           <button type="button" className={styles.assignApply} onClick={apply}>
-            {mode === "remove"
-              ? t("lore.collections.select.removeApply")
-              : t("lore.collections.assign.apply")}
+            {t("lore.collections.assign.batchApply")}
           </button>
         </div>
       )}

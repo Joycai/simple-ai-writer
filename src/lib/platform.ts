@@ -22,6 +22,3 @@ export const MOD_KEY = IS_MAC ? "⌘" : "Ctrl";
 
 /** Pre-built label for the command-palette shortcut. */
 export const MOD_K = IS_MAC ? "⌘K" : "Ctrl+K";
-
-/** Same but with a thin space, used where the layout reads better with breathing room. */
-export const MOD_K_SPACED = IS_MAC ? "⌘ K" : "Ctrl + K";
