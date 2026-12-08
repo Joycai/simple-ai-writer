@@ -844,7 +844,7 @@ export function AgentChat() {
           index={loreIndex}
           scope={loreScope}
           variant="narrow"
-          onSwitch={setScopeMenu}
+          onSwitch={(anchor) => setScopeMenu((cur) => (cur ? null : anchor))}
           onReset={() => setLoreScope(projectPath, null)}
         />
       )}

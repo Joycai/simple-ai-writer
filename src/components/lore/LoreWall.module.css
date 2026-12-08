@@ -155,66 +155,17 @@
   gap: 6px;
   flex-shrink: 0;
 }
-.colFilterWrap {
-  display: inline-flex;
-  align-items: stretch;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  transition: border-color var(--transition-fast);
-}
-.colFilterWrap:hover { border-color: var(--color-border-strong); }
-.colFilterWrapActive {
-  border-color: var(--color-accent);
-  background: var(--color-bg-raised);
-}
-.colFilterBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  background: none;
-  border: none;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.colFilterLabel {
-  font: 500 10px/1 var(--font-sans);
-  letter-spacing: 0.08em;
-  color: var(--color-text-muted);
-}
-.colFilterWrapActive .colFilterLabel { color: var(--color-accent); }
-.colFilterValue {
-  font: 500 12px/1 var(--font-serif);
-  color: var(--color-text-primary);
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.colFilterCaret {
-  font: 400 10px/1 var(--font-mono);
-  color: var(--color-text-faint);
-}
-.colFilterClear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 7px 0 3px;
-  background: none;
-  border: none;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-.colFilterClear:hover { color: var(--color-accent); }
 
 .batchToggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
-  background: var(--color-card);
+  height: 28px;
+  padding: 0 10px;
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font: 500 11.5px/1 var(--font-sans);
+  font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   white-space: nowrap;
   transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);

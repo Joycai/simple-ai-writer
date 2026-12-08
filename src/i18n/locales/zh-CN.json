@@ -4491,17 +4491,11 @@
       "wallStatsScoped": "{{entries}} 条目 · 其中 {{inScope}} 条在取材范围内",
       "wallFilterPlaceholder": "过滤{{entries}}…",
       "menu": {
-        "shortLabel": "集合",
-        "title": "集合 · {{n}}",
+        "allCollections": "全部集合",
+        "newCollection": "＋ 新建集合",
         "manage": "管理与排序",
-        "colFilter": "视图筛选",
-        "colScope": "AI 取材",
-        "unlimited": "不限",
-        "clearScope": "清空",
         "clearFilter": "清除集合筛选",
         "onlyScope": "仅设为 AI 取材范围",
-        "useFilterAsScope": "将「{{name}}」设为 AI 取材范围",
-        "viewInScope": "只看当前取材范围",
         "inScopeChip": "AI 取材范围内",
         "noMatch": "无匹配集合",
         "add": "添加"
@@ -4526,11 +4520,11 @@
       "scope": {
         "label": "AI 取材范围",
         "shortLabel": "AI 取材",
+        "allShort": "不限",
         "summary": "{{first}} ＋{{n}}",
         "candidates": "{{n}} 条候选",
-        "unionCount": "已勾 {{picked}} · {{n}} 条候选",
-        "unionSum": "{{sum}} ＝ {{memberships}} 归属 · 去重后 {{candidates}} 条候选",
-        "allHint": "清空全部勾选",
+        "unionCount": "已勾 {{picked}} · {{n}} 条",
+        "syncFromFilter": "同步当前筛选「{{name}}」",
         "adjust": "调整 ▾",
         "onlyInScope": "只看范围内",
         "showAll": "显示全部",
@@ -4538,7 +4532,6 @@
         "passes": "仅限制 AI 自动发现；置顶、@ 引用与当前打开的条目不受影响。",
         "passesConcise": "仅限制自动发现 · 置顶与 @ 引用不受限",
         "filter": "筛选集合…",
-        "collectionCount": "{{n}} 个集合",
         "cardOut": "{{name}} · 围栏外 · AI 看不见",
         "pinned": "◆ 你已置顶",
         "pinnedNote": "显式指定 · 越栏生效",
@@ -4581,7 +4574,6 @@
         "none": "未归集",
         "fileNote": "集合不是文件夹：它写在 index.md 的字段里，磁盘目录仍按分类。"
       },
-      "manageLink": "管理集合",
       "clearFilters": "清除筛选"
     },
     "slotEditor": {

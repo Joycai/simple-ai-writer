@@ -52,7 +52,7 @@ export function CollectionAssignMenu({
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null);
   const [changes, setChanges] = useState<Record<string, AssignDelta>>({});
   const [pendingNew, setPendingNew] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -89,10 +89,14 @@ export function CollectionAssignMenu({
     const rect = el.getBoundingClientRect();
     const margin = 8;
     const left = Math.min(Math.max(margin, anchor.x), window.innerWidth - rect.width - margin);
+    const fitsBelow = anchor.y + rect.height + margin <= window.innerHeight;
+    const up = Boolean(anchor.above) || !fitsBelow;
     const top = anchor.above
       ? Math.max(margin, anchor.y - rect.height)
-      : Math.min(anchor.y, window.innerHeight - rect.height - margin);
-    setPos({ left, top: Math.max(margin, top) });
+      : fitsBelow
+        ? anchor.y
+        : Math.max(margin, window.innerHeight - rect.height - margin);
+    setPos({ left, top, up });
   }, [anchor.x, anchor.y, anchor.above, visible.length, creating]);
 
   useEffect(() => {
@@ -161,7 +165,7 @@ export function CollectionAssignMenu({
   return createPortal(
     <div
       ref={ref}
-      className={styles.assign}
+      className={`${styles.assign} ${pos?.up ? styles.assignUp : ""}`}
       style={{
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
@@ -182,10 +186,10 @@ export function CollectionAssignMenu({
       </div>
 
       {needsFilter && (
-        <div className={styles.menuFilter}>
-          <Search size={11} color="var(--color-text-muted)" strokeWidth={1.8} />
+        <div className={styles.ddSearch}>
+          <Search size={12} className={styles.ddSearchIcon} strokeWidth={1.8} />
           <input
-            className={styles.menuFilterInput}
+            className={styles.ddSearchInput}
             autoFocus
             value={query}
             placeholder={t("lore.collections.scope.filter")}
@@ -196,7 +200,7 @@ export function CollectionAssignMenu({
 
       <div className={styles.assignList}>
         {query.trim() && visible.length === 0 && (
-          <div className={styles.colMenuEmpty}>{t("lore.collections.menu.noMatch")}</div>
+          <div className={styles.ddEmpty}>{t("lore.collections.menu.noMatch")}</div>
         )}
         {visible.map(({ name, inCount }) => {
           const d = mode === "batch" ? deltaOf(changes, name) : undefined;
