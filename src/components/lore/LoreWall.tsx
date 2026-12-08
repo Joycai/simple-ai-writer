@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import {
   Search, Sparkles, Plus, Camera, BookOpen, Pencil, FolderOpen, RotateCw, Trash2,
   FileDown, FileUp, MoreHorizontal, AlertTriangle, Layers, Pin, ImageOff, NotebookPen,
-  NotebookText, CheckSquare, X,
+  NotebookText, CheckSquare, ChevronDown, X,
 } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -46,7 +46,7 @@ import { CategoryMoveMenu } from "./CategoryMoveMenu";
 import { CategorySlotsModal } from "./CategorySlotsModal";
 import { CategoryDeleteModal, type CategoryDeleteChoice } from "./CategoryDeleteModal";
 import { CollectionsManageModal } from "./collections/CollectionsManageModal";
-import { ScopeBand, ScopeButton, type ScopeMenuAnchor } from "./collections/ScopePicker";
+import { ScopeBand, ScopeButton, ScopeMenu, type ScopeMenuAnchor } from "./collections/ScopePicker";
 import cs from "./collections/collections.module.css";
 import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
 import { categoryLabel, defaultCategoryId, findCategory, loreCategories } from "../../lib/profile";
@@ -118,9 +118,17 @@ export function LoreWall() {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   /** ⇧ 连选的锚点：上一次「非连选」点中的那一张。 */
   const anchorRef = useRef<string | null>(null);
-  const [colMenu, setColMenu] = useState<(ScopeMenuAnchor & { source: "filter" | "scope" | "band" }) | null>(null);
-  const toggleColMenu = (source: "filter" | "scope" | "band", anchor: ScopeMenuAnchor) => {
-    setColMenu((cur) => (cur?.source === source ? null : { ...anchor, source }));
+  const [openMenu, setOpenMenu] = useState<{
+    kind: "filter" | "scope";
+    source: "filter" | "scope" | "band";
+    anchor: ScopeMenuAnchor;
+  } | null>(null);
+  const toggleMenu = (
+    kind: "filter" | "scope",
+    source: "filter" | "scope" | "band",
+    anchor: ScopeMenuAnchor,
+  ) => {
+    setOpenMenu((cur) => (cur?.source === source ? null : { kind, source, anchor }));
   };
   const [assign, setAssign] = useState<
     { mode: AssignMode; anchor: { x: number; y: number; above?: boolean }; entities: LoreEntity[] } | null
@@ -277,7 +285,7 @@ export function LoreWall() {
   };
 
   const hasOverlay = Boolean(
-    assign || catMove || colMenu || manageModal || menu || catMenu ||
+    assign || catMove || openMenu || manageModal || menu || catMenu ||
     newMode || showNewCategory || slotsCategory || deleteCat || importStaged,
   );
 
@@ -641,11 +649,30 @@ export function LoreWall() {
   };
 
   const colFilterLabel = useMemo(() => {
-    if (colFilter === null) return t("lore.collections.all");
+    if (colFilter === null) return t("lore.collections.menu.allCollections");
     if (colFilter === UNGROUPED) return t("lore.collections.ungrouped");
     if (colFilter === IN_SCOPE_FILTER) return t("lore.collections.menu.inScopeChip");
     return colFilter;
   }, [colFilter, t]);
+
+  const inScopeCount = useMemo(
+    () => (scope === null ? allEntities.length : allEntities.filter((e) => !isOut(e)).length),
+    [allEntities, scope, isOut],
+  );
+
+  const syncScopeFromFilter = useMemo(() => {
+    if (
+      typeof colFilter !== "string" ||
+      colFilter === UNGROUPED ||
+      colFilter === IN_SCOPE_FILTER
+    ) {
+      return null;
+    }
+    if (scope && scope.length === 1 && sameCollection(scope[0], colFilter)) {
+      return null;
+    }
+    return colFilter;
+  }, [colFilter, scope]);
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((e) => selected.has(e.dirPath));
@@ -825,25 +852,28 @@ export function LoreWall() {
                 </button>
 
                 <div className={styles.filterRight}>
-                  <div className={`${styles.colFilterWrap} ${colFilter !== null ? styles.colFilterWrapActive : ""}`}>
+                  <div
+                    className={`${cs.filterGroup} ${colFilter !== null ? cs.filterGroupActive : ""} ${openMenu?.kind === "filter" ? cs.filterGroupOpen : ""}`}
+                  >
                     <button
                       type="button"
-                      data-col-menu-trigger
-                      className={styles.colFilterBtn}
+                      data-lore-menu-trigger
+                      aria-expanded={openMenu?.kind === "filter"}
+                      className={`${cs.filterTrigger} ${openMenu?.kind === "filter" ? cs.filterTriggerOpen : ""}`}
                       onClick={(ev) => {
                         const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-                        toggleColMenu("filter", { x: r.left, y: r.bottom + 6 });
+                        toggleMenu("filter", "filter", { x: r.left, y: r.bottom + 4 });
                       }}
                       title={colFilterLabel}
                     >
-                      <span className={styles.colFilterLabel}>{t("lore.collections.menu.shortLabel")}</span>
-                      <span className={styles.colFilterValue}>{colFilterLabel}</span>
-                      <span className={styles.colFilterCaret}>▾</span>
+                      <Layers size={12} strokeWidth={1.7} className={cs.filterTriggerIcon} />
+                      <span className={cs.filterTriggerValue}>{colFilterLabel}</span>
+                      <ChevronDown size={12} strokeWidth={1.8} className={cs.filterTriggerCaret} />
                     </button>
                     {colFilter !== null && (
                       <button
                         type="button"
-                        className={styles.colFilterClear}
+                        className={cs.filterTriggerClear}
                         aria-label={t("lore.collections.menu.clearFilter")}
                         onClick={(ev) => {
                           ev.stopPropagation();
@@ -855,7 +885,11 @@ export function LoreWall() {
                     )}
                   </div>
 
-                  <ScopeButton scope={scope} onOpen={(anchor) => toggleColMenu("scope", anchor)} />
+                  <ScopeButton
+                    scope={scope}
+                    open={openMenu?.kind === "scope" && openMenu.source === "scope"}
+                    onOpen={(anchor) => toggleMenu("scope", "scope", anchor)}
+                  />
 
                   <button
                     type="button"
@@ -885,7 +919,7 @@ export function LoreWall() {
                   onToggleOnlyInScope={() =>
                     setColFilter((cur) => (cur === IN_SCOPE_FILTER ? null : IN_SCOPE_FILTER))
                   }
-                  onSwitch={(anchor) => toggleColMenu("band", anchor)}
+                  onSwitch={(anchor) => toggleMenu("scope", "band", anchor)}
                   onReset={() => setScope(projectPath, null)}
                 />
               )}
@@ -1200,20 +1234,40 @@ export function LoreWall() {
         )}
       </AnimatePresence>
 
-      {colMenu && (
+      {openMenu?.kind === "filter" && (
         <CollectionMenu
           index={index}
           declared={collections}
           filter={colFilter}
           scope={scope}
-          anchor={colMenu}
+          inScopeCount={inScopeCount}
+          anchor={openMenu.anchor}
           onFilter={setColFilter}
-          onScope={(next) => setScope(projectPath, next)}
+          onSetOnlyScope={(name) => setScope(projectPath, [name])}
           onCreate={(name) => useProjectStore.getState().setCollections([...collections, name])}
           onRename={handleRenameCollection}
           onRequestDelete={(name) => setManageModal({ initialDelete: name })}
           onManage={() => setManageModal({})}
-          onClose={() => setColMenu(null)}
+          onClose={() => setOpenMenu(null)}
+        />
+      )}
+
+      {openMenu?.kind === "scope" && (
+        <ScopeMenu
+          index={index}
+          declared={collections}
+          scope={scope}
+          anchor={openMenu.anchor}
+          syncLabel={
+            syncScopeFromFilter
+              ? t("lore.collections.scope.syncFromFilter", { name: syncScopeFromFilter })
+              : undefined
+          }
+          onSyncFromFilter={
+            syncScopeFromFilter ? () => setScope(projectPath, [syncScopeFromFilter]) : undefined
+          }
+          onPick={(next) => setScope(projectPath, next)}
+          onClose={() => setOpenMenu(null)}
         />
       )}
 

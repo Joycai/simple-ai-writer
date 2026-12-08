@@ -1,16 +1,15 @@
 /**
- * 取材范围（scope）的三个部件：单行骑缝带、筛选行按钮、以及供 AI 侧栏使用的切换弹层。
+ * 取材范围（scope）的三个部件：单行骑缝带、筛选行按钮、以及专注的多选切换弹层。
  *
- * 与普通筛选的分界写在样式里：**3px double 的骑缝线只属于围栏**，
- * 分类 chips 和集合浏览筛选永远不产生它。
+ * 与普通筛选的分界写在形制里：**3px double 的骑缝带只属于围栏**，
+ * 弹层与触发器样式严格对齐全站 Select / ContextMenu 与主题令牌。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { HelpCircle, Search } from "lucide-react";
+import { Check, ChevronDown, HelpCircle, Search, Sparkles } from "lucide-react";
 import {
   UNGROUPED,
-  collectionBreakdown,
   collectionViews,
   concreteScopeCollections,
   scopeHas,
@@ -21,15 +20,8 @@ import {
   type LoreIndex,
   type LoreScope,
 } from "../../../lib/lore";
-import { categoryLabel, findCategory } from "../../../lib/profile";
 import styles from "./collections.module.css";
 
-/**
- * 取材范围的一句话摘要，供按钮与骑缝带显示。
- *   null            → 全部
- *   ["小说A"]        → 小说A
- *   ["小说A","共享"] → 小说A ＋1（title 列全名）
- */
 function useScopeSummary(scope: LoreScope): { label: string; title: string } {
   const { t } = useTranslation();
   if (!scope || scope.length === 0) {
@@ -55,23 +47,8 @@ export interface ScopeMenuAnchor {
   above?: boolean;
 }
 
-function useCollectionRows(index: LoreIndex, declared: string[], isZh: boolean) {
-  return useMemo(() => {
-    const views = collectionViews(index, declared);
-    return views.map((v) => ({
-      ...v,
-      breakdown: collectionBreakdown(index, v.name)
-        .map(({ category, count }) => {
-          const cat = findCategory(category);
-          return `${cat ? categoryLabel(cat, isZh) : category} ${count}`;
-        })
-        .join(" · "),
-    }));
-  }, [index, declared, isZh]);
-}
-
 /**
- * AI 面板 / 对话侧使用的取材范围切换弹层（多选并集）。
+ * 极简多选「AI 取材范围」弹层（LoreWall 与 AI 侧栏共用）。
  */
 export function ScopeMenu({
   index,
@@ -79,8 +56,9 @@ export function ScopeMenu({
   scope,
   anchor,
   variant = "wall",
+  syncLabel,
+  onSyncFromFilter,
   onPick,
-  onManage,
   onClose,
 }: {
   index: LoreIndex;
@@ -88,31 +66,28 @@ export function ScopeMenu({
   scope: LoreScope;
   anchor: ScopeMenuAnchor;
   variant?: "wall" | "narrow";
+  syncLabel?: string;
+  onSyncFromFilter?: () => void;
   onPick: (scope: LoreScope) => void;
-  onManage?: () => void;
   onClose: () => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const isZh = i18n.language.startsWith("zh");
-  const rows = useCollectionRows(index, declared, isZh);
+  const { t } = useTranslation();
+  const rows = useMemo(() => collectionViews(index, declared), [index, declared]);
   const total = loreEntityCount(index);
   const unfiled = ungroupedCount(index);
   const candidates = loreEntityCount(scopeLoreIndex(index, scope));
   const pickedCount = scope?.length ?? 0;
-  const memberParts = [
-    ...rows.filter((r) => scopeHas(scope, r.name)).map((r) => r.count),
-    ...(scopeHas(scope, UNGROUPED) ? [unfiled] : []),
-  ];
-  const memberships = memberParts.reduce((a, b) => a + b, 0);
+
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null);
 
   const narrow = variant === "narrow";
   const needsFilter = rows.length > SEARCH_AFTER;
-  const filtered = query.trim()
-    ? rows.filter((r) => r.name.toLowerCase().includes(query.trim().toLowerCase()))
-    : rows;
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
+  }, [rows, query]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -120,15 +95,21 @@ export function ScopeMenu({
     const rect = el.getBoundingClientRect();
     const margin = 8;
     const left = Math.min(Math.max(margin, anchor.x), window.innerWidth - rect.width - margin);
+    const fitsBelow = anchor.y + rect.height + margin <= window.innerHeight;
+    const up = Boolean(anchor.above) || !fitsBelow;
     const top = anchor.above
       ? Math.max(margin, anchor.y - rect.height)
-      : Math.min(anchor.y, window.innerHeight - rect.height - margin);
-    setPos({ left, top: Math.max(margin, top) });
-  }, [anchor.x, anchor.y, anchor.above, filtered.length]);
+      : fitsBelow
+        ? anchor.y
+        : Math.max(margin, window.innerHeight - rect.height - margin);
+    setPos({ left, top, up });
+  }, [anchor.x, anchor.y, anchor.above, filtered.length, syncLabel]);
 
   useEffect(() => {
     const onDown = (ev: MouseEvent) => {
-      if (!ref.current?.contains(ev.target as Node)) onClose();
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest?.("[data-lore-menu-trigger]")) return;
+      if (!ref.current?.contains(target)) onClose();
     };
     const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") onClose(); };
     document.addEventListener("mousedown", onDown, true);
@@ -142,63 +123,68 @@ export function ScopeMenu({
   const toggle = (name: string) => onPick(toggleScope(scope, name));
   const setAll = () => onPick(null);
 
+  const statusText = scope === null
+    ? t("lore.collections.scope.allShort")
+    : t("lore.collections.scope.unionCount", { picked: pickedCount, n: candidates });
+
   return createPortal(
     <div
       ref={ref}
-      className={styles.menu}
+      className={`${styles.ddMenu} ${pos?.up ? styles.ddMenuUp : ""}`}
       style={{
-        width: narrow ? 300 : 360,
+        width: narrow ? 268 : 272,
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
         visibility: pos ? "visible" : "hidden",
       }}
       role="listbox"
+      aria-multiselectable="true"
+      aria-label={t("lore.collections.scope.label")}
     >
-      <div className={styles.menuHead}>
-        <div className={styles.menuHeadRow}>
-          <span className={styles.bandEyebrow}>{t("lore.collections.scope.label")}</span>
-          <span style={{ flex: 1 }} />
-          {scope !== null ? (
-            <span className={styles.menuHeadCount}>
-              {t("lore.collections.scope.unionCount", { picked: pickedCount, n: candidates })}
-            </span>
-          ) : (
-            <span className={styles.rowCount}>
-              {t("lore.collections.scope.collectionCount", { n: rows.length })}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {needsFilter && (
-        <div className={styles.menuFilter}>
-          <Search size={11} color="var(--color-text-muted)" strokeWidth={1.8} />
+      {needsFilter ? (
+        <div className={styles.ddSearch}>
+          <Search size={12} className={styles.ddSearchIcon} strokeWidth={1.8} />
           <input
-            className={styles.menuFilterInput}
+            className={styles.ddSearchInput}
             autoFocus
             value={query}
             placeholder={t("lore.collections.scope.filter")}
             onChange={(e) => setQuery(e.target.value)}
           />
+          <span className={`${styles.ddSearchMeta} ${scope !== null ? styles.ddSearchMetaActive : ""}`}>
+            {statusText}
+          </span>
+        </div>
+      ) : (
+        <div className={styles.ddTitleRow}>
+          <span className={styles.ddTitleText}>{t("lore.collections.scope.label")}</span>
+          <span className={`${styles.ddSearchMeta} ${scope !== null ? styles.ddSearchMetaActive : ""}`}>
+            {statusText}
+          </span>
         </div>
       )}
 
-      <div className={styles.menuList}>
+      <div className={`${styles.ddList} with-scrollbar`}>
+        {/* 「全部」复位行 */}
         <button
           type="button"
-          className={`${styles.row} ${styles.rowAll} ${narrow ? styles.rowNarrow : ""} ${scope === null ? styles.rowActive : ""}`}
+          className={`${styles.ddRowBtn} ${scope === null ? styles.ddRowActive : ""}`}
+          role="option"
+          aria-selected={scope === null}
           onClick={setAll}
         >
-          <span className={styles.rowAllName}>{t("lore.collections.all")}</span>
-          <span className={styles.rowHint}>{t("lore.collections.scope.allHint")}</span>
-          <span style={{ flex: 1 }} />
-          <span className={styles.rowCount}>
-            {narrow ? total : t("lore.collections.entries", { n: total })}
+          <span className={styles.ddRowCheck}>
+            {scope === null && <Check size={12} strokeWidth={2.2} />}
           </span>
+          <span className={styles.ddRowName}>{t("lore.collections.all")}</span>
+          <span className={styles.ddRowSub}>{t("lore.collections.scope.allShort")}</span>
+          <span className={styles.ddRowCountStatic}>{total}</span>
         </button>
 
+        {rows.length > 0 && <div className={styles.ddDivider} />}
+
         {query.trim() && filtered.length === 0 && (
-          <div className={styles.colMenuEmpty}>{t("lore.collections.menu.noMatch")}</div>
+          <div className={styles.ddEmpty}>{t("lore.collections.menu.noMatch")}</div>
         )}
 
         {filtered.map((row) => {
@@ -207,90 +193,76 @@ export function ScopeMenu({
             <button
               type="button"
               key={row.name}
-              className={`${styles.row} ${narrow ? styles.rowNarrow : ""} ${active ? styles.rowActive : ""}`}
+              className={`${styles.ddRowBtn} ${active ? styles.ddRowActive : ""}`}
               onClick={() => toggle(row.name)}
               role="option"
               aria-selected={active}
             >
-              <span className={`${styles.dot} ${active ? styles.dotOn : ""}`}>{active ? "✓" : ""}</span>
-              <div className={styles.rowMain}>
-                <span className={styles.rowName} title={row.name}>{row.name}</span>
-                {!narrow && row.breakdown && (
-                  <span className={styles.rowBreakdown}>{row.breakdown}</span>
-                )}
-              </div>
-              <span style={{ flex: 1 }} />
-              <span className={styles.rowCount}>
-                {narrow ? row.count : t("lore.collections.entries", { n: row.count })}
+              <span className={`${styles.dot} ${active ? styles.dotOn : ""}`}>
+                {active ? "✓" : ""}
               </span>
+              <span className={styles.ddRowName} title={row.name}>{row.name}</span>
+              <span className={styles.ddRowCountStatic}>{row.count}</span>
             </button>
           );
         })}
+      </div>
 
+      {/* 吸底固定的「未归集」复选行 */}
+      <div className={styles.ddPinned}>
         {(() => {
           const active = scopeHas(scope, UNGROUPED);
           return (
-            <>
-              <div className={styles.menuDivider} />
-              <button
-                type="button"
-                className={`${styles.row} ${narrow ? styles.rowNarrow : ""} ${active ? styles.rowActive : ""}`}
-                onClick={() => toggle(UNGROUPED)}
-                role="option"
-                aria-selected={active}
-              >
-                <span className={`${styles.dot} ${active ? styles.dotDashedOn : styles.dotDashed}`}>
-                  {active ? "✓" : ""}
-                </span>
-                <div className={styles.rowMain}>
-                  <span className={`${styles.rowName} ${styles.rowNameGhost}`}>
-                    {t("lore.collections.ungrouped")}
-                  </span>
-                </div>
-                <span style={{ flex: 1 }} />
-                <span className={styles.rowCount}>
-                  {narrow ? unfiled : t("lore.collections.entries", { n: unfiled })}
-                </span>
-              </button>
-            </>
+            <button
+              type="button"
+              className={`${styles.ddRowBtn} ${active ? styles.ddRowActive : ""}`}
+              onClick={() => toggle(UNGROUPED)}
+              role="option"
+              aria-selected={active}
+            >
+              <span className={`${styles.dot} ${active ? styles.dotDashedOn : styles.dotDashed}`}>
+                {active ? "✓" : ""}
+              </span>
+              <span className={`${styles.ddRowName} ${styles.ddRowGhost}`}>
+                {t("lore.collections.ungrouped")}
+              </span>
+              <span className={styles.ddRowCountStatic}>{unfiled}</span>
+            </button>
           );
         })()}
-
-        {memberParts.length >= 2 && (
-          <div className={styles.menuUnion}>
-            <span className={styles.menuUnionSum}>
-              {t("lore.collections.scope.unionSum", {
-                sum: memberParts.join(" + "),
-                memberships,
-                candidates,
-              })}
-            </span>
-          </div>
-        )}
       </div>
 
-      <div className={styles.menuNote}>
-        <span className={styles.menuNoteMono}>{t("lore.collections.scope.passesConcise")}</span>
-      </div>
-
-      {onManage && (
-        <div className={styles.menuFoot}>
-          <button type="button" className={styles.menuFootLink} onClick={() => { onManage(); onClose(); }}>
-            {t("lore.collections.manageLink")}
+      {syncLabel && onSyncFromFilter && (
+        <div className={styles.ddSyncRow}>
+          <button
+            type="button"
+            className={styles.ddFootAccent}
+            onClick={() => {
+              onSyncFromFilter();
+              onClose();
+            }}
+          >
+            {syncLabel}
           </button>
         </div>
       )}
+
+      <div className={styles.ddFootNote}>
+        <span>{t("lore.collections.scope.passesConcise")}</span>
+      </div>
     </div>,
     document.body,
   );
 }
 
-/** 筛选行右侧的 AI 取材范围按钮：「全部」为虚线边，生效为实线赭石。 */
+/** 筛选行右侧的 AI 取材范围按钮：与集合筛选按钮统一高度与实线语义。 */
 export function ScopeButton({
   scope,
+  open = false,
   onOpen,
 }: {
   scope: LoreScope;
+  open?: boolean;
   onOpen: (anchor: ScopeMenuAnchor) => void;
 }) {
   const { t } = useTranslation();
@@ -298,17 +270,20 @@ export function ScopeButton({
   return (
     <button
       type="button"
-      data-col-menu-trigger
-      className={`${styles.scopeButton} ${scope !== null ? styles.scopeButtonActive : ""}`}
+      data-lore-menu-trigger
+      aria-expanded={open}
+      className={`${styles.filterTrigger} ${scope !== null ? styles.filterTriggerActive : ""} ${open ? styles.filterTriggerOpen : ""}`}
       onClick={(ev) => {
         const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-        onOpen({ x: r.right - 360, y: r.bottom + 6 });
+        onOpen({ x: r.right - 272, y: r.bottom + 4 });
       }}
       title={summary.title}
     >
-      <span className={styles.scopeButtonLabel}>{t("lore.collections.scope.shortLabel")}</span>
-      <span className={styles.scopeButtonValue}>{summary.label}</span>
-      <span className={styles.scopeButtonCaret}>▾</span>
+      <Sparkles size={12} strokeWidth={1.7} className={styles.filterTriggerIcon} />
+      <span className={styles.filterTriggerLabel}>{t("lore.collections.scope.shortLabel")}</span>
+      <span className={styles.filterTriggerSep}>·</span>
+      <span className={styles.filterTriggerValue}>{summary.label}</span>
+      <ChevronDown size={12} strokeWidth={1.8} className={styles.filterTriggerCaret} />
     </button>
   );
 }
@@ -342,6 +317,7 @@ export function ScopeBand({
     return (
       <button
         type="button"
+        data-lore-menu-trigger
         className={`${styles.band} ${styles.bandNarrow}`}
         style={{ width: "100%", cursor: "pointer" }}
         onClick={(ev) => {
@@ -353,7 +329,7 @@ export function ScopeBand({
         <span className={styles.bandName} title={summary.title}>{summary.label}</span>
         <span className={styles.bandCount}>{inScope}</span>
         <span style={{ flex: 1 }} />
-        <span className={styles.scopeButtonCaret}>▾</span>
+        <ChevronDown size={12} strokeWidth={1.8} className={styles.bandCaret} />
       </button>
     );
   }
@@ -379,11 +355,11 @@ export function ScopeBand({
       )}
       <button
         type="button"
-        data-col-menu-trigger
+        data-lore-menu-trigger
         className={styles.bandLink}
         onClick={(ev) => {
           const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-          onSwitch({ x: r.right - 360, y: r.bottom + 6 });
+          onSwitch({ x: r.right - 272, y: r.bottom + 4 });
         }}
       >
         {t("lore.collections.scope.adjust")}

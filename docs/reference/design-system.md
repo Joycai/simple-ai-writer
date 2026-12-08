@@ -164,7 +164,7 @@ Rules of the road:
 - **待完善黄**：复用 `--color-warning-bg/-text`；特征的"待完善"（auto 模式且无关键词）是**派生态**，不是存储字段——v2 起它以详情行/表单里的一句警示文案出现，不再是徽标。
 - **输入底**：lore 模态里的 textarea/编辑器用 `--lore-bg-input`（#FFFDF6），比卡面再亮半步。
 - **mono 纪律**：字数、id、置信度、状态计数（`已接受 1 · 待处理 2`）一律 `--font-mono`——与 AI 面板同规。
-- **取材范围与集合入口**：墙上筛选行右侧提供一体化集合与 AI 取材面板（`lore/collections/CollectionMenu.tsx`），AI 侧栏复用 `lore/collections/ScopePicker.tsx`（单行紧凑骑缝带 + 切换弹层）。设计稿里要靠多候选提取、条目版本才画得出的区域只落了结构与空态，清单见 [`ui-landing-records.md`](../feature/ui-landing-records.md)。
+- **取材范围与集合入口**：墙上筛选行右侧提供「集合筛选」（`lore/collections/CollectionMenu.tsx`）与「AI 取材范围」（`lore/collections/ScopePicker.tsx`）两个各自专注的单列下拉菜单，AI 侧栏复用 `ScopePicker.tsx`（单行紧凑骑缝带 + 切换弹层）。设计稿里要靠多候选提取、条目版本才画得出的区域只落了结构与空态，清单见 [`ui-landing-records.md`](../feature/ui-landing-records.md)。
 
 #### v2 · 条目 = 主条目 + 特征 + 配图（设计稿屏 14/15/16）
 
@@ -222,7 +222,7 @@ Rules of the road:
 所以归属由**2px 左边细标签、翻面、骑缝双线**来说，一律中性色阶——`--lore-bind-*` /
 `--lore-flip-*` / `--lore-neutral-line`，逐个 token 在 `tokens.css`。
 
-- **一体化集合面板**（`CollectionMenu`）：顶部筛选行右侧的集合筛选与 AI 取材范围共用同一张弹层，左列点击切浏览筛选，右列固定槽位勾选 AI 取材范围（并集），悬停仅以 `opacity` 显出 `⋯`（重命名 / 删除 / 仅设为 AI 取材范围），底部支持就地新建集合，不设常驻左侧栏。
+- **双专职下拉菜单**（`CollectionMenu` 与 `ScopeMenu`）：筛选行右侧「集合筛选」与「AI 取材范围」统一 `28px` 实线触发器与主题外壳（`--color-bg-surface` / `--color-border-strong` / `--shadow-lg` / `dropIn`），点开各自专注的单列列表：集合菜单单选即切并关闭，悬停时计数原地淡出换显 `⋯`（无错位、无抖动），「未归集」吸底固定，脚栏按需展开就地新建；AI 取材菜单专注于多选并集勾选。不设常驻左侧栏。
 - **卡片上的集合归属**：卡片底部虚线下方横向展示最多 2 个中性 `2px` 左边细标签（超出以 `+N` 折起，完整名进 `title`）；**未归集不渲染占位**。阅读模式（`LoreReadView`）保留纸左沿装订边。
 - **围栏 ≠ 筛选，这条分界写在形制上**：筛选让卡片消失（`.filters` 的分类 chips、集合面板左列），围栏让卡片**翻面**（`.flip`：`--lore-flip-bg` + 虚线边，只剩名字与所属集合），并在顶部显示一条紧凑的 `3px double` 单行骑缝带（`.band`，包含「只看范围内」快捷切换）。**不要**把 `3px double` 借给普通筛选：它是「AI 的视野变了」的唯一记号。
 - **围栏不是错误态**：没有红、没有警告黄。翻面的卡仍可点开、可编辑、可搜索，文案说的是事实（「AI 看不见」），不是警告。

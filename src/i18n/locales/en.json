@@ -4515,17 +4515,11 @@
       "wallStatsScoped": "{{entries}} entries · {{inScope}} within scope",
       "wallFilterPlaceholder": "Filter {{entries}}…",
       "menu": {
-        "shortLabel": "Collection",
-        "title": "Collections · {{n}}",
+        "allCollections": "All collections",
+        "newCollection": "+ New collection",
         "manage": "Manage & reorder",
-        "colFilter": "View filter",
-        "colScope": "AI scope",
-        "unlimited": "Any",
-        "clearScope": "Reset",
         "clearFilter": "Clear collection filter",
         "onlyScope": "Use exclusively as AI scope",
-        "useFilterAsScope": "Use “{{name}}” as AI scope",
-        "viewInScope": "View in-scope only",
         "inScopeChip": "In AI scope",
         "noMatch": "No matching collections",
         "add": "Add"
@@ -4550,11 +4544,11 @@
       "scope": {
         "label": "AI Scope",
         "shortLabel": "AI Scope",
+        "allShort": "Any",
         "summary": "{{first}} +{{n}}",
         "candidates": "{{n}} candidates",
-        "unionCount": "{{picked}} on · {{n}} candidates",
-        "unionSum": "{{sum}} = {{memberships}} memberships · {{candidates}} candidates after dedup",
-        "allHint": "clear all checks",
+        "unionCount": "{{picked}} on · {{n}}",
+        "syncFromFilter": "Match view “{{name}}”",
         "adjust": "Adjust ▾",
         "onlyInScope": "In scope only",
         "showAll": "Show all",
@@ -4562,7 +4556,6 @@
         "passes": "Stops automatic discovery only. Pinned entries, @ references and open entries are unaffected.",
         "passesConcise": "Automatic discovery only · Pins & @ references unaffected",
         "filter": "Filter collections…",
-        "collectionCount": "{{n}} collections",
         "cardOut": "{{name}} · outside scope · invisible to AI",
         "pinned": "◆ Pinned",
         "pinnedNote": "Explicit · passes the fence",
@@ -4605,7 +4598,6 @@
         "none": "Unfiled",
         "fileNote": "A collection is not a folder: it is a field in index.md, and the directories still follow the category."
       },
-      "manageLink": "Manage collections",
       "clearFilters": "Clear filters"
     },
     "slotEditor": {
