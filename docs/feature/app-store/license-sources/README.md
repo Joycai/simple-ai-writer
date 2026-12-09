@@ -34,6 +34,8 @@
 
 2.0.32 将 `tempfile` 转为运行时依赖，用于原子提交项目规则文件。已核对 `Cargo.lock` 锁定的 3.27.0 归档 checksum，并从归档保留 MIT 和 Apache-2.0 原文。应用声明选择 MIT，直接 Rust 条目现为 27 项。
 
+2.0.50 让应用直接调用锁文件中已有的 `ring` 0.17.14 进行 Vertex AI 服务账号签名。已核对归档 checksum，保留 Apache-2.0、ISC 及归档里的 BoringSSL、once_cell、fiat 许可原文。直接 Rust 条目增至 28 项。
+
 13 个此前缺失的直接 Rust 依赖已取得归档内完整原文：calamine、chardetng、encoding_rs、gethostname、keyring-core、libc、quick-xml、rust_xlsxwriter、serde、serde_json、sha2、sqlx、zip。encoding_rs 额外保留 LICENSE-WHATWG，标记 MIT AND BSD-3-Clause；gethostname 保持 Apache-2.0。serde / serde_json 的归档 LICENSE-MIT 自身没有版权主体行，保留上游全文，不补写猜测版权主体。
 
 objc2、objc2-foundation、objc2-app-kit、objc2-web-kit 四项目前只取得各自版本所指向的上游许可声明。原归档没有完整许可证，上游 LICENSE.md 也没有原始版权行与完整 MIT 条款。因此独立条目保留真实声明，完整版权许可原文仍待确认，不将通用模板或猜测作者补作上游原文。

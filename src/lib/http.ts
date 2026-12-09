@@ -98,7 +98,7 @@ export async function fetch(input: RequestInfo | URL, init?: RequestInit, purpos
   }
   try {
     const response = inTauri
-      ? await tauriFetch(input, lease ? { ...options, maxRedirections: 0 } : options)
+      ? await tauriFetch(input, options?.redirect === "manual" ? { ...options, maxRedirections: 0 } : options)
       : await globalThis.fetch(input, options);
     if (!lease) return response;
     if (response.status >= 300 && response.status < 400) {

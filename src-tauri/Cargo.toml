@@ -1,6 +1,6 @@
 [package]
 name = "simple-ai-writer"
-version = "2.0.49"
+version = "2.0.50"
 description = "Simple AI Writer"
 authors = ["joycai"]
 edition = "2021"
@@ -88,6 +88,7 @@ quick-xml = "0.42"
 # Binary file writes cross the IPC boundary as base64 rather than a JSON array
 # of numbers — see `fs_write_binary_file`.
 base64 = "0.23"
+ring = "0.17" # Vertex AI service-account JWT signing
 # Text-encoding guessing for `fs_read_text_file` (see `decode_text` in
 # commands.rs). A file the author drops into the workspace is as likely GBK
 # (Chinese Windows) or Shift_JIS as UTF-8; before this, anything non-UTF-8 was

@@ -25,7 +25,7 @@ import type { ReasoningEffort, ThinkingCategoryId } from "./reasoning";
 import { modelValue, resolveThinkingCategory, type Sourced } from "./capabilities";
 import type { Provenance } from "./capability/intent";
 import type { GeminiSafetySettings } from "./safety";
-import { providerWire, resolvePlatform, type PlatformId } from "./platforms";
+import { providerWire, resolvePlatform, usesVertexServiceAccount, type PlatformId } from "./platforms";
 import { activeFamily, channelEndpoints, providerFor, ROUTE_LONG, routeProvider } from "./routes";
 import type { ServerToolId } from "./serverTools";
 import { isRelayPlatform, relayUpstreamFor, type RelayUpstreamChoice } from "./relayUpstream";
@@ -65,6 +65,8 @@ export interface ConnOptions {
   baseUrl: string;
   apiKey: string;
   standard: ApiStandard;
+  /** Vertex exchanges the native credential for a fresh token at request time. */
+  vertexAccountId?: string;
   /** Gemini-only: per-request safety filter thresholds. */
   safetySettings?: GeminiSafetySettings;
   /** Anthropic-compat auth scheme; ignored by every other protocol. */
@@ -238,6 +240,7 @@ export function connOptions(conn: AiConn): ConnOptions {
     baseUrl: provider.baseUrl,
     apiKey,
     standard: provider.apiStandard,
+    vertexAccountId: usesVertexServiceAccount(platform) ? provider.id : undefined,
     safetySettings: provider.safetySettings,
     authMode: provider.authMode,
     platform,
@@ -283,6 +286,7 @@ export function pickConnOptions(o: ConnOptions): ConnOptions {
     baseUrl: o.baseUrl,
     apiKey: o.apiKey,
     standard: o.standard,
+    ...(o.vertexAccountId ? { vertexAccountId: o.vertexAccountId } : {}),
     safetySettings: o.safetySettings,
     authMode: o.authMode,
     platform: o.platform,

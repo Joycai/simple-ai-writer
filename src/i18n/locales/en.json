@@ -3031,6 +3031,27 @@
       "baseUrlLabel": "Base URL (leave empty to use default)",
       "baseUrlOfficialHint": "Fixed for an official endpoint. To use a relay or gateway, pick the matching \"compatible\" standard above.",
       "apiKeyLabel": "API Key",
+      "vertex": {
+        "credentialLabel": "Google Cloud service account",
+        "jsonFile": "Google service account JSON",
+        "import": "Import service account JSON",
+        "replace": "Replace service account JSON",
+        "selected": "File validated. Save the channel to store the credential.",
+        "configured": "Credential stored on this device.",
+        "project": "Google Cloud project ID",
+        "location": "Vertex AI location",
+        "locationHint": "Enter global or a region such as us-central1.",
+        "invalidDeployment": "Enter a valid Google Cloud project ID and Vertex AI location.",
+        "invalidCredential": "Select a valid Google Cloud service account JSON file.",
+        "invalidModel": "Enter a valid Vertex AI Gemini model ID.",
+        "missingCredential": "Import a service account JSON file to connect.",
+        "credentialStoreError": "Could not access the Vertex AI credential or open the selected file.",
+        "oauthRefused": "Google rejected the service account sign-in (HTTP {{status}}). Check that the key is active and the system clock is correct.",
+        "oauthUnavailable": "Could not get an access token from Google. Try again or check your network.",
+        "catalogFailed": "Could not list Vertex AI models (HTTP {{status}}). Check that the Vertex AI API is enabled and the account can access the Google Cloud project.",
+        "catalogPagination": "Vertex AI returned a repeated catalog page.",
+        "catalogReachable": "Connected. The service account can read the Vertex AI model catalog."
+      },
       "authModeLabel": "Auth header",
       "authModeHint": "Anthropic has two conventions. Gateways that document ANTHROPIC_AUTH_TOKEN want Bearer; those that document ANTHROPIC_API_KEY want x-api-key. Try the other one on a 401.",
       "authModes": {
@@ -3615,6 +3636,7 @@
       "newapi": "New API / One API",
       "ollama": "Ollama",
       "comfyui": "ComfyUI",
+      "vertex-service-account": "Vertex AI (service account)",
       "custom": "Custom"
     },
     "capReason": {

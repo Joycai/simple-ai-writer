@@ -17,6 +17,7 @@ import { useAiStore } from "../../stores/aiStore";
 import { forgetOnProbe } from "../../lib/ai/learnedForget";
 import { planProbeCost, probeEndpoint, type ProbeReport, type ProbeStage } from "../../lib/ai/endpointProbe";
 import type { ProbeFinding } from "../../lib/ai/probeAnalysis";
+import { usesVertexServiceAccount } from "../../lib/ai/platforms";
 import { routeProvider } from "../../lib/ai/routes";
 import type { ProtocolFamily } from "../../lib/ai/types";
 import styles from "./ModelProbePanel.module.css";
@@ -102,12 +103,14 @@ export function ModelProbePanel(props: Props) {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const apiKey = (await getApiKey(provider.id)) ?? "";
+      const vertex = usesVertexServiceAccount(provider.platform);
+      const apiKey = vertex ? "" : (await getApiKey(provider.id)) ?? "";
       const result = await probeEndpoint({
         baseUrl: provider.baseUrl,
         apiKey,
         standard: provider.apiStandard,
         authMode: provider.authMode,
+        vertexAccountId: vertex ? provider.id : undefined,
         modelId: props.modelId,
         claimedContext: intOr(props.contextSize, 0) || undefined,
         claimedMaxOutput: intOr(props.maxOutput, 0) || undefined,

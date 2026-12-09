@@ -3018,6 +3018,27 @@
       "baseUrlLabel": "Base URL (留空使用默认)",
       "baseUrlOfficialHint": "官方端点地址固定。要接中转 / 网关，请在上方选择对应的「兼容」标准。",
       "apiKeyLabel": "API Key",
+      "vertex": {
+        "credentialLabel": "Google Cloud 服务账号",
+        "jsonFile": "Google 服务账号 JSON",
+        "import": "导入服务账号 JSON",
+        "replace": "更换服务账号 JSON",
+        "selected": "文件已验证，保存渠道后写入系统凭据库。",
+        "configured": "凭证已保存在此设备上。",
+        "project": "Google Cloud 项目 ID",
+        "location": "Vertex AI 区域",
+        "locationHint": "填写 global 或 us-central1 等区域。",
+        "invalidDeployment": "请输入有效的 Google Cloud 项目 ID 和 Vertex AI 区域。",
+        "invalidCredential": "请选择有效的 Google Cloud 服务账号 JSON 文件。",
+        "invalidModel": "请输入有效的 Vertex AI Gemini 模型 ID。",
+        "missingCredential": "导入服务账号 JSON 文件后即可连接。",
+        "credentialStoreError": "无法访问 Vertex AI 凭证或打开所选文件。",
+        "oauthRefused": "Google 拒绝了服务账号认证（HTTP {{status}}）。请检查密钥是否有效、系统时间是否准确。",
+        "oauthUnavailable": "无法从 Google 获取访问令牌。请重试或检查网络。",
+        "catalogFailed": "无法拉取 Vertex AI 模型列表（HTTP {{status}}）。请检查项目是否已启用 Vertex AI API，以及服务账号是否有权访问该项目。",
+        "catalogPagination": "Vertex AI 返回了重复的目录页。",
+        "catalogReachable": "连接成功。服务账号可以读取 Vertex AI 模型目录。"
+      },
       "authModeLabel": "鉴权方式",
       "authModes": {
         "default": "x-api-key（默认）",
@@ -3602,6 +3623,7 @@
       "newapi": "New API / One API",
       "ollama": "Ollama",
       "comfyui": "ComfyUI",
+      "vertex-service-account": "Vertex AI（服务账号）",
       "custom": "自定义"
     },
     "capReason": {

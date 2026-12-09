@@ -20,6 +20,7 @@ mod scope;
 mod secrets;
 mod sqltx;
 mod transfer;
+mod vertex;
 #[cfg(target_os = "macos")]
 mod windowmenu;
 mod xlsx;
@@ -135,6 +136,11 @@ pub fn run() {
             secrets::secret_load,
             secrets::secret_delete,
             secrets::secret_clear_all,
+            vertex::vertex_pick_credential,
+            vertex::vertex_discard_credential,
+            vertex::vertex_save_credential,
+            vertex::vertex_has_credential,
+            vertex::vertex_access_token,
             sqltx::sqlite_transaction,
             transfer::zip_export_dialog,
             transfer::zip_import_dialog,

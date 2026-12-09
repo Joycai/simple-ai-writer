@@ -56,7 +56,7 @@ async fn pick_save_path(
 }
 
 /// Run the native open-file dialog and hand back the picked path (None = cancel).
-async fn pick_open_path(
+pub(crate) async fn pick_open_path(
     app: &AppHandle,
     filter_name: &str,
     extensions: &[&str],

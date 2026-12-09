@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Check, AlertCircle } from "lucide-react";
 import { useAiStore } from "../../../stores/aiStore";
@@ -18,7 +18,10 @@ import {
 } from "../../../lib/ai/safety";
 import { testComfyUiConnection, testProviderConnection } from "../../../lib/ai/providerProbe";
 import {
-  PLATFORM_IDS, platformDefaultPath, platformEndpoints, platformForAddress, platformHasHosts, platformOrigin,
+  discardVertexCredential, fetchVertexModels, hasVertexCredential, pickVertexCredential, vertexBaseUrl, vertexDeployment,
+} from "../../../lib/ai/vertexServiceAccount";
+import {
+  PLATFORM_IDS, platformDefaultPath, platformEndpoints, platformForAddress, platformHasHosts, platformOrigin, usesVertexServiceAccount,
   type PlatformId,
 } from "../../../lib/ai/platforms";
 import { capabilityVerdict, hasCapability, platformModelCalibration } from "../../../lib/ai/capabilities";
@@ -311,6 +314,29 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     () => !!existing?.platform && !isOfficialPlatform(existing.platform)
       && platformForAddress(existing.platform, channelHost(existing), "openai_compat") !== existing.platform,
   );
+  const [vertexProject, setVertexProject] = useState(() => vertexDeployment(existing?.baseUrl ?? "")?.projectId ?? "");
+  const [vertexLocation, setVertexLocation] = useState(() => vertexDeployment(existing?.baseUrl ?? "")?.location ?? "");
+  const [vertexSelection, setVertexSelection] = useState<string>();
+  const [vertexConfigured, setVertexConfigured] = useState(false);
+  const [vertexPicking, setVertexPicking] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const savedVertexId = usesVertexServiceAccount(existing?.platform) ? existing?.id : undefined;
+  useEffect(() => {
+    if (!savedVertexId) return;
+    let active = true;
+    void hasVertexCredential(savedVertexId).then((configured) => {
+      if (active) setVertexConfigured(configured);
+    }).catch((error: Error) => { if (active) setError(error.message); });
+    return () => { active = false; };
+  }, [savedVertexId]);
+  useEffect(() => () => {
+    if (vertexSelection) void discardVertexCredential(vertexSelection).catch(() => {});
+  }, [vertexSelection]);
+
   const [starterModels, setStarterModels] = useState<StarterModel[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -323,6 +349,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     setPlatformPinned(!platformHasHosts(platform));
     setStarterModels(STARTER_MODELS[platform] ?? []);
     setTestResult(null);
+    if (!usesVertexServiceAccount(platform)) setVertexSelection(undefined);
     setForm((f) => ({
       name: f && f.name && !PLATFORM_IDS.some((id) => t(`aiConfig.platforms.${id}`) === f.name)
         ? f.name
@@ -354,6 +381,8 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     );
   }
 
+  const serviceAccountMode = usesVertexServiceAccount(form.platform);
+  const vertexBase = serviceAccountMode ? vertexBaseUrl(vertexProject.trim(), vertexLocation.trim()) : "";
   const comfyMode = form.platform === "comfyui"
     || (!!existing && models.some((m) => m.providerId === existing.id && m.caps?.route === "comfyui"));
   // Asked of the routes, not the platform: a compat row whose host happens to
@@ -373,12 +402,35 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     // A pasted host often ends in "/"; every path starts with one, so keeping
     // it would send `host//api/…`.
     host: official ? "" : form.host.trim().replace(/\/+$/, ""),
-    endpoints: form.endpoints,
+    endpoints: serviceAccountMode ? form.endpoints.map((ep) => ({ ...ep, path: vertexBase })) : form.endpoints,
     // Present even when empty, so saving an emptied table clears the stored one.
     upstreamPrefixes: parseUpstreamPrefixes(form.upstreamPrefixes),
     createdAt: existing?.createdAt ?? 0,
   });
-  const keyRequired = !comfyMode && !keyOptional(draft);
+  const keyRequired = !serviceAccountMode && !comfyMode && !keyOptional(draft);
+  const vertexReady = !!vertexBase && (vertexConfigured || !!vertexSelection);
+  const canSave = !!form.name.trim() && (!keyRequired || !!form.apiKey)
+    && (!serviceAccountMode || vertexReady) && form.endpoints.length > 0;
+
+  const chooseVertexFile = async () => {
+    setVertexPicking(true);
+    setError(null);
+    try {
+      const selection = await pickVertexCredential();
+      if (!selection) return;
+      if (!mounted.current) {
+        await discardVertexCredential(selection.selectionId);
+        return;
+      }
+      setVertexSelection(selection.selectionId);
+      setVertexProject((current) => current || selection.projectId);
+      setTestResult(null);
+    } catch (error) {
+      if (mounted.current) setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (mounted.current) setVertexPicking(false);
+    }
+  };
   const offered: ProtocolFamily[] = ROUTE_FAMILIES.filter((f) =>
     platformEndpoints(form.platform).some((e) => e.family === f) || form.endpoints.some((e) => e.family === f));
   /** Models on this channel that take `family` as their route — a route in use can't be switched off. */
@@ -426,6 +478,12 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     setTesting(family);
     setTestResult(null);
     try {
+      if (serviceAccountMode) {
+        if (!vertexReady) return;
+        await fetchVertexModels(draft.id, vertexBase, { selectionId: vertexSelection, testOnly: true });
+        setTestResult({ route: family, ok: true, message: t("aiConfig.providers.vertex.catalogReachable") });
+        return;
+      }
       if (family === "comfy") {
         const res = await testComfyUiConnection(draft.baseUrl);
         setTestResult({ route: family, ok: res.ok, message: res.ok ? res.message : res.error });
@@ -447,7 +505,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
   };
 
   const handleSave = async () => {
-    if (!form.name || (keyRequired && !form.apiKey) || form.endpoints.length === 0) return;
+    if (!canSave) return;
     setSaving(true);
     setError(null);
     try {
@@ -462,10 +520,10 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
             if (m.providerId === existing.id && !m.activeRoute) await updateModel({ ...m, activeRoute: oldPrimary });
           }
         }
-        await updateProvider({ ...existing, ...channel, id: existing.id, createdAt: existing.createdAt }, form.apiKey);
+        await updateProvider({ ...existing, ...channel, id: existing.id, createdAt: existing.createdAt }, serviceAccountMode ? undefined : form.apiKey, vertexSelection);
       } else {
         const { id: _draftId, createdAt: _draftAt, ...rest } = channel;
-        const newId = await addProvider(rest, form.apiKey);
+        const newId = await addProvider(rest, serviceAccountMode ? "" : form.apiKey, vertexSelection);
         // Sequential on purpose: addModel is also where the first model ever
         // added becomes the active one, and two rows racing for that would
         // leave the author with whichever resolved second.
@@ -525,7 +583,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
 
         {!existing && (
           <>
-            <PlatformGrid current={form.platform} onPick={pickPlatform} />
+            <PlatformGrid current={form.platform} onPick={(platform) => { if (!vertexPicking && !saving && !testing) pickPlatform(platform); }} />
             <PlatformPreview platform={form.platform} starters={starterModels} />
           </>
         )}
@@ -612,7 +670,34 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
           </div>
         )}
 
-        <div className={styles.fieldGroup}>
+        {serviceAccountMode ? (
+          <>
+            <div className={styles.fieldGroup}>
+              <span className={styles.label}>{t("aiConfig.providers.vertex.credentialLabel")}</span>
+              <div className={styles.keyRow}>
+                <button className={styles.btnSecondary} onClick={() => void chooseVertexFile()}
+                  disabled={vertexPicking || saving || testing !== null}>
+                  {t(vertexConfigured || vertexSelection ? "aiConfig.providers.vertex.replace" : "aiConfig.providers.vertex.import")}
+                </button>
+              </div>
+              <div className={styles.hint} aria-live="polite">
+                {t(vertexSelection ? "aiConfig.providers.vertex.selected"
+                  : vertexConfigured ? "aiConfig.providers.vertex.configured" : "aiConfig.providers.vertex.missingCredential")}
+              </div>
+            </div>
+            <label className={styles.fieldGroup}>
+              <span className={styles.label}>{t("aiConfig.providers.vertex.project")}</span>
+              <input className={`${styles.input} ${hub.mono}`} value={vertexProject}
+                onChange={(e) => { setVertexProject(e.target.value); setTestResult(null); }} />
+            </label>
+            <label className={styles.fieldGroup}>
+              <span className={styles.label}>{t("aiConfig.providers.vertex.location")}</span>
+              <input className={`${styles.input} ${hub.mono}`} value={vertexLocation} placeholder="global"
+                onChange={(e) => { setVertexLocation(e.target.value); setTestResult(null); }} />
+              <span className={styles.hint}>{t("aiConfig.providers.vertex.locationHint")}</span>
+            </label>
+          </>
+        ) : <div className={styles.fieldGroup}>
           <label className={styles.label}>
             {comfyMode ? t("aiConfig.providers.comfyCheckLabel") : t("aiConfig.providers.apiKeyLabel")}
             {!comfyMode && !keyRequired && <span className={styles.hint}> · {t("aiConfig.providers.apiKeyOptional")}</span>}
@@ -634,7 +719,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
               value={form.apiKey}
               onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
           )}
-        </div>
+        </div>}
 
         {!comfyMode && (
           <div className={styles.fieldGroup}>
@@ -649,7 +734,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                 const def = platformDefaultPath(form.platform, family);
                 const std = standardOf(ep ?? { family, official });
                 const authModes = authModesFor(std);
-                const base = ep ? endpointBaseUrl(draft, ep) : "";
+                const base = serviceAccountMode ? vertexBase : ep ? endpointBaseUrl(draft, ep) : "";
                 const absolute = !!ep?.path && /^[a-z][a-z0-9+.-]*:\/\//i.test(ep.path);
                 const blockOff = primary && form.endpoints.length === 1
                   ? t("aiConfig.providers.routeLastOne")
@@ -673,7 +758,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                         </button>
                       )}
                       {on && (
-                        <button className={r.tinyBtn} onClick={() => void test(family)} disabled={testing !== null}>
+                        <button className={r.tinyBtn} onClick={() => void test(family)} disabled={testing !== null || (serviceAccountMode && (!vertexReady || vertexPicking || saving))}>
                           {testing === family ? t("aiConfig.providers.testing") : t("aiConfig.providers.routeTest")}
                         </button>
                       )}
@@ -726,7 +811,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                               onChange={(v) => setEndpoint(family, { authMode: v === "default" ? undefined : v as AuthMode })} />
                           </div>
                         )}
-                        <div className={r.url}>POST {requestUrl(ep, base)}</div>
+                        <div className={r.url}>{!serviceAccountMode || vertexBase ? `POST ${requestUrl(ep, base)}` : "—"}</div>
                         {resultFor(family)}
                       </>
                     )}
@@ -753,7 +838,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
         <span className={hub.footSpacer} />
         <button className={styles.btnSecondary} onClick={onClose}>{t("aiConfig.providers.cancel")}</button>
         <button className={styles.btnPrimary} onClick={handleSave}
-          disabled={!form.name || (keyRequired && !form.apiKey) || form.endpoints.length === 0 || saving}>
+          disabled={!canSave || saving || vertexPicking || (serviceAccountMode && testing !== null)}>
           {saving
             ? (existing ? t("aiConfig.providers.editing") : t("aiConfig.providers.saving"))
             : existing

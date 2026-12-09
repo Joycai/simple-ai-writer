@@ -457,7 +457,7 @@ export interface WireRewrite {
   echoed: string;
 }
 
-export interface StreamOptions extends Pick<ConnOptions, "retrieval" | "modelGroup"> {
+export interface StreamOptions extends Pick<ConnOptions, "retrieval" | "modelGroup" | "vertexAccountId"> {
   /** One cursor per multi-round run. Independent drafts do not share one. */
   modelGroupCursor?: { index: number };
   modelGroupOverrides?: Pick<ConnOptions, "temperature" | "maxOutput" | "reasoningEffort">;

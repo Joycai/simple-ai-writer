@@ -187,6 +187,26 @@ const prompt: Required<Prompt> = {
 };
 
 describe("config backup · every field round-trips", () => {
+  it("keeps Vertex's official Gemini route after reread and excludes backup API keys", async () => {
+    const baseUrl = "https://aiplatform.googleapis.com/v1/projects/writing-cloud/locations/global/publishers/google";
+    const vertex: Provider = {
+      id: "vertex", name: "Vertex AI", baseUrl, platform: "vertex-service-account", host: "",
+      apiStandard: "gemini", createdAt: 1,
+      endpoints: [{ family: "gemini", official: true, path: baseUrl }],
+    };
+    const saved = await throughDb(providerUpsert(vertex), listProviders);
+    expect(saved).toMatchObject(vertex);
+    h.rows = [{ ...rowOf(providerUpsert(vertex)), platform: "vertex" }];
+    const [preview] = await listProviders(fakeDb);
+    expect(preview).toMatchObject(vertex);
+    const bundle = parseConfigBundle({
+      kind: CONFIG_BACKUP_KIND, version: 3,
+      providers: [{ ...saved, platform: "vertex", apiKey: "ignored" }],
+    }, []);
+    expect(bundle.providers[0]).toMatchObject(vertex);
+    expect(bundle.providers[0]).not.toHaveProperty("apiKey");
+  });
+
   it("through the config database and back out", async () => {
     expect(await throughDb(providerUpsert(provider), listProviders)).toEqual(provider);
     expect(await throughDb(modelUpsert(model, "restored"), (db) => listModels(db))).toEqual(model);

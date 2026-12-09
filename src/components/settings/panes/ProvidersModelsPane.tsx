@@ -12,7 +12,7 @@ import { useAiStore } from "../../../stores/aiStore";
 import { useAppStore } from "../../../stores/appStore";
 import { useProjectStore } from "../../../stores/projectStore";
 import { isAsrOnly, isRetrievalOnly, MODEL_TYPES, type Model, type ModelType } from "../../../lib/ai/configDb";
-import { resolvePlatform, type PlatformId } from "../../../lib/ai/platforms";
+import { resolvePlatform, usesVertexServiceAccount, type PlatformId } from "../../../lib/ai/platforms";
 import { serverToolsSent } from "../../../lib/ai/serverTools";
 import { declarationMarks, isMeasured } from "../../../lib/ai/modelSummary";
 import type { ProviderMove } from "../../../lib/ai/providerOrder";
@@ -205,7 +205,7 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
     const count = new Map<string, number>();
     for (const p of providers) count.set(site(p), (count.get(site(p)) ?? 0) + 1);
     const suspects = new Set(providers.filter((p) => (count.get(site(p)) ?? 0) > 1).map((p) => p.id));
-    void Promise.all(providers.filter((p) => suspects.has(p.id)).map(async (p) => {
+    void Promise.all(providers.filter((p) => !usesVertexServiceAccount(p.platform) && suspects.has(p.id)).map(async (p) => {
       try {
         return [p.id, (await getApiKey(p.id)) ?? ""] as const;
       } catch {
@@ -312,7 +312,7 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
   const openProviderDrawer = async (providerId: string | null) => {
     setError(null);
     let apiKey = "";
-    if (providerId) {
+    if (providerId && !usesVertexServiceAccount(providers.find((p) => p.id === providerId)?.platform)) {
       try {
         apiKey = (await getApiKey(providerId)) ?? "";
       } catch (e) {
@@ -332,9 +332,11 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
 
   const confirmPending = () => {
     if (!pending) return;
-    if (pending.kind === "provider") removeProvider(pending.id);
-    else if (pending.kind === "model") removeModel(pending.id);
-    else {
+    if (pending.kind === "provider") {
+      void removeProvider(pending.id).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    } else if (pending.kind === "model") {
+      removeModel(pending.id);
+    } else {
       const { keep, absorb } = pending.candidate;
       void mergeProviders(keep.id, absorb.id, projectPath).catch((e) =>
         setError(e instanceof Error ? e.message : String(e)));

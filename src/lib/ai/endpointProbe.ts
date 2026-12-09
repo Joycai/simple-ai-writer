@@ -34,7 +34,9 @@ import {
 } from "./probeAnalysis";
 import { anthropicHeaders } from "./anthropic";
 import { geminiAuthHeaders } from "./gemini";
-import { familyOf, type ApiStandard, type AuthMode } from "./types";
+import { familyOf, type ApiStandard } from "./types";
+import type { ConnOptions } from "./conn";
+import { vertexAuthHeaders, vertexModelUrl } from "./vertexServiceAccount";
 import { anthropicUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl, trimBase } from "./urls";
 import { NATIVE_CHAT_PATH } from "./dashscope";
 
@@ -82,14 +84,7 @@ export type ProbeStage =
   | "binary-search"
   | "output-test";
 
-interface ProbeTarget {
-  baseUrl: string;
-  apiKey: string;
-  standard: ApiStandard;
-  /** Anthropic-compat auth scheme; ignored by every other protocol. */
-  authMode?: AuthMode;
-  modelId: string;
-}
+type ProbeTarget = Pick<ConnOptions, "baseUrl" | "apiKey" | "standard" | "authMode" | "modelId" | "vertexAccountId">;
 
 interface ProbeOptions extends ProbeTarget {
   /** The context window currently configured, used to size the deep checks. */
@@ -314,10 +309,17 @@ async function chatRequest(
   const { signal, done } = requestSignal(outer, REQUEST_TIMEOUT_MS);
   try {
     if (familyOf(t.standard) === "gemini") {
-      const url = geminiUrl(t.baseUrl, `/models/${t.modelId}:generateContent`);
+      const vertex = t.vertexAccountId;
+      const url = vertex
+        ? vertexModelUrl(t.baseUrl, t.modelId, ":generateContent")
+        : geminiUrl(t.baseUrl, `/models/${t.modelId}:generateContent`);
+      const headers = vertex
+        ? { "Content-Type": "application/json", ...await vertexAuthHeaders(vertex, "probe", signal) }
+        : authHeaders(t);
       const res = await fetch(url, {
         method: "POST",
-        headers: authHeaders(t),
+        ...(vertex ? { redirect: "manual" as const } : {}),
+        headers,
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: { maxOutputTokens: maxTokens },
@@ -555,6 +557,7 @@ function findingsFrom(
 
 async function discoverFromModelsEndpoint(s: Session): Promise<void> {
   const t = s.target;
+  if (t.vertexAccountId) return;
   const { signal, done } = requestSignal(s.signal, 30_000);
   try {
     if (familyOf(t.standard) === "gemini") {
