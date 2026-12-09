@@ -43,6 +43,10 @@ fn validate_provider_id(provider_id: &str) -> Result<(), String> {
             store::BUNDLE_ACCOUNT
         ));
     }
+    #[cfg(not(target_os = "macos"))]
+    if provider_id.contains(store::CHUNK_SEP) {
+        return Err("provider_id contains reserved chunk separator".into());
+    }
     Ok(())
 }
 
@@ -140,25 +144,135 @@ pub async fn secret_clear_all(provider_ids: Vec<String>) -> Result<SecretWipe, S
 mod store {
     use super::{entry, validate_provider_id, SecretWipe};
 
+    const CHUNK_PREFIX: &str = "chunked:v1:";
+    pub(super) const CHUNK_SEP: &str = "#chunk:";
+    // Windows Credential Manager caps generic blobs at 2,560 bytes and stores
+    // `set_password` text in UTF-16LE (2 bytes per UTF-16 code unit). Keeping
+    // each chunk at ≤1,000 UTF-16 code units (≤2,000 bytes) leaves ample headroom.
+    const MAX_CHUNK_UTF16_UNITS: usize = 1000;
+
+    fn chunk_account(provider_id: &str, index: usize) -> String {
+        format!("{provider_id}{CHUNK_SEP}{index}")
+    }
+
+    pub(super) fn chunk_count(raw: &str) -> Option<usize> {
+        raw.strip_prefix(CHUNK_PREFIX)
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|&n| n > 0)
+    }
+
+    pub(super) fn split_utf16_chunks(secret: &str, max_units: usize) -> Vec<&str> {
+        assert!(
+            max_units >= 2,
+            "chunk ceiling must hold at least one UTF-16 surrogate pair"
+        );
+        if secret.is_empty() {
+            return Vec::new();
+        }
+        let mut chunks = Vec::new();
+        let mut start = 0;
+        let mut units = 0;
+        for (idx, ch) in secret.char_indices() {
+            let w = ch.len_utf16();
+            if units + w > max_units && idx > start {
+                chunks.push(&secret[start..idx]);
+                start = idx;
+                units = 0;
+            }
+            units += w;
+        }
+        chunks.push(&secret[start..]);
+        chunks
+    }
+
+    fn cleanup_slots(provider_id: &str, range: std::ops::Range<usize>) {
+        for i in range {
+            if let Ok(e) = entry(&chunk_account(provider_id, i)) {
+                let _ = e.delete_credential();
+            }
+        }
+    }
+
     pub fn save(provider_id: &str, api_key: &str) -> Result<(), String> {
-        entry(provider_id)?
-            .set_password(api_key)
-            .map_err(|e| e.to_string())
+        let prev_chunks = match entry(provider_id)?.get_password() {
+            Ok(raw) => chunk_count(&raw),
+            Err(keyring::Error::NoEntry) | Err(_) => None,
+        };
+        let chunks = split_utf16_chunks(api_key, MAX_CHUNK_UTF16_UNITS);
+        if chunks.len() <= 1 && !api_key.starts_with(CHUNK_PREFIX) {
+            entry(provider_id)?
+                .set_password(api_key)
+                .map_err(|e| e.to_string())?;
+            if let Some(old) = prev_chunks {
+                cleanup_slots(provider_id, 0..old);
+            }
+            return Ok(());
+        }
+        let prev = prev_chunks.unwrap_or(0);
+        for (i, chunk) in chunks.iter().enumerate() {
+            if let Err(e) = entry(&chunk_account(provider_id, i))?.set_password(chunk) {
+                cleanup_slots(provider_id, prev..i);
+                return Err(e.to_string());
+            }
+        }
+        let manifest = format!("{CHUNK_PREFIX}{}", chunks.len());
+        if let Err(e) = entry(provider_id)?.set_password(&manifest) {
+            cleanup_slots(provider_id, prev..chunks.len());
+            return Err(e.to_string());
+        }
+        if prev > chunks.len() {
+            cleanup_slots(provider_id, chunks.len()..prev);
+        }
+        Ok(())
     }
 
     pub fn load(provider_id: &str) -> Result<Option<String>, String> {
-        match entry(provider_id)?.get_password() {
-            Ok(key) => Ok(Some(key)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
+        let raw = match entry(provider_id)?.get_password() {
+            Ok(key) => key,
+            Err(keyring::Error::NoEntry) => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let Some(count) = chunk_count(&raw) else {
+            return Ok(Some(raw));
+        };
+        let mut out = String::new();
+        for i in 0..count {
+            let part = entry(&chunk_account(provider_id, i))?
+                .get_password()
+                .map_err(|e| format!("missing or unreadable credential chunk {i}: {e}"))?;
+            out.push_str(&part);
+        }
+        Ok(Some(out))
+    }
+
+    fn delete_checked(provider_id: &str) -> Result<bool, String> {
+        let e = entry(provider_id)?;
+        match e.get_password() {
+            Err(keyring::Error::NoEntry) => Ok(false),
+            Ok(raw) => {
+                if let Some(count) = chunk_count(&raw) {
+                    for i in 0..count {
+                        match entry(&chunk_account(provider_id, i))?.delete_credential() {
+                            Ok(()) | Err(keyring::Error::NoEntry) => {}
+                            Err(err) => return Err(err.to_string()),
+                        }
+                    }
+                }
+                match e.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(true),
+                    Err(err) => Err(err.to_string()),
+                }
+            }
+            Err(_) => match e.delete_credential() {
+                Ok(()) => Ok(true),
+                Err(keyring::Error::NoEntry) => Ok(false),
+                Err(err) => Err(err.to_string()),
+            },
         }
     }
 
     pub fn delete(provider_id: &str) -> Result<(), String> {
-        match entry(provider_id)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        }
+        delete_checked(provider_id).map(|_| ())
     }
 
     /// Delete each named credential, and report rather than stop.
@@ -173,13 +287,7 @@ mod store {
             if validate_provider_id(id).is_err() {
                 continue;
             }
-            match entry(id).and_then(|e| match e.delete_credential() {
-                Ok(()) => Ok(true),
-                // Nothing stored under that id — the asked-for outcome, not a
-                // failure, and not something that was removed either.
-                Err(keyring::Error::NoEntry) => Ok(false),
-                Err(e) => Err(e.to_string()),
-            }) {
+            match delete_checked(id) {
                 Ok(true) => wipe.removed += 1,
                 Ok(false) => {}
                 Err(e) => {
@@ -429,5 +537,50 @@ mod tests {
     fn skips_ids_the_guard_rejects() {
         let wipe = store::clear_all(&[String::new()]).expect("an invalid id is not a store error");
         assert_eq!((wipe.removed, wipe.failed), (0, 0));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn rejects_chunk_separator_in_provider_id() {
+        assert!(validate_provider_id("abc#chunk:0").is_err());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn splits_long_credentials_within_utf16_limit() {
+        assert!(store::split_utf16_chunks("", 1000).is_empty());
+        assert_eq!(
+            store::split_utf16_chunks("sk-short", 1000),
+            vec!["sk-short"]
+        );
+
+        // Typical Vertex AI RSA-2048 stored payload (~1,800 ASCII chars → 2 chunks).
+        let rsa_2048 = "vertex-service-account:".to_string() + &"A".repeat(1800);
+        let chunks = store::split_utf16_chunks(&rsa_2048, 1000);
+        assert_eq!(chunks.len(), 2);
+        assert!(chunks.iter().all(|c| c.encode_utf16().count() <= 1000));
+        assert_eq!(chunks.concat(), rsa_2048);
+
+        // RSA-4096 size (~3,400 chars → 4 chunks).
+        let rsa_4096 = "vertex-service-account:".to_string() + &"B".repeat(3400);
+        let chunks_4k = store::split_utf16_chunks(&rsa_4096, 1000);
+        assert_eq!(chunks_4k.len(), 4);
+        assert!(chunks_4k.iter().all(|c| c.encode_utf16().count() <= 1000));
+        assert_eq!(chunks_4k.concat(), rsa_4096);
+
+        // Surrogate pairs (4-byte UTF-8 emojis = 2 UTF-16 units) never overflow a chunk.
+        let mixed = "a🔑中🔑b".repeat(5);
+        let small = store::split_utf16_chunks(&mixed, 4);
+        assert!(small.iter().all(|c| c.encode_utf16().count() <= 4));
+        assert_eq!(small.concat(), mixed);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn parses_chunk_manifest_strictly() {
+        assert_eq!(store::chunk_count("chunked:v1:2"), Some(2));
+        assert_eq!(store::chunk_count("chunked:v1:0"), None);
+        assert_eq!(store::chunk_count("chunked:v1:nope"), None);
+        assert_eq!(store::chunk_count("sk-plain-key"), None);
     }
 }

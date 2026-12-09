@@ -52,13 +52,8 @@ const WIRE_SHAPE: Readonly<Record<string, string>> = {
  * 每一条都是在选拼法或措辞，而不是在判有无。
  */
 const CEILING: Readonly<Record<string, number>> = {
-  "lib/ai/imageRoute.ts": 1, // Nano Banana uses native Gemini or relay Chat spelling; not a capability verdict.
-
-  // 结构化输出的说明文字三族不同（2）；图像模型 Gemini 方言的预填（1）。服务端工具「为什么」按族的
-  // 措辞已改成查表（SEARCH_HINT_KEY 等），不再占名额。
-  "components/settings/panes/ModelDrawer.tsx": 2,
-  // Gemini 线路的安全设置默认值与其面板（2）；ComfyUI 渠道走自己的保存分支（1）。
-  "components/settings/panes/ProviderDrawer.tsx": 3,
+  // ComfyUI 渠道走自己的保存分支（1）。ModelDrawer 已将 SO_HINT_KEY 收进查表；ProviderDrawer 的 Gemini 安全设置改用 hasGeminiSafetySettings；imageRoute 已改为查 DERIVED 表（0）。
+  "components/settings/panes/ProviderDrawer.tsx": 1,
 };
 
 function sources(dir: string, out: string[] = []): string[] {
@@ -183,8 +178,8 @@ const NEIGHBOUR_WHITELIST: Readonly<Record<string, string>> = {
  * 起点 = P0 合并时的实际计数。每一条都写明是哪一处；P1 起逐期往下降（LLD §4）。
  */
 const NEIGHBOUR_CEILING: Readonly<Record<string, Partial<Record<keyof typeof NEIGHBOURS, number>>>> = {
-  // `authModesFor`：哪两个兼容标准可选鉴权头——拼法（鉴权），留着。
-  "lib/ai/types.ts": { standard: 2 },
+  // `authModesFor`：哪三个兼容标准可选鉴权头（anthropic_compat / gemini_compat / gemini_interactions_compat）——拼法（鉴权），留着。
+  "lib/ai/types.ts": { standard: 3 },
   // ComfyUI 的保存分支与预览（2）：选的是界面形态，不是能力。`pickPlatform` 的 newapi / custom 已在 P1 改问
   // `platformHasHosts`。
   "components/settings/panes/ProviderDrawer.tsx": { platform: 2 },

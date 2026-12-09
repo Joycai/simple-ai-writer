@@ -32,7 +32,7 @@ import { wireOf } from "../ai/platforms";
 import { capabilityModelOf } from "../ai/relayUpstream";
 import { activeImageModel } from "./imageTools";
 import type {
-  AccumulatedToolCall, ContentPart, ResponseItemCarry, StreamMessage, ThinkingBlockCarry,
+  AccumulatedToolCall, ContentPart, InteractionStepCarry, ResponseItemCarry, StreamMessage, ThinkingBlockCarry,
 } from "../ai/types";
 import {
   createServerToolLog, type AgentEvent, type RoundLimitDecision, type ToolStep,
@@ -534,7 +534,7 @@ export function trimHistory(
   for (let i = 0; i < protectedFrom; i++) {
     const m = history[i];
     if (m.role !== "assistant" || !("tool_calls" in m)) continue;
-    if (m._geminiModelParts || m._responseItems || m._thinkingBlocks) continue;
+    if (m._geminiModelParts || m._responseItems || m._interactionSteps || m._thinkingBlocks) continue;
     let changed = false;
     const calls = m.tool_calls.map((tc) => {
       const next = shrinkToolArguments(tc.function.arguments);
@@ -1073,6 +1073,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
     let roundReasoning: NativeReasoning | undefined;
     let roundThinkingBlocks: ThinkingBlockCarry | undefined;
     let roundResponseItems: ResponseItemCarry | undefined;
+    let roundInteractionSteps: InteractionStepCarry | undefined;
     let roundCarryScope: string | undefined;
     // Streamed reasoning for this round, reported to the log as it grows. The
     // start time is captured on the first fragment rather than at round start:
@@ -1347,11 +1348,13 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
             roundReasoning = chunk._reasoning;
             roundThinkingBlocks = chunk._thinkingBlocks;
             roundResponseItems = chunk._responseItems;
+            roundInteractionSteps = chunk._interactionSteps;
             roundCarryScope = chunk._carryScope;
           } else if ("done" in chunk) {
             roundReasoning = chunk._reasoning ?? roundReasoning;
             roundThinkingBlocks = chunk._thinkingBlocks ?? roundThinkingBlocks;
             roundResponseItems = chunk._responseItems ?? roundResponseItems;
+            roundInteractionSteps = chunk._interactionSteps ?? roundInteractionSteps;
             roundCarryScope = chunk._carryScope ?? roundCarryScope;
             totalInputTokens += chunk.inputTokens;
             totalOutputTokens += chunk.outputTokens;
@@ -1604,6 +1607,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
 
     const plainReply = { role: "assistant", content: roundText,
       ...(roundResponseItems ? { _responseItems: roundResponseItems } : {}),
+      ...(roundInteractionSteps ? { _interactionSteps: roundInteractionSteps } : {}),
       ...(roundReasoning ? { _reasoning: roundReasoning } : {}),
       ...(roundThinkingBlocks ? { _thinkingBlocks: roundThinkingBlocks } : {}),
       ...(roundCarryScope ? { _carryScope: roundCarryScope } : {}),
@@ -1611,7 +1615,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
     // An early prose answer ends research, not the collector contract. Give
     // it the same bounded submission phase without reopening research.
     if (!hasPlan && !finalizing && roundToolCalls.length === 0) {
-      if (roundText.trim() || roundResponseItems?.items.length) {
+      if (roundText.trim() || roundResponseItems?.items.length || roundInteractionSteps?.steps.length) {
         history.push(plainReply);
       }
       history.push({ role: "user", content: "Create the task plan with task_plan before investigating or answering." });
@@ -1619,7 +1623,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       continue;
     }
     if (preset.finalization && !finalizing && roundToolCalls.length === 0) {
-      if (roundText.trim() || roundResponseItems?.items.length) {
+      if (roundText.trim() || roundResponseItems?.items.length || roundInteractionSteps?.steps.length) {
         history.push(plainReply);
       }
       researchEnded = true;
@@ -1635,7 +1639,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       // IS the chat session's transcript, and without this the next turn's
       // model has never seen its own answer. Empty text stays out — Anthropic
       // rejects empty content blocks.
-      if (roundText.trim() || roundResponseItems?.items.length) {
+      if (roundText.trim() || roundResponseItems?.items.length || roundInteractionSteps?.steps.length) {
         history.push(plainReply);
       }
 
@@ -1724,6 +1728,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       // they still describe the rejected call, and signatures bind the original.
       roundGeminiModelParts = undefined;
       roundResponseItems = undefined;
+      roundInteractionSteps = undefined;
       roundThinkingBlocks = undefined;
       // Plain reasoning can still be required by Chat-compatible models.
       // Only its opaque payload is bound to the discarded call set.
@@ -1776,6 +1781,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         _reasoning: roundReasoning,
         _thinkingBlocks: roundThinkingBlocks,
         _responseItems: roundResponseItems,
+        _interactionSteps: roundInteractionSteps,
         _carryScope: roundCarryScope,
       });
     }

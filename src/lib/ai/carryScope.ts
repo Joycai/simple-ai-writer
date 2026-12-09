@@ -20,6 +20,7 @@ export function projectCarry(messages: StreamMessage[], scope: string): StreamMe
     // and bare tool calls/results; the target adapter rebuilds its own spelling.
     const copy = { ...message };
     delete copy._responseItems;
+    delete copy._interactionSteps;
     delete copy._thinkingBlocks;
     delete copy._carryScope;
     if ("tool_calls" in copy) {

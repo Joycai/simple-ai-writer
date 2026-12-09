@@ -220,6 +220,8 @@ const API_STANDARDS: ApiStandard[] = [
   "openai_responses_compat",
   "gemini",
   "gemini_compat",
+  "gemini_interactions",
+  "gemini_interactions_compat",
   "anthropic",
   "anthropic_compat",
   "dashscope_compat",

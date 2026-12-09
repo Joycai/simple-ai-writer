@@ -32,9 +32,9 @@ declare const process: { cwd(): string; env: Record<string, string | undefined> 
 const fs = require("node:fs");
 const MATRIX = `${process.cwd()}/docs/api/capability-matrix.md`;
 
-const FAMILIES: readonly ProtocolFamily[] = ["openai", "responses", "gemini", "anthropic", "dashscope"];
+const FAMILIES: readonly ProtocolFamily[] = ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"];
 const FAMILY_LABEL: Record<ProtocolFamily, string> = {
-  openai: "Chat", responses: "Resp", gemini: "Gemini", anthropic: "Anth", dashscope: "DashScope",
+  openai: "Chat", responses: "Resp", gemini: "Gemini", gemini_interactions: "Interact", anthropic: "Anth", dashscope: "DashScope",
 };
 /** An id no matcher names — tells a per-model cell from a whole-wire one. */
 const NO_SUCH_MODEL = "no-such-model";

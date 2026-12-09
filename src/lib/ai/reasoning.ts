@@ -129,6 +129,7 @@ export type ThinkingCategoryId =
   | "qwen4-chat" | "qwen4-responses" | "qwen4-anthropic"
   | "responses-effort"
   | "gemini3"
+  | "gemini-interactions"
   | "claude-adaptive" | "claude-budget" | "minimax" | "doubao-switch";
 
 export interface ThinkingBudgetSpec {
@@ -382,6 +383,15 @@ export const THINKING_CATEGORIES: Record<ThinkingCategoryId, ThinkingCategory> =
     family: "gemini", dialect: "none", shape: "levels",
     // `off` maps to LOW (this family has no true off, and MINIMAL is not
     // taken everywhere) — see GEMINI_LEVEL.
+    menu: ["off", "low", "medium", "high"], offSpelling: "lowest",
+  },
+  "gemini-interactions": {
+    id: "gemini-interactions",
+    labelKey: "aiConfig.models.thinkingCatGeminiInteractions",
+    hintKey: "aiConfig.models.thinkingCatGeminiInteractionsHint",
+    family: "gemini_interactions", dialect: "none", shape: "levels",
+    // Interactions API uses lowercase `thinking_level` (`low/medium/high`, plus
+    // `xhigh` via catalog effortProfile on Gemini 4 Neon/Hydrogen) and `thinking_summaries: "auto"`.
     menu: ["off", "low", "medium", "high"], offSpelling: "lowest",
   },
   "claude-adaptive": {
@@ -715,6 +725,13 @@ export function reasoningBody(
           },
         },
       };
+    case "gemini_interactions":
+      return {
+        generation_config: {
+          thinking_level: effortWire(category, eff, GEMINI_INTERACTIONS_LEVEL).toLowerCase(),
+          thinking_summaries: "auto",
+        },
+      };
     case "anthropic":
       // The `switch` (MiniMax) and `budget` (extended) categories have no
       // `output_config` — depth there is carried by `thinking` alone
@@ -763,6 +780,16 @@ const GEMINI_LEVEL: Record<Exclude<ReasoningEffort, "default">, string> = {
   high: "HIGH",
   xhigh: "HIGH",
   max: "HIGH",
+};
+
+const GEMINI_INTERACTIONS_LEVEL: Record<Exclude<ReasoningEffort, "default">, string> = {
+  off: "low",
+  minimal: "low",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+  max: "high",
 };
 
 /**

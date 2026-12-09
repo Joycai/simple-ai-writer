@@ -13,6 +13,7 @@ glm-switch unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 doubao unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 responses-effort unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 gemini3 unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini-interactions unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 claude-adaptive unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 claude-budget unset:auto default:auto off:auto minimal:auto low:auto medium:auto high:auto xhigh:auto max:auto
 minimax unset:auto default:auto off:auto minimal:auto low:auto medium:auto high:auto xhigh:auto max:auto
@@ -33,6 +34,7 @@ openai glm-switch unset:yes default:yes off:yes minimal:yes low:yes medium:yes h
 openai doubao unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 openai responses-effort unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 openai gemini3 unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
+openai gemini-interactions unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 openai claude-adaptive unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 openai claude-budget unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 openai minimax unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
@@ -51,6 +53,7 @@ responses glm-switch unset:yes default:yes off:yes minimal:yes low:yes medium:ye
 responses doubao unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 responses responses-effort unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 responses gemini3 unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
+responses gemini-interactions unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 responses claude-adaptive unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 responses claude-budget unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 responses minimax unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
@@ -69,10 +72,30 @@ gemini glm-switch unset:yes default:yes off:yes minimal:yes low:yes medium:yes h
 gemini doubao unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 gemini responses-effort unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 gemini gemini3 unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
+gemini gemini-interactions unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 gemini claude-adaptive unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 gemini claude-budget unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 gemini minimax unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 gemini doubao-switch unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
+gemini_interactions off unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions openai-generic unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions deepseek unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions qwen-budget unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions qwen-effort unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions qwen4-chat unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions qwen4-responses unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions qwen4-anthropic unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions glm unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions glm-effort unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions glm-switch unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions doubao unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions responses-effort unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions gemini3 unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions gemini-interactions unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions claude-adaptive unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions claude-budget unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions minimax unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+gemini_interactions doubao-switch unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic off unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 anthropic openai-generic unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic deepseek unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
@@ -87,6 +110,7 @@ anthropic glm-switch unset:- default:- off:- minimal:- low:- medium:- high:- xhi
 anthropic doubao unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic responses-effort unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic gemini3 unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
+anthropic gemini-interactions unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic claude-adaptive unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic claude-budget unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
 anthropic minimax unset:- default:- off:- minimal:- low:- medium:- high:- xhigh:- max:-
@@ -105,6 +129,7 @@ dashscope glm-switch unset:yes default:yes off:yes minimal:yes low:yes medium:ye
 dashscope doubao unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 dashscope responses-effort unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 dashscope gemini3 unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
+dashscope gemini-interactions unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 dashscope claude-adaptive unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 dashscope claude-budget unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
 dashscope minimax unset:yes default:yes off:yes minimal:yes low:yes medium:yes high:yes xhigh:yes max:yes
@@ -237,6 +262,15 @@ gemini3 medium tools=- enable_search=true search_options={"search_strategy":"age
 gemini3 high tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="high"
 gemini3 xhigh tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="xhigh"
 gemini3 max tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="max"
+gemini-interactions unset tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true
+gemini-interactions default tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true
+gemini-interactions off tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="none"
+gemini-interactions minimal tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="minimal"
+gemini-interactions low tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="low"
+gemini-interactions medium tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="medium"
+gemini-interactions high tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="high"
+gemini-interactions xhigh tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="xhigh"
+gemini-interactions max tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="max"
 claude-adaptive unset tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true
 claude-adaptive default tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true
 claude-adaptive off tools=- enable_search=true search_options={"search_strategy":"agent_max"} enable_code_interpreter=true reasoning_effort="none"
@@ -401,6 +435,15 @@ gemini3 medium tools=function enable_search=true reasoning_effort="medium"
 gemini3 high tools=function enable_search=true reasoning_effort="high"
 gemini3 xhigh tools=function enable_search=true reasoning_effort="xhigh"
 gemini3 max tools=function enable_search=true reasoning_effort="max"
+gemini-interactions unset tools=function enable_search=true
+gemini-interactions default tools=function enable_search=true
+gemini-interactions off tools=function enable_search=true reasoning_effort="none"
+gemini-interactions minimal tools=function enable_search=true reasoning_effort="minimal"
+gemini-interactions low tools=function enable_search=true reasoning_effort="low"
+gemini-interactions medium tools=function enable_search=true reasoning_effort="medium"
+gemini-interactions high tools=function enable_search=true reasoning_effort="high"
+gemini-interactions xhigh tools=function enable_search=true reasoning_effort="xhigh"
+gemini-interactions max tools=function enable_search=true reasoning_effort="max"
 claude-adaptive unset tools=function enable_search=true
 claude-adaptive default tools=function enable_search=true
 claude-adaptive off tools=function enable_search=true reasoning_effort="none"
@@ -565,6 +608,15 @@ gemini3 medium tools=web_search,web_extractor,code_interpreter reasoning={"effor
 gemini3 high tools=web_search,web_extractor,code_interpreter reasoning={"effort":"high","summary":"auto"}
 gemini3 xhigh tools=web_search,web_extractor,code_interpreter reasoning={"effort":"xhigh","summary":"auto"}
 gemini3 max tools=web_search,web_extractor,code_interpreter reasoning={"effort":"max","summary":"auto"}
+gemini-interactions unset tools=web_search,web_extractor,code_interpreter
+gemini-interactions default tools=web_search,web_extractor,code_interpreter
+gemini-interactions off tools=web_search,web_extractor reasoning={"effort":"none"}
+gemini-interactions minimal tools=web_search,web_extractor,code_interpreter reasoning={"effort":"minimal","summary":"auto"}
+gemini-interactions low tools=web_search,web_extractor,code_interpreter reasoning={"effort":"low","summary":"auto"}
+gemini-interactions medium tools=web_search,web_extractor,code_interpreter reasoning={"effort":"medium","summary":"auto"}
+gemini-interactions high tools=web_search,web_extractor,code_interpreter reasoning={"effort":"high","summary":"auto"}
+gemini-interactions xhigh tools=web_search,web_extractor,code_interpreter reasoning={"effort":"xhigh","summary":"auto"}
+gemini-interactions max tools=web_search,web_extractor,code_interpreter reasoning={"effort":"max","summary":"auto"}
 claude-adaptive unset tools=web_search,web_extractor,code_interpreter
 claude-adaptive default tools=web_search,web_extractor,code_interpreter
 claude-adaptive off tools=web_search,web_extractor reasoning={"effort":"none"}
@@ -729,6 +781,15 @@ gemini3 medium tools=function,web_search,web_extractor,code_interpreter reasonin
 gemini3 high tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"high","summary":"auto"}
 gemini3 xhigh tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"xhigh","summary":"auto"}
 gemini3 max tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"max","summary":"auto"}
+gemini-interactions unset tools=function,web_search,web_extractor,code_interpreter
+gemini-interactions default tools=function,web_search,web_extractor,code_interpreter
+gemini-interactions off tools=function,web_search,web_extractor reasoning={"effort":"none"}
+gemini-interactions minimal tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"minimal","summary":"auto"}
+gemini-interactions low tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"low","summary":"auto"}
+gemini-interactions medium tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"medium","summary":"auto"}
+gemini-interactions high tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"high","summary":"auto"}
+gemini-interactions xhigh tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"xhigh","summary":"auto"}
+gemini-interactions max tools=function,web_search,web_extractor,code_interpreter reasoning={"effort":"max","summary":"auto"}
 claude-adaptive unset tools=function,web_search,web_extractor,code_interpreter
 claude-adaptive default tools=function,web_search,web_extractor,code_interpreter
 claude-adaptive off tools=function,web_search,web_extractor reasoning={"effort":"none"}

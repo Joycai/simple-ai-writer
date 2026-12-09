@@ -43,6 +43,8 @@ function rawCost(family: ProtocolFamily, u: Record<string, unknown>): unknown {
       return u.cost_usd;
     case "gemini":
       return u.costUsd;
+    case "gemini_interactions":
+      return u.cost_usd ?? u.costUsd;
     case "openai":
       // 实测只有 `cost`；`cost_usd` 是同一网关 ④ 的拼法，先认它以防 ① 以后也换过去。
       return u.cost_usd ?? u.cost;

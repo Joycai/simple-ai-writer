@@ -260,3 +260,23 @@ Argon 原生协议的温度能力返回 `no/model`，因此模型抽屉、计划
 `inputTokens` 继续保留所有跳的计费用量。否则重复输入会被误判为上下文已满。
 测试覆盖正常多跳、空正文、累计快照、逐跳失败记账、零/缺失报价、签名、取消、断流、
 异常 token、时间边界与其他型号不受影响。实际渠道的工具组合、耗时和续接仍待实测。
+
+## 10. Interactions API 协议族（`gemini_interactions`）
+
+Interactions API（`POST {base}/interactions`）在应用中作为独立的协议族 `gemini_interactions` 实现（官方标准 `gemini_interactions`、兼容标准 `gemini_interactions_compat`），默认地址为 `https://generativelanguage.googleapis.com/v1beta/interactions`，与 GenerateContent 共用 `x-goog-api-key` / `authMode` 鉴权头与 `/models` 模型列表端点。
+
+### 10.1 默认关闭服务端会话管理
+
+- 每次请求强制发送 `store: false`，并且**绝不发送** `previous_interaction_id` 或 `background: true`。
+- 对话历史、上下文裁剪、压缩与重绕完全由应用本地维护；单轮产生的原始输出步骤（含 `thought` 签名、内置工具步骤、函数调用与文本）随 `_interactionSteps` 保存在助手消息上，并经 `carryScope.ts` 绑定端点/协议/模型/凭据来源。同源时原样回传到 `input`；切换端点或模型后由适配器重新投影为裸步骤。
+
+### 10.2 协议拼法与 GenerateContent 的差异
+
+- **提示与历史**：系统提示合进顶层 `system_instruction`；对话轮转为扁平 `input` 步骤数组（`user_input`、`thought`、`model_output`、`function_call`、`function_result`）。
+- **工具定义与选择**：函数工具扁平声明为 `{ type: "function", name, description, parameters }`；内置服务端工具为 `{ type: "google_search" }`、`{ type: "url_context" }`、`{ type: "code_execution" }`。`tool_choice` 放在 `generation_config.tool_choice`（`"none"` / `"any"` / `{ allowed_tools: { mode: "any", tools: [name] } }`）。
+- **思考与采样**：`generation_config.thinking_level` 使用小写枚举（`minimal` / `low` / `medium` / `high` / `xhigh`），开启时附带 `thinking_summaries: "auto"`；该协议不提供 `temperature` 与 `top_p`，不在能力表 `temperature` 规则中启用。
+- **结构化输出与安全**：顶层 `response_format` 为 `{ type: "text", mime_type: "application/json", schema? }`；`safety_settings` 使用小写蛇形分类与阈值数组（`harassment` / `hate_speech` 等，`toInteractionsSafetySettingsArray`）。
+- **流式事件与续接**：解析 `step.start`（含初始 `summary` / `content`）、`step.delta`（`text`、`thought_summary`、`thought_signature`、`arguments_delta`）、`step.stop`、`interaction.status_update`、`interaction.completed` 与 `error` 事件；遇到 `status === "requires_continuation"` 且带新 `continuation_token` 时继续以 `store: false` 发起无状态续接跳。
+- **用量归一化**：`streamUsage.ts` 将 `total_input_tokens + total_tool_use_tokens` 计入输入，将 `total_output_tokens + total_thought_tokens` 计入输出，`total_cached_tokens` 记入缓存输入。
+- **Vertex AI 服务账号**：`vertex-service-account` 平台同时提供 `gemini` 与 `gemini_interactions` 两条官方线路。Vertex Interactions 使用不带 `/publishers/google` 的路径（`global` 对应 `aiplatform.googleapis.com`，多区域 `us` / `eu` 对应 `aiplatform.{loc}.rep.googleapis.com`），通过服务账号 OAuth Bearer 鉴权并强制 `redirect: "manual"`；单区域（如 `us-central1`）会在发请求与取令牌前直接拒绝。
+- **待实测边界**：目前仅基于官方 Interactions API 文档与本地单测验证请求整形与 SSE 解析，官方 Google AI Studio、Vertex AI 与第三方中转的实际线路行为、内置工具与 `requires_continuation` 表现尚待线上实测。

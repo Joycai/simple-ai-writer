@@ -152,6 +152,8 @@ export function defaultImageCaps(standard: ApiStandard, decl?: Pick<ImageCaps, "
       return { edit: true, maxRefs: 16 };
     case "gemini":
     case "gemini_compat":
+    case "gemini_interactions":
+    case "gemini_interactions_compat":
       // Compat gets the optimistic default here, unlike the OpenAI side,
       // because of *how* Gemini expresses an edit: input images are extra parts
       // on the same `:generateContent` call. There is no second endpoint for a
@@ -1147,6 +1149,8 @@ const API_STANDARDS: ApiStandard[] = [
   "openai_responses_compat",
   "gemini",
   "gemini_compat",
+  "gemini_interactions",
+  "gemini_interactions_compat",
   "anthropic",
   "anthropic_compat",
   "dashscope_compat",

@@ -6,13 +6,23 @@ import { privacyLease, type PrivacyPurpose } from "../privacy/consent";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const CATALOG_URL = "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models";
 const PROJECT = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-const LOCATION = /^(?:global|[a-z]+(?:-[a-z0-9]+)+)$/;
+const LOCATION = /^(?:global|us|eu|[a-z]+(?:-[a-z0-9]+)+)$/;
+const INTERACTIONS_LOCATIONS = new Set(["global", "us", "eu"]);
 const DEPLOYMENT_PATH = /^\/v1\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google$/;
+
+function vertexHost(location: string): string {
+  if (location === "global") return "aiplatform.googleapis.com";
+  if (location === "us" || location === "eu") return `aiplatform.${location}.rep.googleapis.com`;
+  return `${location}-aiplatform.googleapis.com`;
+}
+
+export function isVertexInteractionsLocation(location: string): boolean {
+  return INTERACTIONS_LOCATIONS.has(location);
+}
 
 export function vertexBaseUrl(projectId: string, location: string): string {
   if (!PROJECT.test(projectId) || !LOCATION.test(location)) return "";
-  const host = location === "global" ? "aiplatform.googleapis.com" : `${location}-aiplatform.googleapis.com`;
-  return `https://${host}/v1/projects/${projectId}/locations/${location}/publishers/google`;
+  return `https://${vertexHost(location)}/v1/projects/${projectId}/locations/${location}/publishers/google`;
 }
 
 export function vertexDeployment(baseUrl: string): { projectId: string; location: string } | undefined {
@@ -37,13 +47,26 @@ function modelIdFromName(name: string): string {
   return name.startsWith(GOOGLE_MODEL_PREFIX) ? name.slice(GOOGLE_MODEL_PREFIX.length) : name;
 }
 
-export function vertexModelUrl(baseUrl: string, name: string, action: "" | ":generateContent" | ":streamGenerateContent?alt=sse"): string {
-  requireDeployment(baseUrl);
+export function vertexInteractionsModelId(name: string): string {
   const id = modelIdFromName(name);
   if (!/^[a-z0-9][a-z0-9._-]*(?:@[a-z0-9][a-z0-9._-]*)?$/i.test(id)) {
     throw new Error(i18n.t("aiConfig.providers.vertex.invalidModel"));
   }
+  return id;
+}
+
+export function vertexModelUrl(baseUrl: string, name: string, action: "" | ":generateContent" | ":streamGenerateContent?alt=sse"): string {
+  requireDeployment(baseUrl);
+  const id = vertexInteractionsModelId(name);
   return `${baseUrl}/models/${id}${action}`;
+}
+
+export function vertexInteractionsUrl(baseUrl: string): string {
+  const { projectId, location } = requireDeployment(baseUrl);
+  if (!isVertexInteractionsLocation(location)) {
+    throw new Error(i18n.t("aiConfig.providers.vertex.interactionsLocationUnsupported", { location }));
+  }
+  return `https://${vertexHost(location)}/v1/projects/${projectId}/locations/${location}/interactions`;
 }
 
 interface VertexSelection {

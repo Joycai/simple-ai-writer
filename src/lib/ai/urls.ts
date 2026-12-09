@@ -45,6 +45,7 @@ const DEFAULT_ANTHROPIC_BASE = "https://api.anthropic.com/v1";
 export function defaultBaseFor(standard: ApiStandard): string {
   switch (familyOf(standard)) {
     case "gemini":
+    case "gemini_interactions":
       return DEFAULT_GEMINI_BASE;
     case "anthropic":
       return DEFAULT_ANTHROPIC_BASE;
@@ -105,6 +106,15 @@ export function geminiUrl(baseUrl: string, path: string): string {
 }
 
 /**
+ * Gemini Interactions endpoint (`POST {base}/interactions`). Drops a trailing
+ * `/interactions` or `/models` if pasted as part of the base URL.
+ */
+export function geminiInteractionsUrl(baseUrl: string): string {
+  const base = trimBase(baseUrl || DEFAULT_GEMINI_BASE).replace(/\/(?:interactions|models)$/i, "");
+  return `${base}/interactions`;
+}
+
+/**
  * Canonical form of a base URL, for comparing two spellings of one endpoint.
  * Anthropic bases reduce to their root so `https://api.anthropic.com` and
  * `https://api.anthropic.com/v1` compare equal.
@@ -141,6 +151,7 @@ export function migrateLegacyStandard(standard: ApiStandard, baseUrl: string): A
 export function modelsUrl(standard: ApiStandard, baseUrl: string, query = ""): string {
   switch (familyOf(standard)) {
     case "gemini":
+    case "gemini_interactions":
       return geminiUrl(baseUrl, `/models${query}`);
     case "anthropic":
       return anthropicUrl(baseUrl, `/models${query}`);

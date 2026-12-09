@@ -136,6 +136,7 @@ const SEARCH_HINT_KEY: Record<ProtocolFamily, string> = {
   openai: "aiConfig.models.serverToolsHintOpenai",
   responses: "aiConfig.models.serverToolsHintResponses",
   gemini: "aiConfig.models.serverToolsHintGemini",
+  gemini_interactions: "aiConfig.models.serverToolsHintGeminiInteractions",
   anthropic: "aiConfig.models.serverToolsHint",
   // The same `enable_search`, inside the native `parameters`.
   dashscope: "aiConfig.models.serverToolsHintDashscope",
@@ -144,6 +145,7 @@ const EXTRACT_HINT_KEY: Record<ProtocolFamily, string> = {
   openai: "aiConfig.models.serverToolsHintExtractor",
   responses: "aiConfig.models.serverToolsHintExtractor",
   gemini: "aiConfig.models.serverToolsHintExtractorGemini",
+  gemini_interactions: "aiConfig.models.serverToolsHintExtractorGeminiInteractions",
   anthropic: "aiConfig.models.serverToolsHintExtractor",
   dashscope: "aiConfig.models.serverToolsHintExtractor",
 };
@@ -151,8 +153,17 @@ const CODE_HINT_KEY: Record<ProtocolFamily, string> = {
   openai: "aiConfig.models.serverToolsHintCodeInterpreter",
   responses: "aiConfig.models.serverToolsHintCodeInterpreterResponses",
   gemini: "aiConfig.models.serverToolsHintCodeInterpreterGemini",
+  gemini_interactions: "aiConfig.models.serverToolsHintCodeInterpreterGeminiInteractions",
   anthropic: "aiConfig.models.serverToolsHintCodeInterpreter",
   dashscope: "aiConfig.models.serverToolsHintCodeInterpreter",
+};
+const SO_HINT_KEY: Record<ProtocolFamily, string> = {
+  openai: "aiConfig.models.briefSoOpenai",
+  responses: "aiConfig.models.briefSoOpenai",
+  dashscope: "aiConfig.models.briefSoOpenai",
+  anthropic: "aiConfig.models.briefSoAnthropic",
+  gemini: "aiConfig.models.briefSoGemini",
+  gemini_interactions: "aiConfig.models.briefSoGeminiInteractions",
 };
 
 const SO_LABEL_KEY: Record<StructuredOutputMode, string> = {
@@ -482,7 +493,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
     switch (preset.vendor) {
       case "OpenAI": return preset.type !== "image" && (targetFamily === "openai" || targetFamily === "responses") ? resolved.value.id : undefined;
       case "Anthropic": return targetFamily === "anthropic" ? "claude-adaptive" : undefined;
-      case "Google": return targetFamily === "gemini" ? resolved.value.id : undefined;
+      case "Google": return targetFamily === "gemini" || targetFamily === "gemini_interactions" ? resolved.value.id : undefined;
       case "Alibaba Cloud": return resolved.value.id.startsWith("qwen") ? resolved.value.id : undefined;
     }
   };
@@ -1170,11 +1181,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
     return text ? { note: text, noteTone: "faint" as const } : {};
   };
 
-  const soHint = family === "anthropic"
-    ? t("aiConfig.models.briefSoAnthropic")
-    : family === "gemini"
-      ? t("aiConfig.models.briefSoGemini")
-      : t("aiConfig.models.briefSoOpenai");
+  const soHint = family ? t(SO_HINT_KEY[family]) : t("aiConfig.models.briefSoOpenai");
   // What this endpoint has refused (the learned store, capability/learned.ts): a
   // measurement, so it outranks the resolved-config note — the author sees
   // what is actually being sent, and that their pick did not take.

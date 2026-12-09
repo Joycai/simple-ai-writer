@@ -90,6 +90,7 @@ const GENERIC_ENDPOINTS: readonly PlatformEndpoint[] = [
   { family: "openai", path: "/v1" },
   { family: "responses", path: "/v1" },
   { family: "gemini", path: "/v1beta" },
+  { family: "gemini_interactions", path: "/v1beta" },
   { family: "anthropic", path: "" },
 ];
 
@@ -143,7 +144,10 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
   },
   google: {
     origin: "https://generativelanguage.googleapis.com",
-    endpoints: [{ family: "gemini", path: "", official: true }],
+    endpoints: [
+      { family: "gemini", path: "", official: true },
+      { family: "gemini_interactions", path: "", official: true },
+    ],
     hosts: ["generativelanguage.googleapis.com"],
     source: "Gemini's built-in tools unmeasured on AI Studio: googleSearch offered as unmeasured (the protocol's own), urlContext / codeExecution not offered — measured on OrcaRouter's Vertex route (landscape.md §7 第十八个样本「再补测」)",
   },
@@ -336,7 +340,10 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
     source: "local render server; reached through caps.route, not a chat wire",
   },
   "vertex-service-account": {
-    endpoints: [{ family: "gemini", path: "", official: true }],
+    endpoints: [
+      { family: "gemini", path: "", official: true },
+      { family: "gemini_interactions", path: "", official: true },
+    ],
     hosts: [],
     source: "docs/api/provider-layering.md §3 — Google Vertex AI service-account OAuth",
   },
@@ -346,6 +353,9 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
     source: "protocol vocabulary only; Claude's and GPT's capabilities follow the relay upstream, as on newapi (relayUpstream.ts, 第十五、十六、十七个样本)",
   },
 };
+
+const isVertexOfficialStandard = (s: ApiStandard): boolean =>
+  s === "gemini" || s === "gemini_interactions";
 
 /** Vertex channels use a native service-account credential instead of a stored API key. */
 export function usesVertexServiceAccount(platform: PlatformId | undefined): boolean {
@@ -361,7 +371,7 @@ export function parsePlatform(raw: unknown): PlatformId | undefined {
 
 /** Older service-account previews used "vertex" for their official Gemini route. */
 export function parseProviderPlatform(raw: unknown, standard: ApiStandard): PlatformId | undefined {
-  return raw === "vertex" && standard === "gemini" ? "vertex-service-account" : parsePlatform(raw);
+  return raw === "vertex" && isVertexOfficialStandard(standard) ? "vertex-service-account" : parsePlatform(raw);
 }
 
 /**
@@ -377,7 +387,9 @@ export function parseProviderPlatform(raw: unknown, standard: ApiStandard): Plat
 export function inferPlatform(baseUrl: string, standard: ApiStandard): PlatformId {
   if (!isCompatStandard(standard)) {
     switch (familyOf(standard)) {
-      case "gemini": return "google";
+      case "gemini":
+      case "gemini_interactions":
+        return "google";
       case "anthropic": return "anthropic";
       default: return "openai";
     }
@@ -411,7 +423,7 @@ export function inferPlatform(baseUrl: string, standard: ApiStandard): PlatformI
  */
 export function resolvePlatform(stored: PlatformId | undefined, baseUrl: string, standard: ApiStandard): PlatformId {
   if (usesVertexServiceAccount(stored)) {
-    return standard === "gemini" ? "vertex-service-account" : inferPlatform(baseUrl, standard);
+    return isVertexOfficialStandard(standard) ? "vertex-service-account" : inferPlatform(baseUrl, standard);
   }
   if (!isCompatStandard(standard)) return inferPlatform(baseUrl, standard);
   return stored ?? inferPlatform(baseUrl, standard);
@@ -514,7 +526,7 @@ export function providerWire(p: { platform?: PlatformId; baseUrl: string; apiSta
  * chose something the address doesn't name (New API, a DashScope-shaped proxy).
  */
 export function platformToStore(p: { platform?: PlatformId; baseUrl: string; apiStandard: ApiStandard }): PlatformId | undefined {
-  if (usesVertexServiceAccount(p.platform) && p.apiStandard === "gemini") return p.platform;
+  if (usesVertexServiceAccount(p.platform) && isVertexOfficialStandard(p.apiStandard)) return p.platform;
   if (!p.platform || !isCompatStandard(p.apiStandard)) return undefined;
   return p.platform === inferPlatform(p.baseUrl, p.apiStandard) ? undefined : p.platform;
 }

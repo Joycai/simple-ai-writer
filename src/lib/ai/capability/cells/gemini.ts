@@ -15,6 +15,7 @@ const ARGON: GeminiProfile = { defaultMaxOutput: 65_536, readTimeoutMs: 1_200_00
 
 const PROFILES: Partial<Record<ProtocolFamily, readonly { match: RegExp; profile: GeminiProfile }[]>> = {
   gemini: [{ match: /^gemini-4-argon(?:$|-)/, profile: ARGON }],
+  gemini_interactions: [{ match: /^gemini-4-argon(?:$|-)/, profile: ARGON }],
 };
 
 export function geminiProfile(family: ProtocolFamily, modelId: string | undefined): GeminiProfile | undefined {
