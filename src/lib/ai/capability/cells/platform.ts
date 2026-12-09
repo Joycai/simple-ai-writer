@@ -392,9 +392,21 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
   // `responseJsonSchema`, Gemini 2.5 on (structured-output-plan.md).
   google: { families: { gemini: {
     jsonSchema: true,
-    // Official model page, 2026-10-27 (not a paid route measurement).
+    // Official model pages (2026-10-27 Argon; 2026-12-09 Carbon / Neon / Hydrogen, not a paid route measurement).
     // Prefill only: declarations still belong to the author; limits are catalog facts.
-    models: [cal("gemini-4-argon", {}, MULTIMODAL_PDF)],
+    models: ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]
+      .map((id) => cal(id, {}, MULTIMODAL_PDF)),
+  } } },
+  // Vertex AI itself. The three built-in tools, PDF and response schema were
+  // measured on OrcaRouter's verbatim Vertex route (第十八个样本「再补测」) — the
+  // same upstream; this direct wire had basic/fc/schema probes on 2026-12-09.
+  vertex: { families: { gemini: {
+    jsonSchema: true, pdfInput: true, web_search: true, web_extractor: true, code_interpreter: true,
+    models: [
+      cal("gemini-3.8-flash", { contextSize: 1_048_576, maxOutput: 65_536 }, MULTIMODAL_PDF),
+      ...["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]
+        .map((id) => cal(id, {}, MULTIMODAL_PDF)),
+    ],
   } } },
   // Chat Completions: none. Its Anthropic-shaped path stays at the protocol's
   // `unknown` — unmeasured, not known absent. A `video_url` part: 422, the

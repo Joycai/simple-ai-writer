@@ -17,6 +17,7 @@
 | openai | ✓ protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | ✓ measured |  |
 | google |  |  | · |  |  |
+| vertex |  |  | ✓ measured |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -41,6 +42,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | ✓ measured | · |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -65,6 +67,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | ✓ measured | · |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -89,6 +92,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | ✓ measured | · |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -113,6 +117,7 @@
 | openai | ✓ 按模型 protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | ✓ protocol |  |
 | google |  |  | ✓ protocol |  |  |
+| vertex |  |  | ✓ protocol |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | ✓ protocol |  |
 | dashscope | ✓ protocol | ✓ protocol |  | ✓ protocol | ✓ protocol |
 | dashscope-plan | ✓ protocol |  |  | ✓ protocol |  |
@@ -137,6 +142,7 @@
 | openai | ✓ protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | ✓ protocol |  |
 | google |  |  | ✓ protocol |  |  |
+| vertex |  |  | ✓ protocol |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | ✓ protocol |  |
 | dashscope | ✓ protocol | ✓ protocol |  | ✓ protocol | ✓ protocol |
 | dashscope-plan | ✓ protocol |  |  | ✓ protocol |  |
@@ -161,6 +167,7 @@
 | openai | ✓ 按模型 protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -185,6 +192,7 @@
 | openai | ✓ protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -209,6 +217,7 @@
 | openai | ✓ 按模型 protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -233,6 +242,7 @@
 | openai | ✓ 按模型 protocol | ✓ 按模型 protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -257,6 +267,7 @@
 | openai | ✓ 按模型 protocol | ✓ 按模型 protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | ✓ protocol |  |  |
+| vertex |  |  | ✓ protocol |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | ✓ protocol |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -281,6 +292,7 @@
 | openai | ✓ 按模型 protocol | ✓ 按模型 protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -305,6 +317,7 @@
 | openai | · | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | ✓ protocol |  | · |  |
 | dashscope | · | ✓ protocol |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -329,6 +342,7 @@
 | openai | · | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | ✓ protocol |  | · |  |
 | dashscope | · | ✓ protocol |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -353,6 +367,7 @@
 | openai | ✓ protocol | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | ✓ protocol | · |  | · |  |
 | dashscope | ✓ protocol | · |  | · | · |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -377,6 +392,7 @@
 | openai | ✓ protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | ✓ protocol |  |
 | google |  |  | ✓ protocol |  |  |
+| vertex |  |  | ✓ protocol |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | ✓ protocol |  |
 | dashscope | ✓ protocol | ✓ protocol |  | ✓ protocol | ✓ protocol |
 | dashscope-plan | ✓ protocol |  |  | ✓ protocol |  |
@@ -401,6 +417,7 @@
 | openai | ✓ measured | ✓ measured |  |  |  |
 | anthropic |  |  |  | ✓ measured |  |
 | google |  |  | ✓ measured |  |  |
+| vertex |  |  | ✓ measured |  |  |
 | deepseek | ? unmeasured | ? unmeasured |  | ? unmeasured |  |
 | dashscope | ✓ measured | ? 按模型 unmeasured |  | ? unmeasured | ✓ measured |
 | dashscope-plan | ? unmeasured |  |  | ? unmeasured |  |
@@ -425,6 +442,7 @@
 | openai | ✓ protocol | ✓ protocol |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | ✓ protocol |  |  |
+| vertex |  |  | ✓ protocol |  |  |
 | deepseek | ✓ protocol | ✓ protocol |  | · |  |
 | dashscope | ✓ protocol | ✓ protocol |  | · | ✓ protocol |
 | dashscope-plan | ✓ protocol |  |  | · |  |
@@ -449,6 +467,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | ✓ protocol |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | · | · |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -473,6 +492,7 @@
 | openai | · | ✓ measured |  |  |  |
 | anthropic |  |  |  | ✓ measured |  |
 | google |  |  | ? unmeasured |  |  |
+| vertex |  |  | ✓ measured |  |  |
 | deepseek | · | ? unmeasured |  | ? unmeasured |  |
 | dashscope | ✓ measured | ✓ measured |  | ? unmeasured | ✓ measured |
 | dashscope-plan | · |  |  | ? unmeasured |  |
@@ -497,6 +517,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | ✓ measured |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | ✓ measured | ✓ measured |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -521,6 +542,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | · | ✓ measured |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -545,6 +567,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | · |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | · | ✓ measured |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -569,6 +592,7 @@
 | openai | · | · |  |  |  |
 | anthropic |  |  |  | · |  |
 | google |  |  | · |  |  |
+| vertex |  |  | ✓ measured |  |  |
 | deepseek | · | · |  | · |  |
 | dashscope | ✓ 按模型 measured | ✓ 按模型 measured |  | · | · |
 | dashscope-plan | · |  |  | · |  |
@@ -633,6 +657,7 @@
 
 | 平台 | 族 | 模型 id | 窗口 | 上限 |
 | --- | --- | --- | --- | --- |
+| vertex | Gemini | `gemini-3.8-flash` | 1,048,576 | 65,536 |
 | deepseek | Chat | `deepseek-flash` | 1,048,576 | 393,216 |
 | deepseek | Chat | `deepseek-v4-pro` | 1,048,576 | 393,216 |
 | deepseek | Resp | `deepseek-flash` | 1,048,576 | 393,216 |

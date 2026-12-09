@@ -204,25 +204,39 @@ an error."* —— 反过来说，3+ 上发 `thinkingLevel` 就够了。
   文案说了这件事，而 ③ 族走的是另一条 hint。
 
 
-## 9. Gemini 4 Argon（2026-10-27）
+## 9. Gemini 4 系列（2026-10-27 · 2026-12-09 扩展）
 
-**状态：已实现，单元测试覆盖；未发起真实 API 请求。** 官方文档事实与网关实测分开：
+**状态：已实现，单元测试覆盖；Vertex AI 线路已完成基础 / 工具 / 结构化输出 / 思考档位 / `continuationToken` 字段解析在线探测（2026-12-09），真实长输出续接与 AI Studio 直连未实测。** 官方文档事实与网关实测分开：
 本节依据 [GenerateContent 迁移指南](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)、
-[long decode 指南](https://ai.google.dev/gemini-api/docs/generate-content/long-decode) 与
-[型号页](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon)，核对日期 2026-10-27。
-3.8 Flash 的 OrcaRouter 实测不作为 Argon 已验证的证据。
+[long decode 指南](https://ai.google.dev/gemini-api/docs/generate-content/long-decode)、
+[Gemini 4 模型文档](https://ai.google.dev/gemini-api/docs/models)（2026-10-27 核对 Argon；2026-12-09 核对 Carbon / Neon / Hydrogen）及 2026-12-09 Vertex AI 在线探测。
+`gemini-4-live` / `gemini-4-live-translate` 为实时语音模型（走独立实时协议），不在本对话适配器范围内。
+
+| 型号 | 统一窗口 | 单跳输出 | `responseJsonSchema` | 续接 (`continuationToken`) | 温度/采样参数 | 思考档位 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `gemini-4-carbon` | 1,048,576 | 65,536 | 支持 | 适用 | 忽略 | `low`/`medium`/`high`（实测 `XHIGH` 返回 400） | 在用 |
+| `gemini-4-neon` | 1,048,576 | 65,536 | 支持（实测 200） | 适用（`/v1` 实测认该字段） | 忽略（传 `0.3` 200，由适配器剥离） | `low`/`medium`/`high`/`xhigh` | 在用 |
+| `gemini-4-hydrogen` | 1,048,576 | 65,536 | 支持 | 适用 | 忽略 | `low`/`medium`/`high`/`xhigh`（实测 `XHIGH` 200） | 在用 |
+| `gemini-4-argon` | 1,048,576 | 65,536 | 支持 | 适用 | 忽略 | `low`/`medium`/`high` | 2026-12-01 弃用，12-15 停服后路由至 Carbon 按 Carbon 计价 |
+
+2026-12-09 Vertex AI `/v1/publishers/google` 在线探测补充：
+- `gemini-4-neon`、`gemini-4-hydrogen`、`gemini-4-argon`（尚未停服，`modelVersion` 仍返回 `gemini-4-argon`）、`gemini-3.8-flash` 非流式 `:generateContent` 均 200。
+- `gemini-4-carbon` 两次非流式 `:generateContent`（`thinkingLevel: LOW`）45s 内超时，改走流式 `:streamGenerateContent?alt=sse` 于 6.7s 返回 200（`modelVersion: "gemini-4-carbon"`），与本应用默认流式路径一致。
+- `gemini-4-neon` 函数调用（`toolConfig.functionCallingConfig.mode: "ANY"`）返回带 `thoughtSignature` 的 `functionCall`；`responseJsonSchema` 返回合法 JSON。
 
 ### 9.1 协议与预算
 
 继续使用无状态 GenerateContent，而不新增 Interactions 适配器：现有工具历史、签名与本地压缩
 可以复用；long decode 在这一协议面已提供。`capability/cells/gemini.ts` 单独保存原生协议的型号
-画像，通过规范化 id 匹配 `gemini-4-argon` 及其后缀；不把它推广到 OpenAI 兼容面或其他 Gemini。
+画像，通过规范化 id 匹配 `gemini-4-(?:argon|carbon|neon|hydrogen)(?:$|-)`（显式列出四个对话型号，不匹配 live 模型），
+不把它推广到 OpenAI 兼容面或其他 Gemini。
 能力与参数决策在 `planRequest`，适配器与「将发送」摘要共读该计划。
 
-- 全局目录记录统一窗口 1,048,576、保守的单跳输出 65,536 与结构化输出能力。窗口包含输入、
-  思考和正文，不能按两个独立的 1M 相加；目录值仍只用于规划，不自动放宽发送前拦截。Google 官方渠道另依据型号页预填多模态与 PDF
+- 全局目录（`capability/cells/catalog.ts`）为四个对话型号均记录统一窗口 1,048,576、保守的单跳输出 65,536 与严格 JSON Schema 能力。窗口包含输入、
+  思考和正文，不能按两个独立的 1M 相加；目录值仍只用于规划，不自动放宽发送前拦截。Google 官方与 Vertex 渠道另依据型号页预填多模态与 PDF
   声明，不给未测中继复制这份预填，也不把原生视频或音频输入标成已接入。
-- Argon 原生请求明确发 `generationConfig.maxOutputTokens`。默认 65,536，保持单跳成本边界；
+- Argon 退场处理：保留 `gemini-4-argon` 的预设、计费组与专属画像，确保已有作者配置不断流；仅从 Vertex 新渠道起步模型中移除，改用 `gemini-4-carbon` / `gemini-4-neon` / `gemini-4-hydrogen`（保留 `gemini-3.8-flash`）。
+- Gemini 4 原生请求明确发 `generationConfig.maxOutputTokens`。默认 65,536，保持单跳成本边界；
   作者显式填写的模型输出上限作为**全部续接的总预算**。目录、平台、应用缺省不会自动扩大付费预算。
   需要长输出时，作者可显式填 131,072 / 262,144 等值；实际预算仍须落在剩余统一窗口内。
 - `CONTINUATION` 才自动续接：读取 candidate 上最新 `continuationToken`，下一跳保留原始
@@ -234,7 +248,7 @@ an error."* —— 反过来说，3+ 上发 `thinkingLevel` 就够了。
 
 ### 9.2 等待、取消与中断
 
-Argon 的首块与后续空闲等待至少 20 分钟；已有大输入预填充估算更长时保留更长值。
+Gemini 4 四个对话型号的首块与后续空闲等待至少 20 分钟；已有大输入预填充估算更长时保留更长值。
 这是等待数据的时限，不是整次多跳生成的总时限。每跳末 usage/输出刷新等待；作者取消仍立即
 沿 AbortSignal 传递，跳间也检查取消，避免取消后再启动一次请求。其他型号保留原等待策略。
 
@@ -244,10 +258,12 @@ Argon 的首块与后续空闲等待至少 20 分钟；已有大输入预填充�
 
 ### 9.3 温度与思考
 
-Argon 原生协议的温度能力返回 `no/model`，因此模型抽屉、计划和摘要一致不承诺温度生效。
+Gemini 4 原生协议的温度能力返回 `no/model`，因此模型抽屉、计划和摘要一致不承诺温度生效。
 适配器同时清除 extraBody 中的 temperature/topP/topK/candidateCount，防止旧扩展绕过。
-保留 low/medium/high 的现有 `gemini3` 类目与签名回传；默认不发 level，让服务端用 medium；
-不发送旧 thinkingBudget。未改变 3.8 Flash 的采样行为，也未宣称 Argon 可关闭思考。
+`gemini-4-carbon` 与 `gemini-4-argon` 保留 low/medium/high（实测 Carbon 传 `XHIGH` 返回 400）；
+`gemini-4-neon` 与 `gemini-4-hydrogen` 支持 low/medium/high/xhigh（实测 Hydrogen 传 `XHIGH` 返回 200）；
+默认不发 level，让服务端用默认档位；
+不发送旧 thinkingBudget。未改变 3.8 Flash 的采样行为，也未宣称 Gemini 4 可关闭思考。
 
 ### 9.4 用量与上下文不能混为一谈
 
@@ -260,3 +276,19 @@ Argon 原生协议的温度能力返回 `no/model`，因此模型抽屉、计划
 `inputTokens` 继续保留所有跳的计费用量。否则重复输入会被误判为上下文已满。
 测试覆盖正常多跳、空正文、累计快照、逐跳失败记账、零/缺失报价、签名、取消、断流、
 异常 token、时间边界与其他型号不受影响。实际渠道的工具组合、耗时和续接仍待实测。
+
+## 10. Vertex AI（Gemini 平台）渠道
+
+**状态：已实现，单元测试覆盖；已完成 `/v1` 与 `/v1beta1` 实测探测（2026-12-09）。**
+
+Google Cloud 控制台「Gemini 平台 → API 密钥」（限制为 Agent Platform API）创建的 API Key
+可接入本渠道（`platform = "vertex"`），复用现有 Gemini 适配器（`gemini.ts`），协议族仍为
+`gemini`（非官方线路，标准为 `gemini_compat`，默认 `x-goog-api-key` 请求头）：
+
+- **默认全局地址与续接结论**：主机 `https://aiplatform.googleapis.com`，线路路径 `/v1/publishers/google`，
+  经 `geminiUrl()` 拼接为 `https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:streamGenerateContent?alt=sse`。
+  2026-12-09 实测 `/v1` 与 `/v1beta1` 均识别顶层 `continuationToken`（传非法字节返回 `Invalid value at 'continuation_token' (TYPE_BYTES)`，传合法 base64 假 token 返回 `Invalid continuation token.`），因此继续保留 `/v1/publishers/google` 不迁移路径；真实长输出多跳续接本身尚未付费实测。
+- **指定项目 / 区域**：渠道抽屉提供「项目 ID」「区域」两个字段（纯 UI 视图，不新增数据库列，由 `vertexAddress` / `parseVertexAddress` 与主机及 Gemini 线路路径双向映射）。都留空走全局地址；填了项目 ID 拼为 `/v1/projects/<项目 ID>/locations/<区域>/publishers/google`（区域留空默认 `global`）；填了非 `global` 区域会将主机切换为 `https://<区域>-aiplatform.googleapis.com`。`inferPlatform` 同时识别 `*-aiplatform.googleapis.com`。
+- **模型列表**：`publishers.models.list` 只接受 OAuth 令牌，API Key 请求必返回 401（作者于 2026-12-09 实测确认）。因此 `fetchVertexModels` 不再发网络请求，直接抛出说明让作者手动添加模型 ID（起步模型已预置 `gemini-3.8-flash`、`gemini-4-carbon`、`gemini-4-neon`、`gemini-4-hydrogen`）。
+- **能力矩阵与已/未测项**：`capability/cells/platform.ts` 中 `vertex` 沿用 OrcaRouter Vertex 实测的 `jsonSchema`、`pdfInput`、`web_search`、`web_extractor`、`code_interpreter`，并在直连线路上于 2026-12-09 实测通过基础对话（Carbon 流式 / Neon / Hydrogen / Argon / 3.8 Flash）、Neon 函数调用与 `responseJsonSchema`、Hydrogen `XHIGH`（Carbon 拒收 `XHIGH`）。内置工具组合、PDF 直传与真实长输出续接仍待后续实测。
+- **未实现 OAuth / 服务账号 JSON / ADC**：原因有二——(1) 令牌需要签名换取与定时续期，当前全应用所有取鉴权头调用点均为同步函数；(2) 服务账号 JSON 约 2.3 KB，接近 Windows 凭据管理器单条 2560 字节上限，放进系统钥匙串存在存不下的风险。

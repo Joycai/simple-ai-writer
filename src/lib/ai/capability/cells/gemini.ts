@@ -1,5 +1,6 @@
 /** GenerateContent model-specific behavior, not a promise about other protocols.
- * Google documentation checked 2026-10-27; gemini-plan.md §9 (not live-tested).
+ * Google documentation checked 2026-10-27 (Argon) and 2026-12-09 (Carbon / Neon / Hydrogen);
+ * Vertex live probes 2026-12-09 (gemini-plan.md §9).
  */
 import { canonicalModelId } from "../modelId";
 import type { ProtocolFamily } from "../../types";
@@ -11,10 +12,10 @@ interface GeminiProfile {
   temperature: false;
 }
 
-const ARGON: GeminiProfile = { defaultMaxOutput: 65_536, readTimeoutMs: 1_200_000, temperature: false };
+const GEMINI_4: GeminiProfile = { defaultMaxOutput: 65_536, readTimeoutMs: 1_200_000, temperature: false };
 
 const PROFILES: Partial<Record<ProtocolFamily, readonly { match: RegExp; profile: GeminiProfile }[]>> = {
-  gemini: [{ match: /^gemini-4-argon(?:$|-)/, profile: ARGON }],
+  gemini: [{ match: /^gemini-4-(?:argon|carbon|neon|hydrogen)(?:$|-)/, profile: GEMINI_4 }],
 };
 
 export function geminiProfile(family: ProtocolFamily, modelId: string | undefined): GeminiProfile | undefined {

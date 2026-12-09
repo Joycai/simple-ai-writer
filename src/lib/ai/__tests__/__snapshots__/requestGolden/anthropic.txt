@@ -362,6 +362,51 @@ summary: thinking.type=adaptive output_config.effort=max max_tokens=32768 struct
 POST https://api.anthropic.com/v1/messages
 {"max_tokens":32768,"model":"claude-sonnet-5","output_config":{"effort":"max"},"stream":true,"thinking":{"display":"summarized","type":"adaptive"}}
 
+### gemini-4-neon · bare
+summary: thinking.type=adaptive max_tokens=32768 structured:output_config.format=json_schema
+- plain
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","stream":true,"thinking":{"display":"summarized","type":"adaptive"}}
+- tools+required
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","stream":true,"thinking":{"display":"summarized","type":"adaptive"},"tool_choice":{"type":"any"},"tools":[{"cache_control":{"type":"ephemeral"},"description":"Pick one.","input_schema":{"properties":{"id":{"type":"string"}},"type":"object"},"name":"pick"}]}
+
+### gemini-4-neon · declared
+summary: thinking.type=adaptive max_tokens=32768 tools=web_search structured:output_config.format=json_schema
+- plain
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","stream":true,"thinking":{"display":"summarized","type":"adaptive"},"tools":[{"cache_control":{"type":"ephemeral"},"max_uses":10,"name":"web_search","type":"web_search_20250305"}]}
+
+### gemini-4-neon · structured
+summary: max_tokens=32768 structured:output_config.format=json_schema
+- plain (json json_schema)
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","output_config":{"format":{"schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"json_schema"}},"stream":true}
+
+### gemini-4-neon · effortHigh
+summary: thinking.type=adaptive output_config.effort=high max_tokens=32768 structured:output_config.format=json_schema
+- plain
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","output_config":{"effort":"high"},"stream":true,"thinking":{"display":"summarized","type":"adaptive"}}
+- tools+required
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","output_config":{"effort":"high"},"stream":true,"thinking":{"display":"summarized","type":"adaptive"},"tool_choice":{"type":"any"},"tools":[{"cache_control":{"type":"ephemeral"},"description":"Pick one.","input_schema":{"properties":{"id":{"type":"string"}},"type":"object"},"name":"pick"}]}
+
+### gemini-4-neon · effortOff
+summary: thinking.type=adaptive output_config.effort=low max_tokens=32768 structured:output_config.format=json_schema
+- plain
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","output_config":{"effort":"low"},"stream":true,"thinking":{"display":"summarized","type":"adaptive"}}
+- tools+required
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","output_config":{"effort":"low"},"stream":true,"thinking":{"display":"summarized","type":"adaptive"},"tool_choice":{"type":"any"},"tools":[{"cache_control":{"type":"ephemeral"},"description":"Pick one.","input_schema":{"properties":{"id":{"type":"string"}},"type":"object"},"name":"pick"}]}
+
+### gemini-4-neon · effortMax
+summary: thinking.type=adaptive output_config.effort=max max_tokens=32768 structured:output_config.format=json_schema
+- plain
+POST https://api.anthropic.com/v1/messages
+{"max_tokens":32768,"model":"gemini-4-neon","output_config":{"effort":"max"},"stream":true,"thinking":{"display":"summarized","type":"adaptive"}}
+
 ### gemini-3.8-flash · bare
 summary: thinking.type=adaptive max_tokens=32768 structured:output_config.format=json_schema
 - plain

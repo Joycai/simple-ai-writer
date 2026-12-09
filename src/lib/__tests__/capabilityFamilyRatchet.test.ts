@@ -57,8 +57,8 @@ const CEILING: Readonly<Record<string, number>> = {
   // 结构化输出的说明文字三族不同（2）；图像模型 Gemini 方言的预填（1）。服务端工具「为什么」按族的
   // 措辞已改成查表（SEARCH_HINT_KEY 等），不再占名额。
   "components/settings/panes/ModelDrawer.tsx": 2,
-  // Gemini 线路的安全设置默认值与其面板（2）；ComfyUI 渠道走自己的保存分支（1）。
-  "components/settings/panes/ProviderDrawer.tsx": 3,
+  // Gemini 线路的安全设置默认值与其面板（2）；ComfyUI 渠道走自己的保存分支（1）；Vertex 抽屉回填项目/区域时读取 Gemini 线路路径（1）。
+  "components/settings/panes/ProviderDrawer.tsx": 4,
 };
 
 function sources(dir: string, out: string[] = []): string[] {
@@ -185,9 +185,9 @@ const NEIGHBOUR_WHITELIST: Readonly<Record<string, string>> = {
 const NEIGHBOUR_CEILING: Readonly<Record<string, Partial<Record<keyof typeof NEIGHBOURS, number>>>> = {
   // `authModesFor`：哪两个兼容标准可选鉴权头——拼法（鉴权），留着。
   "lib/ai/types.ts": { standard: 2 },
-  // ComfyUI 的保存分支与预览（2）：选的是界面形态，不是能力。`pickPlatform` 的 newapi / custom 已在 P1 改问
+  // ComfyUI 的保存分支与预览（2）及 Vertex 的项目/区域表单字段（1）：选的是界面形态，不是能力。`pickPlatform` 的 newapi / custom 已在 P1 改问
   // `platformHasHosts`。
-  "components/settings/panes/ProviderDrawer.tsx": { platform: 2 },
+  "components/settings/panes/ProviderDrawer.tsx": { platform: 3 },
   // `reportsCostFor` 的未报价 id 表——计费的信任边界，不在本方案范围。
   "lib/ai/reportedCost.ts": { modelId: 1 },
 };

@@ -21,6 +21,7 @@ import {
   PLATFORM_IDS, platformDefaultPath, platformEndpoints, platformForAddress, platformHasHosts, platformOrigin,
   type PlatformId,
 } from "../../../lib/ai/platforms";
+import { parseVertexAddress, vertexAddress } from "../../../lib/ai/vertex";
 import { capabilityVerdict, hasCapability, platformModelCalibration } from "../../../lib/ai/capabilities";
 import {
   activeFamily, channelEndpoints, channelHost, endpointBaseUrl, keyOptional, newChannelEndpoints, normalizeChannel,
@@ -218,8 +219,19 @@ const ZHIPU_MODELS: StarterModel[] = [
   zhipuStarter("glm-4.5-air", "GLM-4.5-Air"),
 ];
 
+const vertexStarter = (modelId: string, name: string): StarterModel => ({
+  modelId, name, activeRoute: "gemini", ...platformModelCalibration("vertex", modelId),
+});
+const VERTEX_MODELS: StarterModel[] = [
+  vertexStarter("gemini-3.8-flash", "Gemini 3.8 Flash"),
+  vertexStarter("gemini-4-carbon", "Gemini 4 Carbon"),
+  vertexStarter("gemini-4-neon", "Gemini 4 Neon"),
+  vertexStarter("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+];
+
 /** Starter rows a new channel on a platform brings along (only on creation). */
 const STARTER_MODELS: Partial<Record<PlatformId, StarterModel[]>> = {
+  vertex: VERTEX_MODELS,
   deepseek: DEEPSEEK_MODELS,
   dashscope: DASHSCOPE_MODELS,
   volcengine: VOLCENGINE_MODELS,
@@ -312,6 +324,9 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
       && platformForAddress(existing.platform, channelHost(existing), "openai_compat") !== existing.platform,
   );
   const [starterModels, setStarterModels] = useState<StarterModel[]>([]);
+  const [vertexFields, setVertexFields] = useState(() => existing
+    ? parseVertexAddress(channelHost(existing), channelEndpoints(existing).find((e) => e.family === "gemini")?.path)
+    : { project: "", region: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState<ProtocolFamily | "comfy" | null>(null);
@@ -322,6 +337,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     // address is edited — the same rule `platformForAddress` applies.
     setPlatformPinned(!platformHasHosts(platform));
     setStarterModels(STARTER_MODELS[platform] ?? []);
+    setVertexFields({ project: "", region: "" });
     setTestResult(null);
     setForm((f) => ({
       name: f && f.name && !PLATFORM_IDS.some((id) => t(`aiConfig.platforms.${id}`) === f.name)
@@ -421,6 +437,13 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
       ...f.endpoints.filter((e) => e.family !== family),
     ],
   });
+  const setVertex = (patch: Partial<{ project: string; region: string }>) => {
+    const next = { ...vertexFields, ...patch };
+    setVertexFields(next);
+    const { host, path } = vertexAddress(next.project, next.region);
+    setForm((f) => f && { ...f, host });
+    setEndpoint("gemini", { path });
+  };
 
   const test = async (family: ProtocolFamily | "comfy") => {
     setTesting(family);
@@ -588,6 +611,24 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
             onChange={(upstreamPrefixes) => setForm({ ...form, upstreamPrefixes })}
             modelIds={existing ? models.filter((m) => m.providerId === existing.id).map((m) => m.modelId) : []}
           />
+        )}
+
+        {!official && form.platform === "vertex" && !comfyMode && (
+          <>
+            <div className={styles.fieldGroup}>
+              <label className={styles.label}>{t("aiConfig.providers.vertexProjectLabel")}</label>
+              <input className={`${styles.input} ${hub.mono}`} placeholder="my-project-id"
+                value={vertexFields.project}
+                onChange={(e) => setVertex({ project: e.target.value })} />
+            </div>
+            <div className={styles.fieldGroup}>
+              <label className={styles.label}>{t("aiConfig.providers.vertexRegionLabel")}</label>
+              <input className={`${styles.input} ${hub.mono}`} placeholder="global"
+                value={vertexFields.region}
+                onChange={(e) => setVertex({ region: e.target.value })} />
+              <div className={styles.hint}>{t("aiConfig.providers.vertexAddressHint")}</div>
+            </div>
+          </>
         )}
 
         {!official && (
@@ -816,6 +857,7 @@ function PlatformGrid({ current, onPick }: { current: PlatformId | null; onPick:
  * from quietly billing the balance here.
  */
 const PLATFORM_NOTES: Partial<Record<PlatformId, string>> = {
+  vertex: "aiConfig.providers.platformNoteVertex",
   "dashscope-plan": "aiConfig.providers.platformNoteDashscopePlan",
   volcengine: "aiConfig.providers.platformNoteVolcengine",
   "volcengine-plan": "aiConfig.providers.platformNoteVolcenginePlan",

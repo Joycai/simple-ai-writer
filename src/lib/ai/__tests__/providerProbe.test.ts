@@ -337,3 +337,14 @@ describe("DashScope native probing", () => {
     expect(calls[1].body).toMatchObject({ input: { messages: [{ role: "user", content: "hi" }] }, parameters: { max_tokens: 1 } });
   });
 });
+
+describe("Vertex AI model listing", () => {
+  const BASE = "https://aiplatform.googleapis.com/v1/publishers/google";
+
+  it("explains that API keys cannot list Vertex models without calling fetch", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    await expect(fetchRemoteModels(BASE, "vertex-key", "gemini_compat")).rejects.toThrow();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});

@@ -279,3 +279,18 @@ describe("orcarouter model calibration", () => {
     expect(platformModelCalibration("newapi", "anthropic/claude-sonnet-5")).toBeUndefined();
   });
 });
+
+describe("vertex", () => {
+  const GLOBAL = "https://aiplatform.googleapis.com/v1/publishers/google";
+  const REGIONAL = "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google";
+
+  it("identifies both global and regional aiplatform hosts as vertex", () => {
+    expect(inferPlatform(GLOBAL, "gemini_compat")).toBe("vertex");
+    expect(inferPlatform(REGIONAL, "gemini_compat")).toBe("vertex");
+  });
+
+  it("lists one non-official gemini route on /v1/publishers/google", () => {
+    expect(platformEndpoints("vertex")).toEqual([{ family: "gemini", path: "/v1/publishers/google" }]);
+    expect(platformOrigin("vertex")).toBe("https://aiplatform.googleapis.com");
+  });
+});

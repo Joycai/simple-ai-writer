@@ -40,6 +40,7 @@ export type PlatformId =
   | "openai"
   | "anthropic"
   | "google"
+  | "vertex"
   | "deepseek"
   | "dashscope"
   | "dashscope-plan"
@@ -57,7 +58,7 @@ export type PlatformId =
 
 /** Selectable values, in the order the provider drawer lists them. */
 export const PLATFORM_IDS: readonly PlatformId[] = [
-  "openai", "anthropic", "google", "deepseek", "dashscope", "dashscope-plan", "dashscope-intl",
+  "openai", "anthropic", "google", "vertex", "deepseek", "dashscope", "dashscope-plan", "dashscope-intl",
   "xai", "minimax", "volcengine", "volcengine-plan", "zhipu", "orcarouter", "newapi", "ollama", "comfyui", "custom",
 ];
 
@@ -145,6 +146,16 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
     endpoints: [{ family: "gemini", path: "", official: true }],
     hosts: ["generativelanguage.googleapis.com"],
     source: "Gemini's built-in tools unmeasured on AI Studio: googleSearch offered as unmeasured (the protocol's own), urlContext / codeExecution not offered — measured on OrcaRouter's Vertex route (landscape.md §7 第十八个样本「再补测」)",
+  },
+  // Google Cloud's Gemini (Vertex AI, console: Gemini 平台 → API 密钥). Same
+  // generateContent wire as AI Studio; another host and path. API-key auth via
+  // x-goog-api-key on the global publisher path; a project-scoped key can use
+  // /v1/projects/<P>/locations/<L>/publishers/google instead (edit the path).
+  vertex: {
+    origin: "https://aiplatform.googleapis.com",
+    endpoints: [{ family: "gemini", path: "/v1/publishers/google" }],
+    hosts: ["aiplatform.googleapis.com"],
+    source: "Vertex AI API-key docs (express / Gemini 平台 API 密钥, 2026-12); built-in tools as measured on OrcaRouter's verbatim Vertex route (landscape.md §7 第十八个样本「再补测」); this wire itself unmeasured",
   },
   deepseek: {
     origin: "https://api.deepseek.com",
@@ -370,6 +381,8 @@ export function inferPlatform(baseUrl: string, standard: ApiStandard): PlatformI
   if (!addr) return "custom";
   // Bailian issues per-workspace MaaS hosts for its new model endpoints.
   if (/^[a-z0-9-]+\.[a-z0-9-]+\.maas\.aliyuncs\.com(?:\/|$)/.test(addr)) return "dashscope";
+  // Vertex AI regional endpoints (<region>-aiplatform.googleapis.com).
+  if (/^[a-z0-9-]+-aiplatform\.googleapis\.com(?:\/|$)/.test(addr)) return "vertex";
   let best: PlatformId = "custom";
   let bestLen = 0;
   for (const id of PLATFORM_IDS) {

@@ -207,10 +207,11 @@
 `temperature`）。任何同时提供"温度"与"思考强度"两个设置的界面，都会在推理模型
 上让二者互相打架。GPT-5.6 上的实测见 §1.10。
 
-**③ Argon 例外（官方文档，2026-10-27 核对；未实测）**：GenerateContent 的
-`gemini-4-argon` 忽略自定义 temperature/topP/topK，与是否使用思考无关；支持 low/medium/high，
-默认 medium。[迁移指南](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)
-要求移除采样参数及 candidateCount。不能把 Gemini 3.x 的采样行为推广到 Argon，
+**③ Gemini 4 例外（2026-10-27 核对 Argon，2026-12-09 核对全系与 Vertex 探测）**：GenerateContent 的
+`gemini-4-carbon` / `gemini-4-neon` / `gemini-4-hydrogen` / `gemini-4-argon` 忽略自定义 temperature/topP/topK，与是否使用思考无关；
+Carbon 与 Argon 支持 low/medium/high（实测 Carbon 传 `XHIGH` 返回 400），Neon 与 Hydrogen 支持 low/medium/high/xhigh（实测 Hydrogen 传 `XHIGH` 返回 200）。
+[迁移指南](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)
+要求移除采样参数及 candidateCount。不能把 Gemini 3.x 的采样行为推广到 Gemini 4，
 也不能据此判断第三方 OpenAI 兼容面的行为。
 
 ### 1.10 OpenAI 族：越界、拒收与改写（2026-09-27，经 OrcaRouter）

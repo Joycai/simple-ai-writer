@@ -16,6 +16,7 @@ import { anthropicHeaders } from "./anthropic";
 import { fetch as privacyFetch } from "../http";
 const fetch: typeof globalThis.fetch = (input, init) => privacyFetch(input, init, "probe");
 import { geminiAuthHeaders } from "./gemini";
+import { inferPlatform } from "./platforms";
 import { familyOf, isCompatStandard, type ApiStandard, type AuthMode } from "./types";
 import { anthropicUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl } from "./urls";
 import { NATIVE_CHAT_PATH } from "./dashscope";
@@ -47,6 +48,9 @@ export async function fetchRemoteModels(
 ): Promise<{ id: string; name: string }[]> {
   const family = familyOf(standard);
   if (family === "gemini") {
+    if (inferPlatform(baseUrl, standard) === "vertex") {
+      return fetchVertexModels();
+    }
     // Same header choice as streamGemini — a relay that wants Bearer would
     // 401 here too, leaving the author with an empty model list and no clue.
     const url = modelsUrl(standard, baseUrl);
@@ -125,6 +129,15 @@ async function fetchNativeModels(baseUrl: string, apiKey: string, standard: ApiS
     const last = typeof total === "number" ? page * NATIVE_PAGE_SIZE >= total : models.length < NATIVE_PAGE_SIZE;
     if (models.length === 0 || last) return out;
   }
+}
+
+/**
+ * Vertex's `publishers.models.list` accepts only OAuth access tokens; API keys
+ * always receive 401 (observed by the author 2026-12-09). Skip the request and
+ * tell the author to enter model ids by hand.
+ */
+function fetchVertexModels(): never {
+  throw new Error(i18n.t("aiConfig.providers.vertexModelsUnsupported"));
 }
 
 /**

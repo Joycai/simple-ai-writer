@@ -45,7 +45,7 @@ import type { StreamOptions, ToolDefinition } from "../types";
 const MODEL_IDS = [
   "qwen3.5-plus", "qwen3.8-flash", "no-such-model", "[特价kiro量]claude-opus-5",
   "gpt-5.6-sol", "openai/gpt-5.6-sol", "openai/gpt-6-astra",
-  "claude-sonnet-5", "gemini-3.8-flash", "glm-5.3", "deepseek-v4-pro", "grok-4-fast-non-reasoning",
+  "claude-sonnet-5", "gemini-4-neon", "gemini-3.8-flash", "glm-5.3", "deepseek-v4-pro", "grok-4-fast-non-reasoning",
 ];
 
 /** On a relay only: every upstream, with a model its measurements cover and one they do not. */

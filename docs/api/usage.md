@@ -123,7 +123,7 @@ JSON 解析失败，看起来像"模型不听话"。
   在 low / default / high 三档下可能相差一个数量级。
 
 
-## Gemini 4 Argon 的续接用量（官方文档，2026-10-27 核对；未实测）
+## Gemini 4 系列的续接用量（官方文档，2026-10-27 / 2026-12-09 核对；多跳续接未实测）
 
 [long decode 指南](https://ai.google.dev/gemini-api/docs/generate-content/long-decode) 规定：
 REST 每跳 usage 只覆盖该跳，流内累计，取最后一份；跨跳分别相加。后续跳的输入包含此前

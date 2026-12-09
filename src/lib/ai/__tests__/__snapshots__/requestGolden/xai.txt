@@ -362,6 +362,51 @@ summary: reasoning.effort=max reasoning.summary=auto structured:text.format=json
 POST https://api.x.ai/v1/responses
 {"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"claude-sonnet-5","reasoning":{"effort":"max","summary":"auto"},"store":false,"stream":true}
 
+### gemini-4-neon · bare
+summary: structured:text.format=json_schema
+- plain
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","store":false,"stream":true}
+- tools+required
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","store":false,"stream":true,"tool_choice":"required","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"strict":false,"type":"function"}]}
+
+### gemini-4-neon · declared
+summary: temperature=0.4 tools=web_search structured:text.format=json_schema text.verbosity=low
+- plain
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","store":false,"stream":true,"temperature":0.4,"text":{"verbosity":"low"},"tools":[{"type":"web_search"}]}
+
+### gemini-4-neon · structured
+summary: structured:text.format=json_schema
+- plain (json json_schema)
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","store":false,"stream":true,"text":{"format":{"name":"answer","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"json_schema"}}}
+
+### gemini-4-neon · effortHigh
+summary: reasoning.effort=high reasoning.summary=auto structured:text.format=json_schema
+- plain
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true}
+- tools+required
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true,"tool_choice":"required","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"strict":false,"type":"function"}]}
+
+### gemini-4-neon · effortOff
+summary: reasoning.effort=none structured:text.format=json_schema
+- plain
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","reasoning":{"effort":"none"},"store":false,"stream":true}
+- tools+required
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","reasoning":{"effort":"none"},"store":false,"stream":true,"tool_choice":"required","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"strict":false,"type":"function"}]}
+
+### gemini-4-neon · effortMax
+summary: reasoning.effort=max reasoning.summary=auto structured:text.format=json_schema
+- plain
+POST https://api.x.ai/v1/responses
+{"include":["reasoning.encrypted_content"],"instructions":"Be brief. Answer in JSON.","model":"gemini-4-neon","reasoning":{"effort":"max","summary":"auto"},"store":false,"stream":true}
+
 ### gemini-3.8-flash · bare
 summary: structured:text.format=json_schema
 - plain
@@ -903,6 +948,51 @@ summary: reasoning_effort=max structured:response_format=json_object
 - plain
 POST https://api.x.ai/v1/chat/completions
 {"model":"claude-sonnet-5","reasoning_effort":"max","stream":true,"stream_options":{"include_usage":true}}
+
+### gemini-4-neon · bare
+summary: structured:response_format=json_object
+- plain
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","stream":true,"stream_options":{"include_usage":true}}
+- tools+required
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","stream":true,"stream_options":{"include_usage":true},"tool_choice":"required","tools":[{"function":{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}},"type":"function"}]}
+
+### gemini-4-neon · declared
+summary: temperature=0.4 structured:response_format=json_object
+- plain
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","stream":true,"stream_options":{"include_usage":true},"temperature":0.4}
+
+### gemini-4-neon · structured
+summary: structured:response_format=json_schema
+- plain (json json_schema)
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","response_format":{"json_schema":{"name":"answer","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"strict":true},"type":"json_schema"},"stream":true,"stream_options":{"include_usage":true}}
+
+### gemini-4-neon · effortHigh
+summary: reasoning_effort=high structured:response_format=json_object
+- plain
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","reasoning_effort":"high","stream":true,"stream_options":{"include_usage":true}}
+- tools+required
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","reasoning_effort":"high","stream":true,"stream_options":{"include_usage":true},"tool_choice":"required","tools":[{"function":{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}},"type":"function"}]}
+
+### gemini-4-neon · effortOff
+summary: reasoning_effort=none structured:response_format=json_object
+- plain
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","reasoning_effort":"none","stream":true,"stream_options":{"include_usage":true}}
+- tools+required
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","reasoning_effort":"none","stream":true,"stream_options":{"include_usage":true},"tool_choice":"required","tools":[{"function":{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}},"type":"function"}]}
+
+### gemini-4-neon · effortMax
+summary: reasoning_effort=max structured:response_format=json_object
+- plain
+POST https://api.x.ai/v1/chat/completions
+{"model":"gemini-4-neon","reasoning_effort":"max","stream":true,"stream_options":{"include_usage":true}}
 
 ### gemini-3.8-flash · bare
 summary: structured:response_format=json_object

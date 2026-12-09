@@ -1,0 +1,588 @@
+# vertex
+
+## gemini · gemini_compat
+
+### qwen3.5-plus · bare
+summary: structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### qwen3.5-plus · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### qwen3.5-plus · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### qwen3.5-plus · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### qwen3.5-plus · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### qwen3.5-plus · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.5-plus:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### qwen3.8-flash · bare
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### qwen3.8-flash · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### qwen3.8-flash · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### qwen3.8-flash · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### qwen3.8-flash · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### qwen3.8-flash · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/qwen3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### no-such-model · bare
+summary: structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### no-such-model · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### no-such-model · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### no-such-model · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### no-such-model · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### no-such-model · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/no-such-model:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### [特价kiro量]claude-opus-5 · bare
+summary: structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### [特价kiro量]claude-opus-5 · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### [特价kiro量]claude-opus-5 · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### [特价kiro量]claude-opus-5 · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### [特价kiro量]claude-opus-5 · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### [特价kiro量]claude-opus-5 · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/[特价kiro量]claude-opus-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### gpt-5.6-sol · bare
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gpt-5.6-sol · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### gpt-5.6-sol · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### gpt-5.6-sol · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gpt-5.6-sol · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gpt-5.6-sol · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### openai/gpt-5.6-sol · bare
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### openai/gpt-5.6-sol · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### openai/gpt-5.6-sol · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### openai/gpt-5.6-sol · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### openai/gpt-5.6-sol · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### openai/gpt-5.6-sol · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-5.6-sol:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### openai/gpt-6-astra · bare
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### openai/gpt-6-astra · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### openai/gpt-6-astra · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### openai/gpt-6-astra · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### openai/gpt-6-astra · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### openai/gpt-6-astra · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/openai/gpt-6-astra:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### claude-sonnet-5 · bare
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### claude-sonnet-5 · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### claude-sonnet-5 · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### claude-sonnet-5 · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### claude-sonnet-5 · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### claude-sonnet-5 · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/claude-sonnet-5:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### gemini-4-neon · bare
+summary: generationConfig.maxOutputTokens=65536 structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gemini-4-neon · declared
+summary: generationConfig.maxOutputTokens=65536 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### gemini-4-neon · structured
+summary: generationConfig.maxOutputTokens=65536 structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536,"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### gemini-4-neon · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH generationConfig.maxOutputTokens=65536 structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gemini-4-neon · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW generationConfig.maxOutputTokens=65536 structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gemini-4-neon · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=XHIGH generationConfig.maxOutputTokens=65536 structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse
+{"generationConfig":{"maxOutputTokens":65536,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"XHIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### gemini-3.8-flash · bare
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gemini-3.8-flash · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### gemini-3.8-flash · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### gemini-3.8-flash · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gemini-3.8-flash · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### gemini-3.8-flash · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseJsonSchema=strict
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### glm-5.3 · bare
+summary: structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### glm-5.3 · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### glm-5.3 · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### glm-5.3 · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### glm-5.3 · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### glm-5.3 · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/glm-5.3:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### deepseek-v4-pro · bare
+summary: structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### deepseek-v4-pro · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### deepseek-v4-pro · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### deepseek-v4-pro · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### deepseek-v4-pro · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### deepseek-v4-pro · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/deepseek-v4-pro:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### grok-4-fast-non-reasoning · bare
+summary: structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### grok-4-fast-non-reasoning · declared
+summary: temperature=0.4 tools=googleSearch,urlContext,codeExecution structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"temperature":0.4},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"tools":[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]}
+
+### grok-4-fast-non-reasoning · structured
+summary: structured:generationConfig.responseJsonSchema=strict
+- plain (json json_schema)
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"responseJsonSchema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"responseMimeType":"application/json"},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+
+### grok-4-fast-non-reasoning · effortHigh
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### grok-4-fast-non-reasoning · effortOff
+summary: generationConfig.thinkingConfig.thinkingLevel=LOW structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
+- tools+required
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"LOW"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]},"toolConfig":{"functionCallingConfig":{"mode":"ANY"}},"tools":[{"functionDeclarations":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"}}]}]}
+
+### grok-4-fast-non-reasoning · effortMax
+summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generationConfig.responseMimeType=application/json
+- plain
+POST https://aiplatform.googleapis.com/v1/publishers/google/models/grok-4-fast-non-reasoning:streamGenerateContent?alt=sse
+{"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}

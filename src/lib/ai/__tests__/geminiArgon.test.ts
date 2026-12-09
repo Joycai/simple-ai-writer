@@ -136,18 +136,23 @@ describe("Argon GenerateContent", () => {
   });
 });
 
-describe("Argon native route policy", () => {
-  it("recognizes canonical relay ids and leaves other models/protocols unchanged", () => {
-    const argon = planRequest(options({ modelId: "[channel]gemini-4-argon", canonicalModelId: "google/gemini-4-argon" }));
-    expect(argon.gemini).toEqual({ maxOutputTokens: 65536, readTimeoutMs: 1200000 });
-    expect(argon.temperature).toBeUndefined();
-    for (const modelId of ["gemini-3.8-flash", "gemini-4-argonaut"]) {
+describe("Gemini 4 native route policy", () => {
+  it("recognizes all four Gemini 4 conversational ids and leaves live / other models / protocols unchanged", () => {
+    for (const modelId of ["gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]) {
       const plan = planRequest(options({ modelId, temperature: 0.5 }));
-      expect(plan.gemini).toBeUndefined(); expect(plan.temperature).toBe(0.5);
+      expect(plan.gemini, modelId).toEqual({ maxOutputTokens: 65536, readTimeoutMs: 1200000 });
+      expect(plan.temperature, modelId).toBeUndefined();
+      expect(capabilityVerdict("temperature", { platform: "google", standard: "gemini" }, { modelId })).toEqual({ status: "no", reason: "model" });
+    }
+    const relay = planRequest(options({ modelId: "[channel]gemini-4-argon", canonicalModelId: "google/gemini-4-argon" }));
+    expect(relay.gemini).toEqual({ maxOutputTokens: 65536, readTimeoutMs: 1200000 });
+    expect(relay.temperature).toBeUndefined();
+    for (const modelId of ["gemini-3.8-flash", "gemini-4-argonaut", "gemini-4-live", "gemini-4-live-translate"]) {
+      const plan = planRequest(options({ modelId, temperature: 0.5 }));
+      expect(plan.gemini, modelId).toBeUndefined(); expect(plan.temperature, modelId).toBe(0.5);
     }
     expect(planRequest(options({ standard: "openai_compat", temperature: 0.5 })).temperature).toBe(0.5);
     expect(planRequest(options({ standard: "openai_compat" })).gemini).toBeUndefined();
-    expect(capabilityVerdict("temperature", { platform: "google", standard: "gemini" }, { modelId: "gemini-4-argon" })).toEqual({ status: "no", reason: "model" });
   });
 
   it("keeps Gemini 3.8 requests unchanged", async () => {
@@ -159,9 +164,14 @@ describe("Argon native route policy", () => {
   it("keeps inferred limits planning-only and uses explicit author output budgets", () => {
     expect(planRequest(options({ maxOutput: 262144 })).gemini?.maxOutputTokens).toBe(262144);
     expect(planRequest(options({ maxOutput: 262144, provenance: { maxOutput: "catalog" } })).gemini?.maxOutputTokens).toBe(65536);
-    expect(platformModelCalibration("google", "gemini-4-argon", "gemini")).toMatchObject({ type: "multimodal", pdfInput: true });
-    expect(modelValue("contextSize", { modelId: "gemini-4-argon" }, { standard: "gemini" })).toEqual({ value: 1048576, source: "catalog" });
-    expect(modelValue("maxOutput", { modelId: "gemini-4-argon" }, { standard: "gemini" })).toEqual({ value: 65536, source: "catalog" });
+    for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]) {
+      expect(platformModelCalibration("google", id, "gemini"), id).toMatchObject({ type: "multimodal", pdfInput: true });
+      expect(platformModelCalibration("vertex", id, "gemini"), id).toMatchObject({ type: "multimodal", pdfInput: true });
+      expect(modelValue("contextSize", { modelId: id }, { standard: "gemini" }), id).toEqual({ value: 1048576, source: "catalog" });
+      expect(modelValue("maxOutput", { modelId: id }, { standard: "gemini" }), id).toEqual({ value: 65536, source: "catalog" });
+      expect(capabilityVerdict("jsonSchema", { platform: "google", standard: "gemini" }, { modelId: id }), id).toEqual({ status: "yes", reason: "measured" });
+      expect(capabilityVerdict("jsonSchema", { platform: "vertex", standard: "gemini_compat" }, { modelId: id }), id).toEqual({ status: "yes", reason: "measured" });
+    }
   });
 
   it("allows a long first-token wait while author cancellation remains immediate", async () => {
