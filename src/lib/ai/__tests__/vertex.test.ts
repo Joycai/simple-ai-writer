@@ -49,4 +49,15 @@ describe("vertexAddress / parseVertexAddress", () => {
       expect(inferPlatform(`${host}${path ?? "/v1/publishers/google"}`, "gemini_compat")).toBe("vertex");
     }
   });
+
+  it("extracts project and region when path is an absolute regional URL", () => {
+    expect(parseVertexAddress(
+      VERTEX_GLOBAL_HOST,
+      "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/publishers/google",
+    )).toEqual({ project: "my-proj", region: "us-central1" });
+    expect(parseVertexAddress(
+      VERTEX_GLOBAL_HOST,
+      "https://europe-west4-aiplatform.googleapis.com/v1/publishers/google",
+    )).toEqual({ project: "", region: "europe-west4" });
+  });
 });

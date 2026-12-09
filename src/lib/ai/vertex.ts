@@ -27,8 +27,19 @@ export function vertexAddress(project: string, region: string): { host: string; 
 
 /** The inverse, for opening an existing channel. Region `"global"` reads back as `""`. */
 export function parseVertexAddress(host: string, path: string | undefined): { project: string; region: string } {
-  const m = /^\/v1\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google\/?$/.exec(path ?? "");
+  let effectiveHost = host;
+  let effectivePath = path ?? "";
+  if (/^https?:\/\//i.test(effectivePath.trim())) {
+    try {
+      const u = new URL(effectivePath.trim());
+      effectiveHost = u.origin;
+      effectivePath = u.pathname;
+    } catch {
+      // Keep the channel host when the absolute override is not yet a valid URL.
+    }
+  }
+  const m = /^\/v1\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google\/?$/.exec(effectivePath);
   if (m) return { project: m[1], region: m[2] === "global" ? "" : m[2] };
-  const h = /^https?:\/\/([a-z0-9-]+)-aiplatform\.googleapis\.com\/?$/i.exec(host.trim());
+  const h = /^https?:\/\/([a-z0-9-]+)-aiplatform\.googleapis\.com\/?$/i.exec(effectiveHost.trim());
   return { project: "", region: h ? h[1].toLowerCase() : "" };
 }

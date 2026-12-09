@@ -155,7 +155,7 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
     origin: "https://aiplatform.googleapis.com",
     endpoints: [{ family: "gemini", path: "/v1/publishers/google" }],
     hosts: ["aiplatform.googleapis.com"],
-    source: "Vertex AI API-key docs (express / Gemini 平台 API 密钥, 2026-12); built-in tools as measured on OrcaRouter's verbatim Vertex route (landscape.md §7 第十八个样本「再补测」); this wire itself unmeasured",
+    source: "Vertex AI API-key docs (express / Gemini 平台 API 密钥, 2026-12); built-in tools as measured on OrcaRouter's verbatim Vertex route (landscape.md §7 第十八个样本「再补测」); 2026-12-09 Vertex /v1 live probes (Carbon SSE, Neon chat/fc/schema/continuationToken, Hydrogen XHIGH, Argon, 3.8 Flash)",
   },
   deepseek: {
     origin: "https://api.deepseek.com",

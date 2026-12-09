@@ -534,6 +534,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     </div>
   );
   const gemini = form.endpoints.find((e) => e.family === "gemini");
+  const vertexMode = !official && !comfyMode && form.platform === "vertex";
 
   return (
     <div className={hub.drawer} role="dialog" aria-label={existing ? t("aiConfig.providers.editTitle") : t("aiConfig.providers.addTitle")}>
@@ -597,6 +598,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
               onChange={(v) => {
                 setPlatformPinned(true);
                 setForm({ ...form, platform: v as PlatformId });
+                setVertexFields(parseVertexAddress(form.host, gemini?.path));
               }} />
             <div className={styles.hint}>{t("aiConfig.providers.platformHint")}</div>
           </div>
@@ -613,7 +615,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
           />
         )}
 
-        {!official && form.platform === "vertex" && !comfyMode && (
+        {vertexMode && (
           <>
             <div className={styles.fieldGroup}>
               <label className={styles.label}>{t("aiConfig.providers.vertexProjectLabel")}</label>
@@ -646,6 +648,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                     ? form.platform
                     : platformForAddress(form.platform, host, "openai_compat"),
                 });
+                setVertexFields(parseVertexAddress(host, gemini?.path));
               }} />
             <div className={styles.hint}>
               {comfyMode ? t("aiConfig.providers.comfyBaseUrlHint") : t("aiConfig.providers.hostHint")}
@@ -735,11 +738,24 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                               value={ep.path ?? ""}
                               placeholder={def || "/"}
                               aria-label={t("aiConfig.providers.routePathLabel", { route: ROUTE_LONG[family] })}
-                              onChange={(e) => setEndpoint(family, { path: e.target.value })}
+                              onChange={(e) => {
+                                const path = e.target.value;
+                                setEndpoint(family, { path });
+                                if (vertexMode && ep === gemini) {
+                                  setVertexFields(parseVertexAddress(form.host, path));
+                                }
+                              }}
                               // An override equal to the convention is the
                               // convention: stored as nothing, so it keeps
                               // following the platform (§5.1.1).
-                              onBlur={(e) => { if (e.target.value === def || e.target.value === "") setEndpoint(family, { path: undefined }); }}
+                              onBlur={(e) => {
+                                if (e.target.value === def || e.target.value === "") {
+                                  setEndpoint(family, { path: undefined });
+                                  if (vertexMode && ep === gemini) {
+                                    setVertexFields(parseVertexAddress(form.host, undefined));
+                                  }
+                                }
+                              }}
                             />
                           </div>
                         )}
@@ -753,7 +769,12 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                                   : t("aiConfig.providers.routeChangedTag", { path: def || t("aiConfig.providers.routeRoot") })}
                             </span>
                             <button className={r.tinyBtn} disabled={ep.path === undefined}
-                              onClick={() => setEndpoint(family, { path: undefined })}>
+                              onClick={() => {
+                                setEndpoint(family, { path: undefined });
+                                if (vertexMode && ep === gemini) {
+                                  setVertexFields(parseVertexAddress(form.host, undefined));
+                                }
+                              }}>
                               {t("aiConfig.providers.routeRestore")}
                             </button>
                           </div>
