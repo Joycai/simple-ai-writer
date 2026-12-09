@@ -97,6 +97,7 @@ const SPELLED: Readonly<Record<ProtocolFamily, MediaAdmission>> = {
   openai: { image: true, video: true, pdf: true },
   responses: { image: true, video: false, pdf: true },
   gemini: { image: true, video: false, pdf: true },
+  gemini_interactions: { image: true, video: false, pdf: true },
   anthropic: { image: true, video: false, pdf: true },
   dashscope: { image: true, video: false, pdf: false },
 };

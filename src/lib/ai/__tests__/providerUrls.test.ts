@@ -3,6 +3,7 @@ import {
   anthropicRoot,
   anthropicUrl,
   defaultBaseFor,
+  geminiInteractionsUrl,
   geminiUrl,
   migrateLegacyStandard,
   modelsUrl,
@@ -48,12 +49,20 @@ describe("openai / gemini base normalization", () => {
     expect(openaiUrl("", "/chat/completions")).toBe("https://api.openai.com/v1/chat/completions");
   });
 
-  it("drops a trailing /models from a Gemini base", () => {
+  it("drops a trailing /models or /interactions from a Gemini base", () => {
     expect(geminiUrl("https://relay.example.com/v1beta/models", "/models/x:generateContent"))
       .toBe("https://relay.example.com/v1beta/models/x:generateContent");
     expect(geminiUrl("", "/models")).toBe(
       "https://generativelanguage.googleapis.com/v1beta/models",
     );
+    expect(geminiInteractionsUrl("https://relay.example.com/v1beta"))
+      .toBe("https://relay.example.com/v1beta/interactions");
+    expect(geminiInteractionsUrl("https://relay.example.com/v1beta/interactions"))
+      .toBe("https://relay.example.com/v1beta/interactions");
+    expect(geminiInteractionsUrl("")).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/interactions",
+    );
+    expect(defaultBaseFor("gemini_interactions")).toBe("https://generativelanguage.googleapis.com/v1beta");
   });
 
   it("builds the model list per family", () => {
@@ -62,6 +71,8 @@ describe("openai / gemini base normalization", () => {
     expect(modelsUrl("openai_compat", "https://relay.example.com/v1"))
       .toBe("https://relay.example.com/v1/models");
     expect(modelsUrl("gemini_compat", "https://relay.example.com/v1beta"))
+      .toBe("https://relay.example.com/v1beta/models");
+    expect(modelsUrl("gemini_interactions_compat", "https://relay.example.com/v1beta"))
       .toBe("https://relay.example.com/v1beta/models");
   });
 });
@@ -105,6 +116,8 @@ describe("familyOf / isCompatStandard", () => {
     expect(familyOf("anthropic")).toBe("anthropic");
     expect(familyOf("anthropic_compat")).toBe("anthropic");
     expect(familyOf("gemini_compat")).toBe("gemini");
+    expect(familyOf("gemini_interactions")).toBe("gemini_interactions");
+    expect(familyOf("gemini_interactions_compat")).toBe("gemini_interactions");
     expect(familyOf("openai_compat")).toBe("openai");
     // Its own family, not the OpenAI one: same host, different protocol.
     expect(familyOf("openai_responses")).toBe("responses");
@@ -120,6 +133,8 @@ describe("familyOf / isCompatStandard", () => {
   it("identifies the compat half", () => {
     expect(isCompatStandard("gemini_compat")).toBe(true);
     expect(isCompatStandard("gemini")).toBe(false);
+    expect(isCompatStandard("gemini_interactions_compat")).toBe(true);
+    expect(isCompatStandard("gemini_interactions")).toBe(false);
   });
 });
 
@@ -130,7 +145,7 @@ describe("authModesFor", () => {
   it("offers a choice on the compat halves whose ecosystems have two schemes", () => {
     // Anthropic: ANTHROPIC_API_KEY → x-api-key vs ANTHROPIC_AUTH_TOKEN → Bearer.
     // Gemini: Google wants x-goog-api-key, relays fronting it want Bearer.
-    for (const s of ["anthropic_compat", "gemini_compat"] as const) {
+    for (const s of ["anthropic_compat", "gemini_compat", "gemini_interactions_compat"] as const) {
       expect(authModesFor(s)).toEqual(["default", "bearer", "both"]);
     }
   });
@@ -139,14 +154,14 @@ describe("authModesFor", () => {
     // An official endpoint is a fixed address with one documented scheme, and
     // OpenAI's second convention (Azure's `api-key`) needs a different URL
     // shape too, so a header toggle alone would not reach it.
-    for (const s of ["anthropic", "openai", "openai_compat", "gemini"] as const) {
+    for (const s of ["anthropic", "openai", "openai_compat", "gemini", "gemini_interactions"] as const) {
       expect(authModesFor(s)).toEqual(["default"]);
     }
   });
 
   // "both" on a vendor's own endpoint is a 401 — two credentials on one request.
   it("never offers `both` on an official standard", () => {
-    for (const s of ["anthropic", "gemini", "openai"] as const) {
+    for (const s of ["anthropic", "gemini", "gemini_interactions", "openai"] as const) {
       expect(authModesFor(s)).not.toContain("both");
     }
   });

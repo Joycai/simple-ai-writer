@@ -3516,6 +3516,1178 @@ summary: generationConfig.thinkingConfig.thinkingLevel=HIGH structured:generatio
 POST https://relay.example.invalid/v1beta/models/[x]gpt-5.6-sol:streamGenerateContent?alt=sse
 {"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}},"systemInstruction":{"parts":[{"text":"Be brief. Answer in JSON."}]}}
 
+## gemini_interactions · gemini_interactions_compat
+
+### qwen3.5-plus · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### qwen3.5-plus · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### qwen3.5-plus · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"qwen3.5-plus","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### qwen3.5-plus · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### qwen3.5-plus · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### qwen3.5-plus · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"qwen3.5-plus","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### qwen3.8-flash · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### qwen3.8-flash · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### qwen3.8-flash · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"qwen3.8-flash","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### qwen3.8-flash · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### qwen3.8-flash · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### qwen3.8-flash · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"qwen3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### no-such-model · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### no-such-model · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### no-such-model · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"no-such-model","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### no-such-model · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### no-such-model · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### no-such-model · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"no-such-model","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [特价kiro量]claude-opus-5 · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [特价kiro量]claude-opus-5 · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [特价kiro量]claude-opus-5 · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[特价kiro量]claude-opus-5","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [特价kiro量]claude-opus-5 · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [特价kiro量]claude-opus-5 · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [特价kiro量]claude-opus-5 · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[特价kiro量]claude-opus-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### gpt-5.6-sol · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### gpt-5.6-sol · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### gpt-5.6-sol · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### gpt-5.6-sol · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### gpt-5.6-sol · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### gpt-5.6-sol · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### openai/gpt-5.6-sol · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### openai/gpt-5.6-sol · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### openai/gpt-5.6-sol · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"openai/gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### openai/gpt-5.6-sol · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### openai/gpt-5.6-sol · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### openai/gpt-5.6-sol · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"openai/gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### openai/gpt-6-astra · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### openai/gpt-6-astra · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### openai/gpt-6-astra · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"openai/gpt-6-astra","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### openai/gpt-6-astra · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### openai/gpt-6-astra · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### openai/gpt-6-astra · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"openai/gpt-6-astra","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### claude-sonnet-5 · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### claude-sonnet-5 · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### claude-sonnet-5 · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"claude-sonnet-5","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### claude-sonnet-5 · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### claude-sonnet-5 · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### claude-sonnet-5 · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"claude-sonnet-5","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### gemini-3.8-flash · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### gemini-3.8-flash · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### gemini-3.8-flash · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"gemini-3.8-flash","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### gemini-3.8-flash · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### gemini-3.8-flash · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### gemini-3.8-flash · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"gemini-3.8-flash","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### glm-5.3 · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### glm-5.3 · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### glm-5.3 · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"glm-5.3","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### glm-5.3 · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### glm-5.3 · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### glm-5.3 · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"glm-5.3","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### deepseek-v4-pro · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### deepseek-v4-pro · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### deepseek-v4-pro · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"deepseek-v4-pro","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### deepseek-v4-pro · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### deepseek-v4-pro · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### deepseek-v4-pro · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"deepseek-v4-pro","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### grok-4-fast-non-reasoning · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### grok-4-fast-non-reasoning · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### grok-4-fast-non-reasoning · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"grok-4-fast-non-reasoning","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### grok-4-fast-non-reasoning · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### grok-4-fast-non-reasoning · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### grok-4-fast-non-reasoning · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"grok-4-fast-non-reasoning","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @kiro · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @kiro · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @kiro · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @kiro · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @kiro · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @kiro · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @kiro · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @kiro · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @kiro · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @kiro · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @kiro · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @kiro · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @cc · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @cc · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @cc · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @cc · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @cc · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @cc · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @cc · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @cc · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @cc · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @cc · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @cc · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @cc · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @anti · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @anti · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @anti · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @anti · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @anti · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @anti · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @anti · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @anti · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @anti · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @anti · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @anti · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @anti · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @bedrock · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @bedrock · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @bedrock · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @bedrock · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @bedrock · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @bedrock · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @bedrock · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @bedrock · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @bedrock · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @bedrock · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @bedrock · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @bedrock · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @official · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @official · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @official · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @official · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @official · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @official · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @official · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @official · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @official · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @official · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @official · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @official · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @codex · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @codex · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @codex · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @codex · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @codex · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @codex · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @codex · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @codex · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @codex · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @codex · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @codex · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @codex · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @azure · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @azure · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]claude-opus-4-6 @azure · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]claude-opus-4-6","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]claude-opus-4-6 @azure · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @azure · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]claude-opus-4-6 @azure · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]claude-opus-4-6","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @azure · bare
+summary: structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @azure · declared
+summary: tools=google_search structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"type":"google_search"}]}
+
+### [x]gpt-5.6-sol @azure · structured
+summary: structured:response_format.schema=strict
+- plain (json json_schema)
+POST https://relay.example.invalid/v1beta/interactions
+{"model":"[x]gpt-5.6-sol","response_format":{"mime_type":"application/json","schema":{"additionalProperties":false,"properties":{"ok":{"type":"boolean"}},"required":["ok"],"type":"object"},"type":"text"},"store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
+### [x]gpt-5.6-sol @azure · effortHigh
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @azure · effortOff
+summary: generation_config.thinking_level=low structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+- tools+required
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"low","thinking_summaries":"auto","tool_choice":"any"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON.","tools":[{"description":"Pick one.","name":"pick","parameters":{"properties":{"id":{"type":"string"}},"type":"object"},"type":"function"}]}
+
+### [x]gpt-5.6-sol @azure · effortMax
+summary: generation_config.thinking_level=high structured:response_format.mime_type=application/json
+- plain
+POST https://relay.example.invalid/v1beta/interactions
+{"generation_config":{"thinking_level":"high","thinking_summaries":"auto"},"model":"[x]gpt-5.6-sol","store":false,"stream":true,"system_instruction":"Be brief. Answer in JSON."}
+
 ## anthropic · anthropic_compat
 
 ### qwen3.5-plus · bare

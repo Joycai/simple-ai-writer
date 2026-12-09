@@ -32,7 +32,7 @@ import type { StructuredOutputMode } from "./jsonMode";
 import { wireOf, type PlatformId } from "./platforms";
 import { reasoningBody, thinkingBody, type ThinkingCategory } from "./reasoning";
 import type { RelayUpstreamChoice } from "./relayUpstream";
-import { geminiServerTools, openaiServerToolsBody, type ServerToolId } from "./serverTools";
+import { geminiInteractionsServerTools, geminiServerTools, openaiServerToolsBody, type ServerToolId } from "./serverTools";
 import { familyOf, type ApiStandard, type ProtocolFamily } from "./types";
 
 export interface WireItem {
@@ -70,7 +70,7 @@ function flatten(body: Record<string, unknown>, prefix = ""): WireItem[] {
 }
 
 /** Fields the adapters always pair with another and that say nothing on their own. */
-const NOISE = new Set(["thinking.display", "generationConfig.thinkingConfig.includeThoughts"]);
+const NOISE = new Set(["thinking.display", "generationConfig.thinkingConfig.includeThoughts", "generation_config.thinking_summaries"]);
 
 /** How one family spells the plan's summary items — a spelling, never a decision. */
 interface SummarySpelling {
@@ -78,6 +78,8 @@ interface SummarySpelling {
   thinking?: (plan: RequestPlan, budgetDeclared: boolean) => WireItem[];
   /** The wire requires `max_tokens` on every request, so it is always sent. */
   maxTokens?: true;
+  /** The field name when `plan.gemini` emits an explicit total output budget. */
+  maxOutputKey?: string;
   serverTools: (ids: readonly ServerToolId[]) => WireItem[];
   verbosity?: "verbosity" | "text.verbosity";
   /** The field a structured task's JSON tier goes out in. */
@@ -99,6 +101,7 @@ const SPELLING: Record<ProtocolFamily, SummarySpelling> = {
     structured: (mode) => ({ key: "text.format", value: mode, scope: "structured" }),
   },
   gemini: {
+    maxOutputKey: "generationConfig.maxOutputTokens",
     // Spelled apart from the ids (`googleSearch`, …); an id with no entry of
     // its own is listed as itself.
     serverTools: (ids) => {
@@ -109,6 +112,16 @@ const SPELLING: Record<ProtocolFamily, SummarySpelling> = {
     structured: (mode) => (mode === "json_schema"
       ? { key: "generationConfig.responseJsonSchema", value: "strict", scope: "structured" }
       : { key: "generationConfig.responseMimeType", value: "application/json", scope: "structured" }),
+  },
+  gemini_interactions: {
+    maxOutputKey: "generation_config.max_output_tokens",
+    serverTools: (ids) => {
+      const names = geminiInteractionsServerTools(ids).map((t) => t.type);
+      return toolsItem(names.length ? names : ids);
+    },
+    structured: (mode) => (mode === "json_schema"
+      ? { key: "response_format.schema", value: "strict", scope: "structured" }
+      : { key: "response_format.mime_type", value: "application/json", scope: "structured" }),
   },
   // The native parameters carry Chat Completions' names (dashscope.ts). Named
   // bare, like every other item on this line: the `parameters` envelope is the
@@ -140,7 +153,9 @@ function spellSummary(plan: RequestPlan, budgetDeclared: boolean): WireItem[] {
   const out: WireItem[] = [...(spelling.thinking?.(plan, budgetDeclared) ?? [])];
   const reasoning = reasoningBody(plan.thinking.category, plan.thinking.effort, plan.thinking.budget);
   if (reasoning) out.push(...flatten(reasoning).filter((i) => !NOISE.has(i.key)));
-  if (plan.gemini) out.push({ key: "generationConfig.maxOutputTokens", value: String(plan.gemini.maxOutputTokens) });
+  if (plan.gemini && spelling.maxOutputKey) {
+    out.push({ key: spelling.maxOutputKey, value: String(plan.gemini.maxOutputTokens) });
+  }
   if (spelling.maxTokens) out.push({ key: "max_tokens", value: String(plan.maxTokensOnWire) });
   if (plan.temperature !== undefined) out.push({ key: "temperature", value: String(plan.temperature) });
   out.push(...spelling.serverTools(plan.serverTools));

@@ -32,8 +32,8 @@ const EFFORTS: readonly (ReasoningEffort | undefined)[] = [
   undefined, "default", "off", "minimal", "low", "medium", "high", "xhigh", "max",
 ];
 const FAMILY_STANDARD: Record<ProtocolFamily, ApiStandard> = {
-  openai: "openai_compat", responses: "openai_responses_compat", gemini: "gemini_compat", anthropic: "anthropic_compat",
-  dashscope: "dashscope_compat",
+  openai: "openai_compat", responses: "openai_responses_compat", gemini: "gemini_compat",
+  gemini_interactions: "gemini_interactions_compat", anthropic: "anthropic_compat", dashscope: "dashscope_compat",
 };
 
 const DASHSCOPE = "https://dashscope.aliyuncs.com/compatible-mode/v1";
@@ -123,6 +123,7 @@ const SPEC: Record<ThinkingCategoryId, { off: ThinkingState; unset: ThinkingStat
   "glm-switch": { off: "off", unset: "on" },
   "responses-effort": { off: "off", unset: "unknown" },
   gemini3: { off: "on", unset: "unknown" },
+  "gemini-interactions": { off: "on", unset: "unknown" },
   "claude-adaptive": { off: "on", unset: "on" },
   "claude-budget": { off: "on", unset: "on" },
   minimax: { off: "off", unset: "on" },

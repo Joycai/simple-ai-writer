@@ -36,8 +36,8 @@ import { anthropicHeaders } from "./anthropic";
 import { geminiAuthHeaders } from "./gemini";
 import { familyOf, type ApiStandard } from "./types";
 import type { ConnOptions } from "./conn";
-import { vertexAuthHeaders, vertexModelUrl } from "./vertexServiceAccount";
-import { anthropicUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl, trimBase } from "./urls";
+import { vertexAuthHeaders, vertexInteractionsModelId, vertexInteractionsUrl, vertexModelUrl } from "./vertexServiceAccount";
+import { anthropicUrl, geminiInteractionsUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl, trimBase } from "./urls";
 import { NATIVE_CHAT_PATH } from "./dashscope";
 
 /** Padding sizes for the two-point tokenizer calibration. */
@@ -279,6 +279,7 @@ function looksLocal(baseUrl: string): boolean {
 function authHeaders(t: ProbeTarget): Record<string, string> {
   switch (familyOf(t.standard)) {
     case "gemini":
+    case "gemini_interactions":
       return { "Content-Type": "application/json", ...geminiAuthHeaders(t.apiKey, t.authMode) };
     case "anthropic":
       return anthropicHeaders(t.apiKey, t.authMode);
@@ -308,6 +309,42 @@ async function chatRequest(
 ): Promise<RawResult> {
   const { signal, done } = requestSignal(outer, REQUEST_TIMEOUT_MS);
   try {
+    if (familyOf(t.standard) === "gemini_interactions") {
+      const vertex = t.vertexAccountId;
+      const url = vertex ? vertexInteractionsUrl(t.baseUrl) : geminiInteractionsUrl(t.baseUrl);
+      const model = vertex ? vertexInteractionsModelId(t.modelId) : t.modelId;
+      const headers = vertex
+        ? { "Content-Type": "application/json", ...await vertexAuthHeaders(vertex, "probe", signal) }
+        : authHeaders(t);
+      const res = await fetch(url, {
+        method: "POST",
+        ...(vertex ? { redirect: "manual" as const } : {}),
+        headers,
+        body: JSON.stringify({
+          model,
+          input: prompt,
+          store: false,
+          stream: false,
+          generation_config: { max_output_tokens: maxTokens },
+        }),
+        signal,
+      });
+      if (!res.ok) return { ok: false, status: res.status, body: await res.text() };
+      const json = asObject(await readJson(res));
+      const usage = asObject(json?.usage);
+      const inp = asCount(usage?.total_input_tokens);
+      const out = asCount(usage?.total_output_tokens);
+      const thought = asCount(usage?.total_thought_tokens);
+      return {
+        ok: true,
+        status: res.status,
+        body: "",
+        promptTokens: inp !== undefined ? inp + (asCount(usage?.total_tool_use_tokens) ?? 0) : undefined,
+        completionTokens: out !== undefined || thought !== undefined ? (out ?? 0) + (thought ?? 0) : undefined,
+        finishReason: asText(json?.status),
+      };
+    }
+
     if (familyOf(t.standard) === "gemini") {
       const vertex = t.vertexAccountId;
       const url = vertex
@@ -560,7 +597,7 @@ async function discoverFromModelsEndpoint(s: Session): Promise<void> {
   if (t.vertexAccountId) return;
   const { signal, done } = requestSignal(s.signal, 30_000);
   try {
-    if (familyOf(t.standard) === "gemini") {
+    if (familyOf(t.standard) === "gemini" || familyOf(t.standard) === "gemini_interactions") {
       // Gemini names both limits outright (`inputTokenLimit` /
       // `outputTokenLimit`), which makes every later step optional for it.
       const res = await fetch(geminiUrl(t.baseUrl, `/models/${t.modelId}`), {
@@ -671,7 +708,7 @@ async function errorProbe(s: Session): Promise<void> {
   // Both already got exact limits free from Step 0, and neither serves
   // /chat/completions — the endpoint this probe posts to.
   const family = familyOf(s.target.standard);
-  if (family === "gemini" || family === "anthropic") return;
+  if (family === "gemini" || family === "gemini_interactions" || family === "anthropic") return;
 
   const ABSURD = 10_000_000;
   let paramSwitched = false;

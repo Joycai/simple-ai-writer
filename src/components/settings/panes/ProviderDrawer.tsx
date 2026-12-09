@@ -7,18 +7,20 @@ import { feeGroupOptions } from "../../../lib/ai/feeGroupList";
 import { useFeeLabelWords } from "./feeWords";
 import type { Model, Provider } from "../../../lib/ai/configDb";
 import { authModesFor, type AuthMode, type ProtocolFamily } from "../../../lib/ai/types";
-import { anthropicUrl, defaultBaseFor, geminiUrl, nativeUrl, openaiUrl } from "../../../lib/ai/urls";
+import { anthropicUrl, defaultBaseFor, geminiInteractionsUrl, geminiUrl, nativeUrl, openaiUrl } from "../../../lib/ai/urls";
 import { NATIVE_CHAT_PATH } from "../../../lib/ai/dashscope";
 import {
   GEMINI_HARM_CATEGORIES,
   GEMINI_THRESHOLD_LEVELS,
   defaultSafetySettings,
+  hasGeminiSafetySettings,
   type GeminiSafetySettings,
   type GeminiHarmCategory,
 } from "../../../lib/ai/safety";
 import { testComfyUiConnection, testProviderConnection } from "../../../lib/ai/providerProbe";
 import {
-  discardVertexCredential, fetchVertexModels, hasVertexCredential, pickVertexCredential, vertexBaseUrl, vertexDeployment,
+  discardVertexCredential, fetchVertexModels, hasVertexCredential, isVertexInteractionsLocation, pickVertexCredential,
+  vertexBaseUrl, vertexDeployment, vertexInteractionsUrl,
 } from "../../../lib/ai/vertexServiceAccount";
 import {
   PLATFORM_IDS, platformDefaultPath, platformEndpoints, platformForAddress, platformHasHosts, platformOrigin, usesVertexServiceAccount,
@@ -236,14 +238,34 @@ const isOfficialPlatform = (p: PlatformId): boolean =>
   platformEndpoints(p).every((e) => e.official);
 
 /** The request one route's chat call actually goes to — the adapters' own URL functions (§5.1.1). */
-function requestUrl(ep: Endpoint, base: string): string {
+function requestUrl(ep: Endpoint, base: string, serviceAccountMode = false): string {
   const b = base || defaultBaseFor(standardOf(ep));
   switch (ep.family) {
     case "anthropic": return anthropicUrl(b, "/messages");
     case "gemini": return geminiUrl(b, "/models/{model}:streamGenerateContent");
+    case "gemini_interactions": return serviceAccountMode ? vertexInteractionsUrl(base) : geminiInteractionsUrl(b);
     case "responses": return openaiUrl(b, "/responses");
     case "dashscope": return nativeUrl(b, NATIVE_CHAT_PATH);
     default: return openaiUrl(b, "/chat/completions");
+  }
+}
+
+function routeUrlLine(
+  ep: Endpoint,
+  base: string,
+  serviceAccountMode: boolean,
+  vertexLocation: string,
+): { url?: string; unsupportedLocation?: string } {
+  if (!serviceAccountMode) return { url: `POST ${requestUrl(ep, base)}` };
+  if (!base) return {};
+  switch (ep.family) {
+    case "gemini_interactions":
+      if (!isVertexInteractionsLocation(vertexLocation)) {
+        return { unsupportedLocation: vertexLocation };
+      }
+      return { url: `POST ${requestUrl(ep, base, true)}` };
+    default:
+      return { url: `POST ${requestUrl(ep, base)}` };
   }
 }
 
@@ -450,7 +472,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
           // Official only beside official routes — never a vendor constant on a relay.
           official: spec?.official === true && f.endpoints.every((e) => e.official),
           ...(spec?.authMode ? { authMode: spec.authMode } : {}),
-          ...(family === "gemini" ? { safetySettings: defaultSafetySettings() } : {}),
+          ...(hasGeminiSafetySettings(family) ? { safetySettings: defaultSafetySettings() } : {}),
           ...patch,
         };
         // Appended in family order after the primary, so the table and the
@@ -480,6 +502,13 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
     try {
       if (serviceAccountMode) {
         if (!vertexReady) return;
+        switch (family) {
+          case "gemini_interactions":
+            vertexInteractionsUrl(vertexBase);
+            break;
+          default:
+            break;
+        }
         await fetchVertexModels(draft.id, vertexBase, { selectionId: vertexSelection, testOnly: true });
         setTestResult({ route: family, ok: true, message: t("aiConfig.providers.vertex.catalogReachable") });
         return;
@@ -568,7 +597,7 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
       <span className={styles.testResultMessage}>{testResult.message}</span>
     </div>
   );
-  const gemini = form.endpoints.find((e) => e.family === "gemini");
+  const gemini = form.endpoints.find((e) => hasGeminiSafetySettings(e.family));
 
   return (
     <div className={hub.drawer} role="dialog" aria-label={existing ? t("aiConfig.providers.editTitle") : t("aiConfig.providers.addTitle")}>
@@ -811,7 +840,14 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
                               onChange={(v) => setEndpoint(family, { authMode: v === "default" ? undefined : v as AuthMode })} />
                           </div>
                         )}
-                        <div className={r.url}>{!serviceAccountMode || vertexBase ? `POST ${requestUrl(ep, base)}` : "—"}</div>
+                        <div className={r.url}>
+                          {(() => {
+                            const line = routeUrlLine(ep, base, serviceAccountMode, vertexLocation.trim());
+                            return line.unsupportedLocation !== undefined
+                              ? t("aiConfig.providers.vertex.interactionsLocationUnsupported", { location: line.unsupportedLocation })
+                              : line.url ?? "—";
+                          })()}
+                        </div>
                         {resultFor(family)}
                       </>
                     )}
@@ -828,7 +864,11 @@ export function ProviderDrawer({ providerId, initialApiKey, onClose, onComfyCrea
         {!comfyMode && gemini && (
           <GeminiSafetyEditor
             value={gemini.safetySettings ?? defaultSafetySettings()}
-            onChange={(safetySettings) => setEndpoint("gemini", { safetySettings })}
+            onChange={(safetySettings) => {
+              for (const ep of form.endpoints) {
+                if (hasGeminiSafetySettings(ep.family)) setEndpoint(ep.family, { safetySettings });
+              }
+            }}
           />
         )}
       </div>

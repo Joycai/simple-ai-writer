@@ -362,6 +362,23 @@ export function geminiServerTools(granted: readonly ServerToolId[]): Record<stri
   });
 }
 
+const GEMINI_INTERACTIONS_WIRE_TOOL: Partial<Record<ServerToolId, string>> = {
+  web_search: "google_search",
+  web_extractor: "url_context",
+  code_interpreter: "code_execution",
+};
+
+/**
+ * The built-in `tools[]` entries on the Gemini Interactions wire — typed
+ * `{type}` objects (`google_search`, `url_context`, `code_execution`).
+ */
+export function geminiInteractionsServerTools(granted: readonly ServerToolId[]): { type: string }[] {
+  return granted.flatMap((id) => {
+    const type = GEMINI_INTERACTIONS_WIRE_TOOL[id];
+    return type ? [{ type }] : [];
+  });
+}
+
 // ─── What comes back ─────────────────────────────────────────────────────────
 
 /** One hit from a server-run web search. */

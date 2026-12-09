@@ -46,6 +46,7 @@ const DERIVED: Record<ProtocolFamily, DerivedImageRoute> = {
   // is the answer it always had.
   anthropic: "images-api",
   gemini: "gemini",
+  gemini_interactions: "gemini",
   // Under `/api/v1` the only image endpoint is the native one —
   // `/images/generations` there is a 404.
   dashscope: "dashscope",
@@ -69,7 +70,7 @@ export function effectiveImageRoute(standard: ApiStandard, decl?: ImageRouteDecl
   if (dialect?.startsWith("seedream-")) return "ark";
   if (dialect === "wan2.7" || dialect === "qwen-image") return "dashscope";
   if (dialect === "nanobanana" || dialect === "nanobanana-2") {
-    return familyOf(standard) === "gemini" ? "gemini" : "chat";
+    return DERIVED[familyOf(standard)] === "gemini" ? "gemini" : "chat";
   }
   if (dialect === "gpt-image-2" || dialect === "gpt-image-2.5" || dialect === "grok-imagine") return "images-api";
   return DERIVED[familyOf(standard)];

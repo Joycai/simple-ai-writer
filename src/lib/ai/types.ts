@@ -33,6 +33,20 @@ export interface ResponseItemCarry {
   modelId: string;
   items: unknown[];
 }
+
+/**
+ * Gemini Interactions API's steps for one assistant turn, tagged with the
+ * model that produced them (see `lib/ai/geminiInteractions.ts`).
+ *
+ * Includes `thought` steps (with `signature`), built-in server-tool steps
+ * (with `signature`), `function_call` steps, and `model_output` steps so
+ * stateless multi-turn requests (`store: false`) preserve reasoning and tool
+ * continuity without server-side session storage.
+ */
+export interface InteractionStepCarry {
+  modelId: string;
+  steps: unknown[];
+}
 import type { GeminiSafetySettings } from "./safety";
 import type { ServerToolEvent, ServerToolId } from "./serverTools";
 import type { PlatformId } from "./platforms";
@@ -71,6 +85,13 @@ export type ApiStandard =
   | "openai_responses_compat"
   | "gemini"
   | "gemini_compat"
+  /**
+   * Google's Gemini Interactions API (`POST /interactions`), a protocol family
+   * of its own with `system_instruction` + typed `input` steps, `step.*` SSE
+   * events, and explicit `store: false` stateless mode by default.
+   */
+  | "gemini_interactions"
+  | "gemini_interactions_compat"
   | "anthropic"
   | "anthropic_compat"
   /**
@@ -83,7 +104,7 @@ export type ApiStandard =
   | "dashscope_compat";
 
 /** The wire protocol itself — official and compat of a family speak the same one. */
-export type ProtocolFamily = "openai" | "responses" | "gemini" | "anthropic" | "dashscope";
+export type ProtocolFamily = "openai" | "responses" | "gemini" | "gemini_interactions" | "anthropic" | "dashscope";
 
 const PROTOCOL_FAMILY: Record<ApiStandard, ProtocolFamily> = {
   openai: "openai",
@@ -92,6 +113,8 @@ const PROTOCOL_FAMILY: Record<ApiStandard, ProtocolFamily> = {
   openai_responses_compat: "responses",
   gemini: "gemini",
   gemini_compat: "gemini",
+  gemini_interactions: "gemini_interactions",
+  gemini_interactions_compat: "gemini_interactions",
   anthropic: "anthropic",
   anthropic_compat: "anthropic",
   dashscope_compat: "dashscope",
@@ -147,7 +170,7 @@ export function authModesFor(standard: ApiStandard): AuthMode[] {
   // `Authorization: Bearer` instead, which has neither problem — and an
   // endpoint that wants Bearer while receiving only `x-goog-api-key` answers
   // 401, so without this the relay is simply unreachable.
-  return standard === "anthropic_compat" || standard === "gemini_compat"
+  return standard === "anthropic_compat" || standard === "gemini_compat" || standard === "gemini_interactions_compat"
     ? ["default", "bearer", "both"]
     : ["default"];
 }
@@ -317,6 +340,7 @@ export type StreamChunk =
       done: true;
       /** Native history to carry into the next request, including after plain replies. */
       _responseItems?: ResponseItemCarry;
+      _interactionSteps?: InteractionStepCarry;
       _reasoning?: NativeReasoning;
       _thinkingBlocks?: ThinkingBlockCarry;
       /** Digest of the originating route and credential; never sent on the wire. */
@@ -376,6 +400,8 @@ export type StreamChunk =
       _thinkingBlocks?: ThinkingBlockCarry;
       /** The Responses family's output items for this turn — see `StreamMessage`. */
       _responseItems?: ResponseItemCarry;
+      /** The Gemini Interactions family's steps for this turn — see `StreamMessage`. */
+      _interactionSteps?: InteractionStepCarry;
     };
 
 /** All message variants accepted by the streaming API. */
@@ -386,6 +412,7 @@ export type StreamMessage =
       _reasoning?: NativeReasoning;
       _thinkingBlocks?: ThinkingBlockCarry;
       _responseItems?: ResponseItemCarry;
+      _interactionSteps?: InteractionStepCarry;
       _carryScope?: string;
     }
   | {
@@ -432,6 +459,12 @@ export type StreamMessage =
        * spans turns (`all_turns`) sees none of its past reasoning without them.
        */
       _responseItems?: ResponseItemCarry;
+      /**
+       * The Gemini Interactions family's steps for this turn — thoughts (with
+       * signatures), server-tool steps (with signatures), function calls, and
+       * any interim output — verbatim and in order.
+       */
+      _interactionSteps?: InteractionStepCarry;
     }
   | { role: "tool"; tool_call_id: string; content: string };
 

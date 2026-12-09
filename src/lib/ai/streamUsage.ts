@@ -28,7 +28,9 @@ export function usageSnapshot(family: ProtocolFamily, raw: unknown, cost?: numbe
     ? { inputTokens: sum(u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens), outputTokens: count(u.output_tokens), cachedTokens: count(u.cache_read_input_tokens) }
     : family === "gemini"
       ? { inputTokens: sum(u.promptTokenCount, u.toolUsePromptTokenCount), outputTokens: sum(u.candidatesTokenCount, u.thoughtsTokenCount), cachedTokens: count(u.cachedContentTokenCount) }
-      : { inputTokens: count(family === "openai" ? u.prompt_tokens : u.input_tokens), outputTokens: count(family === "openai" ? u.completion_tokens : u.output_tokens), cachedTokens: count(details.cached_tokens) };
+      : family === "gemini_interactions"
+        ? { inputTokens: sum(u.total_input_tokens, u.total_tool_use_tokens), outputTokens: sum(u.total_output_tokens, u.total_thought_tokens), cachedTokens: count(u.total_cached_tokens) }
+        : { inputTokens: count(family === "openai" ? u.prompt_tokens : u.input_tokens), outputTokens: count(family === "openai" ? u.completion_tokens : u.output_tokens), cachedTokens: count(details.cached_tokens) };
   values.reportedCost = count(cost);
   return Object.fromEntries(Object.entries(values).filter(([, n]) => n !== undefined));
 }

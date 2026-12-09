@@ -17,6 +17,7 @@ import { streamAnthropic } from "./anthropic";
 import { streamDashscope } from "./dashscope";
 import { beginApiLog } from "./apiLog";
 import { streamGemini } from "./gemini";
+import { streamGeminiInteractions } from "./geminiInteractions";
 import { streamOpenAI } from "./openai";
 import { streamResponses } from "./responses";
 import { estimateMessagesTokens, estimateToolsTokens } from "./tokenEstimate";
@@ -206,7 +207,7 @@ async function streamCompletionInner(opts: StreamOptions): Promise<StreamResult>
   const merged: StreamOptions = {
     ...opts, messages: applyPrefix(projectCarry(opts.messages, scope), opts.prefix),
     onChunk: (chunk) => opts.onChunk(
-      "toolCalls" in chunk || ("done" in chunk && (chunk._responseItems || chunk._reasoning || chunk._thinkingBlocks))
+      "toolCalls" in chunk || ("done" in chunk && (chunk._responseItems || chunk._interactionSteps || chunk._reasoning || chunk._thinkingBlocks))
         ? { ...chunk, _carryScope: scope } : chunk,
     ),
   };
@@ -312,6 +313,9 @@ async function sendOnce(req: StreamOptions, plan: RequestPlan): Promise<boolean>
     switch (familyOf(wrapped.standard)) {
       case "gemini":
         await streamGemini(wrapped);
+        break;
+      case "gemini_interactions":
+        await streamGeminiInteractions(wrapped);
         break;
       case "anthropic":
         await streamAnthropic(wrapped);

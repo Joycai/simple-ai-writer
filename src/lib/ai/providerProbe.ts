@@ -17,7 +17,7 @@ import { fetch as privacyFetch } from "../http";
 const fetch: typeof globalThis.fetch = (input, init) => privacyFetch(input, init, "probe");
 import { geminiAuthHeaders } from "./gemini";
 import { familyOf, isCompatStandard, type ApiStandard, type AuthMode } from "./types";
-import { anthropicUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl } from "./urls";
+import { anthropicUrl, geminiInteractionsUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl } from "./urls";
 import { NATIVE_CHAT_PATH } from "./dashscope";
 import { refusalText } from "./refusal";
 
@@ -46,7 +46,7 @@ export async function fetchRemoteModels(
   authMode?: AuthMode
 ): Promise<{ id: string; name: string }[]> {
   const family = familyOf(standard);
-  if (family === "gemini") {
+  if (family === "gemini" || family === "gemini_interactions") {
     // Same header choice as streamGemini — a relay that wants Bearer would
     // 401 here too, leaving the author with an empty model list and no clue.
     const url = modelsUrl(standard, baseUrl);
@@ -198,7 +198,7 @@ export async function testProviderConnection(
 ): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
   try {
     const family = familyOf(standard);
-    const query = family === "gemini" ? "?pageSize=1" : family === "anthropic" ? "?limit=1"
+    const query = family === "gemini" || family === "gemini_interactions" ? "?pageSize=1" : family === "anthropic" ? "?limit=1"
       : family === "dashscope" ? "?page_size=1" : "";
     const url = modelsUrl(standard, baseUrl, query);
     const res = await fetch(url, { headers: probeHeaders(standard, apiKey, authMode) });
@@ -222,7 +222,7 @@ export async function testProviderConnection(
 
     // Gemini and Anthropic answered a one-item page; only the two OpenAI-shaped
     // families (which share `/models`) return a list worth counting.
-    if (family === "gemini" || family === "anthropic") {
+    if (family === "gemini" || family === "gemini_interactions" || family === "anthropic") {
       return { ok: true, message: i18n.t("aiConfig.providers.testOk") };
     }
     // One item a page, and the catalogue's size beside it.
@@ -246,6 +246,7 @@ function probeHeaders(
 ): Record<string, string> {
   switch (familyOf(standard)) {
     case "gemini":
+    case "gemini_interactions":
       return { "Content-Type": "application/json", ...geminiAuthHeaders(apiKey, authMode) };
     case "anthropic":
       return anthropicHeaders(apiKey, authMode);
@@ -321,6 +322,17 @@ function completionProbeRequest(
         body: {
           contents: [{ role: "user", parts: [{ text: "hi" }] }],
           generationConfig: { maxOutputTokens: 1 },
+        },
+      };
+    case "gemini_interactions":
+      return {
+        url: geminiInteractionsUrl(baseUrl),
+        body: {
+          model: PROBE_MODEL,
+          input: "hi",
+          generation_config: { max_output_tokens: 1 },
+          store: false,
+          stream: false,
         },
       };
     case "anthropic":

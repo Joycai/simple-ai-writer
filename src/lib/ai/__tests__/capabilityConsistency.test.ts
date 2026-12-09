@@ -29,6 +29,7 @@ import { streamCompletion } from "../index";
 import { standardOf } from "../routes";
 import { streamAnthropic } from "../anthropic";
 import { streamGemini } from "../gemini";
+import { streamGeminiInteractions } from "../geminiInteractions";
 import { streamDashscope } from "../dashscope";
 import { streamOpenAI } from "../openai";
 import { streamResponses } from "../responses";
@@ -69,7 +70,7 @@ const TYPE = "multimodal" as const;
 
 const ADAPTERS: Record<ProtocolFamily, (o: StreamOptions) => Promise<void>> = {
   openai: streamOpenAI, responses: streamResponses, anthropic: streamAnthropic, gemini: streamGemini,
-  dashscope: streamDashscope,
+  gemini_interactions: streamGeminiInteractions, dashscope: streamDashscope,
 };
 
 interface Ctx {

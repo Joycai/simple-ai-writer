@@ -275,6 +275,29 @@ export function jsonModeShaping(
         extraBody: { generationConfig: { responseMimeType: "application/json" } },
         cue: JSON_ONLY_CUE,
       };
+    case "gemini_interactions":
+      if (mode === "json_schema" && schema) {
+        return {
+          mode,
+          extraBody: {
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: strictify(schema.parameters),
+            },
+          },
+        };
+      }
+      return {
+        mode: "json_object",
+        extraBody: {
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+          },
+        },
+        cue: JSON_ONLY_CUE,
+      };
     case "responses":
       // Same two modes as Chat Completions, spelled under `text.format` with
       // the schema's `name` and `schema` at the same level as `type` (no

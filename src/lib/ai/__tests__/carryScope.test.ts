@@ -25,7 +25,7 @@ describe("opaque history origin", () => {
     });
   }
 
-  for (const standard of ["openai_compat", "openai_responses_compat", "gemini_compat", "anthropic_compat"] as const) {
+  for (const standard of ["openai_compat", "openai_responses_compat", "gemini_compat", "gemini_interactions_compat", "anthropic_compat"] as const) {
     for (const changed of [false, true, "legacy"] as const) {
       it(`${standard}: ${changed === false ? "preserves same route" : "rebuilds foreign/legacy history"}`, async () => {
         const conn = { ...origin, standard };
@@ -35,6 +35,13 @@ describe("opaque history origin", () => {
           _carryScope: changed === "legacy" ? undefined : await carryScope(conn),
           _responseItems: { modelId: conn.modelId, items: rawItems },
           _geminiModelParts: [{ functionCall: { name: "read_file", args: {} }, thoughtSignature: "opaque-secret" }],
+          _interactionSteps: {
+            modelId: conn.modelId,
+            steps: [
+              { type: "thought", signature: "opaque-secret", summary: [{ type: "text", text: "thought" }] },
+              { type: "function_call", id: "c1", name: "read_file", arguments: {} },
+            ],
+          },
           _thinkingBlocks: { modelId: conn.modelId, blocks: [{ type: "thinking", thinking: "thought", signature: "opaque-secret" }] },
           _reasoning: { field: "reasoning_content", text: "thought", encrypted: { modelId: conn.modelId, value: "opaque-secret" } },
         };
@@ -42,6 +49,7 @@ describe("opaque history origin", () => {
         let body: unknown;
         const terminal = standard === "openai_compat" ? "data: [DONE]\n\n"
           : 'data: ' + JSON.stringify(standard === "gemini_compat" ? { candidates: [{ finishReason: "STOP" }] }
+            : standard === "gemini_interactions_compat" ? { event_type: "interaction.completed", interaction: { status: "completed" } }
             : standard === "anthropic_compat" ? { type: "message_stop" } : { type: "response.completed", response: {} }) + '\n\n';
         vi.stubGlobal("fetch", vi.fn(async () => new Response(terminal)));
         await streamCompletion({ ...conn, ...(changed === true ? { baseUrl: "https://two.example/v1", apiKey: "secret-two" } : {}),

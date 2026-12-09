@@ -27,7 +27,7 @@
  */
 
 import type { Model, Provider } from "./configDb";
-import type { GeminiSafetySettings } from "./safety";
+import { hasGeminiSafetySettings, type GeminiSafetySettings } from "./safety";
 import {
   authModesFor, familyOf, isCompatStandard, parseTextVerbosity,
   type ApiStandard, type AuthMode, type ProtocolFamily,
@@ -38,7 +38,7 @@ import { parseStructuredOutputMode } from "./jsonMode";
 import { isPrivateNetworkUrl } from "../http";
 
 /** Every family, in the order route strips and tables list them. */
-export const ROUTE_FAMILIES: readonly ProtocolFamily[] = ["openai", "responses", "gemini", "anthropic", "dashscope"];
+export const ROUTE_FAMILIES: readonly ProtocolFamily[] = ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"];
 
 /** One route of a channel: a protocol family at an address. */
 export interface Endpoint {
@@ -90,6 +90,7 @@ const COMPAT_STANDARD: Record<ProtocolFamily, ApiStandard> = {
   openai: "openai_compat",
   responses: "openai_responses_compat",
   gemini: "gemini_compat",
+  gemini_interactions: "gemini_interactions_compat",
   anthropic: "anthropic_compat",
   dashscope: "dashscope_compat",
 };
@@ -102,6 +103,7 @@ const OFFICIAL_STANDARD: Partial<Record<ProtocolFamily, ApiStandard>> = {
   openai: "openai",
   responses: "openai_responses",
   gemini: "gemini",
+  gemini_interactions: "gemini_interactions",
   anthropic: "anthropic",
 };
 
@@ -116,11 +118,11 @@ export function standardOf(ep: Pick<Endpoint, "family" | "official">): ApiStanda
 
 /** Short badge text per family (§6.1: names, not numbers). */
 export const ROUTE_SHORT: Record<ProtocolFamily, string> = {
-  openai: "Chat", responses: "Resp", gemini: "Gemini", anthropic: "Anth", dashscope: "DashScope",
+  openai: "Chat", responses: "Resp", gemini: "Gemini", gemini_interactions: "Interact", anthropic: "Anth", dashscope: "DashScope",
 };
 /** Full badge text per family, for the wide places. */
 export const ROUTE_LONG: Record<ProtocolFamily, string> = {
-  openai: "Chat Completions", responses: "Responses", gemini: "Gemini", anthropic: "Anthropic",
+  openai: "Chat Completions", responses: "Responses", gemini: "Gemini", gemini_interactions: "Gemini Interactions", anthropic: "Anthropic",
   dashscope: "DashScope native",
 };
 
@@ -243,7 +245,7 @@ export function normalizeChannel(p: Provider): Provider {
     baseUrl,
     apiStandard,
     authMode: authModesFor(apiStandard).includes(primary.authMode as AuthMode) ? primary.authMode : undefined,
-    safetySettings: primary.family === "gemini" ? primary.safetySettings : undefined,
+    safetySettings: hasGeminiSafetySettings(primary.family) ? primary.safetySettings : undefined,
     platform: resolvePlatform(p.platform, baseUrl, apiStandard),
   };
 }
@@ -264,7 +266,7 @@ export function routeProvider(p: Provider, family?: ProtocolFamily): Provider | 
     baseUrl,
     apiStandard,
     authMode: authModesFor(apiStandard).includes(ep.authMode as AuthMode) ? ep.authMode : undefined,
-    safetySettings: ep.family === "gemini" ? ep.safetySettings : undefined,
+    safetySettings: hasGeminiSafetySettings(ep.family) ? ep.safetySettings : undefined,
     // The channel's platform, unless this route is an official one — then the
     // vendor is the platform (resolvePlatform), same as it is for a whole row.
     platform: resolvePlatform(p.platform, baseUrl, apiStandard),
@@ -402,7 +404,7 @@ export function parseEndpoints(raw: unknown): Endpoint[] | undefined {
     if (authModesFor(std).includes(r.authMode as AuthMode) && r.authMode !== "default") {
       ep.authMode = r.authMode as AuthMode;
     }
-    if (ep.family === "gemini" && r.safetySettings && typeof r.safetySettings === "object") {
+    if (hasGeminiSafetySettings(ep.family) && r.safetySettings && typeof r.safetySettings === "object") {
       ep.safetySettings = r.safetySettings as GeminiSafetySettings;
     }
     out.push(ep);

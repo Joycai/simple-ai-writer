@@ -86,8 +86,8 @@ export const CAPABILITY_RULES: Record<CapabilityId, CapabilityRule> = {
   // protocol is in this list and the four below it because its `parameters`
   // are these same fields (dashscope.ts); what it lacks — video, PDF, the
   // interpreter, page reading — is simply not listed for it.
-  functionCalling: { families: ["openai", "responses", "gemini", "anthropic", "dashscope"], origin: "native" },
-  forcedToolChoice: { families: ["openai", "responses", "gemini", "anthropic", "dashscope"], origin: "native", requires: ["functionCalling"] },
+  functionCalling: { families: ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"], origin: "native" },
+  forcedToolChoice: { families: ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"], origin: "native", requires: ["functionCalling"] },
   // A thinking effort beside function tools. The protocol has both, but
   // OpenAI's own Chat Completions refuses the pair from GPT-5.4 on unless the
   // effort is `none` — and the model's default is not `none`, so a request
@@ -145,7 +145,7 @@ export const CAPABILITY_RULES: Record<CapabilityId, CapabilityRule> = {
   // `generationConfig.response*` / `output_config.format`). How strong is
   // jsonMode.ts's business; the Messages API has the schema tier and nothing
   // weaker, so an Anthropic model resolves to strict or off, never json_object.
-  structuredOutput: { families: ["openai", "responses", "gemini", "anthropic", "dashscope"], origin: "native" },
+  structuredOutput: { families: ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"], origin: "native" },
   // The strict tier of it (`response_format.json_schema` / `text.format`
   // json_schema / `responseJsonSchema`). The protocol defines it, but a
   // platform may take it with a 200 and ignore it — 智谱 answers with prose in a
@@ -154,13 +154,13 @@ export const CAPABILITY_RULES: Record<CapabilityId, CapabilityRule> = {
   // it (jsonMode.ts). A capability of the wire, not the model id: DashScope
   // serves GLM with json_schema working, 智谱 serves the same GLM ignoring it.
   jsonSchema: {
-    families: ["openai", "responses", "gemini", "anthropic", "dashscope"], origin: "native", assumed: "unknown", requires: ["structuredOutput"],
+    families: ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"], origin: "native", assumed: "unknown", requires: ["structuredOutput"],
   },
   // The tier below it: "any JSON object" (`response_format: json_object` /
   // `text.format` json_object / `responseMimeType`). The Messages API has the
   // schema tier and nothing weaker, so an Anthropic model's only JSON mode is
   // strict — asked without a schema, or capped below it, it gets the cue alone.
-  jsonObjectTier: { families: ["openai", "responses", "gemini", "dashscope"], origin: "native", requires: ["structuredOutput"] },
+  jsonObjectTier: { families: ["openai", "responses", "gemini", "gemini_interactions", "dashscope"], origin: "native", requires: ["structuredOutput"] },
   // Explicit `cache_control` breakpoints on the system prompt and the toolset
   // (anthropic.ts). The official endpoint documents them; a compatible one is
   // `no` until measured — MiniMax documents `cache_control` on `system` but
@@ -173,7 +173,7 @@ export const CAPABILITY_RULES: Record<CapabilityId, CapabilityRule> = {
   // whether a relay passes them on is unmeasured until a platform cell says so.
   // Chat Completions has no native server tool — every one there is a
   // platform's private body field.
-  web_search: { families: ["responses", "anthropic", "gemini"], origin: "native", assumed: "unknown" },
+  web_search: { families: ["responses", "anthropic", "gemini", "gemini_interactions"], origin: "native", assumed: "unknown" },
   // DashScope's names on the OpenAI wires — refused outright elsewhere (xAI,
   // 第十一个样本), and a relay that fronts DashScope is set to that platform
   // explicitly. On Gemini they are `urlContext` / `codeExecution`, the
@@ -189,11 +189,11 @@ export const CAPABILITY_RULES: Record<CapabilityId, CapabilityRule> = {
   // whole response fails (`Normal mode does not support Code interpreter`,
   // same day). An unknown thinking state counts as thinking there — only an
   // effort the request itself turned off is off.
-  web_extractor: { families: ["openai", "responses", "gemini"], origin: "private", unless: { openai: [WITH_FUNCTION_TOOLS] } },
+  web_extractor: { families: ["openai", "responses", "gemini", "gemini_interactions"], origin: "private", unless: { openai: [WITH_FUNCTION_TOOLS] } },
   web_search_image: { families: ["responses"], origin: "private" },
   image_search: { families: ["responses"], origin: "private" },
   code_interpreter: {
-    families: ["openai", "responses", "gemini"], origin: "private",
+    families: ["openai", "responses", "gemini", "gemini_interactions"], origin: "private",
     unless: {
       openai: [WITH_FUNCTION_TOOLS],
       responses: [{ when: "thinking", is: "off", unknownAs: "on", absent: "defer" }],

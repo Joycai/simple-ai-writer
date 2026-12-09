@@ -20,6 +20,8 @@ const DERIVED: Record<ApiStandard, ImageRoute> = {
   anthropic_compat: "images-api",
   gemini: "gemini",
   gemini_compat: "gemini",
+  gemini_interactions: "gemini",
+  gemini_interactions_compat: "gemini",
   dashscope_compat: "dashscope",
 };
 const STANDARDS = Object.keys(DERIVED) as ApiStandard[];
