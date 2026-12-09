@@ -22,12 +22,15 @@ vi.mock("../../fs/fileio", () => ({
   fileExists: vi.fn(async () => true),
 }));
 
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => "test-access-token") }));
+
 import { buildChatMessage } from "../../agent/chatRefs";
 import { streamCompletion, type StreamMessage, type StreamOptions } from "../index";
 import { connOptions, type ConnOptions } from "../conn";
 import { planRequest } from "../capability/plan";
 import { __resetLearned } from "../capability/learned";
-import { PLATFORM_IDS, platformEndpoints } from "../platforms";
+import { PLATFORM_IDS, platformEndpoints, usesVertexServiceAccount } from "../platforms";
+import { vertexBaseUrl } from "../vertexServiceAccount";
 import { standardOf } from "../routes";
 import { familyOf, ContextSizeError, type ContentPart } from "../types";
 import { canReadVideo, estimateVideoTokens, sentVideoFps } from "../videoInput";
@@ -92,7 +95,8 @@ interface Pair { model: Model; provider: Provider }
 function drawPair(r: () => number): Pair {
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
   const route = r() < 0.7 ? pick(CLIP_ROUTES) : pick(ROUTES);
-  const provider: Provider = { id: "p", name: "p", baseUrl: BASE_URL, apiStandard: route.standard, platform: route.platform, createdAt: 0 };
+  const baseUrl = usesVertexServiceAccount(route.platform) ? vertexBaseUrl("test-project", "global") : BASE_URL;
+  const provider: Provider = { id: "p", name: "p", baseUrl, apiStandard: route.standard, platform: route.platform, createdAt: 0 };
   const model: Model = {
     id: "m", providerId: "p", modelId: pick(MODEL_IDS), name: "m", type: pick(TYPES),
     priceIn: 0, priceCachedIn: 0, priceOut: 0, enabled: true,

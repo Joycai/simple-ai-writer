@@ -49,7 +49,7 @@ import { isGroupSelection, parseModelGroup, type ModelGroup } from "./modelGroup
 import { parseReasoningEffort, parseThinkingCategory } from "./reasoning";
 import { migrateLegacyThinking } from "./legacyThinking";
 import { parseServerTools } from "./serverTools";
-import { parsePlatform } from "./platforms";
+import { parseProviderPlatform, usesVertexServiceAccount } from "./platforms";
 import { parseStructuredOutputMode } from "./jsonMode";
 import { authModesFor, type ApiStandard, type AuthMode } from "./types";
 import { migrateLegacyStandard } from "./urls";
@@ -147,7 +147,7 @@ export async function buildConfigBundle(includeKeys: boolean): Promise<ConfigBac
   const providerBackups: ProviderBackup[] = [];
   for (const p of providers) {
     const backup: ProviderBackup = { ...p };
-    if (includeKeys) {
+    if (includeKeys && !usesVertexServiceAccount(p.platform)) {
       const key = await loadApiKey(p.id);
       if (key) backup.apiKey = key;
     }
@@ -267,7 +267,8 @@ export function parseConfigBundle(
     if (!id || !name || !apiStandard || typeof r.baseUrl !== "string") continue;
     // A backup written before the official/compat split names the family only
     // — same re-labelling as reading a pre-split DB row.
-    const migrated = migrateLegacyStandard(apiStandard, r.baseUrl);
+    const platform = parseProviderPlatform(r.platform, apiStandard);
+    const migrated = usesVertexServiceAccount(platform) ? apiStandard : migrateLegacyStandard(apiStandard, r.baseUrl);
     const channel = readChannel({
       id,
       name,
@@ -286,7 +287,7 @@ export function parseConfigBundle(
       // A backup from before platforms existed has none: inferred from the
       // address, the same answer reading an old DB row gives. An id this
       // build doesn't know reads as `custom` (parsePlatform).
-      platform: parsePlatform(r.platform),
+      platform,
       // 这个渠道下新模型预填的计费组。v2 及更早的包没有它——那时价还在
       // 模型行上，没有组可以指。
       defaultFeeGroupId: str(r.defaultFeeGroupId) || undefined,
@@ -298,7 +299,7 @@ export function parseConfigBundle(
       upstreamPrefixes: parseUpstreamPrefixes(r.upstreamPrefixes),
       createdAt: num(r.createdAt, Date.now()),
     });
-    providers.push({ ...channel, ...(str(r.apiKey) ? { apiKey: r.apiKey as string } : {}) });
+    providers.push({ ...channel, ...(!usesVertexServiceAccount(channel.platform) && str(r.apiKey) ? { apiKey: r.apiKey as string } : {}) });
   }
 
   const knownProviders = new Set([...existingProviderIds, ...providers.map((p) => p.id)]);

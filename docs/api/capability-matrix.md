@@ -30,6 +30,7 @@
 | newapi | ✓ 按上游 protocol | ✓ 按上游 protocol | · | · 按上游 |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | · | · 按上游 |  |
 
 ## vlHighResolution
@@ -54,6 +55,7 @@
 | newapi | ? relay | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ? relay | · | · | · |  |
 
 ## videoInput
@@ -78,6 +80,7 @@
 | newapi | ? relay | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ? relay | · | · | · |  |
 
 ## videoFps
@@ -102,6 +105,7 @@
 | newapi | ? relay | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ? relay | · | · | · |  |
 
 ## functionCalling
@@ -126,6 +130,7 @@
 | newapi | ✓ protocol | ✓ protocol | ✓ protocol | ✓ protocol |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | ✓ protocol |  |  |
 | custom | ✓ protocol | ✓ protocol | ✓ protocol | ✓ protocol |  |
 
 ## forcedToolChoice
@@ -150,6 +155,7 @@
 | newapi | ✓ 按上游 protocol | ✓ 按上游 protocol | ✓ protocol | ✓ 按上游 protocol |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | ✓ protocol |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | ✓ protocol | ✓ 按上游 protocol |  |
 
 ## effortWithTools
@@ -174,6 +180,7 @@
 | newapi | ✓ protocol | ✓ protocol | · | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · |  |
 
 ## reasoningOff
@@ -198,6 +205,7 @@
 | newapi | ✓ protocol | ✓ protocol | · | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · |  |
 
 ## effortMax
@@ -222,6 +230,7 @@
 | newapi | ✓ protocol | ✓ protocol | · | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · |  |
 
 ## effortMinimal
@@ -246,6 +255,7 @@
 | newapi | ✓ protocol | ✓ protocol | · | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · |  |
 
 ## temperature
@@ -270,6 +280,7 @@
 | newapi | ✓ protocol | ✓ 按上游 protocol | ✓ protocol | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | ✓ protocol |  |  |
 | custom | ✓ protocol | ✓ 按上游 protocol | ✓ protocol | · |  |
 
 ## samplingWithReasoning
@@ -294,6 +305,7 @@
 | newapi | ✓ protocol | ✓ protocol | · | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · |  |
 
 ## textVerbosity
@@ -318,6 +330,7 @@
 | newapi | · | ✓ 按上游 protocol | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | ✓ 按上游 protocol | · | · |  |
 
 ## instructionsField
@@ -342,6 +355,7 @@
 | newapi | · | ✓ 按上游 protocol | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | ✓ 按上游 protocol | · | · |  |
 
 ## translateFormat
@@ -366,6 +380,7 @@
 | newapi | ✓ protocol | · | · | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | ✓ protocol | · | · | · |  |
 
 ## structuredOutput
@@ -390,6 +405,7 @@
 | newapi | ✓ 按上游 protocol | ✓ 按上游 protocol | ✓ protocol | ✓ protocol |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | ✓ protocol |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | ✓ protocol | ✓ protocol |  |
 
 ## jsonSchema
@@ -414,6 +430,7 @@
 | newapi | ? 按上游 unmeasured | ? 按上游 unmeasured | ? unmeasured | ? unmeasured |  |
 | ollama | ? unmeasured |  |  |  |  |
 | comfyui | ? unmeasured |  |  |  |  |
+| vertex-service-account |  |  | ? unmeasured |  |  |
 | custom | ? 按上游 unmeasured | ? 按上游 unmeasured | ? unmeasured | ? unmeasured |  |
 
 ## jsonObjectTier
@@ -438,6 +455,7 @@
 | newapi | ✓ protocol | ✓ protocol | ✓ protocol | · |  |
 | ollama | ✓ protocol |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |
+| vertex-service-account |  |  | ✓ protocol |  |  |
 | custom | ✓ protocol | ✓ protocol | ✓ protocol | · |  |
 
 ## promptCache
@@ -462,6 +480,7 @@
 | newapi | · | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | · | · | · |  |
 
 ## web_search
@@ -486,6 +505,7 @@
 | newapi | · | ? 按上游 unmeasured | ? unmeasured | ? 按上游 unmeasured |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | ? unmeasured |  |  |
 | custom | · | ? 按上游 unmeasured | ? unmeasured | ? 按上游 unmeasured |  |
 
 ## web_extractor
@@ -510,6 +530,7 @@
 | newapi | · | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | · | · | · |  |
 
 ## web_search_image
@@ -534,6 +555,7 @@
 | newapi | · | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | · | · | · |  |
 
 ## image_search
@@ -558,6 +580,7 @@
 | newapi | · | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | · | · | · |  |
 
 ## code_interpreter
@@ -582,6 +605,7 @@
 | newapi | · | · | · | · |  |
 | ollama | · |  |  |  |  |
 | comfyui | · |  |  |  |  |
+| vertex-service-account |  |  | · |  |  |
 | custom | · | · | · | · |  |
 
 ## 思考类目缺省

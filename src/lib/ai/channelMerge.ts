@@ -19,7 +19,7 @@
 
 import type { SqlStatement } from "../sqlTx";
 import { modelUpsert, providerUpsert, type Model, type Provider } from "./configDb";
-import { resolvePlatform } from "./platforms";
+import { resolvePlatform, usesVertexServiceAccount } from "./platforms";
 import { activeFamily, channelEndpoints, channelHost, normalizeChannel, routeProfileOf } from "./routes";
 import { parseUpstreamPrefixes, resolveRelayUpstream, type RelayUpstreamChoice } from "./relayUpstream";
 
@@ -50,7 +50,7 @@ export function mergeCandidates(
   const used = new Set<string>();
   for (let i = 0; i < providers.length; i++) {
     const a = providers[i];
-    if (used.has(a.id)) continue;
+    if (used.has(a.id) || usesVertexServiceAccount(platformOf(a))) continue;
     for (let j = i + 1; j < providers.length; j++) {
       const b = providers[j];
       if (used.has(b.id)) continue;

@@ -58,22 +58,41 @@ fn entry(account: &str) -> Result<Entry, String> {
 /// Save (or overwrite) the API key for a provider.
 #[command]
 pub async fn secret_save(provider_id: String, api_key: String) -> Result<(), String> {
-    validate_provider_id(&provider_id)?;
-    blocking(move || store::save(&provider_id, &api_key)).await
+    if api_key.starts_with(crate::vertex::SECRET_PREFIX) {
+        return Err("Reserved credential format".into());
+    }
+    save(&provider_id, &api_key).await
 }
 
 /// Load the API key for a provider. Returns `None` when no key is stored.
 #[command]
 pub async fn secret_load(provider_id: String) -> Result<Option<String>, String> {
-    validate_provider_id(&provider_id)?;
-    blocking(move || store::load(&provider_id)).await
+    Ok(load(&provider_id)
+        .await?
+        .filter(|key| !key.starts_with(crate::vertex::SECRET_PREFIX)))
 }
 
 /// Delete the API key for a provider. Missing entries are a no-op.
 #[command]
 pub async fn secret_delete(provider_id: String) -> Result<(), String> {
     validate_provider_id(&provider_id)?;
-    blocking(move || store::delete(&provider_id)).await
+    let id = provider_id.clone();
+    blocking(move || store::delete(&provider_id)).await?;
+    crate::vertex::invalidate(&id);
+    Ok(())
+}
+
+pub(crate) async fn save(provider_id: &str, secret: &str) -> Result<(), String> {
+    validate_provider_id(provider_id)?;
+    let id = provider_id.to_owned();
+    let secret = secret.to_owned();
+    blocking(move || store::save(&id, &secret)).await
+}
+
+pub(crate) async fn load(provider_id: &str) -> Result<Option<String>, String> {
+    validate_provider_id(provider_id)?;
+    let id = provider_id.to_owned();
+    blocking(move || store::load(&id)).await
 }
 
 /// What a wholesale wipe managed to remove.
@@ -104,7 +123,9 @@ pub struct SecretWipe {
 /// see the two `store` modules.
 #[command]
 pub async fn secret_clear_all(provider_ids: Vec<String>) -> Result<SecretWipe, String> {
-    blocking(move || store::clear_all(&provider_ids)).await
+    let result = blocking(move || store::clear_all(&provider_ids)).await?;
+    crate::vertex::clear_tokens();
+    Ok(result)
 }
 
 /// One credential per id.

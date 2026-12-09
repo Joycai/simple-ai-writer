@@ -499,6 +499,7 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
   newapi: RELAY,
   ollama: LOCAL,
   comfyui: LOCAL,
+  "vertex-service-account": {},
   custom: RELAY,
 };
 

@@ -17,7 +17,9 @@ import { mergeStatements, planMerge, type MergePlan } from "../lib/ai/channelMer
 import { remapUsageModelIds } from "../lib/ai/usage";
 import type { ProtocolFamily } from "../lib/ai/types";
 import { moveId, type ProviderMove } from "../lib/ai/providerOrder";
+import { usesVertexServiceAccount } from "../lib/ai/platforms";
 import { fetchRemoteModels } from "../lib/ai/providerProbe";
+import { deleteVertexCredential, fetchVertexModels, saveVertexCredential } from "../lib/ai/vertexServiceAccount";
 import { saveApiKey, loadApiKey, deleteApiKey, migrateLegacyKeys } from "../lib/keyStore";
 import { getGlobalDb, getGlobalDbPath } from "../lib/project";
 import { backfillUsagePartsQuietly } from "../lib/ai/usageBackfill";
@@ -193,8 +195,8 @@ interface AiState {
    */
   reloadSelections: () => void;
 
-  addProvider: (p: Omit<Provider, "id" | "createdAt">, apiKey: string) => Promise<string>;
-  updateProvider: (p: Provider, apiKey?: string) => Promise<void>;
+  addProvider: (p: Omit<Provider, "id" | "createdAt">, apiKey: string, vertexSelectionId?: string) => Promise<string>;
+  updateProvider: (p: Provider, apiKey?: string, vertexSelectionId?: string) => Promise<void>;
   removeProvider: (id: string) => Promise<void>;
   /**
    * Fold channel `absorbId` into `keepId` (lib/ai/channelMerge, 设计稿 05k 屏 07):
@@ -320,7 +322,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       subAgents: readAllSubAgents(),
     }),
 
-  addProvider: async (p, apiKey) => {
+  addProvider: async (p, apiKey, vertexSelectionId) => {
     // Normalized in memory the way listProviders normalizes a row read back
     // (routes filled, flat fields = primary route, platform resolved), so a
     // provider added from a surface that names neither a platform nor routes
@@ -329,18 +331,40 @@ export const useAiStore = create<AiState>((set, get) => ({
     if (isTauri) {
       const d = await db();
       await saveProvider(d, provider);
-      await saveApiKey(provider.id, apiKey);
+      if (usesVertexServiceAccount(provider.platform)) {
+        try {
+          if (!vertexSelectionId) throw new Error("Missing Vertex AI credential selection");
+          await saveVertexCredential(provider.id, vertexSelectionId);
+        } catch (error) {
+          await deleteProvider(d, provider.id);
+          throw error;
+        }
+      } else {
+        await saveApiKey(provider.id, apiKey);
+      }
     }
     set((s) => ({ providers: [...s.providers, provider] }));
     return provider.id;
   },
 
-  updateProvider: async (p, apiKey) => {
+  updateProvider: async (p, apiKey, vertexSelectionId) => {
     const resolved = normalizeChannel(p);
     if (isTauri) {
       const d = await db();
       await saveProvider(d, resolved);
-      if (apiKey !== undefined) await saveApiKey(p.id, apiKey);
+      if (usesVertexServiceAccount(resolved.platform)) {
+        if (vertexSelectionId) {
+          try {
+            await saveVertexCredential(p.id, vertexSelectionId);
+          } catch (error) {
+            const previous = get().providers.find((provider) => provider.id === p.id);
+            if (previous) await saveProvider(d, previous);
+            throw error;
+          }
+        }
+      } else if (apiKey !== undefined) {
+        await saveApiKey(p.id, apiKey);
+      }
     }
     set((s) => ({ providers: s.providers.map((x) => (x.id === p.id ? resolved : x)) }));
   },
@@ -348,8 +372,10 @@ export const useAiStore = create<AiState>((set, get) => ({
   removeProvider: async (id) => {
     if (isTauri) {
       const d = await db();
+      const vertex = usesVertexServiceAccount(get().providers.find((p) => p.id === id)?.platform);
+      if (vertex) await deleteVertexCredential(id);
       await deleteProvider(d, id);
-      await deleteApiKey(id);
+      if (!vertex) await deleteApiKey(id);
     }
     set((s) => {
       const removedIds = new Set(
@@ -562,6 +588,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     const channel = get().providers.find((p) => p.id === providerId);
     const provider = channel ? routeProvider(channel, route) : undefined;
     if (!provider) throw new Error("Provider not found");
+    if (usesVertexServiceAccount(provider.platform)) return fetchVertexModels(providerId, provider.baseUrl);
     const apiKey = await loadApiKey(providerId) ?? "";
     return fetchRemoteModels(provider.baseUrl, apiKey, provider.apiStandard, provider.authMode);
   },

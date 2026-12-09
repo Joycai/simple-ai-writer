@@ -23,7 +23,7 @@ import {
 } from "./reasoning";
 import { parseServerTools, type ServerToolId } from "./serverTools";
 import { ensureLearnedSchema } from "./learnedDb";
-import { parsePlatform, platformToStore, type PlatformId } from "./platforms";
+import { parseProviderPlatform, platformToStore, usesVertexServiceAccount, type PlatformId } from "./platforms";
 import {
   parseRelayUpstreamChoice, parseUpstreamPrefixes,
   type RelayUpstreamChoice, type UpstreamPrefix,
@@ -1088,7 +1088,9 @@ export async function listProviders(db: Awaited<ReturnType<typeof Database.load>
  */
 function rowToProvider(r: Record<string, unknown>): Provider {
   const baseUrl = typeof r.base_url === "string" ? r.base_url : "";
-  const apiStandard = migrateLegacyStandard(parseApiStandard(r.api_standard), baseUrl);
+  const standard = parseApiStandard(r.api_standard);
+  const platform = parseProviderPlatform(r.platform, standard);
+  const apiStandard = usesVertexServiceAccount(platform) ? standard : migrateLegacyStandard(standard, baseUrl);
   return readChannel({
     id: r.id as string,
     name: r.name as string,
@@ -1098,7 +1100,7 @@ function rowToProvider(r: Record<string, unknown>): Provider {
     apiStandard,
     safetySettings: parseSafetySettings(r.safety_settings),
     authMode: parseAuthMode(r.auth_mode, apiStandard),
-    platform: parsePlatform(r.platform),
+    platform,
     host: typeof r.host === "string" ? r.host : undefined,
     endpoints: parseEndpoints(r.endpoints),
     sortOrder: typeof r.sort_order === "number" ? r.sort_order : undefined,

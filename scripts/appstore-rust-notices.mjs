@@ -12,7 +12,7 @@ const appNode = metadata.resolve.nodes.find(n => n.id === metadata.resolve.root)
 const directIds = new Set(appNode.deps.filter(d => d.dep_kinds.some(k => k.kind === null)).map(d => d.pkg));
 const direct = metadata.packages.filter(p => directIds.has(p.id));
 const names = direct.filter(p => p.source).map(p => p.name);
-const choices = { MIT: 'MIT', 'MIT OR Apache-2.0': 'MIT', 'Apache-2.0 OR MIT': 'MIT', 'Apache-2.0': 'Apache-2.0', '(Apache-2.0 OR MIT) AND BSD-3-Clause': 'MIT AND BSD-3-Clause', 'Zlib OR Apache-2.0 OR MIT': 'MIT' };
+const choices = { MIT: 'MIT', 'MIT OR Apache-2.0': 'MIT', 'Apache-2.0 OR MIT': 'MIT', 'Apache-2.0': 'Apache-2.0', 'Apache-2.0 AND ISC': 'Apache-2.0 AND ISC', '(Apache-2.0 OR MIT) AND BSD-3-Clause': 'MIT AND BSD-3-Clause', 'Zlib OR Apache-2.0 OR MIT': 'MIT' };
 const entries = direct.filter(p => p.source).map(p => {
   if (!choices[p.license]) throw new Error(`Review changed license: ${p.name}`);
   const dir = dirname(p.manifest_path);
@@ -21,7 +21,11 @@ const entries = direct.filter(p => p.source).map(p => {
   const blocks = readFileSync(join(root, 'src-tauri/Cargo.lock'), 'utf8').split('[[package]]');
   if (!blocks.some(b => b.includes(`name = "${p.name}"\nversion = "${p.version}"`) && b.includes(`checksum = "${checksum}"`))) throw new Error(`Archive does not match lock: ${p.name}`);
   if (!checksum || !p.source?.startsWith('registry+')) throw new Error(`Registry evidence missing: ${p.name}`);
-  const files = readdirSync(dir).filter(n => /^(license|notice)([._-]|$)/i.test(n)).sort().map(name => {
+  const licensePaths = readdirSync(dir).filter(n => /^(license|notice)([._-]|$)/i.test(n));
+  if (p.name === 'ring') {
+    licensePaths.push('src/polyfill/once_cell/LICENSE-APACHE', 'src/polyfill/once_cell/LICENSE-MIT', 'third_party/fiat/LICENSE');
+  }
+  const files = licensePaths.sort().map(name => {
     const text = execFileSync('tar', ['-xOf', archive, `${p.name}-${p.version}/${name}`], { encoding: 'utf8', maxBuffer: 1024 * 1024 });
     if (text !== readFileSync(join(dir, name), 'utf8')) throw new Error(`Extracted source differs: ${p.name}/${name}`);
     return { name, sha256: digest(text), text };

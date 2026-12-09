@@ -53,12 +53,13 @@ export type PlatformId =
   | "newapi"
   | "ollama"
   | "comfyui"
+  | "vertex-service-account"
   | "custom";
 
 /** Selectable values, in the order the provider drawer lists them. */
 export const PLATFORM_IDS: readonly PlatformId[] = [
   "openai", "anthropic", "google", "deepseek", "dashscope", "dashscope-plan", "dashscope-intl",
-  "xai", "minimax", "volcengine", "volcengine-plan", "zhipu", "orcarouter", "newapi", "ollama", "comfyui", "custom",
+  "xai", "minimax", "volcengine", "volcengine-plan", "zhipu", "orcarouter", "newapi", "ollama", "comfyui", "vertex-service-account", "custom",
 ];
 
 /**
@@ -334,6 +335,11 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
     hosts: ["localhost:8188", "127.0.0.1:8188"],
     source: "local render server; reached through caps.route, not a chat wire",
   },
+  "vertex-service-account": {
+    endpoints: [{ family: "gemini", path: "", official: true }],
+    hosts: [],
+    source: "docs/api/provider-layering.md §3 — Google Vertex AI service-account OAuth",
+  },
   custom: {
     endpoints: GENERIC_ENDPOINTS,
     hosts: [],
@@ -341,11 +347,21 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
   },
 };
 
+/** Vertex channels use a native service-account credential instead of a stored API key. */
+export function usesVertexServiceAccount(platform: PlatformId | undefined): boolean {
+  return platform === "vertex-service-account";
+}
+
 /** Narrow a stored platform id; anything this build does not know is `custom` (rule 3). */
 export function parsePlatform(raw: unknown): PlatformId | undefined {
   return typeof raw === "string" && (PLATFORM_IDS as readonly string[]).includes(raw)
     ? (raw as PlatformId)
     : raw == null || raw === "" ? undefined : "custom";
+}
+
+/** Older service-account previews used "vertex" for their official Gemini route. */
+export function parseProviderPlatform(raw: unknown, standard: ApiStandard): PlatformId | undefined {
+  return raw === "vertex" && standard === "gemini" ? "vertex-service-account" : parsePlatform(raw);
 }
 
 /**
@@ -394,6 +410,9 @@ export function inferPlatform(baseUrl: string, standard: ApiStandard): PlatformI
  * put DashScope's fields on api.openai.com.
  */
 export function resolvePlatform(stored: PlatformId | undefined, baseUrl: string, standard: ApiStandard): PlatformId {
+  if (usesVertexServiceAccount(stored)) {
+    return standard === "gemini" ? "vertex-service-account" : inferPlatform(baseUrl, standard);
+  }
   if (!isCompatStandard(standard)) return inferPlatform(baseUrl, standard);
   return stored ?? inferPlatform(baseUrl, standard);
 }
@@ -495,6 +514,7 @@ export function providerWire(p: { platform?: PlatformId; baseUrl: string; apiSta
  * chose something the address doesn't name (New API, a DashScope-shaped proxy).
  */
 export function platformToStore(p: { platform?: PlatformId; baseUrl: string; apiStandard: ApiStandard }): PlatformId | undefined {
+  if (usesVertexServiceAccount(p.platform) && p.apiStandard === "gemini") return p.platform;
   if (!p.platform || !isCompatStandard(p.apiStandard)) return undefined;
   return p.platform === inferPlatform(p.baseUrl, p.apiStandard) ? undefined : p.platform;
 }
