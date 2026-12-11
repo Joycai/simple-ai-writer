@@ -118,9 +118,10 @@ const MODEL_CATALOG: readonly CatalogRow[] = bySpecificity<CatalogRow>([
   row("o3", { maxOutput: 100_000 }),
   row("o1", { maxOutput: 100_000 }),
   // ── Google — `responseJsonSchema` is documented from Gemini 2.5 on ──
-  // Argon: unified input + thinking + output window; 64K streaming hop.
+  // Gemini 4 (Carbon / Neon / Hydrogen / Argon): unified input + thinking + output window; 64K streaming hop.
   // Long decode is route-specific (cells/gemini.ts), not a universal 1M output cap.
-  row("gemini-4-argon", { contextSize: 1_048_576, maxOutput: 65_536, ...STRICT }),
+  ...["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]
+    .map((p) => row(p, { contextSize: 1_048_576, maxOutput: 65_536, ...STRICT })),
   row("gemini-3", { maxOutput: 65_536, ...STRICT }),
   row("gemini-2.5", { maxOutput: 65_536, ...STRICT }),
   row("gemini-2.0", { maxOutput: 8_192 }),

@@ -159,9 +159,13 @@ describe("Argon native route policy", () => {
   it("keeps inferred limits planning-only and uses explicit author output budgets", () => {
     expect(planRequest(options({ maxOutput: 262144 })).gemini?.maxOutputTokens).toBe(262144);
     expect(planRequest(options({ maxOutput: 262144, provenance: { maxOutput: "catalog" } })).gemini?.maxOutputTokens).toBe(65536);
-    expect(platformModelCalibration("google", "gemini-4-argon", "gemini")).toMatchObject({ type: "multimodal", pdfInput: true });
-    expect(modelValue("contextSize", { modelId: "gemini-4-argon" }, { standard: "gemini" })).toEqual({ value: 1048576, source: "catalog" });
-    expect(modelValue("maxOutput", { modelId: "gemini-4-argon" }, { standard: "gemini" })).toEqual({ value: 65536, source: "catalog" });
+    for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]) {
+      expect(platformModelCalibration("google", id, "gemini"), id).toMatchObject({ type: "multimodal", pdfInput: true });
+      expect(platformModelCalibration("vertex-service-account", id, "gemini"), id).toMatchObject({ type: "multimodal", pdfInput: true });
+      expect(modelValue("contextSize", { modelId: id }, { standard: "gemini" }), id).toEqual({ value: 1048576, source: "catalog" });
+      expect(modelValue("maxOutput", { modelId: id }, { standard: "gemini" }), id).toEqual({ value: 65536, source: "catalog" });
+      expect(planRequest(options({ modelId: id })).temperature, id).toBeUndefined();
+    }
   });
 
   it("allows a long first-token wait while author cancellation remains immediate", async () => {
