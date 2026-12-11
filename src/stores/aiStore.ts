@@ -17,8 +17,9 @@ import { mergeStatements, planMerge, type MergePlan } from "../lib/ai/channelMer
 import { remapUsageModelIds } from "../lib/ai/usage";
 import type { ProtocolFamily } from "../lib/ai/types";
 import { moveId, type ProviderMove } from "../lib/ai/providerOrder";
-import { usesVertexServiceAccount } from "../lib/ai/platforms";
+import { usesVertexExpress, usesVertexServiceAccount } from "../lib/ai/platforms";
 import { fetchRemoteModels } from "../lib/ai/providerProbe";
+import i18n from "../i18n";
 import { deleteVertexCredential, fetchVertexModels, saveVertexCredential } from "../lib/ai/vertexServiceAccount";
 import { saveApiKey, loadApiKey, deleteApiKey, migrateLegacyKeys } from "../lib/keyStore";
 import { getGlobalDb, getGlobalDbPath } from "../lib/project";
@@ -331,16 +332,16 @@ export const useAiStore = create<AiState>((set, get) => ({
     if (isTauri) {
       const d = await db();
       await saveProvider(d, provider);
-      if (usesVertexServiceAccount(provider.platform)) {
-        try {
+      try {
+        if (usesVertexServiceAccount(provider.platform)) {
           if (!vertexSelectionId) throw new Error("Missing Vertex AI credential selection");
           await saveVertexCredential(provider.id, vertexSelectionId);
-        } catch (error) {
-          await deleteProvider(d, provider.id);
-          throw error;
+        } else {
+          await saveApiKey(provider.id, apiKey);
         }
-      } else {
-        await saveApiKey(provider.id, apiKey);
+      } catch (error) {
+        await deleteProvider(d, provider.id);
+        throw error;
       }
     }
     set((s) => ({ providers: [...s.providers, provider] }));
@@ -351,19 +352,17 @@ export const useAiStore = create<AiState>((set, get) => ({
     const resolved = normalizeChannel(p);
     if (isTauri) {
       const d = await db();
+      const previous = get().providers.find((provider) => provider.id === p.id);
       await saveProvider(d, resolved);
-      if (usesVertexServiceAccount(resolved.platform)) {
-        if (vertexSelectionId) {
-          try {
-            await saveVertexCredential(p.id, vertexSelectionId);
-          } catch (error) {
-            const previous = get().providers.find((provider) => provider.id === p.id);
-            if (previous) await saveProvider(d, previous);
-            throw error;
-          }
+      try {
+        if (usesVertexServiceAccount(resolved.platform)) {
+          if (vertexSelectionId) await saveVertexCredential(p.id, vertexSelectionId);
+        } else if (apiKey !== undefined) {
+          await saveApiKey(p.id, apiKey);
         }
-      } else if (apiKey !== undefined) {
-        await saveApiKey(p.id, apiKey);
+      } catch (error) {
+        if (previous) await saveProvider(d, previous);
+        throw error;
       }
     }
     set((s) => ({ providers: s.providers.map((x) => (x.id === p.id ? resolved : x)) }));
@@ -589,6 +588,9 @@ export const useAiStore = create<AiState>((set, get) => ({
     const provider = channel ? routeProvider(channel, route) : undefined;
     if (!provider) throw new Error("Provider not found");
     if (usesVertexServiceAccount(provider.platform)) return fetchVertexModels(providerId, provider.baseUrl);
+    if (usesVertexExpress(provider.platform)) {
+      throw new Error(i18n.t("aiConfig.providers.vertex.expressNoCatalog"));
+    }
     const apiKey = await loadApiKey(providerId) ?? "";
     return fetchRemoteModels(provider.baseUrl, apiKey, provider.apiStandard, provider.authMode);
   },

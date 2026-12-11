@@ -517,6 +517,8 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
       gemini_interactions: { jsonSchema: true, models: GEMINI_4_CALS },
     },
   },
+  // Express was verified for basic GenerateContent, streaming and countTokens, not OAuth's extensions.
+  "vertex-express": {},
   custom: RELAY,
 };
 

@@ -9,7 +9,9 @@ import { geminiImageThinkingLevel, gptImageComplexity } from "./modelPresets";
 import { imageTaskKey, readImageTask, reserveImageTask, saveImageTask, forgetImageTask } from "./imageTasks";
 import { validateGeneratedImage } from "../image/validateGenerated";
 import { captureImageEvidence, type ImageEvidence } from "./imageEvidence";
-import type { PlatformId } from "./platforms";
+import { usesVertexServiceAccount } from "./platforms";
+import { isNanoBanana3 } from "./vertexExpress";
+import { vertexDeployment } from "./vertexServiceAccount";
 import { resolvedImageCaps } from "./imageFamily";
 import type { ImageDialect } from "./imageDialects";
 /**
@@ -32,21 +34,19 @@ import {
 } from "../comfy/workflow";
 import { fetch } from "../http";
 import { beginImageApiLog, type ImageCallLogger } from "./apiLog";
-import { convertToGeminiContents } from "./gemini";
+import { convertToGeminiContents, geminiErrorBody, geminiModelRequestUrl, geminiRequestAuth } from "./gemini";
 import { toSafetySettingsArray } from "./safety";
 import type { GeminiSafetySettings } from "./safety";
-import { geminiAuthHeaders } from "./gemini";
 import type { Model, Provider } from "./configDb";
 import { effectiveAsyncTask, effectiveImageRoute } from "./imageRoute";
 import { usageSnapshot } from "./streamUsage";
 import { ProviderHttpError, ProviderRefusalError, ProviderTaskFailedError, type ApiStandard, type AuthMode, type ImageRoute } from "./types";
 import { retryableModelFailure } from "./modelGroupRun";
-import { geminiUrl, openaiUrl, trimBase } from "./urls";
+import { openaiUrl, trimBase } from "./urls";
 
 /** The provider coordinates every image call needs. */
-export interface ImageConn extends Pick<ConnOptions, "reasoningEffort"> {
+export interface ImageConn extends Pick<ConnOptions, "reasoningEffort" | "platform" | "vertexAccountId"> {
   options?: ImageOptions;
-  platform?: PlatformId;
   dialect?: ImageDialect;
   baseUrl: string;
   apiKey: string;
@@ -75,11 +75,12 @@ export interface ImageConn extends Pick<ConnOptions, "reasoningEffort"> {
  */
 export function imageConnOf(
   model: Pick<Model, "modelId" | "caps" | "reasoningEffort">,
-  provider: Pick<Provider, "baseUrl" | "apiStandard" | "authMode" | "safetySettings" | "platform">,
+  provider: Pick<Provider, "baseUrl" | "apiStandard" | "authMode" | "safetySettings" | "platform"> & Partial<Pick<Provider, "id">>,
   apiKey: string,
 ): ImageConn {
   return {
     platform: provider.platform,
+    ...(usesVertexServiceAccount(provider.platform) ? { vertexAccountId: provider.id } : {}),
     baseUrl: provider.baseUrl,
     apiKey,
     standard: provider.apiStandard,
@@ -357,6 +358,16 @@ async function generateImageInner(conn: ImageConn, req: ImageRequest): Promise<I
     onPreview(image);
   };
   const route = effectiveImageRoute(conn.standard, conn);
+  if ((conn.platform === "vertex-express" || usesVertexServiceAccount(conn.platform)) && route !== "gemini") {
+    throw new Error(i18n.t("aiConfig.providers.vertex.imageRouteRequired"));
+  }
+  if (conn.platform === "vertex-express" && (isNanoBanana3(conn.modelId) || conn.dialect === "nanobanana-3")) {
+    throw new Error(i18n.t("aiConfig.providers.vertex.expressLimits"));
+  }
+  if (conn.vertexAccountId && (isNanoBanana3(conn.modelId) || conn.dialect === "nanobanana-3")
+      && vertexDeployment(conn.baseUrl)?.location !== "global") {
+    throw new Error(i18n.t("aiConfig.providers.vertex.nanoGlobal"));
+  }
   const asynchronous = effectiveAsyncTask(conn.standard, conn) || route === "midjourney" || route === "comfyui";
   // Logged like `streamCompletion` is. These calls bill per attempt and their
   // failures are the least reproducible in the app, so leaving them out of the
@@ -1303,7 +1314,7 @@ async function chatImage(conn: ImageConn, req: ImageRequest): Promise<ImageResul
  * would buy nothing but a second SSE parser.
  */
 async function geminiImage(conn: ImageConn, req: ImageRequest): Promise<ImageResult> {
-  const url = geminiUrl(conn.baseUrl, `/models/${conn.modelId}:generateContent`);
+  const url = geminiModelRequestUrl(conn, ":generateContent");
 
   const contents = convertToGeminiContents([
     {
@@ -1331,9 +1342,11 @@ async function geminiImage(conn: ImageConn, req: ImageRequest): Promise<ImageRes
   const deadline = withDeadline(req.signal, GENERATE_TIMEOUT_MS);
   let res: Response;
   try {
+    const auth = await geminiRequestAuth(conn, "ai", deadline.signal);
     res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...geminiAuthHeaders(conn.apiKey, conn.authMode), ...costReportHeaders(costReportingPlatform(conn)) },
+      ...auth,
+      headers: { "Content-Type": "application/json", ...auth.headers, ...costReportHeaders(costReportingPlatform(conn)) },
       body: JSON.stringify({
         contents,
         generationConfig: {
@@ -1353,7 +1366,7 @@ async function geminiImage(conn: ImageConn, req: ImageRequest): Promise<ImageRes
     deadline.done();
   }
 
-  if (!res.ok) throw new ImageHttpError("Gemini image error", res.status, await res.text());
+  if (!res.ok) throw new ImageHttpError("Gemini image error", res.status, await geminiErrorBody(res, conn));
 
   const json = (await readImageJson(res, "Gemini image error", conn, req)) as {
     candidates?: {

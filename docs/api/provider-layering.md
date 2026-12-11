@@ -115,11 +115,13 @@ UI 呈现为"某日实测"而非永久事实。
 3. **L3 缺能力字段** —— 思考强度档位等，见 [`reasoning-plan.md`](reasoning-plan.md) §4.1。
 4. **探测维与 L2/L3 的关系没文档化** —— 谁覆盖谁、什么时候重测、过期怎么呈现。
 
-### Vertex AI 服务账号
+### Vertex AI 凭据方式
 
-Vertex AI 服务账号是单独的渠道预设（`vertex-service-account`），共用 Gemini 协议适配器。早期测试版存下的官方 Gemini `vertex` 渠道在读取时归入服务账号预设，既有系统凭据仍按原渠道 ID 使用。项目 ID 和区域决定部署地址，因此直接保存在 Gemini 线路的官方地址上，随渠道配置一起导出。运行时按项目和区域重新验证地址，只接受 Google 官方 Vertex 端点，并禁止重定向。
+设置中只选一次 Google Vertex AI，再选 Express API Key 或服务账号 OAuth。两种凭据分别使用 `vertex-express` 与 `vertex-service-account` 平台画像，共用 Gemini 协议适配器。之所以分开存，是因为鉴权与可用线路不同：Express 固定走无项目路径的官方 GenerateContent，只发 `x-goog-api-key`，不走重定向；OAuth 走带项目和区域的官方线路。连接测试用实测通过的 `countTokens`，因为 Express 不接受列模型和 Interactions（[实测 §11.5](gemini-plan.md#115-express-api-keyaq-开头)）。连接测试成功只证明测试模型可访问。
 
-原生选择器仅把项目 ID 和临时引用交给设置窗口。保存时，Rust 将凭证写入与渠道 ID 对应的系统凭据库。普通 API Key 的读取接口屏蔽这类凭证，备份及同步只带渠道和模型配置。新设备恢复后，在渠道抽屉重新导入 JSON。Rust 用已有锁文件中的 `ring` 签署 JWT，向固定的 Google OAuth 地址换取短期令牌，按渠道缓存，并合并同一进程的并发刷新。缓存命中时核对系统凭证，以识别其他窗口对密钥的更换或删除。
+项目、区域和 API 版本直接保存在 OAuth 线路的地址上，无需新增数据库列或备份字段。新建 OAuth 渠道使用 §11 实测的 `v1beta1`；旧渠道保留原有 `v1`，早期官方 Gemini `vertex` 行仍按原渠道 ID 读取已有凭据。单区域不启用 Interactions；Nano Banana 3 仅在 OAuth 的 `global` GenerateContent 可选。改凭据方式会替换同一渠道的凭据；如果已有模型依赖会失去的线路或 Nano Banana 3，先调整模型再保存，避免模型悄悄换线。
+
+文件选择、拖入及粘贴共用 Rust 校验和暂存。文件选择只返回临时引用和脱敏元数据；拖入及粘贴的数据直接交给同一原生校验，不放进表单状态。预览仅显示账号邮件、项目 ID、部分遮蔽的密钥 ID 和私钥字节数，私钥原文不出现在预览中。保存时，凭据写入渠道 ID 对应的系统凭据库。备份及同步保留 Vertex 渠道与模型配置，新设备恢复后重新录入凭据。Rust 用 `ring` 签署 JWT，向固定的 Google OAuth 地址换取短期令牌，按渠道缓存，并合并同一进程的并发刷新。缓存命中时核对系统凭据，以识别其他窗口对密钥的更换或删除。
 
 模型发现分页读取 Model Garden 的 Google 发布方目录，筛出 Gemini 对话候选。目录连接测试只验证账号能否读目录，推理请求使用所选项目和区域。2026-12-09 用服务账号在 `us-central1` 实测两页目录均正常返回，包含对话、嵌入、图片和转写模型。同日在独立的 Tauri 开发实例中，通过应用 Gemini 适配器调用 `global` 的 `gemini-3.5-flash`。一条短提示触发 4 次正文回调，首段和末段分别在 8.025 秒和 8.169 秒收到，8.316 秒收到完成事件。[OAuth 服务账号](https://developers.google.com/identity/protocols/oauth2/service-account) · [Model Garden 目录](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1beta1/publishers.models/list) · [区域和端点](https://docs.cloud.google.com/gemini/platform/resources/locations)
 

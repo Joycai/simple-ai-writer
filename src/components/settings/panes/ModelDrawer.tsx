@@ -57,7 +57,9 @@ import {
 import {
   effectiveServerTools, normalizeServerTools, SERVER_TOOL_IDS, type ServerToolId,
 } from "../../../lib/ai/serverTools";
-import { providerWire } from "../../../lib/ai/platforms";
+import { providerWire, usesVertexExpress, usesVertexServiceAccount } from "../../../lib/ai/platforms";
+import { isNanoBanana3 } from "../../../lib/ai/vertexExpress";
+import { vertexDeployment } from "../../../lib/ai/vertexServiceAccount";
 import {
   canonicalModelId, capabilityVerdict, effortMenuOnWire, hasAnyServerTool, hasCapability, platformModelCalibration,
   temperatureReaches as temperatureReachesWire, thinkingCategoryOf, type CapabilityId, type Source,
@@ -290,6 +292,11 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
   // the server tools, the structured-output modes and 「将发送」 all follow a
   // route switch without knowing routes exist.
   const channel = providers.find((p) => p.id === providerId);
+  const vertexExpress = usesVertexExpress(channel?.platform);
+  const vertexServiceAccount = usesVertexServiceAccount(channel?.platform);
+  const vertexNanoUnavailable = vertexExpress || (!!channel && vertexServiceAccount && (
+    vertexDeployment(channel.baseUrl)?.location !== "global" || !routeProvider(channel, "gemini")
+  ));
   const channelRoutes: ProtocolFamily[] = channel ? channelEndpoints(channel).map((e) => e.family) : [];
   const [route, setRoute] = useState<ProtocolFamily | undefined>(() =>
     channel ? (existing ? activeFamily(existing, channel) : channelRoutes[0]) : undefined);
@@ -743,6 +750,8 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
   // the *effective* route through it, the answer the image client dispatches
   // on (docs/feature/image-route.md).
   const effectiveDialect = form.capsDialect || inferImageFamily(form.modelId);
+  const vertexNanoBlocked = vertexNanoUnavailable && (isNanoBanana3(form.modelId) || (isImageModel && effectiveDialect === "nanobanana-3"));
+  const vertexModelNote = vertexExpress ? t("aiConfig.providers.vertex.expressLimits") : t("aiConfig.providers.vertex.nanoGlobal");
   const imageDraft: ImageCapsDraft = {
     options: imageOptions,
     modelId: form.modelId,
@@ -849,7 +858,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
     return () => onConfirmationChange?.(false);
   }, [retrievalWarning, onConfirmationChange]);
   const handleSave = async (confirmed = false) => {
-    if (!form.modelId.trim()) return;
+    if (!form.modelId.trim() || vertexNanoBlocked) return;
     if (isRetrievalModel && !validRetrievalPath(retrieval.path)) { setError(t("semantic.invalidPath")); return; }
     setSaving(true);
     setError(null);
@@ -1447,26 +1456,33 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
           <Field label="Model ID" hint={t("aiConfig.models.briefModelId")} {...whyProps("mid", t("aiConfig.models.whyModelId"))}>
             {!existing && !isComfy && (
               <div className={s.fetchRow}>
-                <button className={styles.fetchBtn} onClick={handleFetch} disabled={fetching}>
+                <button className={styles.fetchBtn} onClick={handleFetch} disabled={fetching || vertexExpress}>
                   {fetching ? t("aiConfig.models.fetching") : t("aiConfig.models.fetchBtn")}
                 </button>
                 <Select className={s.fetchSelect}
                   value=""
                   placeholder={t("aiConfig.models.prefill")}
                   ariaLabel={t("aiConfig.models.prefill")}
-                  options={MODEL_PRESETS.map((p) => ({ value: p.id, label: p.name ?? p.id, group: p.vendor }))}
+                  options={MODEL_PRESETS.filter((p) => (!vertexExpress || p.vendor === "Google")
+                    && (!vertexNanoUnavailable || !isNanoBanana3(p.id)))
+                    .map((p) => ({ value: p.id, label: p.name ?? p.id, group: p.vendor }))}
                   searchable
                   searchPlaceholder={t("ai.modelPicker.search")}
                   noResultsText={t("ai.modelPicker.noMatch")}
                   onChange={applyModelPreset} />
               </div>
             )}
+            {vertexExpress && <Note text={t("aiConfig.providers.vertex.expressNoCatalog")} />}
+            {vertexNanoUnavailable && (vertexNanoBlocked
+              ? <div className={styles.errorNote} role="status">{vertexModelNote}</div>
+              : <Note text={vertexModelNote} />)}
             {!existing && !isComfy && fetchedList.length > 0 && (
               <div className={s.fetchRow}>
                 <Select className={s.fetchSelect}
                   value={form.modelId}
                   placeholder={t("aiConfig.models.selectOption")}
-                  options={fetchedList.map((m) => ({ value: m.id, label: m.name }))}
+                  options={fetchedList.filter((m) => !vertexNanoUnavailable || !isNanoBanana3(m.id))
+                    .map((m) => ({ value: m.id, label: m.name }))}
                   ariaLabel={t("aiConfig.models.selectOption")}
                   searchable
                   searchPlaceholder={t("ai.modelPicker.search", { defaultValue: "搜索模型…" })}
@@ -1584,7 +1600,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
                 onChange={(maxOutput) => { markRouteEdit("maxOutput"); setForm({ ...form, maxOutput }); }} />
             </Field>
             <Field label={t("aiConfig.models.probeLabel")} scope={routeScope} hint={t("aiConfig.models.briefProbe")}>
-              <ModelProbePanel
+              {!vertexNanoBlocked && <ModelProbePanel
                 providerId={providerId}
                 route={route}
                 modelId={form.modelId}
@@ -1605,7 +1621,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
                   }));
                   setProbed({ at: v.probedAt, ctx: v.contextSize, out: v.maxOutput });
                 }}
-              />
+              />}
               {/* A row probed before the values were kept alongside: the date
                   is all that is known, so it is said here rather than on a field. */}
               {probed.at && probed.ctx === undefined && probed.out === undefined && (
@@ -2099,7 +2115,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
                   options={[
                     { value: "", label: t("aiConfig.models.capsFamilyAuto") },
                     { value: "generic", label: t("aiConfig.models.capsDialectGeneric") },
-                    { value: "nanobanana-3", label: t("aiConfig.models.capsDialectNanobanana3") },
+                    { value: "nanobanana-3", label: t("aiConfig.models.capsDialectNanobanana3"), disabled: vertexNanoUnavailable },
                     { value: "nanobanana-2", label: t("aiConfig.models.capsDialectNanobanana2") },
                     { value: "nanobanana", label: t("aiConfig.models.capsDialectNanobanana") },
                     { value: "gpt-image-2", label: t("aiConfig.models.capsDialectGptImage2") },
@@ -2262,7 +2278,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
         <span className={hub.escHint}>{t("aiConfig.hub.escToClose")}</span>
         <span className={hub.footSpacer} />
         <button className={styles.btnSecondary} onClick={onClose}>{t("aiConfig.models.cancel")}</button>
-        <button className={styles.btnPrimary} onClick={() => void handleSave()} disabled={parseTokenLimit(form.contextSize, MAX_CONTEXT_SIZE) === null || parseTokenLimit(form.maxOutput, MAX_OUTPUT_SIZE) === null || !form.modelId.trim() || saving || (isRetrievalModel && !validRetrievalPath(retrieval.path))}>
+        <button className={styles.btnPrimary} onClick={() => void handleSave()} disabled={parseTokenLimit(form.contextSize, MAX_CONTEXT_SIZE) === null || parseTokenLimit(form.maxOutput, MAX_OUTPUT_SIZE) === null || !form.modelId.trim() || saving || vertexNanoBlocked || (isRetrievalModel && !validRetrievalPath(retrieval.path))}>
           {saving
             ? (existing ? t("aiConfig.models.editing") : t("aiConfig.models.saving"))
             : (existing ? t("aiConfig.models.edit") : t("aiConfig.models.add"))}

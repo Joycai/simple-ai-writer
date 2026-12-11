@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connOptions } from "../conn";
+import { generateImage, imageConnOf } from "../image";
 import { streamCompletion } from "../index";
 import {
   fetchVertexModels,
@@ -27,13 +28,13 @@ describe("Vertex AI Gemini", () => {
     expect(vertexBaseUrl(PROJECT, "global")).toBe(GLOBAL_BASE);
     const regional = vertexBaseUrl(PROJECT, "us-central1");
     expect(new URL(regional).host).toBe("us-central1-aiplatform.googleapis.com");
-    expect(vertexDeployment(regional)).toEqual({ projectId: PROJECT, location: "us-central1" });
+    expect(vertexDeployment(regional)).toEqual({ projectId: PROJECT, location: "us-central1", version: "v1" });
     const usBase = vertexBaseUrl(PROJECT, "us");
     expect(usBase).toBe(`https://aiplatform.us.rep.googleapis.com/v1/projects/${PROJECT}/locations/us/publishers/google`);
-    expect(vertexDeployment(usBase)).toEqual({ projectId: PROJECT, location: "us" });
+    expect(vertexDeployment(usBase)).toEqual({ projectId: PROJECT, location: "us", version: "v1" });
     const euBase = vertexBaseUrl(PROJECT, "eu");
     expect(euBase).toBe(`https://aiplatform.eu.rep.googleapis.com/v1/projects/${PROJECT}/locations/eu/publishers/google`);
-    expect(vertexDeployment(euBase)).toEqual({ projectId: PROJECT, location: "eu" });
+    expect(vertexDeployment(euBase)).toEqual({ projectId: PROJECT, location: "eu", version: "v1" });
     expect(vertexDeployment(usBase.replace("locations/us", "locations/eu"))).toBeUndefined();
     expect(vertexBaseUrl(PROJECT, "us.wrong.example")).toBe("");
     expect(vertexDeployment(GLOBAL_BASE.replace("googleapis.com", "googleapis.com.attacker.example"))).toBeUndefined();
@@ -46,6 +47,10 @@ describe("Vertex AI Gemini", () => {
     expect(isVertexInteractionsLocation("us-central1")).toBe(false);
     expect(vertexInteractionsUrl(GLOBAL_BASE)).toBe(
       `https://aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/global/interactions`,
+    );
+    const beta = vertexBaseUrl(PROJECT, "global", "v1beta1");
+    expect(vertexInteractionsUrl(beta)).toBe(
+      `https://aiplatform.googleapis.com/v1beta1/projects/${PROJECT}/locations/global/interactions`,
     );
     expect(vertexInteractionsUrl(usBase)).toBe(
       `https://aiplatform.us.rep.googleapis.com/v1/projects/${PROJECT}/locations/us/interactions`,
@@ -86,6 +91,21 @@ describe("Vertex AI Gemini", () => {
     expect(options).toMatchObject({
       headers: { Authorization: "Bearer short-lived-token", "x-goog-user-project": PROJECT },
       redirect: "manual",
+    });
+  });
+
+  it("uses service-account OAuth for the global Nano Banana 3 image endpoint", async () => {
+    const baseUrl = vertexBaseUrl(PROJECT, "global", "v1beta1");
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("test error", { status: 400 }));
+    vi.stubGlobal("fetch", request);
+    invoke.mockResolvedValue("short-lived-token");
+    const conn = imageConnOf({ modelId: "gemini-nano-banana-3" }, {
+      id: "account", platform: "vertex-service-account", apiStandard: "gemini", baseUrl,
+    }, "");
+    await expect(generateImage(conn, { prompt: "A lighthouse" })).rejects.toThrow(/400/);
+    expect(request.mock.calls[0][0]).toBe(`${baseUrl}/models/gemini-nano-banana-3:generateContent`);
+    expect(request.mock.calls[0][1]).toMatchObject({
+      redirect: "manual", headers: { Authorization: "Bearer short-lived-token" },
     });
   });
 

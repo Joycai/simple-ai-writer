@@ -109,6 +109,7 @@ export function ModelProbePanel(props: Props) {
         baseUrl: provider.baseUrl,
         apiKey,
         standard: provider.apiStandard,
+        platform: provider.platform,
         authMode: provider.authMode,
         vertexAccountId: vertex ? provider.id : undefined,
         modelId: props.modelId,

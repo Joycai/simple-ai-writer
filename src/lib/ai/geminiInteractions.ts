@@ -15,6 +15,8 @@
 import { fetch } from "../http";
 import { planRequest } from "./capability/plan";
 import { geminiAuthHeaders } from "./gemini";
+import i18n from "../../i18n";
+import { usesVertexExpress } from "./platforms";
 import { vertexAuthHeaders, vertexInteractionsModelId, vertexInteractionsUrl } from "./vertexServiceAccount";
 import { unsendablePart } from "./mediaParts";
 import { reasoningBody } from "./reasoning";
@@ -269,6 +271,7 @@ function readServerToolStep(
 }
 
 export async function streamGeminiInteractions(opts: StreamOptions): Promise<void> {
+  if (usesVertexExpress(opts.platform)) throw new Error(i18n.t("aiConfig.providers.vertex.expressLimits"));
   const vertex = opts.vertexAccountId;
   const url = vertex ? vertexInteractionsUrl(opts.baseUrl) : geminiInteractionsUrl(opts.baseUrl);
   const wireModelId = vertex ? vertexInteractionsModelId(opts.modelId) : opts.modelId;
