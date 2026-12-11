@@ -10,7 +10,22 @@ vi.mock("../../prefs", () => ({ readPref: (k: string) => prefs.get(k) ?? null,
   writePref: (k: string, v: string) => prefs.set(k, v), writePrefConfirmed: async (k: string, v: string) => { prefs.set(k, v); } }));
 vi.mock("../../keyStore", () => ({ saveApiKey: (...args: [string, string]) => save(...args),
   loadApiKey: async (id: string) => secrets.get(id) ?? null, clearAllSecrets: (ids: string[]) => wipe(ids) }));
-import { endpoint, importMcpServers, mcpHeaders, parseMcpImport, readMcpServers, removeMcpServer, saveMcpServer } from "../config";
+import {
+  connectionRevision,
+  endpoint,
+  GOOGLE_SLIDES_MCP_PRESET,
+  importMcpServers,
+  loadMcpOAuthSecrets,
+  mcpAuthType,
+  mcpHeaders,
+  mcpSecretAccount,
+  parseMcpImport,
+  readMcpServers,
+  removeMcpServer,
+  saveMcpOAuthSecrets,
+  saveMcpServer,
+  updateMcpOAuthState,
+} from "../config";
 vi.mock("../catalogueDb", () => ({ deleteCatalogueRow: vi.fn(async () => {}) }));
 const raw = JSON.stringify({ mcpServers: { images: { url: "http://127.0.0.1:39287/mcp", headers: { Authorization: "Bearer test-secret" } } } });
 beforeEach(() => { prefs.clear(); secrets.clear(); vi.clearAllMocks(); });
@@ -127,5 +142,202 @@ describe("MCP chat configuration", () => {
     await expect(run({ action: "update", server: "edited in settings", disabled: false }, approve)).rejects.toThrow();
     expect(approve).not.toHaveBeenCalled();
     expect(readMcpServers()[0].name).toBe("edited in settings");
+  });
+});
+
+describe("MCP OAuth configuration", () => {
+  const baseDraft = {
+    name: GOOGLE_SLIDES_MCP_PRESET.name,
+    url: GOOGLE_SLIDES_MCP_PRESET.url,
+    enabled: true,
+    authType: "oauth" as const,
+    oauth: {
+      clientId: "client-id-123",
+      clientSecret: "client-secret-xyz",
+      scopes: GOOGLE_SLIDES_MCP_PRESET.scopes,
+      authorizationEndpoint: GOOGLE_SLIDES_MCP_PRESET.authorizationEndpoint,
+      tokenEndpoint: GOOGLE_SLIDES_MCP_PRESET.tokenEndpoint,
+      revocationEndpoint: GOOGLE_SLIDES_MCP_PRESET.revocationEndpoint,
+    },
+  };
+
+  it("exposes Google Slides preset and isolates OAuth secrets from preferences", async () => {
+    expect(GOOGLE_SLIDES_MCP_PRESET.primaryUrl).toBe("https://slidesmcp.googleapis.com/mcp/v1");
+    expect(GOOGLE_SLIDES_MCP_PRESET.recommendedScopes).toHaveLength(3);
+
+    const saved = await saveMcpServer(baseDraft);
+    expect(mcpAuthType(saved)).toBe("oauth");
+    expect(saved.oauth?.hasClientSecret).toBe(true);
+    expect(saved.oauth?.authorized).toBe(false);
+    expect(JSON.stringify([...prefs])).not.toContain("client-secret-xyz");
+    expect(await loadMcpOAuthSecrets(saved)).toEqual({ clientSecret: "client-secret-xyz" });
+    await expect(mcpHeaders(saved)).rejects.toThrow("oauth_config");
+  });
+
+  it("validates OAuth fields and endpoint pairs", async () => {
+    await expect(saveMcpServer({ ...baseDraft, oauth: { ...baseDraft.oauth, clientId: "bad id" } })).rejects.toThrow("oauth_config");
+    await expect(saveMcpServer({ ...baseDraft, oauth: { ...baseDraft.oauth, scopes: Array.from({ length: 33 }, (_, i) => `s${i}`) } })).rejects.toThrow("oauth_config");
+    await expect(saveMcpServer({ ...baseDraft, oauth: { ...baseDraft.oauth, tokenEndpoint: "" } })).rejects.toThrow("oauth_config");
+    await expect(saveMcpServer({ ...baseDraft, oauth: { ...baseDraft.oauth, resource: "http://evil.example/r" } })).rejects.toThrow("oauth_config");
+  });
+
+  it("preserves refreshToken on rename/revocation change, and wipes it on connection-affecting edits", async () => {
+    const created = await saveMcpServer(baseDraft);
+    await saveMcpOAuthSecrets(created.id, { clientSecret: "client-secret-xyz", refreshToken: "refresh-abc" });
+    const authorized = (await updateMcpOAuthState(created.id, connectionRevision(created), {
+      authorized: true,
+      authorizedAt: 1000,
+      expired: false,
+    }))!;
+
+    // Rename + revocationEndpoint edit keeps refreshToken, authorized, and connectionRevision
+    const renamed = await saveMcpServer({
+      id: authorized.id,
+      revision: authorized.revision,
+      name: "Google Slides Renamed",
+      url: authorized.url,
+      enabled: false,
+      authType: "oauth",
+      oauth: {
+        ...baseDraft.oauth,
+        clientSecret: undefined,
+        revocationEndpoint: "https://auth.example.com/revoke",
+      },
+    });
+    expect(connectionRevision(renamed)).toBe(connectionRevision(authorized));
+    expect(renamed.oauth?.authorized).toBe(true);
+    expect(renamed.oauth?.authorizedAt).toBe(1000);
+    expect(await loadMcpOAuthSecrets(renamed)).toEqual({
+      clientSecret: "client-secret-xyz",
+      refreshToken: "refresh-abc",
+    });
+
+    // Changing scopes wipes refreshToken and bumps connectionRevision, keeping clientSecret
+    const rescoped = await saveMcpServer({
+      id: renamed.id,
+      revision: renamed.revision,
+      name: renamed.name,
+      url: renamed.url,
+      enabled: true,
+      authType: "oauth",
+      oauth: {
+        ...baseDraft.oauth,
+        clientSecret: undefined,
+        scopes: [...GOOGLE_SLIDES_MCP_PRESET.recommendedScopes],
+      },
+    });
+    expect(connectionRevision(rescoped)).not.toBe(connectionRevision(renamed));
+    expect(rescoped.oauth?.authorized).toBe(false);
+    expect(rescoped.oauth?.authorizedAt).toBeUndefined();
+    expect(await loadMcpOAuthSecrets(rescoped)).toEqual({ clientSecret: "client-secret-xyz" });
+
+    // Removing clientSecret with null clears it
+    const publicClient = await saveMcpServer({
+      id: rescoped.id,
+      revision: rescoped.revision,
+      name: rescoped.name,
+      url: rescoped.url,
+      enabled: true,
+      authType: "oauth",
+      oauth: { ...baseDraft.oauth, clientSecret: null, scopes: [...GOOGLE_SLIDES_MCP_PRESET.recommendedScopes] },
+    });
+    expect(publicClient.oauth?.hasClientSecret).toBe(false);
+    expect(await loadMcpOAuthSecrets(publicClient)).toEqual({});
+  });
+
+  it("preserves OAuth metadata when manage_mcp_settings renames, and clears refreshToken when URL changes", async () => {
+    const created = await saveMcpServer(baseDraft);
+    await saveMcpOAuthSecrets(created.id, { clientSecret: "client-secret-xyz", refreshToken: "refresh-abc" });
+    await updateMcpOAuthState(created.id, connectionRevision(created), { authorized: true, authorizedAt: 2000 });
+
+    const approve: NonNullable<ToolContext["requestApproval"]> = async (proposal) => {
+      if (proposal.kind !== "mcpSettings") throw new Error("Unexpected proposal");
+      return { approved: true, backupPath: await applyMcpSettings(proposal) };
+    };
+    const ctx = { projectPath: "/project", requestApproval: approve } as ToolContext;
+
+    await manageMcpSettings(
+      { id: "c1", name: "manage_mcp_settings", arguments: JSON.stringify({ action: "update", server: created.name, new_name: "Slides 2" }) },
+      ctx,
+    );
+    const afterRename = readMcpServers()[0];
+    expect(afterRename.oauth?.authorized).toBe(true);
+    expect(await loadMcpOAuthSecrets(afterRename)).toEqual({
+      clientSecret: "client-secret-xyz",
+      refreshToken: "refresh-abc",
+    });
+
+    await manageMcpSettings(
+      { id: "c2", name: "manage_mcp_settings", arguments: JSON.stringify({ action: "update", server: "Slides 2", url: "https://slidesmcp.googleapis.com/mcp/v2" }) },
+      ctx,
+    );
+    const afterUrl = readMcpServers()[0];
+    expect(afterUrl.oauth?.authorized).toBe(false);
+    expect(connectionRevision(afterUrl)).not.toBe(connectionRevision(afterRename));
+    expect(await loadMcpOAuthSecrets(afterUrl)).toEqual({ clientSecret: "client-secret-xyz" });
+  });
+
+  it("parses and imports Google serverUrl + oauth JSON and cleans keyring on removal", async () => {
+    const oauthJson = JSON.stringify({
+      mcpServers: {
+        "google-slides": {
+          serverUrl: GOOGLE_SLIDES_MCP_PRESET.primaryUrl,
+          oauth: {
+            clientId: "g-cid",
+            clientSecret: "g-csec",
+            scopes: "https://www.googleapis.com/auth/presentations.readonly https://www.googleapis.com/auth/drive.file",
+            authorizationEndpoint: GOOGLE_SLIDES_MCP_PRESET.authorizationEndpoint,
+            tokenEndpoint: GOOGLE_SLIDES_MCP_PRESET.tokenEndpoint,
+          },
+        },
+      },
+    });
+    const parsed = parseMcpImport(oauthJson);
+    expect(parsed[0]).toMatchObject({
+      name: "google-slides",
+      url: GOOGLE_SLIDES_MCP_PRESET.primaryUrl,
+      authType: "oauth",
+      oauth: {
+        clientId: "g-cid",
+        clientSecret: "g-csec",
+        scopes: [
+          "https://www.googleapis.com/auth/presentations.readonly",
+          "https://www.googleapis.com/auth/drive.file",
+        ],
+      },
+    });
+
+    await importMcpServers(oauthJson);
+    const server = readMcpServers()[0];
+    expect(server.enabled).toBe(true);
+    expect(server.authType).toBe("oauth");
+    expect(server.oauth?.authorized).toBe(false);
+    expect(secrets.has(mcpSecretAccount(server.id))).toBe(true);
+
+    await removeMcpServer(server.id);
+    expect(secrets.size).toBe(0);
+    expect(readMcpServers()).toEqual([]);
+
+    // Rejects protocol header override even when oauth is present
+    expect(() =>
+      parseMcpImport(
+        JSON.stringify({
+          mcpServers: {
+            bad: {
+              url: "https://example.com/mcp",
+              headers: { "Mcp-Session-Id": "123" },
+              oauth: { clientId: "cid" },
+            },
+          },
+        }),
+      ),
+    ).toThrow();
+  });
+
+  it("returns empty headers for unauthenticated servers without a keyring entry", async () => {
+    const none = await saveMcpServer({ name: "public", url: "https://example.com/mcp", enabled: true });
+    secrets.delete(mcpSecretAccount(none.id));
+    expect(mcpAuthType(none)).toBe("none");
+    expect(await mcpHeaders(none)).toEqual({});
   });
 });

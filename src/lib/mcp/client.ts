@@ -6,7 +6,8 @@ import { McpError } from "./errors";
 import { fetch as privacyFetch } from "../http";
 const fetch: typeof globalThis.fetch = (input, init) => privacyFetch(input, init, "mcp");
 import { IS_TAURI } from "../platform";
-import { isObject, mcpHeaders, type McpServer } from "./config";
+import { isObject, mcpAuthType, mcpHeaders, type McpServer } from "./config";
+import { getMcpAccessToken } from "./oauth";
 
 export interface McpTool {
   name: string;
@@ -36,9 +37,30 @@ export class McpClient {
   }
 
   async connect(): Promise<void> {
-    this.headers = await mcpHeaders(this.server);
-    const result = await this.rpc("initialize", { protocolVersion: this.version,
-      capabilities: {}, clientInfo: { name: "simple-ai-writer", version: "1" } });
+    const auth = mcpAuthType(this.server);
+    if (auth === "oauth") {
+      const token = await getMcpAccessToken(this.server, { signal: this.controller.signal });
+      this.headers = { Authorization: `Bearer ${token}` };
+    } else {
+      this.headers = await mcpHeaders(this.server);
+    }
+    const initParams = {
+      protocolVersion: this.version,
+      capabilities: {},
+      clientInfo: { name: "simple-ai-writer", version: "1" },
+    };
+    let result: unknown;
+    try {
+      result = await this.rpc("initialize", initParams);
+    } catch (error) {
+      if (auth === "oauth" && error instanceof McpError && error.status === 401) {
+        const token = await getMcpAccessToken(this.server, { forceRefresh: true, signal: this.controller.signal });
+        this.headers = { Authorization: `Bearer ${token}` };
+        result = await this.rpc("initialize", initParams);
+      } else {
+        throw error;
+      }
+    }
     if (!isObject(result) || !VERSIONS.includes(String(result.protocolVersion))) {
       throw new McpError("protocol", "initialize");
     }

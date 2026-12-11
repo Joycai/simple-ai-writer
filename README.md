@@ -60,8 +60,8 @@ The task panel and conversational assistant share the same runtime and execution
 
 - Type `/help` for available shortcuts or `/mcp` to browse configured servers and load their tool catalogues without sending a conversational model request.
 - Use `/imageGen` for the built-in image route or `/<server>:<tool>` for a discovered MCP tool, followed by your request. The assistant prepares the arguments through the existing approval flow.
-- Enable **MCP servers (Beta)** in Settings → AI Configuration → Lab and import a standard `mcpServers` JSON configuration. This version supports Streamable HTTP; stdio and OAuth are not supported.
-- Review remote calls individually or explicitly allow a server's discovered tools for the current session/task. Header credentials stay in the OS keyring. External service charges are not included in the app's usage ledger.
+- Enable **MCP servers (Beta)** in Settings → AI Configuration → Lab, add a service (including built-in presets such as Google Slides MCP) or import a standard `mcpServers` JSON configuration (`url` or `serverUrl`, with headers or `oauth`). This version supports Streamable HTTP and Desktop OAuth 2.0 (PKCE + loopback + RFC 9728/8414 discovery); stdio and form elicitation are not yet supported.
+- Review remote calls individually or explicitly allow a server's discovered tools for the current session/task. Header credentials, OAuth client secrets, and refresh tokens stay in the OS keyring (access tokens remain in memory). External service charges are not included in the app's usage ledger.
 
 See [MCP setup and boundaries](docs/feature/agent/mcp-support.md).
 
@@ -125,7 +125,7 @@ Each pack contributes task definitions and knowledge-base categories without cha
 
 Settings → AI Configuration → Lab contains features that are **off by default**. Most switches hide the related entry points and agent tools when disabled. The ComfyUI switch controls its setup entry; already configured ComfyUI models continue to work.
 
-- MCP servers over Streamable HTTP
+- MCP servers over Streamable HTTP (header auth and Desktop OAuth 2.0, including Google Slides MCP)
 - Project-scoped semantic retrieval, with optional current-document background retrieval
 - PPTX export from HTML slides
 - Word (`.docx`) export with reusable typography presets

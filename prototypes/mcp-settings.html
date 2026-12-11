@@ -1,0 +1,2108 @@
+<!doctype html>
+<html lang="zh-CN" data-scheme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCP 服务配置 · 重设计交互原型</title>
+<style>
+  /* ═══════════════════════════════════════════════════════════════════════════
+     Manuscript · 设置页 05a 纸墨视觉语言（独立评审原型）
+     - 严格直角（仅状态圆点/单选点使用 50%）
+     - 单一克制强调色（赭石 sienna），暖纸色阶来自 src/styles/tokens.css --stg-*
+     - 42×22 方形开关（14×14 方块滑块，无圆角、无阴影）
+     - 落地时替换为 src/styles/tokens.css 真实 token 与 CSS Modules
+     ═══════════════════════════════════════════════════════════════════════════ */
+  :root {
+    --font-serif-settings: "Source Serif 4", "Noto Serif SC", Georgia, "Songti SC", "Noto Serif CJK SC", serif;
+    --font-sans: "Inter Tight", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+
+    /* ── Light · paper (--stg-*) ── */
+    --stg-bg:               #FBF7EE;
+    --stg-bg-input:         #FFFDF6;
+    --stg-card:             #FDFAF1;
+    --stg-card-head:        #F3EBD9;
+    --stg-stat:             #F7F1E2;
+    --stg-hint:             #F8F2E3;
+    --stg-warn-bg:          #F9F0DC;
+    --stg-accent:           #A9512B;
+    --stg-accent-hover:     #93431F;
+    --stg-accent-tint:      rgba(169, 81, 43, 0.11);
+    --stg-accent-tint-hi:   rgba(169, 81, 43, 0.20);
+    --stg-ok:               #75722E;
+    --stg-ok-bg:            rgba(117, 114, 46, 0.11);
+    --stg-err:              #A33B2E;
+    --stg-err-bg:           rgba(163, 59, 46, 0.10);
+    --stg-warn-text:        #8B5E1A;
+    --stg-badge-bg:         #EFE0CB;
+    --stg-badge-text:       #8F5E30;
+    --stg-text:             #3B352C;
+    --stg-text-secondary:   #7C7466;
+    --stg-text-desc:        #8D8574;
+    --stg-text-faint:       #A79D88;
+    --stg-text-mono-dim:    #948974;
+    --stg-border:           #E3D8BF;
+    --stg-border-mid:       #DDD2BA;
+    --stg-border-strong:    #CBBB97;
+    --stg-border-warn:      #D9B48F;
+    --stg-line-row:         #EFE7D4;
+    --stg-line-section:     #E7DCC4;
+    --stg-knob:             #A99C7F;
+    --stg-focus-ring:       rgba(169, 81, 43, 0.30);
+    --stg-overlay:          rgba(56, 48, 36, 0.34);
+    --shadow-drawer:        -12px 0 36px rgba(48, 38, 24, 0.14);
+    --shadow-modal:         0 14px 44px rgba(48, 38, 24, 0.18);
+    --ease-out:             cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-settle:          cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  [data-scheme="dark"] {
+    /* ── Dark · night (--stg-*) ── */
+    --stg-bg:               #1F1B16;
+    --stg-bg-input:         #18140F;
+    --stg-card:             #241F19;
+    --stg-card-head:        #28231D;
+    --stg-stat:             #28231D;
+    --stg-hint:             #251F18;
+    --stg-warn-bg:          #2A2114;
+    --stg-accent:           #D9925B;
+    --stg-accent-hover:     #E8AA74;
+    --stg-accent-tint:      rgba(217, 146, 91, 0.15);
+    --stg-accent-tint-hi:   rgba(217, 146, 91, 0.24);
+    --stg-ok:               #A7AC63;
+    --stg-ok-bg:            rgba(167, 172, 99, 0.14);
+    --stg-err:              #E07A6B;
+    --stg-err-bg:           rgba(224, 122, 107, 0.14);
+    --stg-warn-text:        #DFA95F;
+    --stg-badge-bg:         rgba(217, 146, 91, 0.18);
+    --stg-badge-text:       #E0BC8A;
+    --stg-text:             #E8DFD0;
+    --stg-text-secondary:   #B3A794;
+    --stg-text-desc:        #9A8E7A;
+    --stg-text-faint:       #8E8271;
+    --stg-text-mono-dim:    #7C7161;
+    --stg-border:           #332C24;
+    --stg-border-mid:       #3D352B;
+    --stg-border-strong:    #50463A;
+    --stg-border-warn:      #6A4E31;
+    --stg-line-row:         #2A241D;
+    --stg-line-section:     #332C24;
+    --stg-knob:             #8E8271;
+    --stg-focus-ring:       rgba(217, 146, 91, 0.36);
+    --stg-overlay:          rgba(0, 0, 0, 0.56);
+    --shadow-drawer:        -14px 0 42px rgba(0, 0, 0, 0.45);
+    --shadow-modal:         0 16px 48px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; border-radius: 0; }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--stg-bg); color: var(--stg-text); font: 13px/1.55 var(--font-sans); -webkit-font-smoothing: antialiased; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; }
+  :focus-visible { outline: none; box-shadow: 0 0 0 2px var(--stg-focus-ring); }
+  code, pre, .mono { font-family: var(--font-mono); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+
+  /* ── 原型顶部评审条（非正式界面） ── */
+  .proto-bar {
+    position: sticky; top: 0; z-index: 90;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 14px;
+    padding: 8px 20px;
+    background: var(--stg-card-head);
+    border-bottom: 1px dashed var(--stg-border-strong);
+    font-size: 12px; color: var(--stg-text-secondary);
+  }
+  .proto-bar .brand { font-weight: 600; color: var(--stg-text); display: flex; align-items: center; gap: 8px; }
+  .proto-bar .pill { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; padding: 1px 6px; background: var(--stg-warn-bg); color: var(--stg-warn-text); border: 1px solid var(--stg-border-warn); }
+  .proto-group { display: inline-flex; align-items: center; gap: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--stg-border-strong); background: var(--stg-bg-input); }
+  .seg button { padding: 3px 9px; font-size: 11px; color: var(--stg-text-secondary); transition: background 120ms var(--ease-out), color 120ms var(--ease-out); }
+  .seg button + button { border-left: 1px solid var(--stg-border-mid); }
+  .seg button[aria-pressed="true"] { background: var(--stg-text); color: var(--stg-bg); }
+  .proto-hint { margin-left: auto; font-size: 11px; color: var(--stg-text-faint); }
+
+  /* ── 模拟设置页壳层（含左侧设置导航，展示真实上下文） ── */
+  .app-shell {
+    display: flex; justify-content: center;
+    padding: 20px 16px 48px;
+    min-height: calc(100vh - 44px);
+  }
+  .settings-frame {
+    width: min(1240px, 100%);
+    min-height: 760px;
+    display: flex; flex-direction: column;
+    background: var(--stg-bg);
+    border: 1px solid var(--stg-border);
+    box-shadow: 0 10px 36px rgba(48, 38, 24, 0.08);
+    transition: width 220ms var(--ease-settle);
+    position: relative;
+    overflow: hidden;
+  }
+  .settings-frame.narrow { width: 820px; max-width: 100%; }
+
+  .settings-topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 24px;
+    border-bottom: 1px solid var(--stg-border);
+    background: var(--stg-bg);
+  }
+  .settings-topbar h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .05em; }
+  .settings-topbar .meta { font-size: 11px; color: var(--stg-text-faint); font-family: var(--font-mono); }
+
+  .settings-body { flex: 1; display: flex; min-height: 0; }
+
+  /* 极简左侧设置导航（只做环境锚定） */
+  .settings-nav {
+    width: 184px; flex-shrink: 0;
+    border-right: 1px solid var(--stg-border);
+    padding: 18px 10px;
+    display: flex; flex-direction: column; gap: 2px;
+    background: var(--stg-bg);
+  }
+  .settings-frame.narrow .settings-nav { display: none; }
+  @media (max-width: 1080px) { .settings-nav { display: none; } }
+  .nav-group { font-size: 10px; letter-spacing: .16em; color: var(--stg-text-faint); padding: 12px 10px 4px; text-transform: uppercase; }
+  .nav-group:first-child { padding-top: 2px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 10px; font-size: 13px; color: var(--stg-text-secondary);
+    border-left: 2px solid transparent; text-align: left;
+  }
+  .nav-item.active { color: var(--stg-accent); background: var(--stg-accent-tint); border-left-color: var(--stg-accent); font-weight: 500; }
+  .nav-badge { font-size: 10px; padding: 0 5px; background: var(--stg-badge-bg); color: var(--stg-badge-text); font-family: var(--font-mono); }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     MCP 配置主视图（核心重设计区域）
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .pane {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+  .pane-scroll { flex: 1; overflow-y: auto; padding: 24px 28px 40px; }
+  .settings-frame.narrow .pane-scroll { padding: 18px 18px 32px; }
+  .pane-inner { max-width: 1040px; margin: 0 auto; }
+
+  /* 1. 页眉：标题 + 副标题 + 主次操作 */
+  .pane-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--stg-line-section);
+  }
+  .pane-head > .btn-group { flex-shrink: 0; flex-wrap: nowrap; }
+  .pane-title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .pane-title {
+    margin: 0;
+    font: 600 20px/1.25 var(--font-serif-settings);
+    color: var(--stg-text);
+  }
+  .beta-tag {
+    font: 500 10px/1.4 var(--font-mono);
+    letter-spacing: .08em; text-transform: uppercase;
+    padding: 1px 6px;
+    background: var(--stg-badge-bg); color: var(--stg-badge-text);
+  }
+  .pane-sub {
+    margin: 6px 0 0;
+    font-size: 12.5px; color: var(--stg-text-desc);
+  }
+  .pane-stats {
+    margin-top: 8px;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    font: 11px var(--font-mono); color: var(--stg-text-faint);
+  }
+  .pane-stats span { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* 按钮家族（克制层级：Primary / Tinted / Secondary / Ghost / Danger） */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 13px;
+    font-size: 12.5px; font-weight: 500; line-height: 1.2;
+    border: 1px solid var(--stg-border-mid);
+    background: var(--stg-bg-input);
+    color: var(--stg-text);
+    white-space: nowrap;
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 120ms var(--ease-out), color 120ms var(--ease-out);
+  }
+  .btn:hover:not(:disabled) { background: var(--stg-stat); border-color: var(--stg-border-strong); }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary {
+    background: var(--stg-accent); border-color: var(--stg-accent); color: var(--stg-bg-input);
+  }
+  .btn.primary:hover:not(:disabled) { background: var(--stg-accent-hover); border-color: var(--stg-accent-hover); transform: translateY(-1px); }
+  .btn.primary:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+  .btn.tinted {
+    background: var(--stg-accent-tint); border-color: transparent; color: var(--stg-accent);
+  }
+  .btn.tinted:hover:not(:disabled) { background: var(--stg-accent-tint-hi); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--stg-text-secondary); padding: 6px 9px; }
+  .btn.ghost:hover:not(:disabled) { background: var(--stg-stat); color: var(--stg-text); }
+  .btn.danger { color: var(--stg-err); }
+  .btn.danger:hover:not(:disabled) { background: var(--stg-err-bg); border-color: var(--stg-err); }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
+  .btn.icon-only { width: 30px; height: 30px; padding: 0; }
+  .btn-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* 42×22 方形开关（设计稿 05a） */
+  .toggle {
+    position: relative; width: 42px; height: 22px; flex-shrink: 0;
+    border: 1px solid var(--stg-border-strong);
+    background: var(--stg-card-head);
+    transition: background 180ms var(--ease-settle), border-color 180ms var(--ease-settle);
+  }
+  .toggle::after {
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 14px; height: 14px;
+    background: var(--stg-knob);
+    transition: transform 180ms var(--ease-settle), background 180ms var(--ease-settle);
+  }
+  .toggle[aria-checked="true"] { background: var(--stg-accent); border-color: var(--stg-accent); }
+  .toggle[aria-checked="true"]::after { transform: translateX(20px); background: var(--stg-bg-input); }
+
+  /* 状态小圆点（唯一允许圆形的元素） */
+  .dot { width: 7px; height: 7px; border-radius: 50% !important; display: inline-block; flex-shrink: 0; }
+  .dot.ok   { background: var(--stg-ok); }
+  .dot.warn { background: var(--stg-warn-text); }
+  .dot.err  { background: var(--stg-err); }
+  .dot.off  { background: var(--stg-text-faint); opacity: .55; }
+
+  /* 顶部提示条（Beta 关闭） */
+  .beta-banner {
+    margin-top: 16px;
+    padding: 12px 16px;
+    background: var(--stg-warn-bg);
+    border: 1px solid var(--stg-border-warn);
+    border-left: 3px solid var(--stg-accent);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    font-size: 12.5px; color: var(--stg-text);
+  }
+  .beta-banner small { display: block; color: var(--stg-text-secondary); margin-top: 2px; font-size: 12px; }
+
+  /* 2. 主从工作台（无冗余双层嵌套边框，轻分割） */
+  .workspace {
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr);
+    min-height: 540px;
+    border: 1px solid var(--stg-border);
+    background: var(--stg-card);
+  }
+
+  /* 左侧服务目录 */
+  .rail {
+    display: flex; flex-direction: column;
+    border-right: 1px solid var(--stg-border);
+    background: var(--stg-bg);
+    min-width: 0;
+  }
+  .rail-search {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--stg-border);
+    color: var(--stg-text-faint);
+  }
+  .rail-search input {
+    border: 0; background: transparent; width: 100%; min-width: 0;
+    font-size: 12.5px; color: var(--stg-text);
+  }
+  .rail-search input::placeholder { color: var(--stg-text-faint); }
+  .rail-search input:focus-visible { box-shadow: none; }
+  .rail-search:focus-within { background: var(--stg-bg-input); box-shadow: inset 0 -2px 0 var(--stg-accent); }
+
+  .rail-list { flex: 1; overflow-y: auto; }
+
+  .svc-row {
+    width: 100%; text-align: left;
+    padding: 12px 14px 12px 12px;
+    border-bottom: 1px solid var(--stg-line-row);
+    border-left: 3px solid transparent;
+    transition: background 120ms var(--ease-out), border-color 120ms var(--ease-out);
+    display: block;
+  }
+  .svc-row:hover { background: var(--stg-stat); }
+  .svc-row.selected {
+    background: var(--stg-accent-tint);
+    border-left-color: var(--stg-accent);
+  }
+  .svc-row.disabled { opacity: .68; }
+  .svc-row-top { display: flex; align-items: center; gap: 8px; }
+  .svc-name {
+    font-size: 13.5px; font-weight: 500; color: var(--stg-text);
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .svc-row.selected .svc-name { color: var(--stg-accent); font-weight: 600; }
+  .auth-chip {
+    font: 500 10px/1.3 var(--font-mono);
+    padding: 1px 5px;
+    border: 1px solid var(--stg-border-mid);
+    color: var(--stg-text-secondary);
+    background: var(--stg-bg-input);
+    flex-shrink: 0;
+  }
+  .auth-chip.oauth { border-color: var(--stg-border-warn); background: var(--stg-badge-bg); color: var(--stg-badge-text); }
+
+  .svc-row-sub {
+    margin-top: 5px; padding-left: 15px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font: 11px var(--font-mono); color: var(--stg-text-mono-dim);
+  }
+  .svc-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .svc-count { flex-shrink: 0; }
+  .svc-count.need-auth { color: var(--stg-warn-text); font-family: var(--font-sans); font-weight: 500; }
+  .svc-count.is-err { color: var(--stg-err); font-family: var(--font-sans); }
+
+  .rail-foot {
+    padding: 10px 14px;
+    border-top: 1px solid var(--stg-border);
+    background: var(--stg-stat);
+    font-size: 11px; color: var(--stg-text-faint);
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  /* 右侧详情工作台 */
+  .detail {
+    min-width: 0; display: flex; flex-direction: column;
+    background: var(--stg-card);
+  }
+  .detail-back {
+    display: none; align-items: center; gap: 6px;
+    padding: 10px 16px; border-bottom: 1px solid var(--stg-border);
+    font-size: 12px; color: var(--stg-text-secondary); background: var(--stg-bg);
+  }
+
+  .detail-head {
+    padding: 16px 20px 14px;
+    border-bottom: 1px solid var(--stg-line-row);
+  }
+  .detail-title-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: nowrap;
+  }
+  .detail-title-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .detail-title-left h2 {
+    margin: 0; font: 600 17px/1.25 var(--font-serif-settings);
+    color: var(--stg-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 500; padding: 2px 7px;
+    border: 1px solid var(--stg-border-mid); background: var(--stg-stat); color: var(--stg-text-secondary);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .status-pill.ok   { background: var(--stg-ok-bg); border-color: transparent; color: var(--stg-ok); }
+  .status-pill.warn { background: var(--stg-warn-bg); border-color: var(--stg-border-warn); color: var(--stg-warn-text); }
+  .status-pill.err  { background: var(--stg-err-bg); border-color: transparent; color: var(--stg-err); }
+
+  .detail-toolbar { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .toolbar-sep { width: 1px; height: 16px; background: var(--stg-border); margin: 0 2px; }
+
+  .endpoint-line {
+    margin-top: 8px;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .url-copy {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 11.5px/1.35 var(--font-mono); color: var(--stg-text-secondary);
+    padding: 2px 7px; background: var(--stg-bg); border: 1px solid var(--stg-line-row);
+    max-width: 100%; overflow-wrap: anywhere; text-align: left;
+    transition: border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+  }
+  .url-copy:hover { border-color: var(--stg-border-strong); color: var(--stg-text); }
+  .endpoint-badge {
+    font: 10.5px var(--font-mono); color: var(--stg-text-faint);
+    padding: 2px 6px; background: var(--stg-stat);
+  }
+  .copied-toast { font-size: 11px; color: var(--stg-ok); }
+
+  /* OAuth 状态操作卡（把认证闭环从旧页面的杂乱横幅中解放出来） */
+  .oauth-strip {
+    margin: 12px 20px 0;
+    padding: 10px 14px;
+    border: 1px solid var(--stg-border);
+    background: var(--stg-bg);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .oauth-strip.state-need  { background: var(--stg-warn-bg); border-color: var(--stg-border-warn); border-left: 3px solid var(--stg-accent); }
+  .oauth-strip.state-wait  { background: var(--stg-hint); border-color: var(--stg-accent); border-left: 3px solid var(--stg-accent); }
+  .oauth-strip.state-ok    { background: var(--stg-bg); border-left: 3px solid var(--stg-ok); }
+  .oauth-strip.state-err   { background: var(--stg-err-bg); border-color: var(--stg-err); border-left: 3px solid var(--stg-err); }
+
+  .oauth-info { flex: 1; min-width: 200px; }
+  .oauth-title { font-size: 12.5px; font-weight: 600; color: var(--stg-text); display: flex; align-items: center; gap: 7px; }
+  .oauth-desc { margin-top: 2px; font-size: 11.5px; color: var(--stg-text-secondary); line-height: 1.5; }
+  .oauth-meta { margin-top: 3px; font: 11px var(--font-mono); color: var(--stg-text-faint); display: flex; gap: 10px; flex-wrap: wrap; }
+
+  .spinner {
+    width: 13px; height: 13px; border-radius: 50% !important;
+    border: 2px solid var(--stg-border-strong); border-top-color: var(--stg-accent);
+    animation: spin 0.75s linear infinite; display: inline-block; flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 错误/禁用轻横幅 */
+  .inline-notice {
+    margin: 12px 24px 0;
+    padding: 10px 14px;
+    font-size: 12px; line-height: 1.55;
+    background: var(--stg-stat);
+    border-left: 2px solid var(--stg-border-strong);
+    color: var(--stg-text-secondary);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .inline-notice.err { background: var(--stg-err-bg); border-left-color: var(--stg-err); color: var(--stg-err); }
+
+  /* Tabs：极简下划线 */
+  .tabs {
+    display: flex; align-items: center; gap: 22px;
+    padding: 0 20px;
+    margin-top: 8px;
+    border-bottom: 1px solid var(--stg-border);
+  }
+  .tab-btn {
+    padding: 9px 0;
+    font-size: 12.5px; font-weight: 500;
+    color: var(--stg-text-desc);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    display: inline-flex; align-items: center; gap: 7px;
+    transition: color 120ms var(--ease-out);
+  }
+  .tab-btn:hover { color: var(--stg-text); }
+  .tab-btn[aria-selected="true"] { color: var(--stg-accent); border-bottom-color: var(--stg-accent); }
+  .tab-count {
+    font: 11px var(--font-mono); padding: 0 6px;
+    background: var(--stg-stat); color: var(--stg-text-secondary);
+  }
+  .tab-btn[aria-selected="true"] .tab-count { background: var(--stg-accent-tint); color: var(--stg-accent); }
+
+  /* Tab 内容区 */
+  .tab-panel { padding: 14px 20px 24px; flex: 1; }
+
+  /* 工具目录工具栏 */
+  .tools-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .tools-search {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px;
+    background: var(--stg-bg-input);
+    border: 1px solid var(--stg-border);
+    width: 240px; max-width: 100%;
+    color: var(--stg-text-faint);
+  }
+  .tools-search input { border: 0; background: transparent; width: 100%; min-width: 0; font-size: 12.5px; color: var(--stg-text); }
+  .tools-search input:focus-visible { box-shadow: none; }
+  .tools-search:focus-within { border-color: var(--stg-accent); }
+  .tools-meta { font: 11px var(--font-mono); color: var(--stg-text-faint); }
+
+  /* 清爽手风琴工具列表（用细横线分隔，彻底取消厚重套盒） */
+  .tool-list { border-top: 1px solid var(--stg-border); }
+  .tool-item { border-bottom: 1px solid var(--stg-line-row); }
+  .tool-item[open] { background: var(--stg-bg); border-bottom-color: var(--stg-border); }
+  .tool-item > summary {
+    list-style: none; cursor: pointer;
+    display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: baseline; gap: 10px;
+    padding: 12px 10px;
+    transition: background 120ms var(--ease-out);
+  }
+  .tool-item > summary::-webkit-details-marker { display: none; }
+  .tool-item > summary:hover { background: var(--stg-stat); }
+  .tool-chev { color: var(--stg-text-faint); font-size: 11px; transition: transform 160ms var(--ease-out); display: inline-block; text-align: center; }
+  .tool-item[open] .tool-chev { transform: rotate(90deg); color: var(--stg-accent); }
+  .tool-head-main { min-width: 0; }
+  .tool-name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tool-name { font: 500 13px var(--font-mono); color: var(--stg-text); }
+  .tool-item[open] .tool-name { color: var(--stg-accent); }
+  .access-tag {
+    font: 10px var(--font-mono); padding: 1px 5px;
+    border: 1px solid var(--stg-border-mid); color: var(--stg-text-faint);
+  }
+  .access-tag.write { border-color: var(--stg-border-warn); color: var(--stg-warn-text); background: var(--stg-warn-bg); }
+  .tool-summary {
+    margin: 3px 0 0; font-size: 12px; color: var(--stg-text-desc);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tool-item[open] .tool-summary { white-space: normal; overflow: visible; color: var(--stg-text-secondary); }
+  .tool-param-count { font: 11px var(--font-mono); color: var(--stg-text-faint); white-space: nowrap; }
+
+  .tool-body { padding: 4px 14px 16px 36px; }
+  .tool-actions { display: flex; gap: 8px; margin-bottom: 12px; }
+
+  .param-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .param-table th {
+    text-align: left; font-weight: 500; font-size: 11px; color: var(--stg-text-faint);
+    padding: 6px 8px; border-bottom: 1px solid var(--stg-border);
+    background: var(--stg-stat);
+  }
+  .param-table td {
+    padding: 8px; border-bottom: 1px solid var(--stg-line-row);
+    vertical-align: top; color: var(--stg-text-secondary); line-height: 1.55;
+  }
+  .param-table td:first-child { font-family: var(--font-mono); color: var(--stg-text); white-space: nowrap; }
+  .req-mark { color: var(--stg-accent); font-family: var(--font-sans); font-size: 10.5px; margin-left: 5px; }
+  .type-pill { font: 11px var(--font-mono); color: var(--stg-text-mono-dim); }
+
+  .raw-schema { margin-top: 12px; font-size: 12px; }
+  .raw-schema summary { cursor: pointer; color: var(--stg-text-faint); font-size: 11.5px; user-select: none; }
+  .raw-schema summary:hover { color: var(--stg-text); }
+  .raw-schema pre {
+    margin: 8px 0 0; padding: 12px;
+    background: var(--stg-bg-input); border: 1px solid var(--stg-border);
+    font: 11.5px/1.6 var(--font-mono); color: var(--stg-text-secondary);
+    overflow: auto; max-height: 220px;
+  }
+
+  /* 连接与凭据 Tab：eyebrow-over-rule 标准设置页段落 */
+  .fact-section { margin-bottom: 24px; }
+  .fact-section:last-child { margin-bottom: 0; }
+  .eyebrow {
+    font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--stg-text-faint);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--stg-line-section);
+  }
+  .fact-list { margin: 0; }
+  .fact-row {
+    display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--stg-line-row);
+    font-size: 12.5px;
+  }
+  .fact-row dt { color: var(--stg-text-desc); }
+  .fact-row dd { margin: 0; color: var(--stg-text); overflow-wrap: anywhere; }
+  .scope-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .scope-tag {
+    font: 11px var(--font-mono); padding: 2px 7px;
+    background: var(--stg-bg); border: 1px solid var(--stg-border); color: var(--stg-text-secondary);
+  }
+
+  /* 空状态 */
+  .empty-state {
+    padding: 48px 24px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    color: var(--stg-text-desc);
+  }
+  .empty-state h3 { margin: 0; font: 600 16px var(--font-serif-settings); color: var(--stg-text); }
+  .empty-state p { margin: 0; max-width: 420px; font-size: 12.5px; line-height: 1.6; }
+  .empty-icon {
+    width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--stg-border); background: var(--stg-stat); color: var(--stg-text-faint);
+    font-family: var(--font-mono); font-size: 15px;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     右侧滑入抽屉（添加 / 编辑服务）
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .overlay {
+    position: absolute; inset: 0; z-index: 60;
+    background: var(--stg-overlay);
+    display: flex; justify-content: flex-end;
+    animation: fadeIn 180ms var(--ease-out);
+  }
+  .overlay.centered { align-items: center; justify-content: center; padding: 20px; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .drawer {
+    width: min(580px, 100%); height: 100%;
+    background: var(--stg-bg);
+    border-left: 1px solid var(--stg-border-strong);
+    box-shadow: var(--shadow-drawer);
+    display: flex; flex-direction: column;
+    animation: slideIn 220ms var(--ease-out);
+  }
+  @keyframes slideIn { from { transform: translateX(24px); opacity: 0.7; } to { transform: none; opacity: 1; } }
+
+  .modal {
+    width: min(560px, 100%); max-height: 90%;
+    background: var(--stg-bg);
+    border: 1px solid var(--stg-border-strong);
+    box-shadow: var(--shadow-modal);
+    display: flex; flex-direction: column;
+  }
+
+  .drawer-head {
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--stg-border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--stg-card);
+  }
+  .drawer-head h2 { margin: 0; font: 600 18px var(--font-serif-settings); }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 20px 24px 28px; }
+  .drawer-foot {
+    padding: 14px 24px;
+    border-top: 1px solid var(--stg-border);
+    background: var(--stg-stat);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .drawer-foot .spacer { flex: 1; }
+
+  /* 快捷预设条 */
+  .preset-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 0;
+    border: 1px solid var(--stg-border-strong);
+    margin-bottom: 22px;
+    background: var(--stg-bg-input);
+  }
+  .preset-card {
+    padding: 10px 12px; text-align: left; position: relative;
+    transition: background 120ms var(--ease-out);
+  }
+  .preset-card + .preset-card { border-left: 1px solid var(--stg-border); }
+  .preset-card:hover { background: var(--stg-stat); }
+  .preset-card[aria-pressed="true"] {
+    background: var(--stg-accent-tint);
+    box-shadow: inset 0 -2px 0 var(--stg-accent);
+  }
+  .preset-card strong { display: block; font-size: 12.5px; color: var(--stg-text); }
+  .preset-card[aria-pressed="true"] strong { color: var(--stg-accent); }
+  .preset-card small { display: block; margin-top: 2px; font-size: 11px; color: var(--stg-text-desc); }
+
+  /* 表单字段 */
+  .form-sec { margin-bottom: 22px; }
+  .form-sec:last-child { margin-bottom: 0; }
+  .form-sec-title {
+    font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--stg-text-faint);
+    padding-bottom: 6px; margin-bottom: 14px;
+    border-bottom: 1px solid var(--stg-line-section);
+  }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label.lbl { display: flex; align-items: baseline; justify-content: space-between; font-size: 12.5px; font-weight: 500; margin-bottom: 6px; color: var(--stg-text); }
+  .field label.lbl small { font-weight: 400; font-size: 11px; color: var(--stg-text-faint); }
+  .input, .textarea {
+    width: 100%; padding: 8px 10px;
+    background: var(--stg-bg-input);
+    border: 1px solid var(--stg-border-mid);
+    font-size: 13px; color: var(--stg-text);
+    transition: border-color 120ms var(--ease-out);
+  }
+  .input:focus, .textarea:focus { border-color: var(--stg-accent); }
+  .input.mono, .textarea.mono { font-family: var(--font-mono); font-size: 12px; }
+  .field-hint { margin-top: 5px; font-size: 11.5px; color: var(--stg-text-desc); line-height: 1.5; }
+
+  /* 4 格认证方式卡（替代丑陋裸 select） */
+  .auth-modes {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border: 1px solid var(--stg-border-strong);
+    background: var(--stg-bg-input);
+  }
+  .auth-mode {
+    padding: 9px 10px; text-align: left;
+    transition: background 120ms var(--ease-out);
+  }
+  .auth-mode + .auth-mode { border-left: 1px solid var(--stg-border); }
+  .auth-mode:hover { background: var(--stg-stat); }
+  .auth-mode[aria-checked="true"] {
+    background: var(--stg-accent-tint);
+    box-shadow: inset 0 -2px 0 var(--stg-accent);
+  }
+  .auth-mode .m-title { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .auth-mode[aria-checked="true"] .m-title { color: var(--stg-accent); }
+  .auth-mode .m-sub { font-size: 11px; color: var(--stg-text-desc); margin-top: 2px; }
+  .radio-dot {
+    width: 8px; height: 8px; border-radius: 50% !important;
+    border: 1.5px solid var(--stg-text-faint); display: inline-block; flex-shrink: 0;
+  }
+  .auth-mode[aria-checked="true"] .radio-dot { border-color: var(--stg-accent); background: var(--stg-accent); }
+
+  /* Google 配置须知提示块 */
+  .guide-box {
+    margin-top: 12px; padding: 11px 13px;
+    background: var(--stg-hint);
+    border: 1px solid var(--stg-border);
+    border-left: 2px solid var(--stg-accent);
+    font-size: 12px; color: var(--stg-text-secondary); line-height: 1.6;
+  }
+  .guide-box strong { color: var(--stg-text); }
+  .guide-box ol { margin: 6px 0 0; padding-left: 18px; }
+  .guide-box li { margin-bottom: 3px; }
+
+  /* Scope 芯片勾选 */
+  .scope-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .scope-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; font: 11.5px var(--font-mono);
+    border: 1px solid var(--stg-border-mid);
+    background: var(--stg-bg-input); color: var(--stg-text-secondary);
+  }
+  .scope-chip[aria-pressed="true"] {
+    background: var(--stg-accent-tint); border-color: var(--stg-accent); color: var(--stg-accent);
+  }
+
+  /* 折叠高级区 */
+  .adv-fold { margin-top: 12px; border-top: 1px solid var(--stg-line-row); padding-top: 10px; }
+  .adv-fold summary { cursor: pointer; font-size: 12px; color: var(--stg-text-secondary); user-select: none; }
+  .adv-fold summary:hover { color: var(--stg-text); }
+  .adv-fold .adv-inner { margin-top: 12px; padding-left: 10px; border-left: 2px solid var(--stg-line-section); }
+
+  /* 端点快捷切换 pill */
+  .endpoint-switch { display: inline-flex; gap: 6px; margin-top: 6px; }
+  .ep-opt {
+    font: 11px var(--font-mono); padding: 2px 7px;
+    border: 1px solid var(--stg-border-mid); background: var(--stg-bg-input); color: var(--stg-text-desc);
+  }
+  .ep-opt.active { border-color: var(--stg-accent); background: var(--stg-accent-tint); color: var(--stg-accent); }
+
+  /* 自定义头编辑行 */
+  .hdr-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+
+  /* 启用开关行 */
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 12px 14px; background: var(--stg-card); border: 1px solid var(--stg-border);
+  }
+  .switch-row strong { display: block; font-size: 13px; font-weight: 500; }
+  .switch-row small { display: block; font-size: 11.5px; color: var(--stg-text-desc); margin-top: 2px; }
+
+  /* 导入预览条目 */
+  .import-item {
+    padding: 12px 14px; border: 1px solid var(--stg-border); background: var(--stg-card);
+    margin-bottom: 10px;
+  }
+  .import-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .import-item-url { margin-top: 4px; font: 11.5px var(--font-mono); color: var(--stg-text-secondary); overflow-wrap: anywhere; }
+  .import-item label { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--stg-warn-text); }
+
+  /* 容器查询：窄屏单栏钻取 */
+  @container (max-width: 640px) {
+    .workspace { grid-template-columns: 1fr; }
+    .rail { border-right: 0; }
+    .workspace:not(.show-detail) .detail { display: none; }
+    .workspace.show-detail .rail { display: none; }
+    .workspace.show-detail .detail-back { display: flex; }
+    .auth-modes { grid-template-columns: repeat(2, 1fr); }
+    .auth-mode:nth-child(3), .auth-mode:nth-child(4) { border-top: 1px solid var(--stg-border); }
+    .auth-mode:nth-child(3) { border-left: 0; }
+    .preset-bar { grid-template-columns: 1fr; }
+    .preset-card + .preset-card { border-left: 0; border-top: 1px solid var(--stg-border); }
+    .fact-row { grid-template-columns: 1fr; gap: 4px; }
+  }
+  .settings-frame.narrow { width: 580px; max-width: 100%; }
+</style>
+</head>
+<body>
+
+<!-- ═══ 原型评审控制栏 ═══ -->
+<div class="proto-bar" role="region" aria-label="原型评审控制">
+  <span class="brand">MCP 配置页重设计 <span class="pill">HTML 交互原型</span></span>
+
+  <div class="proto-group">
+    <span>外观</span>
+    <div class="seg" role="group">
+      <button type="button" id="btnLight" aria-pressed="true">浅色 Paper</button>
+      <button type="button" id="btnDark" aria-pressed="false">深色 Night</button>
+    </div>
+  </div>
+
+  <div class="proto-group">
+    <span>宽度</span>
+    <div class="seg" role="group">
+      <button type="button" id="btnWide" aria-pressed="true">宽屏</button>
+      <button type="button" id="btnNarrow" aria-pressed="false">窄屏 580px</button>
+    </div>
+  </div>
+
+  <div class="proto-group">
+    <span>场景</span>
+    <div class="seg" role="group">
+      <button type="button" id="scNormal" aria-pressed="true">常规服务</button>
+      <button type="button" id="scBetaOff" aria-pressed="false">Beta 未开</button>
+      <button type="button" id="scEmpty" aria-pressed="false">空状态</button>
+    </div>
+  </div>
+
+  <span class="proto-hint">所有按钮、OAuth 模拟授权、抽屉与导入均可交互</span>
+</div>
+
+<!-- ═══ 模拟设置页窗口 ═══ -->
+<div class="app-shell">
+  <div class="settings-frame" id="settingsFrame">
+    <header class="settings-topbar">
+      <h1>系统设置</h1>
+      <span class="meta">AI 配置 / MCP 服务（桌面端）</span>
+    </header>
+
+    <div class="settings-body">
+      <aside class="settings-nav" aria-label="设置导航（示意）">
+        <div class="nav-group">通用</div>
+        <div class="nav-item">外观与字体</div>
+        <div class="nav-item">写作工作台</div>
+        <div class="nav-group">AI 配置</div>
+        <div class="nav-item">渠道与模型</div>
+        <div class="nav-item">计费组与用量</div>
+        <div class="nav-item">提示词库</div>
+        <div class="nav-item active">MCP 服务 <span class="nav-badge">Beta</span></div>
+        <div class="nav-item">实验室</div>
+      </aside>
+
+      <!-- ═══ MCP 主面板 ═══ -->
+      <main class="pane" id="mcpPane">
+        <div class="pane-scroll">
+          <div class="pane-inner" id="paneMount"></div>
+        </div>
+      </main>
+    </div>
+
+    <!-- 抽屉 / 弹窗挂载点 -->
+    <div id="overlayMount"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  /* ═══════════════════════════════════════════════════════════════════════════
+     虚拟演示数据（无真实凭据）
+     ═══════════════════════════════════════════════════════════════════════════ */
+  const SLIDES_TOOLS = [
+    {
+      name: "read_presentation",
+      access: "read",
+      description: "读取 Google Slides 演示文稿的结构、页面列表、版式与文字元素（对应 REST API presentations.get）。",
+      inputSchema: {
+        type: "object",
+        required: ["presentationId"],
+        properties: {
+          presentationId: { type: "string", description: "演示文稿 ID，可从 Google Slides 链接中 /d/<id>/ 获取。" },
+          includeNotes: { type: "boolean", description: "是否包含演讲者备注内容。", default: false }
+        }
+      }
+    },
+    {
+      name: "read_slide_page",
+      access: "read",
+      description: "读取单页幻灯片的详细对象树、文本框、形状与位置坐标（对应 presentations.pages.get）。",
+      inputSchema: {
+        type: "object",
+        required: ["presentationId", "pageObjectId"],
+        properties: {
+          presentationId: { type: "string", description: "演示文稿 ID。" },
+          pageObjectId: { type: "string", description: "目标页面对象的 objectId。" }
+        }
+      }
+    },
+    {
+      name: "read_slide_page_thumbnail",
+      access: "read",
+      description: "获取单页幻灯片的缩略图地址与尺寸信息（对应 presentations.pages.getThumbnail）。",
+      inputSchema: {
+        type: "object",
+        required: ["presentationId", "pageObjectId"],
+        properties: {
+          presentationId: { type: "string", description: "演示文稿 ID。" },
+          pageObjectId: { type: "string", description: "目标页面对象的 objectId。" },
+          thumbnailSize: { type: "string", description: "缩略图尺寸档位：SMALL / MEDIUM / LARGE。", enum: ["SMALL", "MEDIUM", "LARGE"] }
+        }
+      }
+    },
+    {
+      name: "update_presentation",
+      access: "write",
+      description: "通过 batchUpdate 批量修改幻灯片排版、文本、图形与页面顺序（写操作，需审批确认）。",
+      inputSchema: {
+        type: "object",
+        required: ["presentationId", "requests"],
+        properties: {
+          presentationId: { type: "string", description: "演示文稿 ID。" },
+          requests: { type: "array", description: "符合 Google Slides batchUpdate 规范的原子变更列表。" }
+        }
+      }
+    }
+  ];
+
+  const IMAGE_TOOLS = [
+    {
+      name: "list_models",
+      access: "read",
+      description: "列出远程图像生成服务当前可用的模型与分辨率档位。",
+      inputSchema: { type: "object", properties: {} }
+    },
+    {
+      name: "generate_image",
+      access: "write",
+      description: "提交图像生成任务并返回队列任务 ID（外部计费）。",
+      inputSchema: {
+        type: "object",
+        required: ["model", "prompt"],
+        properties: {
+          model: { type: "string", description: "模型标识。" },
+          prompt: { type: "string", description: "正向画面描述。" },
+          aspectRatio: { type: "string", description: "纵横比，如 1:1、16:9。" }
+        }
+      }
+    },
+    {
+      name: "read_generation_image",
+      access: "read",
+      description: "取回已完成的图像字节并保存到项目 assets/mcp/ 目录。",
+      inputSchema: {
+        type: "object",
+        required: ["taskId"],
+        properties: {
+          taskId: { type: "string", description: "生成任务 ID。" },
+          preview: { type: "boolean", description: "false 返回原图字节。", default: false }
+        }
+      }
+    }
+  ];
+
+  const SEARCH_TOOLS = [
+    {
+      name: "search_pro",
+      access: "read",
+      description: "执行联网实时信息检索并返回摘要与来源链接。",
+      inputSchema: {
+        type: "object",
+        required: ["query"],
+        properties: {
+          query: { type: "string", description: "检索关键词。" },
+          limit: { type: "integer", description: "返回条数上限（1–10）。", default: 5 }
+        }
+      }
+    }
+  ];
+
+  function createInitialServers() {
+    return [
+      {
+        id: "google-slides",
+        name: "Google Slides",
+        url: "https://slidesmcp.googleapis.com/mcp/v1self",
+        enabled: true,
+        authType: "oauth",
+        oauth: {
+          clientId: "849201736421-agent9k2p8q1.apps.googleusercontent.com",
+          hasClientSecret: true,
+          scopes: [
+            "https://www.googleapis.com/auth/presentations.readonly",
+            "https://www.googleapis.com/auth/presentations"
+          ],
+          authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenEndpoint: "https://oauth2.googleapis.com/token",
+          revocationEndpoint: "https://oauth2.googleapis.com/revoke",
+          discoveryMode: "auto",
+          status: "authorized", // unauthorized | authorizing | authorized | expired
+          authorizedAt: "今天 14:22",
+          port: 49312
+        },
+        protocolVersion: "2025-11-25",
+        serverInfo: "google-slides-mcp / 1.0",
+        fetchedAt: "5 分钟前",
+        tools: SLIDES_TOOLS,
+        error: null
+      },
+      {
+        id: "google-drive-pending",
+        name: "Google Drive（待授权示例）",
+        url: "https://drivemcp.googleapis.com/mcp/v1self",
+        enabled: true,
+        authType: "oauth",
+        oauth: {
+          clientId: "849201736421-agent9k2p8q1.apps.googleusercontent.com",
+          hasClientSecret: true,
+          scopes: ["https://www.googleapis.com/auth/drive.readonly"],
+          authorizationEndpoint: "",
+          tokenEndpoint: "",
+          revocationEndpoint: "",
+          discoveryMode: "auto",
+          status: "unauthorized",
+          authorizedAt: null,
+          port: 51204
+        },
+        protocolVersion: "—",
+        serverInfo: "—",
+        fetchedAt: null,
+        tools: [],
+        error: null
+      },
+      {
+        id: "joycai-images",
+        name: "joycai-images",
+        url: "http://127.0.0.1:39287/mcp",
+        enabled: true,
+        authType: "bearer",
+        headerNames: ["Authorization"],
+        protocolVersion: "2025-11-25",
+        serverInfo: "joycai-images / 1.0.0",
+        fetchedAt: "2 小时前",
+        tools: IMAGE_TOOLS,
+        error: null
+      },
+      {
+        id: "dashscope-search",
+        name: "DashScope 联网检索",
+        url: "https://dashscope.aliyuncs.com/api/v1/mcps/EnhancedSearch/mcp",
+        enabled: false,
+        authType: "headers",
+        headerNames: ["Authorization", "X-DashScope-Workspace"],
+        protocolVersion: "2024-11-05",
+        serverInfo: "enhanced-search / 0.9",
+        fetchedAt: "昨天 19:08",
+        tools: SEARCH_TOOLS,
+        error: null
+      }
+    ];
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     原型内存状态
+     ═══════════════════════════════════════════════════════════════════════════ */
+  const state = {
+    betaEnabled: true,
+    scenario: "normal", // normal | betaOff | empty
+    servers: createInitialServers(),
+    selectedId: "google-slides",
+    showDetailMobile: false,
+    listQuery: "",
+    toolQuery: "",
+    activeTab: "tools", // tools | connection
+    copiedId: null,
+    refreshingId: null,
+    overlay: null // null | { type: 'editor', serverId?: string, preset?: string } | { type: 'import' }
+  };
+
+  let authTimer = null;
+
+  const ICON_SEARCH = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>`;
+  const ICON_COPY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg>`;
+  const ICON_CHEV = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
+  const maskClientId = (id) => id && id.length > 22 ? `${id.slice(0, 10)}…${id.slice(-10)}` : (id || "—");
+
+  function statusOf(s) {
+    if (!s.enabled) return { cls: "off", dot: "off", label: "已停用", short: "已停用" };
+    if (s.authType === "oauth") {
+      if (s.oauth.status === "authorizing") return { cls: "warn", dot: "warn", label: "等待浏览器回调…", short: "授权中…" };
+      if (s.oauth.status === "unauthorized") return { cls: "warn", dot: "warn", label: "待完成 OAuth 授权", short: "待授权" };
+      if (s.oauth.status === "expired") return { cls: "err", dot: "err", label: "授权已失效", short: "需重连" };
+    }
+    if (s.error) return { cls: "err", dot: "err", label: "连接异常", short: "连接失败" };
+    return { cls: "ok", dot: "ok", label: s.authType === "oauth" ? "已授权 · 就绪" : "就绪", short: `${s.tools.length} 工具` };
+  }
+
+  function authLabel(s) {
+    if (s.authType === "oauth") return { text: "OAuth", cls: "oauth" };
+    if (s.authType === "bearer") return { text: "Bearer", cls: "" };
+    if (s.authType === "headers") return { text: "Header", cls: "" };
+    return { text: "无认证", cls: "" };
+  }
+
+  function activeServers() {
+    return state.scenario === "empty" ? [] : state.servers;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     主面板渲染
+     ═══════════════════════════════════════════════════════════════════════════ */
+  function render() {
+    const mount = document.getElementById("paneMount");
+    const servers = activeServers();
+    const betaOn = state.scenario !== "betaOff" && state.betaEnabled;
+    let active = servers.find((s) => s.id === state.selectedId) || servers[0] || null;
+    if (active && state.selectedId !== active.id) state.selectedId = active.id;
+
+    const enabledCount = servers.filter((s) => s.enabled).length;
+    const oauthReadyCount = servers.filter((s) => s.authType === "oauth" && s.oauth.status === "authorized").length;
+
+    const filteredServers = servers.filter((s) =>
+      `${s.name} ${s.url}`.toLowerCase().includes(state.listQuery.trim().toLowerCase())
+    );
+
+    mount.innerHTML = `
+      <header class="pane-head">
+        <div>
+          <div class="pane-title-row">
+            <h2 class="pane-title">MCP 服务</h2>
+            <span class="beta-tag">Beta · Streamable HTTP</span>
+          </div>
+          <p class="pane-sub">连接外部工具服务供对话助手按需发现与审批调用；支持 OAuth 2.0 桌面授权与静态请求头。</p>
+          <div class="pane-stats">
+            <span><i class="dot ${enabledCount ? "ok" : "off"}"></i>已启用 ${enabledCount} / ${servers.length}</span>
+            ${oauthReadyCount ? `<span>OAuth 已授权 ${oauthReadyCount}</span>` : ""}
+            <span>默认逐次审批 · 凭据仅存本机系统钥匙串</span>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn" id="actImport">导入 JSON</button>
+          <button type="button" class="btn primary" id="actAdd">+ 添加服务</button>
+        </div>
+      </header>
+
+      ${!betaOn ? `
+        <div class="beta-banner" role="status">
+          <div>
+            <strong>MCP 扩展目前处于关闭状态</strong>
+            <small>您仍可在此管理配置、完成 OAuth 授权或浏览已缓存的工具目录；启用后对话助手才可发现与调用这些服务。</small>
+          </div>
+          <button type="button" class="btn primary sm" id="actEnableBeta">立即开启 MCP Beta</button>
+        </div>
+      ` : ""}
+
+      ${servers.length === 0 ? `
+        <div class="workspace" style="display:block;min-height:420px">
+          <div class="empty-state" style="padding:72px 24px">
+            <div class="empty-icon">MCP</div>
+            <h3>还没有配置外部 MCP 服务</h3>
+            <p>可一键套用 Google Slides 官方预设并完成浏览器 OAuth 授权，或导入标准的 <code>mcpServers</code> JSON 配置。</p>
+            <div class="btn-group" style="margin-top:8px">
+              <button type="button" class="btn primary" id="emptyGoogleSlides">+ 接入 Google Slides MCP</button>
+              <button type="button" class="btn" id="emptyCustom">手动添加服务</button>
+              <button type="button" class="btn ghost" id="emptyImport">导入 JSON</button>
+            </div>
+          </div>
+        </div>
+      ` : `
+        <div class="workspace ${state.showDetailMobile ? "show-detail" : ""}">
+          <!-- 左栏：简洁服务目录 -->
+          <aside class="rail">
+            <div class="rail-search">
+              ${ICON_SEARCH}
+              <input id="listSearch" type="search" placeholder="筛选服务或域名…" value="${esc(state.listQuery)}" aria-label="筛选服务">
+            </div>
+            <div class="rail-list" role="listbox" aria-label="MCP 服务列表">
+              ${filteredServers.length ? filteredServers.map((s) => {
+                const st = statusOf(s);
+                const au = authLabel(s);
+                const selected = active && s.id === active.id;
+                const countCls = s.authType === "oauth" && s.oauth.status !== "authorized" && s.enabled
+                  ? (s.oauth.status === "expired" ? "is-err" : "need-auth")
+                  : (s.error ? "is-err" : "");
+                return `
+                  <button type="button" class="svc-row ${selected ? "selected" : ""} ${s.enabled ? "" : "disabled"}" data-select="${esc(s.id)}" role="option" aria-selected="${selected}">
+                    <div class="svc-row-top">
+                      <i class="dot ${st.dot}"></i>
+                      <span class="svc-name">${esc(s.name)}</span>
+                      <span class="auth-chip ${au.cls}">${au.text}</span>
+                    </div>
+                    <div class="svc-row-sub">
+                      <span class="svc-host">${esc(hostOf(s.url))}</span>
+                      <span class="svc-count ${countCls}">${esc(st.short)}</span>
+                    </div>
+                  </button>
+                `;
+              }).join("") : `<div class="empty-state" style="padding:36px 16px"><p>没有匹配的服务</p></div>`}
+            </div>
+            <div class="rail-foot">本机独立配置 · 不随云端备份同步</div>
+          </aside>
+
+          <!-- 右栏：服务工作台 -->
+          <section class="detail">
+            ${active ? renderDetail(active) : ""}
+          </section>
+        </div>
+      `}
+    `;
+
+    bindMainEvents(active);
+    renderOverlay();
+  }
+
+  function renderDetail(s) {
+    const st = statusOf(s);
+    const refreshing = state.refreshingId === s.id;
+    const isV1Self = s.url.endsWith("/mcp/v1self");
+    const isV1 = s.url.endsWith("/mcp/v1");
+
+    return `
+      <button type="button" class="detail-back" id="actBack">← 返回服务列表</button>
+
+      <header class="detail-head">
+        <div class="detail-title-bar">
+          <div class="detail-title-left">
+            <h2>${esc(s.name)}</h2>
+          </div>
+          <div class="detail-toolbar">
+            <button type="button" class="toggle" role="switch" aria-checked="${s.enabled}" aria-label="启用或停用 ${esc(s.name)}" id="actToggle"></button>
+            <span class="toolbar-sep"></span>
+            <button type="button" class="btn sm" id="actRefresh" ${refreshing || (s.authType === "oauth" && s.oauth.status !== "authorized") ? "disabled" : ""}>
+              ${refreshing ? `<i class="spinner"></i>刷新中…` : "刷新工具"}
+            </button>
+            <button type="button" class="btn sm" id="actEdit">编辑</button>
+            <button type="button" class="btn sm ghost danger icon-only" id="actDelete" title="删除服务" aria-label="删除服务">✕</button>
+          </div>
+        </div>
+
+        <div class="endpoint-line">
+          <span class="status-pill ${st.cls}"><i class="dot ${st.dot}"></i>${esc(st.label)}</span>
+          <button type="button" class="url-copy" id="actCopyUrl" title="点击复制端点地址">
+            <span>${esc(s.url)}</span>
+            ${ICON_COPY}
+          </button>
+          ${isV1Self ? `<span class="endpoint-badge" title="不依赖服务端 form elicitation 的兼容端点">self-mode</span>` : ""}
+          ${isV1 ? `<span class="endpoint-badge" title="主端点；如遇服务端策略审批需等待 Phase 2 elicitation 支持">/mcp/v1</span>` : ""}
+          ${state.copiedId === s.id ? `<span class="copied-toast" role="status">已复制</span>` : ""}
+        </div>
+      </header>
+
+      ${s.authType === "oauth" ? renderOAuthStrip(s) : ""}
+
+      ${!s.enabled ? `
+        <div class="inline-notice" role="status">
+          <span>此服务当前已停用，助手不会发现或调用它的工具。</span>
+          <button type="button" class="btn sm" id="actQuickEnable">启用服务</button>
+        </div>
+      ` : ""}
+
+      ${s.error ? `
+        <div class="inline-notice err" role="alert">
+          <span>${esc(s.error)}</span>
+          <button type="button" class="btn sm" id="actClearErr">忽略</button>
+        </div>
+      ` : ""}
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.activeTab === "tools"}" data-tab="tools">
+          工具目录 <span class="tab-count">${s.tools.length}</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.activeTab === "connection"}" data-tab="connection">
+          连接与凭据
+        </button>
+      </div>
+
+      <div class="tab-panel" role="tabpanel">
+        ${state.activeTab === "tools" ? renderToolsTab(s) : renderConnectionTab(s)}
+      </div>
+    `;
+  }
+
+  function renderOAuthStrip(s) {
+    const o = s.oauth;
+    if (o.status === "authorizing") {
+      return `
+        <div class="oauth-strip state-wait" role="status">
+          <div class="oauth-info">
+            <div class="oauth-title"><i class="spinner"></i>正在等待系统浏览器完成 OAuth 授权…</div>
+            <div class="oauth-desc">请在弹出的 Google 登录页确认权限。授权完成后将自动回调本机并拉回应用窗口。</div>
+            <div class="oauth-meta">
+              <span>回调地址：http://127.0.0.1:${o.port}/callback</span>
+              <span>PKCE S256 · state 校验已开启</span>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn primary sm" id="actSimCallback">模拟回调成功</button>
+            <button type="button" class="btn sm" id="actCancelAuth">取消</button>
+          </div>
+        </div>
+      `;
+    }
+    if (o.status === "unauthorized") {
+      return `
+        <div class="oauth-strip state-need">
+          <div class="oauth-info">
+            <div class="oauth-title">尚未完成浏览器 OAuth 授权</div>
+            <div class="oauth-desc">已保存桌面客户端 ID（${esc(maskClientId(o.clientId))}）。点击右侧按钮打开系统浏览器授权后，即可拉取工具目录。</div>
+            <div class="oauth-meta">
+              <span>申请范围：${o.scopes.length} 项 Scope</span>
+              <span>刷新令牌将存入系统钥匙串</span>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn primary sm" id="actStartAuth">前往浏览器授权</button>
+          </div>
+        </div>
+      `;
+    }
+    if (o.status === "expired") {
+      return `
+        <div class="oauth-strip state-err" role="alert">
+          <div class="oauth-info">
+            <div class="oauth-title">OAuth 刷新令牌已失效或被撤销</div>
+            <div class="oauth-desc">远端授权服务器拒绝了静默续期（invalid_grant）。本地失效令牌已清除，请重新授权以恢复工具调用。</div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn primary sm" id="actStartAuth">重新授权</button>
+          </div>
+        </div>
+      `;
+    }
+    // authorized
+    return `
+      <div class="oauth-strip state-ok">
+        <div class="oauth-info">
+          <div class="oauth-title"><i class="dot ok"></i>OAuth 2.0 已授权 · 自动续期</div>
+          <div class="oauth-meta">
+            <span>${esc(maskClientId(o.clientId))}</span>
+            <span>${o.scopes.length} Scopes</span>
+            <span>授权于 ${esc(o.authorizedAt || "刚刚")}</span>
+          </div>
+        </div>
+        <div class="btn-group" style="gap:6px">
+          <button type="button" class="btn sm ghost" id="actSimExpire" title="演示刷新令牌失效场景">模拟失效</button>
+          <button type="button" class="btn sm" id="actStartAuth">重新授权</button>
+          <button type="button" class="btn sm ghost danger" id="actDisconnect">断开</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderToolsTab(s) {
+    if (s.authType === "oauth" && s.oauth.status !== "authorized") {
+      return `
+        <div class="empty-state">
+          <div class="empty-icon">KEY</div>
+          <h3>授权完成后可浏览工具目录</h3>
+          <p>该服务采用 OAuth 2.0 认证。完成上方浏览器授权后，系统将自动连接 <code>${esc(hostOf(s.url))}</code> 并缓存可用工具清单。</p>
+          <button type="button" class="btn primary sm" id="emptyStartAuth">${s.oauth.status === "expired" ? "重新授权" : "前往浏览器授权"}</button>
+        </div>
+      `;
+    }
+
+    const q = state.toolQuery.trim().toLowerCase();
+    const list = s.tools.filter((t) => `${t.name} ${t.description || ""}`.toLowerCase().includes(q));
+
+    if (!s.tools.length) {
+      return `
+        <div class="empty-state">
+          <div class="empty-icon">{ }</div>
+          <h3>尚未加载工具目录</h3>
+          <p>点击上方「刷新工具」发起一次只读的 <code>tools/list</code> 探测（不会执行任何工具调用）。</p>
+          <button type="button" class="btn primary sm" id="emptyRefresh">立即获取工具</button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="tools-bar">
+        <div class="tools-search">
+          ${ICON_SEARCH}
+          <input id="toolSearch" type="search" placeholder="筛选工具名称或说明…" value="${esc(state.toolQuery)}" aria-label="筛选工具">
+        </div>
+        <div class="tools-meta">
+          缓存于 ${esc(s.fetchedAt || "刚刚")} · MCP ${esc(s.protocolVersion)}
+        </div>
+      </div>
+
+      ${list.length === 0 ? `<div class="empty-state" style="padding:32px"><p>没有匹配「${esc(state.toolQuery)}」的工具</p></div>` : `
+        <div class="tool-list">
+          ${list.map((t, idx) => {
+            const props = Object.entries(t.inputSchema?.properties || {});
+            const req = new Set(t.inputSchema?.required || []);
+            return `
+              <details class="tool-item" ${idx === 0 && !q ? "open" : ""}>
+                <summary>
+                  <span class="tool-chev" aria-hidden="true">${ICON_CHEV}</span>
+                  <div class="tool-head-main">
+                    <div class="tool-name-line">
+                      <span class="tool-name">${esc(t.name)}</span>
+                      ${t.access === "write" ? `<span class="access-tag write">写操作</span>` : `<span class="access-tag">只读</span>`}
+                    </div>
+                    <p class="tool-summary">${esc(t.description)}</p>
+                  </div>
+                  <span class="tool-param-count">${props.length} 参数</span>
+                </summary>
+                <div class="tool-body">
+                  <div class="tool-actions">
+                    <button type="button" class="btn sm ghost" data-copy-text="${esc(t.name)}">复制工具名</button>
+                    <button type="button" class="btn sm ghost" data-copy-text="${esc(JSON.stringify(t.inputSchema, null, 2))}">复制 JSON Schema</button>
+                  </div>
+                  ${props.length ? `
+                    <table class="param-table">
+                      <thead><tr><th style="width:180px">参数</th><th style="width:90px">类型</th><th>说明</th></tr></thead>
+                      <tbody>
+                        ${props.map(([k, v]) => `
+                          <tr>
+                            <td>${esc(k)}${req.has(k) ? `<span class="req-mark">必填</span>` : ""}</td>
+                            <td><span class="type-pill">${esc(v.type || "object")}</span></td>
+                            <td>${esc(v.description || "—")}</td>
+                          </tr>
+                        `).join("")}
+                      </tbody>
+                    </table>
+                  ` : `<p class="field-hint" style="margin:0">此工具不需要输入参数。</p>`}
+                  <details class="raw-schema">
+                    <summary>查看原始 JSON Schema</summary>
+                    <pre>${esc(JSON.stringify(t.inputSchema, null, 2))}</pre>
+                  </details>
+                </div>
+              </details>
+            `;
+          }).join("")}
+        </div>
+      `}
+    `;
+  }
+
+  function renderConnectionTab(s) {
+    const o = s.oauth;
+    return `
+      <div class="fact-section">
+        <div class="eyebrow">端点与协议</div>
+        <dl class="fact-list">
+          <div class="fact-row"><dt>服务地址</dt><dd class="mono">${esc(s.url)}</dd></div>
+          <div class="fact-row"><dt>传输方式</dt><dd>Streamable HTTP（禁止重定向 · 仅 HTTPS / localhost）</dd></div>
+          <div class="fact-row"><dt>协商协议版本</dt><dd class="mono">${esc(s.protocolVersion)}</dd></div>
+          <div class="fact-row"><dt>服务端标识</dt><dd class="mono">${esc(s.serverInfo)}</dd></div>
+          <div class="fact-row"><dt>上次成功刷新</dt><dd>${esc(s.fetchedAt || "尚未检查")}</dd></div>
+        </dl>
+      </div>
+
+      <div class="fact-section">
+        <div class="eyebrow">认证与凭据隔离</div>
+        <dl class="fact-list">
+          ${s.authType === "oauth" ? `
+            <div class="fact-row"><dt>认证方式</dt><dd>OAuth 2.0 桌面端（PKCE S256 + 127.0.0.1 临时回调）</dd></div>
+            <div class="fact-row"><dt>Client ID</dt><dd class="mono">${esc(o.clientId)}</dd></div>
+            <div class="fact-row"><dt>Client Secret</dt><dd>${o.hasClientSecret ? "已保存在本机系统钥匙串（不回显明文）" : "未设置（公开客户端）"}</dd></div>
+            <div class="fact-row"><dt>授权范围 (Scopes)</dt><dd><div class="scope-list">${o.scopes.map((sc) => `<span class="scope-tag">${esc(sc)}</span>`).join("") || "<span>由服务端元数据默认决定</span>"}</div></dd></div>
+            <div class="fact-row"><dt>授权 / 令牌端点</dt><dd class="mono">${o.authorizationEndpoint ? `${esc(o.authorizationEndpoint)}<br>${esc(o.tokenEndpoint)}` : "自动发现（RFC 9728 / RFC 8414 .well-known）"}</dd></div>
+            <div class="fact-row"><dt>令牌生命周期</dt><dd>Refresh Token 仅存系统钥匙串；Access Token 仅驻留内存并在过期前 60 秒自动刷新。</dd></div>
+          ` : `
+            <div class="fact-row"><dt>认证方式</dt><dd>${s.authType === "bearer" ? "Bearer Token" : s.authType === "headers" ? "自定义请求头" : "无身份验证"}</dd></div>
+            <div class="fact-row"><dt>已配置请求头</dt><dd class="mono">${(s.headerNames || []).join(", ") || "—"}</dd></div>
+            <div class="fact-row"><dt>存储位置</dt><dd>所有敏感头值仅存本机系统钥匙串（<code>mcp:${esc(s.id)}</code>），不随配置备份同步。</dd></div>
+          `}
+        </dl>
+      </div>
+
+      <div class="fact-section">
+        <div class="eyebrow">调用安全边界</div>
+        <dl class="fact-list">
+          <div class="fact-row"><dt>审批策略</dt><dd>所有工具调用默认弹出审批卡片；可在会话中授予当前服务的临时许可并随时一键撤销。</dd></div>
+          <div class="fact-row"><dt>重试约束</dt><dd>仅幂等的连接握手允许一次静默刷新；已发出的工具调用绝不自动重试，避免重复修改或计费。</dd></div>
+        </dl>
+      </div>
+    `;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     添加 / 编辑抽屉 & 导入 JSON 弹窗
+     ═══════════════════════════════════════════════════════════════════════════ */
+  function renderOverlay() {
+    const mount = document.getElementById("overlayMount");
+    if (!state.overlay) { mount.innerHTML = ""; return; }
+
+    if (state.overlay.type === "editor") {
+      const ed = state.overlay.draft;
+      const isNew = !state.overlay.serverId;
+      const isGoogle = /googleapis\.com/i.test(ed.url) || state.overlay.preset === "google-slides";
+      const googleScopes = [
+        { id: "https://www.googleapis.com/auth/presentations.readonly", label: "presentations.readonly（只读幻灯片）" },
+        { id: "https://www.googleapis.com/auth/presentations", label: "presentations（读写幻灯片）" },
+        { id: "https://www.googleapis.com/auth/drive.file", label: "drive.file（仅本应用文件）" }
+      ];
+
+      mount.innerHTML = `
+        <div class="overlay" id="overlayBackdrop">
+          <div class="drawer" role="dialog" aria-modal="true" aria-label="${isNew ? "添加 MCP 服务" : "编辑 MCP 服务"}">
+            <header class="drawer-head">
+              <h2>${isNew ? "添加 MCP 服务" : `编辑 · ${esc(ed.name)}`}</h2>
+              <button type="button" class="btn ghost icon-only" id="closeOverlay" aria-label="关闭">✕</button>
+            </header>
+
+            <div class="drawer-body">
+              ${isNew ? `
+                <div class="preset-bar" role="group" aria-label="快速预设">
+                  <button type="button" class="preset-card" data-preset="google-slides" aria-pressed="${state.overlay.preset === "google-slides"}">
+                    <strong>Google Slides MCP</strong>
+                    <small>官方托管 · OAuth 2.0</small>
+                  </button>
+                  <button type="button" class="preset-card" data-preset="oauth-generic" aria-pressed="${state.overlay.preset === "oauth-generic"}">
+                    <strong>通用 OAuth MCP</strong>
+                    <small>自动发现 .well-known</small>
+                  </button>
+                  <button type="button" class="preset-card" data-preset="custom" aria-pressed="${state.overlay.preset === "custom"}">
+                    <strong>自定义服务</strong>
+                    <small>Bearer / 请求头 / 无认证</small>
+                  </button>
+                </div>
+              ` : ""}
+
+              <div class="form-sec">
+                <div class="form-sec-title">1 · 服务标识与端点</div>
+                <div class="field">
+                  <label class="lbl" for="fName">服务名称 <small>在对话中可通过 /名称:工具 调用</small></label>
+                  <input class="input" id="fName" value="${esc(ed.name)}" placeholder="例如 Google Slides">
+                </div>
+                <div class="field">
+                  <label class="lbl" for="fUrl">Streamable HTTP 地址 <small>仅允许 HTTPS 或本机 localhost</small></label>
+                  <input class="input mono" id="fUrl" value="${esc(ed.url)}" placeholder="https://slidesmcp.googleapis.com/mcp/v1self">
+                  ${isGoogle ? `
+                    <div class="endpoint-switch">
+                      <button type="button" class="ep-opt ${ed.url.endsWith("/mcp/v1self") ? "active" : ""}" data-ep="https://slidesmcp.googleapis.com/mcp/v1self">/mcp/v1self（推荐 · 兼容）</button>
+                      <button type="button" class="ep-opt ${ed.url.endsWith("/mcp/v1") ? "active" : ""}" data-ep="https://slidesmcp.googleapis.com/mcp/v1">/mcp/v1（主端点）</button>
+                    </div>
+                  ` : ""}
+                </div>
+              </div>
+
+              <div class="form-sec">
+                <div class="form-sec-title">2 · 认证方式</div>
+                <div class="auth-modes" role="radiogroup" aria-label="认证方式">
+                  ${[
+                    ["oauth", "OAuth 2.0", "浏览器 PKCE"],
+                    ["bearer", "Bearer", "静态令牌"],
+                    ["headers", "请求头", "自定义键值对"],
+                    ["none", "无认证", "本地/开放端点"]
+                  ].map(([val, t, sub]) => `
+                    <button type="button" class="auth-mode" role="radio" aria-checked="${ed.authType === val}" data-auth="${val}">
+                      <div class="m-title"><i class="radio-dot"></i>${t}</div>
+                      <div class="m-sub">${sub}</div>
+                    </button>
+                  `).join("")}
+                </div>
+
+                ${ed.authType === "oauth" ? `
+                  <div style="margin-top:16px">
+                    <div class="field">
+                      <label class="lbl" for="fClientId">OAuth Client ID <small>必填</small></label>
+                      <input class="input mono" id="fClientId" value="${esc(ed.clientId)}" placeholder="xxxx.apps.googleusercontent.com">
+                    </div>
+                    <div class="field">
+                      <label class="lbl" for="fClientSecret">OAuth Client Secret <small>${ed.hasSavedSecret ? "已存于钥匙串 · 留空则保持不变" : "Google 桌面客户端必填；公开客户端可留空"}</small></label>
+                      <input class="input mono" type="password" id="fClientSecret" value="${esc(ed.clientSecret)}" placeholder="${ed.hasSavedSecret ? "••••••••••••••••（已安全保存）" : "粘贴客户端密钥"}">
+                    </div>
+                    <div class="field">
+                      <label class="lbl">权限范围 (Scopes) <small>按最小权限原则选择</small></label>
+                      ${isGoogle ? `
+                        <div class="scope-chips">
+                          ${googleScopes.map((sc) => {
+                            const on = ed.scopes.includes(sc.id);
+                            return `<button type="button" class="scope-chip" aria-pressed="${on}" data-scope="${esc(sc.id)}">${on ? "✓" : "+"} ${esc(sc.label)}</button>`;
+                          }).join("")}
+                        </div>
+                      ` : ""}
+                      <input class="input mono" id="fScopesText" value="${esc(ed.scopes.join(" "))}" placeholder="以空格分隔，留空则由服务端发现决定">
+                    </div>
+
+                    ${isGoogle ? `
+                      <div class="guide-box">
+                        <strong>Google Cloud 前置检查（缺一不可）：</strong>
+                        <ol>
+                          <li>在项目中同时启用 <code>slides.googleapis.com</code> 与 <code>slidesmcp.googleapis.com</code>。</li>
+                          <li>在 Google Auth Platform 创建 <strong>桌面应用（Desktop app）</strong> OAuth 客户端。</li>
+                          <li>务必勾选 <strong>Use this client for an AI-powered agent</strong>（不可复用非 Agent 的 REST 客户端）。</li>
+                        </ol>
+                      </div>
+                    ` : ""}
+
+                    <details class="adv-fold" ${ed.authorizationEndpoint ? "open" : ""}>
+                      <summary>高级：手动指定 OAuth 端点（留空则自动通过 .well-known 发现）</summary>
+                      <div class="adv-inner">
+                        <div class="field">
+                          <label class="lbl" for="fAuthEp">Authorization Endpoint</label>
+                          <input class="input mono" id="fAuthEp" value="${esc(ed.authorizationEndpoint)}" placeholder="https://accounts.google.com/o/oauth2/v2/auth">
+                        </div>
+                        <div class="field">
+                          <label class="lbl" for="fTokenEp">Token Endpoint</label>
+                          <input class="input mono" id="fTokenEp" value="${esc(ed.tokenEndpoint)}" placeholder="https://oauth2.googleapis.com/token">
+                        </div>
+                        <div class="field">
+                          <label class="lbl" for="fRevokeEp">Revocation Endpoint <small>可选，断开时自动撤销令牌</small></label>
+                          <input class="input mono" id="fRevokeEp" value="${esc(ed.revocationEndpoint)}" placeholder="https://oauth2.googleapis.com/revoke">
+                        </div>
+                      </div>
+                    </details>
+                  </div>
+                ` : ""}
+
+                ${ed.authType === "bearer" ? `
+                  <div class="field" style="margin-top:16px">
+                    <label class="lbl" for="fBearer">Bearer Token <small>仅存本机系统钥匙串</small></label>
+                    <input class="input mono" type="password" id="fBearer" value="${esc(ed.bearer)}" placeholder="粘贴访问令牌（不含 Bearer 前缀）">
+                  </div>
+                ` : ""}
+
+                ${ed.authType === "headers" ? `
+                  <div style="margin-top:16px">
+                    ${ed.headers.map((h, i) => `
+                      <div class="hdr-row">
+                        <input class="input mono" data-hk="${i}" value="${esc(h.k)}" placeholder="Header 名称">
+                        <input class="input mono" type="password" data-hv="${i}" value="${esc(h.v)}" placeholder="值（保存后不回显）">
+                        <button type="button" class="btn sm ghost" data-hdel="${i}" aria-label="移除">✕</button>
+                      </div>
+                    `).join("")}
+                    <button type="button" class="btn sm" id="actAddHeader">+ 添加请求头</button>
+                  </div>
+                ` : ""}
+
+                ${ed.authType === "none" ? `
+                  <p class="field-hint" style="margin-top:12px">将以匿名方式连接该服务，不附带认证请求头。</p>
+                ` : ""}
+              </div>
+
+              <div class="form-sec">
+                <div class="switch-row">
+                  <div>
+                    <strong>保存后启用此服务</strong>
+                    <small>开启后对话助手可按需发现工具；每次实际调用仍受审批规则保护。</small>
+                  </div>
+                  <button type="button" class="toggle" role="switch" aria-checked="${ed.enabled}" id="fEnabled"></button>
+                </div>
+              </div>
+            </div>
+
+            <footer class="drawer-foot">
+              <button type="button" class="btn" id="cancelOverlay">取消</button>
+              <span class="spacer"></span>
+              <button type="button" class="btn" id="saveOnly">仅保存</button>
+              <button type="button" class="btn primary" id="saveAndAct">
+                ${ed.authType === "oauth" ? "保存并前往授权" : "保存并检查连接"}
+              </button>
+            </footer>
+          </div>
+        </div>
+      `;
+      bindEditorEvents();
+      return;
+    }
+
+    if (state.overlay.type === "import") {
+      const imp = state.overlay;
+      mount.innerHTML = `
+        <div class="overlay centered" id="overlayBackdrop">
+          <div class="modal" role="dialog" aria-modal="true" aria-label="导入 MCP JSON">
+            <header class="drawer-head">
+              <h2>导入 mcpServers JSON</h2>
+              <button type="button" class="btn ghost icon-only" id="closeOverlay" aria-label="关闭">✕</button>
+            </header>
+            <div class="drawer-body">
+              ${!imp.preview ? `
+                <div class="field">
+                  <label class="lbl" for="fImportJson">
+                    <span>粘贴配置 JSON</span>
+                    <button type="button" class="btn sm ghost" id="fillGoogleJson">填入 Google Slides 示例</button>
+                  </label>
+                  <textarea class="textarea mono" id="fImportJson" rows="11" placeholder='{"mcpServers":{"slides":{"serverUrl":"https://slidesmcp.googleapis.com/mcp/v1self","oauth":{"clientId":"...","clientSecret":"..."}}}}'>${esc(imp.raw)}</textarea>
+                  <p class="field-hint">兼容标准 <code>url</code> / <code>headers</code> 与 Google 文档的 <code>serverUrl</code> / <code>oauth</code> 结构。导入的 OAuth 服务需在详情页完成浏览器授权后生效。</p>
+                </div>
+                ${imp.err ? `<p style="color:var(--stg-err);font-size:12px;margin:8px 0 0">${esc(imp.err)}</p>` : ""}
+              ` : `
+                <p class="field-hint" style="margin:0 0 12px">已解析 ${imp.preview.length} 个服务，确认后写入本机配置与系统钥匙串：</p>
+                ${imp.preview.map((e, i) => `
+                  <div class="import-item">
+                    <div class="import-item-head">
+                      <strong>${esc(e.name)}</strong>
+                      <span class="auth-chip ${e.authType === "oauth" ? "oauth" : ""}">${e.authType === "oauth" ? "OAuth 2.0（导入后需授权）" : e.authType === "headers" ? "自定义请求头" : "无认证"}</span>
+                    </div>
+                    <div class="import-item-url">${esc(e.url)}</div>
+                    ${e.exists ? `<label><input type="checkbox" data-imp-replace="${i}" ${e.replace ? "checked" : ""}> 覆盖同名已有服务（将重置其连接版本与缓存）</label>` : ""}
+                  </div>
+                `).join("")}
+              `}
+            </div>
+            <footer class="drawer-foot">
+              ${imp.preview ? `<button type="button" class="btn" id="impBack">返回编辑</button>` : ""}
+              <span class="spacer"></span>
+              <button type="button" class="btn" id="cancelOverlay">取消</button>
+              ${imp.preview
+                ? `<button type="button" class="btn primary" id="impConfirm">确认导入</button>`
+                : `<button type="button" class="btn primary" id="impParse">解析预览</button>`}
+            </footer>
+          </div>
+        </div>
+      `;
+      bindImportEvents();
+    }
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     事件绑定与模拟交互
+     ═══════════════════════════════════════════════════════════════════════════ */
+  function openEditor(server, preset = "google-slides") {
+    if (server) {
+      state.overlay = {
+        type: "editor",
+        serverId: server.id,
+        preset: "edit",
+        draft: {
+          name: server.name,
+          url: server.url,
+          enabled: server.enabled,
+          authType: server.authType,
+          clientId: server.oauth?.clientId || "",
+          clientSecret: "",
+          hasSavedSecret: !!server.oauth?.hasClientSecret,
+          scopes: [...(server.oauth?.scopes || [])],
+          authorizationEndpoint: server.oauth?.authorizationEndpoint || "",
+          tokenEndpoint: server.oauth?.tokenEndpoint || "",
+          revocationEndpoint: server.oauth?.revocationEndpoint || "",
+          bearer: "",
+          headers: (server.headerNames || []).map((k) => ({ k, v: "" }))
+        }
+      };
+    } else {
+      state.overlay = { type: "editor", serverId: null, preset, draft: presetDraft(preset) };
+    }
+    renderOverlay();
+  }
+
+  function presetDraft(preset) {
+    if (preset === "google-slides") {
+      return {
+        name: "Google Slides",
+        url: "https://slidesmcp.googleapis.com/mcp/v1self",
+        enabled: true,
+        authType: "oauth",
+        clientId: "",
+        clientSecret: "",
+        hasSavedSecret: false,
+        scopes: [
+          "https://www.googleapis.com/auth/presentations.readonly",
+          "https://www.googleapis.com/auth/presentations"
+        ],
+        authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenEndpoint: "https://oauth2.googleapis.com/token",
+        revocationEndpoint: "https://oauth2.googleapis.com/revoke",
+        bearer: "",
+        headers: []
+      };
+    }
+    if (preset === "oauth-generic") {
+      return {
+        name: "",
+        url: "https://",
+        enabled: true,
+        authType: "oauth",
+        clientId: "",
+        clientSecret: "",
+        hasSavedSecret: false,
+        scopes: [],
+        authorizationEndpoint: "",
+        tokenEndpoint: "",
+        revocationEndpoint: "",
+        bearer: "",
+        headers: []
+      };
+    }
+    return {
+      name: "",
+      url: "https://",
+      enabled: true,
+      authType: "bearer",
+      clientId: "",
+      clientSecret: "",
+      hasSavedSecret: false,
+      scopes: [],
+      authorizationEndpoint: "",
+      tokenEndpoint: "",
+      revocationEndpoint: "",
+      bearer: "",
+      headers: [{ k: "Authorization", v: "" }]
+    };
+  }
+
+  function startMockOAuth(s) {
+    if (authTimer) clearTimeout(authTimer);
+    s.oauth.status = "authorizing";
+    s.oauth.port = 49000 + Math.floor(Math.random() * 900);
+    s.error = null;
+    render();
+  }
+
+  function completeMockOAuth(s) {
+    if (authTimer) clearTimeout(authTimer);
+    s.oauth.status = "authorized";
+    s.oauth.authorizedAt = "刚刚";
+    s.error = null;
+    s.protocolVersion = "2025-11-25";
+    s.serverInfo = s.url.includes("slides") ? "google-slides-mcp / 1.0" : "google-drive-mcp / 1.0";
+    s.fetchedAt = "刚刚";
+    if (!s.tools.length) {
+      s.tools = s.url.includes("slides") ? SLIDES_TOOLS : [
+        { name: "search_files", access: "read", description: "按关键词或 MIME 类型检索 Google Drive 文件。", inputSchema: { type: "object", properties: { query: { type: "string", description: "检索表达式。" } }, required: ["query"] } },
+        { name: "get_file_metadata", access: "read", description: "读取指定文件的元信息与共享状态。", inputSchema: { type: "object", properties: { fileId: { type: "string", description: "Drive 文件 ID。" } }, required: ["fileId"] } }
+      ];
+    }
+    render();
+  }
+
+  function bindMainEvents(active) {
+    const $ = (id) => document.getElementById(id);
+
+    $("actAdd")?.addEventListener("click", () => openEditor(null, "google-slides"));
+    $("actImport")?.addEventListener("click", () => { state.overlay = { type: "import", raw: "", preview: null, err: "" }; renderOverlay(); });
+    $("actEnableBeta")?.addEventListener("click", () => { state.scenario = "normal"; state.betaEnabled = true; syncProtoButtons(); render(); });
+
+    $("emptyGoogleSlides")?.addEventListener("click", () => { state.scenario = "normal"; syncProtoButtons(); openEditor(null, "google-slides"); });
+    $("emptyCustom")?.addEventListener("click", () => { state.scenario = "normal"; syncProtoButtons(); openEditor(null, "custom"); });
+    $("emptyImport")?.addEventListener("click", () => { state.scenario = "normal"; syncProtoButtons(); state.overlay = { type: "import", raw: "", preview: null, err: "" }; renderOverlay(); });
+
+    $("listSearch")?.addEventListener("input", (e) => { state.listQuery = e.target.value; render(); $("listSearch")?.focus(); });
+    $("toolSearch")?.addEventListener("input", (e) => { state.toolQuery = e.target.value; render(); const el = $("toolSearch"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+
+    document.querySelectorAll("[data-select]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedId = btn.dataset.select;
+        state.showDetailMobile = true;
+        state.toolQuery = "";
+        render();
+      });
+    });
+
+    if (!active) return;
+
+    $("actBack")?.addEventListener("click", () => { state.showDetailMobile = false; render(); });
+    $("actToggle")?.addEventListener("click", () => { active.enabled = !active.enabled; render(); });
+    $("actQuickEnable")?.addEventListener("click", () => { active.enabled = true; render(); });
+    $("actEdit")?.addEventListener("click", () => openEditor(active));
+    $("actDelete")?.addEventListener("click", () => {
+      state.servers = state.servers.filter((s) => s.id !== active.id);
+      if (!state.servers.length) state.scenario = "empty";
+      state.selectedId = state.servers[0]?.id || "";
+      render();
+    });
+
+    $("actCopyUrl")?.addEventListener("click", () => {
+      navigator.clipboard?.writeText(active.url).catch(() => {});
+      state.copiedId = active.id;
+      render();
+      setTimeout(() => { if (state.copiedId === active.id) { state.copiedId = null; render(); } }, 1600);
+    });
+
+    const triggerRefresh = () => {
+      state.refreshingId = active.id;
+      render();
+      setTimeout(() => {
+        state.refreshingId = null;
+        active.fetchedAt = "刚刚";
+        render();
+      }, 650);
+    };
+    $("actRefresh")?.addEventListener("click", triggerRefresh);
+    $("emptyRefresh")?.addEventListener("click", triggerRefresh);
+    $("actClearErr")?.addEventListener("click", () => { active.error = null; render(); });
+
+    // OAuth 交互模拟
+    $("actStartAuth")?.addEventListener("click", () => startMockOAuth(active));
+    $("emptyStartAuth")?.addEventListener("click", () => startMockOAuth(active));
+    $("actSimCallback")?.addEventListener("click", () => completeMockOAuth(active));
+    $("actCancelAuth")?.addEventListener("click", () => { active.oauth.status = "unauthorized"; render(); });
+    $("actSimExpire")?.addEventListener("click", () => { active.oauth.status = "expired"; render(); });
+    $("actDisconnect")?.addEventListener("click", () => { active.oauth.status = "unauthorized"; active.oauth.authorizedAt = null; render(); });
+
+    document.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => { state.activeTab = btn.dataset.tab; render(); });
+    });
+
+    document.querySelectorAll("[data-copy-text]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        navigator.clipboard?.writeText(btn.dataset.copyText).catch(() => {});
+        const orig = btn.textContent;
+        btn.textContent = "已复制";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      });
+    });
+  }
+
+  function bindEditorEvents() {
+    const ov = state.overlay;
+    const d = ov.draft;
+    const close = () => { state.overlay = null; renderOverlay(); };
+
+    document.getElementById("closeOverlay")?.addEventListener("click", close);
+    document.getElementById("cancelOverlay")?.addEventListener("click", close);
+    document.getElementById("overlayBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "overlayBackdrop") close(); });
+
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        ov.preset = btn.dataset.preset;
+        ov.draft = presetDraft(ov.preset);
+        renderOverlay();
+      });
+    });
+
+    document.getElementById("fName")?.addEventListener("input", (e) => { d.name = e.target.value; });
+    document.getElementById("fUrl")?.addEventListener("input", (e) => { d.url = e.target.value; });
+    document.querySelectorAll("[data-ep]").forEach((btn) => {
+      btn.addEventListener("click", () => { d.url = btn.dataset.ep; renderOverlay(); });
+    });
+
+    document.querySelectorAll("[data-auth]").forEach((btn) => {
+      btn.addEventListener("click", () => { d.authType = btn.dataset.auth; renderOverlay(); });
+    });
+
+    document.getElementById("fClientId")?.addEventListener("input", (e) => { d.clientId = e.target.value; });
+    document.getElementById("fClientSecret")?.addEventListener("input", (e) => { d.clientSecret = e.target.value; });
+    document.getElementById("fAuthEp")?.addEventListener("input", (e) => { d.authorizationEndpoint = e.target.value; });
+    document.getElementById("fTokenEp")?.addEventListener("input", (e) => { d.tokenEndpoint = e.target.value; });
+    document.getElementById("fRevokeEp")?.addEventListener("input", (e) => { d.revocationEndpoint = e.target.value; });
+    document.getElementById("fBearer")?.addEventListener("input", (e) => { d.bearer = e.target.value; });
+
+    document.querySelectorAll("[data-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sc = btn.dataset.scope;
+        d.scopes = d.scopes.includes(sc) ? d.scopes.filter((x) => x !== sc) : [...d.scopes, sc];
+        renderOverlay();
+      });
+    });
+    document.getElementById("fScopesText")?.addEventListener("change", (e) => {
+      d.scopes = e.target.value.trim().split(/\s+/).filter(Boolean);
+      renderOverlay();
+    });
+
+    document.querySelectorAll("[data-hk]").forEach((el) => el.addEventListener("input", (e) => { d.headers[+el.dataset.hk].k = e.target.value; }));
+    document.querySelectorAll("[data-hv]").forEach((el) => el.addEventListener("input", (e) => { d.headers[+el.dataset.hv].v = e.target.value; }));
+    document.querySelectorAll("[data-hdel]").forEach((btn) => btn.addEventListener("click", () => { d.headers.splice(+btn.dataset.hdel, 1); renderOverlay(); }));
+    document.getElementById("actAddHeader")?.addEventListener("click", () => { d.headers.push({ k: "", v: "" }); renderOverlay(); });
+    document.getElementById("fEnabled")?.addEventListener("click", () => { d.enabled = !d.enabled; renderOverlay(); });
+
+    const commit = (andAct) => {
+      const name = d.name.trim() || "未命名服务";
+      const url = d.url.trim() || "https://example.com/mcp";
+      let target = ov.serverId ? state.servers.find((s) => s.id === ov.serverId) : null;
+      const isNew = !target;
+      if (isNew) {
+        target = {
+          id: "svc-" + Date.now(),
+          name, url, enabled: d.enabled, authType: d.authType,
+          protocolVersion: "—", serverInfo: "—", fetchedAt: null, tools: [], error: null
+        };
+        state.servers.unshift(target);
+      } else {
+        target.name = name; target.url = url; target.enabled = d.enabled; target.authType = d.authType;
+      }
+
+      if (d.authType === "oauth") {
+        const prevStatus = target.oauth?.status || "unauthorized";
+        target.oauth = {
+          clientId: d.clientId.trim() || "849201736421-demo-agent.apps.googleusercontent.com",
+          hasClientSecret: d.hasSavedSecret || !!d.clientSecret.trim(),
+          scopes: d.scopes,
+          authorizationEndpoint: d.authorizationEndpoint.trim(),
+          tokenEndpoint: d.tokenEndpoint.trim(),
+          revocationEndpoint: d.revocationEndpoint.trim(),
+          discoveryMode: d.authorizationEndpoint.trim() ? "manual" : "auto",
+          status: isNew ? "unauthorized" : prevStatus,
+          authorizedAt: isNew ? null : target.oauth?.authorizedAt,
+          port: 49312
+        };
+      } else {
+        target.headerNames = d.authType === "bearer" ? ["Authorization"] : d.authType === "headers" ? d.headers.map((h) => h.k).filter(Boolean) : [];
+      }
+
+      state.selectedId = target.id;
+      state.showDetailMobile = true;
+      state.overlay = null;
+      if (andAct && target.authType === "oauth") {
+        startMockOAuth(target);
+      } else {
+        render();
+      }
+    };
+
+    document.getElementById("saveOnly")?.addEventListener("click", () => commit(false));
+    document.getElementById("saveAndAct")?.addEventListener("click", () => commit(true));
+  }
+
+  function bindImportEvents() {
+    const imp = state.overlay;
+    const close = () => { state.overlay = null; renderOverlay(); };
+
+    document.getElementById("closeOverlay")?.addEventListener("click", close);
+    document.getElementById("cancelOverlay")?.addEventListener("click", close);
+    document.getElementById("overlayBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "overlayBackdrop") close(); });
+
+    document.getElementById("fImportJson")?.addEventListener("input", (e) => { imp.raw = e.target.value; });
+    document.getElementById("fillGoogleJson")?.addEventListener("click", () => {
+      imp.raw = JSON.stringify({
+        mcpServers: {
+          slides: {
+            serverUrl: "https://slidesmcp.googleapis.com/mcp/v1self",
+            oauth: {
+              clientId: "849201736421-agent-demo.apps.googleusercontent.com",
+              clientSecret: "GOCSPX-demo-placeholder",
+              scopes: ["https://www.googleapis.com/auth/presentations.readonly", "https://www.googleapis.com/auth/presentations"]
+            }
+          }
+        }
+      }, null, 2);
+      imp.err = "";
+      renderOverlay();
+    });
+
+    document.getElementById("impParse")?.addEventListener("click", () => {
+      try {
+        const parsed = JSON.parse(imp.raw);
+        if (!parsed?.mcpServers || typeof parsed.mcpServers !== "object") throw new Error("缺少 mcpServers 对象。");
+        const entries = Object.entries(parsed.mcpServers).map(([name, cfg]) => {
+          const url = cfg.url || cfg.serverUrl;
+          if (!url) throw new Error(`服务 ${name} 缺少 url 或 serverUrl。`);
+          const authType = cfg.oauth ? "oauth" : (cfg.headers && Object.keys(cfg.headers).length ? "headers" : "none");
+          const exists = state.servers.some((s) => s.name.toLowerCase() === name.toLowerCase());
+          return { name, url, authType, cfg, exists, replace: false };
+        });
+        imp.preview = entries;
+        imp.err = "";
+        renderOverlay();
+      } catch (e) {
+        imp.err = e.message || "JSON 格式无效";
+        renderOverlay();
+      }
+    });
+
+    document.getElementById("impBack")?.addEventListener("click", () => { imp.preview = null; renderOverlay(); });
+    document.querySelectorAll("[data-imp-replace]").forEach((cb) => {
+      cb.addEventListener("change", () => { imp.preview[+cb.dataset.impReplace].replace = cb.checked; });
+    });
+
+    document.getElementById("impConfirm")?.addEventListener("click", () => {
+      for (const e of imp.preview) {
+        if (e.exists && !e.replace) continue;
+        const fresh = {
+          id: "imp-" + Date.now() + Math.random().toString(16).slice(2, 5),
+          name: e.name, url: e.url, enabled: true, authType: e.authType,
+          oauth: e.authType === "oauth" ? {
+            clientId: e.cfg.oauth.clientId || "",
+            hasClientSecret: !!e.cfg.oauth.clientSecret,
+            scopes: e.cfg.oauth.scopes || [],
+            authorizationEndpoint: "", tokenEndpoint: "", revocationEndpoint: "",
+            discoveryMode: "auto", status: "unauthorized", authorizedAt: null, port: 49312
+          } : undefined,
+          headerNames: e.cfg.headers ? Object.keys(e.cfg.headers) : [],
+          protocolVersion: "—", serverInfo: "—", fetchedAt: null, tools: [], error: null
+        };
+        state.servers = [fresh, ...state.servers.filter((s) => s.name.toLowerCase() !== e.name.toLowerCase())];
+        state.selectedId = fresh.id;
+      }
+      state.overlay = null;
+      render();
+    });
+  }
+
+  /* ── 顶部评审条控制 ── */
+  function syncProtoButtons() {
+    document.getElementById("scNormal").setAttribute("aria-pressed", String(state.scenario === "normal"));
+    document.getElementById("scBetaOff").setAttribute("aria-pressed", String(state.scenario === "betaOff"));
+    document.getElementById("scEmpty").setAttribute("aria-pressed", String(state.scenario === "empty"));
+  }
+
+  document.getElementById("btnLight").addEventListener("click", () => {
+    document.documentElement.setAttribute("data-scheme", "light");
+    document.getElementById("btnLight").setAttribute("aria-pressed", "true");
+    document.getElementById("btnDark").setAttribute("aria-pressed", "false");
+  });
+  document.getElementById("btnDark").addEventListener("click", () => {
+    document.documentElement.setAttribute("data-scheme", "dark");
+    document.getElementById("btnDark").setAttribute("aria-pressed", "true");
+    document.getElementById("btnLight").setAttribute("aria-pressed", "false");
+  });
+  document.getElementById("btnWide").addEventListener("click", () => {
+    document.getElementById("settingsFrame").classList.remove("narrow");
+    document.getElementById("btnWide").setAttribute("aria-pressed", "true");
+    document.getElementById("btnNarrow").setAttribute("aria-pressed", "false");
+  });
+  document.getElementById("btnNarrow").addEventListener("click", () => {
+    document.getElementById("settingsFrame").classList.add("narrow");
+    document.getElementById("btnNarrow").setAttribute("aria-pressed", "true");
+    document.getElementById("btnWide").setAttribute("aria-pressed", "false");
+  });
+
+  document.getElementById("scNormal").addEventListener("click", () => { state.scenario = "normal"; state.betaEnabled = true; if (!state.servers.length) state.servers = createInitialServers(); syncProtoButtons(); render(); });
+  document.getElementById("scBetaOff").addEventListener("click", () => { state.scenario = "betaOff"; state.betaEnabled = false; syncProtoButtons(); render(); });
+  document.getElementById("scEmpty").addEventListener("click", () => { state.scenario = "empty"; syncProtoButtons(); render(); });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.overlay) { state.overlay = null; renderOverlay(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
