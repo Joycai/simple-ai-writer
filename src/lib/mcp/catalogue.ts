@@ -1,5 +1,5 @@
 /** Shared machine-local directory. A snapshot is never execution authorization. */
-import { connectionRevision, isMcpEnabled, isObject, readMcpServers, subscribeMcpConfig, type McpServer } from "./config";
+import { connectionRevision, isMcpEnabled, isObject, mcpAuthType, readMcpServers, subscribeMcpConfig, type McpServer } from "./config";
 import { withMcp, type McpTool } from "./client";
 import { clearCatalogueRows, deleteCatalogueRow, readCatalogueRow, writeCatalogueRow } from "./catalogueDb";
 import { McpError } from "./errors";
@@ -102,6 +102,7 @@ export async function browseCatalogue(server: McpServer, signal?: AbortSignal): 
   await hydrateCatalogue(server); signal?.throwIfAborted();
   const state = catalogueState(server);
   if (!isMcpEnabled() || !server.enabled || !current(server)) return;
+  if (mcpAuthType(server) === "oauth" && !server.oauth?.authorized) return;
   if (state.snapshot && !catalogueStale(state.snapshot)) return;
   if (state.attemptedAt && Date.now() - state.attemptedAt < 300_000) return;
   await refreshCatalogue(server, signal);

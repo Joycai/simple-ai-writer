@@ -9,10 +9,18 @@
  * - Network calls pass through `lib/http.ts` (`purpose: "googleSlides"`).
  */
 
-import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { fetch } from "../http";
 import { deleteApiKey, loadApiKey, saveApiKey } from "../keyStore";
+import {
+  cancelLoopbackSession,
+  deriveCodeChallenge,
+  generateCodeVerifier,
+  generateOAuthState,
+  openAuthorizationUrl,
+  startLoopbackSession,
+  waitLoopbackSession,
+  type OAuthCallbackResult,
+} from "../oauth/pkce";
 import {
   GOOGLE_DRIVE_API_BASE,
   GOOGLE_OAUTH_AUTH_URL,
@@ -28,17 +36,7 @@ import {
 } from "./config";
 import { classifyGoogleApiError, GoogleSlidesError } from "./errors";
 
-interface OAuthLoopbackHandle {
-  sessionId: string;
-  port: number;
-  redirectUri: string;
-}
-
-type OAuthCallbackResult =
-  | { status: "code"; code: string }
-  | { status: "error"; error: string; errorDescription?: string | null }
-  | { status: "cancelled" }
-  | { status: "timeout" };
+export { deriveCodeChallenge, generateCodeVerifier };
 
 interface TokenResponse {
   access_token?: string;
@@ -66,31 +64,6 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException
     ? err.name === "AbortError"
     : err instanceof Error && err.name === "AbortError";
-}
-
-function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-export function generateCodeVerifier(byteLength = 48): string {
-  const bytes = new Uint8Array(byteLength);
-  crypto.getRandomValues(bytes);
-  return base64UrlEncode(bytes);
-}
-
-export async function deriveCodeChallenge(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return base64UrlEncode(new Uint8Array(digest));
-}
-
-function generateOAuthState(): string {
-  const bytes = new Uint8Array(24);
-  crypto.getRandomValues(bytes);
-  return base64UrlEncode(bytes);
 }
 
 function buildAuthUrl(params: {
@@ -205,7 +178,7 @@ export async function cancelPendingGoogleAuth(): Promise<void> {
   const sid = activeSessionId;
   activeSessionId = null;
   if (!sid) return;
-  await invoke("oauth_loopback_cancel", { sessionId: sid }).catch(() => {});
+  await cancelLoopbackSession(sid);
 }
 
 /**
@@ -219,10 +192,7 @@ export async function startGoogleAuth(opts?: { lang?: string }): Promise<GoogleA
   const codeChallenge = await deriveCodeChallenge(codeVerifier);
   const state = generateOAuthState();
 
-  const handle = await invoke<OAuthLoopbackHandle>("oauth_loopback_start", {
-    expectedState: state,
-    lang: opts?.lang ?? null,
-  });
+  const handle = await startLoopbackSession(state, opts?.lang);
   activeSessionId = handle.sessionId;
 
   let callback: OAuthCallbackResult;
@@ -234,18 +204,16 @@ export async function startGoogleAuth(opts?: { lang?: string }): Promise<GoogleA
       state,
     });
     try {
-      await openUrl(authUrl);
+      await openAuthorizationUrl(authUrl);
     } catch (err) {
-      await invoke("oauth_loopback_cancel", { sessionId: handle.sessionId }).catch(() => {});
+      await cancelLoopbackSession(handle.sessionId);
       throw new GoogleSlidesError(
         "browser_open_failed",
         `Could not open system browser for Google authorization: ${err instanceof Error ? err.message : String(err)}`,
         { cause: err },
       );
     }
-    callback = await invoke<OAuthCallbackResult>("oauth_loopback_wait", {
-      sessionId: handle.sessionId,
-    });
+    callback = await waitLoopbackSession(handle.sessionId);
   } finally {
     if (activeSessionId === handle.sessionId) {
       activeSessionId = null;

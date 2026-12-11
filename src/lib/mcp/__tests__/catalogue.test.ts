@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { McpServer } from "../config";
 const h = vi.hoisted(() => ({
-  server: { id: "s", name: "search", url: "https://example.com/mcp", revision: "1", connectionRevision: "c1", enabled: true },
+  server: { id: "s", name: "search", url: "https://example.com/mcp", revision: "1", connectionRevision: "c1", enabled: true } as McpServer,
   removed: false, enabled: true, changed: () => {}, rows: new Map<string, string>(), list: vi.fn(), writes: vi.fn(),
 }));
 vi.mock("../config", async original => ({ ...await original<typeof import("../config")>(),
@@ -18,7 +19,9 @@ import { browseCatalogue, catalogueState, clearMcpCatalogues, discoverCatalogue,
 const tool = { name: "search", inputSchema: { type: "object" } };
 const snapshot = () => ({ format: 1, connection: "c1", fetchedAt: Date.now(), tools: [tool], info: {} });
 beforeEach(async () => {
-  await clearMcpCatalogues(); h.server.connectionRevision = "c1"; h.server.revision = "1"; h.server.enabled = true;
+  await clearMcpCatalogues();
+  h.server.connectionRevision = "c1"; h.server.revision = "1"; h.server.enabled = true;
+  delete h.server.authType; delete h.server.oauth;
   h.removed = false; h.enabled = true; h.list.mockReset().mockResolvedValue([tool]); h.writes.mockClear();
 });
 describe("persistent MCP catalogues", () => {
@@ -72,5 +75,17 @@ describe("persistent MCP catalogues", () => {
     expect(parseCatalogue(JSON.stringify({ ...snapshot(), format: 7 }), "c1")).toBeUndefined();
     expect(parseCatalogue(JSON.stringify({ ...snapshot(), tools: [tool, tool] }), "c1")).toBeUndefined();
     expect(parseCatalogue(JSON.stringify({ ...snapshot(), tools: [{ ...tool, inputSchema: { type: "array" } }] }), "c1")).toBeUndefined();
+  });
+  it("skips automatic browseCatalogue networking for unauthorized OAuth servers", async () => {
+    h.server.authType = "oauth";
+    h.server.oauth = { clientId: "cid", scopes: [], authorized: false };
+    h.rows.set("s", JSON.stringify({ ...snapshot(), fetchedAt: Date.now() - 172800000 }));
+    await browseCatalogue(h.server);
+    expect(catalogueState(h.server).snapshot?.tools).toEqual([tool]);
+    expect(h.list).not.toHaveBeenCalled();
+
+    h.server.oauth = { clientId: "cid", scopes: [], authorized: true };
+    await browseCatalogue(h.server);
+    expect(h.list).toHaveBeenCalledTimes(1);
   });
 });

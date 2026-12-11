@@ -1,6 +1,6 @@
 # MCP servers
 
-> **Status: `partial`.** Streamable HTTP tool discovery and approved calls are built. Stdio, legacy HTTP+SSE, OAuth, resources/prompts browsing, sampling, elicitation, and the stateless 2026 protocol are outside this version.
+> **Status: `partial`.** Streamable HTTP tool discovery, approved calls, and Desktop OAuth 2.0 (PKCE S256 + loopback + RFC 9728/8414 discovery + silent refresh + revocation) are built. Stdio, legacy HTTP+SSE, DCR (RFC 7591), resources/prompts browsing, sampling, form elicitation (Phase 2), and the stateless 2026 protocol remain outside this version.
 
 ## Author workflow
 
@@ -68,12 +68,17 @@ with the main assistant, which reports the result of the approved write.
 ## Design and boundaries
 
 - `lib/mcp/config.ts`: only metadata in `app:mcpServers`; Beta and server list are
-  machine-local preferences excluded from backup and import. All header values
-  are one JSON credential per server under `mcp:<id>` in the existing OS keyring.
-  No token, header value, or sample credential is shipped in source. A confirmed
-  database write (`writePrefConfirmed`) registers a disabled server before its
-  secret is saved. Failed secret writes leave the server disabled. Removal and
-  app reset erase the keyring account before discarding its record.
+  machine-local preferences excluded from backup and import. Header credentials
+  and OAuth secrets are stored as one JSON payload per server under `mcp:<id>`
+  in the existing OS keyring (header maps for `headers` auth, or the OAuth
+  envelope `{ __mcpAuth: "oauth", clientSecret?, refreshToken? }` for `oauth`
+  auth). No token, header value, client secret, or sample credential is shipped
+  in source. A confirmed database write (`writePrefConfirmed`) registers a
+  disabled server before its secret is saved. Failed secret writes leave the
+  server disabled. Removal and app reset erase the keyring account before
+  discarding its record. `parseMcpImport` accepts `url` or `serverUrl` and an
+  optional `oauth` block (`clientId`, `clientSecret`, `scopes`, optional
+  endpoints/resource).
 - Endpoint validation accepts HTTPS and loopback HTTP, rejects credentials,
   query strings and fragments in URLs, and reserves protocol headers. Redirects
   are disabled both through Fetch and the Tauri HTTP plugin's `maxRedirections`;
@@ -92,8 +97,10 @@ with the main assistant, which reports the result of the approved write.
   Discovery is capped at 30 seconds; an approved operation at 120 seconds.
   The parser completes as soon as the matching response arrives, even if SSE
   remains open. Unsupported server requests fail explicitly.
-- No automatic retry or reconnection of calls. A lost response or HTTP 404 may
-  follow a billable submission; repeating it blindly can buy a second image.
+- On OAuth servers, `connect()` (`initialize`) allows at most one forced token
+  refresh when the server returns HTTP 401; `tools/call` never retries on any
+  error, because a lost response or HTTP 404/401 may follow a billable
+  submission and repeating it blindly can duplicate side effects or charges.
   Authentication/protocol errors never echo response bodies into the transcript.
 - `agent/toolTable/mcp.ts`: two compact resident tools, `discover_mcp_tools` and
   `call_mcp_tool`. External schemas arrive as tool results on demand, never as
@@ -138,6 +145,127 @@ with the main assistant, which reports the result of the approved write.
   access or reissuing a paid generation. Retrieval remains a separate approved
   call (or uses the existing explicit session grant), never an implicit extra
   call hidden inside polling. Original bytes use `preview: false`.
+
+## OAuth 2.0 and Google Slides MCP
+
+Desktop OAuth 2.0 support lives in `src/lib/mcp/oauth.ts` on top of the shared
+PKCE and loopback primitives, enabling authenticated Streamable HTTP servers such
+as Google Slides MCP without embedding tokens in preferences or project files.
+
+### Shared PKCE and loopback primitives
+
+- `src/lib/oauth/pkce.ts` provides RFC 7636 PKCE (`S256`) verifier/challenge
+  generation (`generateCodeVerifier`, `deriveCodeChallenge`), random `state`
+  generation (`generateOAuthState`), system browser launch (`openAuthorizationUrl`),
+  and loopback listener lifecycle wrappers (`startLoopbackSession`,
+  `waitLoopbackSession`, `cancelLoopbackSession`) backed by `src-tauri/src/oauth.rs`
+  (`oauth_loopback_start`, `oauth_loopback_wait`, `oauth_loopback_cancel`).
+- Both `src/lib/googleSlides/oauth.ts` and `src/lib/mcp/oauth.ts` share this
+  module so loopback state validation, static localized callback pages, and
+  cancellation behave identically across OAuth integrations.
+
+### Keyring storage envelope and token isolation
+
+- Persistent OAuth secrets are stored in the OS keyring under `mcp:<id>` as a
+  JSON envelope: `{ __mcpAuth: "oauth", clientSecret?, refreshToken? }`
+  (`lib/mcp/config.ts` `writeOAuthSecrets` / `loadMcpOAuthSecrets`).
+- `access_token` is never written to the keyring, `config.db`, preferences,
+  or logs; it stays strictly in process memory (`tokenCache` in
+  `src/lib/mcp/oauth.ts`), keyed by `${server.id}:${connectionRevision(server)}`.
+- Non-secret state (`clientId`, `scopes`, optional custom endpoints/resource,
+  `hasClientSecret`, `authorized`, `authorizedAt`, `expired`) lives in
+  `app:mcpServers` alongside the server entry.
+
+### Discovery order and transport security
+
+- If both `authorizationEndpoint` and `tokenEndpoint` are configured on the
+  server, `authorizeMcpServer` uses those manual endpoints directly without
+  running discovery.
+- Otherwise `discoverMcpOAuthMetadata` follows this order:
+  1. Fetch RFC 9728 Protected Resource Metadata from
+     `<origin>/.well-known/oauth-protected-resource<pathname>`.
+  2. If absent, probe the MCP endpoint with an unauthenticated `POST`
+     `initialize` request; on HTTP 401 with a `WWW-Authenticate`
+     `resource_metadata` parameter, fetch that metadata URL.
+  3. Resolve the first valid issuer from `authorization_servers` and query
+     RFC 8414 (`/.well-known/oauth-authorization-server<issuerPath>`) and OIDC
+     discovery (`/.well-known/openid-configuration` variants) for
+     `authorization_endpoint`, `token_endpoint`, and optional
+     `revocation_endpoint` / `scopes_supported`.
+- All discovery and token endpoints must pass `endpoint()` validation (HTTPS or
+  loopback HTTP only, no credentials/query/fragment), and all OAuth HTTP calls
+  run through `lib/http.ts` (`purpose: "mcp"`) with `redirect: "error"` and
+  `maxRedirections: 0` and omit synthetic `Origin` on Tauri native requests.
+
+### Refresh, retry, and `invalid_grant` invariants
+
+- **Proactive refresh & deduplication**: `getMcpAccessToken` refreshes when the
+  cached token is missing or within 60 seconds of expiry (`REFRESH_MARGIN_MS =
+  60_000`), deduplicating concurrent refreshes per
+  `${server.id}:${connectionRevision}` via `inFlightRefresh`.
+- **Single retry on `initialize` only**: `McpClient.connect()` retries
+  `initialize` at most once with `forceRefresh: true` if it receives HTTP 401.
+  `tools/call` **never** retries on 401 or any other error, preserving
+  billing and side-effect safety.
+- **`invalid_grant` / revocation handling**: HTTP 400 or 401 from the token
+  endpoint during refresh deletes the cached access token, clears the stored
+  `refreshToken` from `mcp:<id>` (preserving any `clientSecret`), and marks
+  the server `{ authorized: false, expired: true }` (`McpError("oauth_reauth")`)
+  so the UI prompts the author to re-authorize.
+- **Disconnect & revocation**: `disconnectMcpOAuth` cancels any pending loopback
+  flow, sends a best-effort RFC 7009 revocation `POST` (using
+  `revocationEndpoint` or Google's `https://oauth2.googleapis.com/revoke`
+  fallback), clears memory and keyring refresh tokens, and bumps
+  `connectionRevision`.
+- **Catalogue browsing**: `browseCatalogue` skips automatic background
+  discovery for OAuth servers that are not yet authorized.
+
+### Configuration change invalidation
+
+- Saving an OAuth server (`saveMcpServer`) compares connection-defining fields:
+  URL, `clientId`, `scopes`, `authorizationEndpoint`, `tokenEndpoint`,
+  `resource`, and `clientSecret`.
+- Changing any of those fields (or switching auth modes) clears stored refresh
+  and in-memory access tokens, resets `authorized` / `expired` / `authorizedAt`,
+  bumps `connectionRevision` (invalidating cached catalogues and session
+  grants), and emits `onMcpConnectionReset` to clear `tokenCache` and cancel
+  any pending loopback listener.
+
+### Google Slides MCP specifics
+
+- **Required Google Cloud APIs**: enable **both** `slides.googleapis.com`
+  (Google Slides API) and `slidesmcp.googleapis.com` (Google Slides MCP).
+- **Separate Desktop OAuth client**: create a **Desktop app** OAuth 2.0 client
+  in Google Cloud Console and select **"Use this client for an AI-powered agent"**.
+  This agent-enabled client is separate from the non-agent REST API client used
+  by `src/lib/googleSlides/`.
+- **Endpoint choice**: `GOOGLE_SLIDES_MCP_PRESET` defaults to
+  `https://slidesmcp.googleapis.com/mcp/v1self` until MCP form elicitation is
+  added in Phase 2; `https://slidesmcp.googleapis.com/mcp/v1` (`primaryUrl`) is
+  selectable when desired.
+- **Google OAuth parameters**: authorization requests to `accounts.google.com`
+  set `access_type=offline` and `prompt=consent select_account` to obtain a
+  refresh token, and omit the RFC 8707 `resource` parameter. Default preset
+  scopes are `presentations.readonly` and `presentations` (with `drive.file`
+  listed as a recommended scope).
+
+### Redesigned MCP Settings UI
+
+- The redesigned MCP Settings UI (reviewed in `prototypes/mcp-settings.html`
+  alongside `src/components/settings/panes/McpServers.tsx`, `McpEditor.tsx`,
+  and `McpImport.tsx`) organizes management into a **master-detail workspace**
+  (searchable service rail + detail workbench that drills down to a single column
+  on narrow viewports) with a **dedicated OAuth status strip** (`unauthorized` /
+  `authorizing` / `authorized` / `expired` with Authorize, Cancel, Re-authorize,
+  and Disconnect actions).
+- The add/edit drawer provides **quick presets** (including Google Slides MCP
+  with `/mcp/v1self` vs `/mcp/v1` endpoint switching and setup guidance) and
+  **4-mode auth cards** (`none` / `bearer` / `headers` / `oauth`) instead of a
+  raw dropdown.
+- **JSON import** (`parseMcpImport` / `McpImport`) supports `serverUrl` in
+  addition to `url`, and imports `oauth` blocks (`clientId`, `clientSecret`,
+  `scopes`, and optional discovery/resource overrides) with per-server preview
+  and explicit conflict confirmation.
 
 ## Validation and protocol references
 

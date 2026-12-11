@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn<typeof fetch>();
+const getTokenMock = vi.fn<(...args: unknown[]) => Promise<string>>();
 vi.mock("../../platform", () => ({ IS_TAURI: true }));
 vi.mock("../../http", () => ({ fetch: (...args: Parameters<typeof fetch>) => fetchMock(...args) }));
 vi.mock("../config", async (original) => ({ ...await original<typeof import("../config")>(),
   mcpHeaders: async () => ({ Authorization: "Bearer test-secret" }) }));
+vi.mock("../oauth", () => ({
+  getMcpAccessToken: (...args: unknown[]) => getTokenMock(...args),
+}));
 import { McpClient, withMcp } from "../client";
 import type { McpServer } from "../config";
 const server: McpServer = { id: "1", name: "images", url: "http://127.0.0.1:39287/mcp", enabled: true, revision: "a" };
@@ -14,7 +18,7 @@ function handshake() {
   fetchMock.mockResolvedValueOnce(json(1, { protocolVersion: "2025-11-25", capabilities: { tools: {} } }, { "mcp-session-id": "session" }))
     .mockResolvedValueOnce(new Response(null, { status: 202 }));
 }
-beforeEach(() => { fetchMock.mockReset(); fetchMock.mockResolvedValue(new Response(null, { status: 204 })); });
+beforeEach(() => { fetchMock.mockReset(); getTokenMock.mockReset(); fetchMock.mockResolvedValue(new Response(null, { status: 204 })); });
 describe("Streamable HTTP MCP", () => {
   it.each(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"])(
     "uses negotiated %s for notifications, discovery, calls and session cleanup", async (version) => {
@@ -90,5 +94,61 @@ describe("Streamable HTTP MCP", () => {
   it("preserves tool-level errors as results", async () => {
     handshake(); fetchMock.mockResolvedValueOnce(json(3, { isError: true, content: [{ type: "text", text: "failed" }] }));
     expect((await withMcp(server, undefined, (c) => c.callTool("draw", {}))).isError).toBe(true);
+  });
+});
+
+describe("Streamable HTTP MCP with OAuth", () => {
+  const oauthServer: McpServer = {
+    id: "oauth-1",
+    name: "Google Slides",
+    url: "https://slidesmcp.googleapis.com/mcp/v1self",
+    enabled: true,
+    revision: "r1",
+    authType: "oauth",
+    oauth: { clientId: "cid", scopes: ["https://www.googleapis.com/auth/presentations.readonly"], authorized: true },
+  };
+
+  it("injects OAuth Bearer token and retries initialize at most once on 401", async () => {
+    getTokenMock
+      .mockResolvedValueOnce("stale-token")
+      .mockResolvedValueOnce("fresh-token");
+    fetchMock
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+      .mockResolvedValueOnce(json(2, { protocolVersion: "2025-11-25", capabilities: { tools: {} } }, { "mcp-session-id": "s1" }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(json(4, { tools: [tool] }));
+
+    expect(await withMcp(oauthServer, undefined, (c) => c.listTools())).toEqual([tool]);
+    expect(getTokenMock).toHaveBeenCalledTimes(2);
+    expect(getTokenMock.mock.calls[1][1]).toMatchObject({ forceRefresh: true });
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: "Bearer stale-token" });
+    expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ Authorization: "Bearer fresh-token" });
+    expect(fetchMock.mock.calls[3][1]?.headers).toMatchObject({ Authorization: "Bearer fresh-token" });
+  });
+
+  it("fails after at most one initialize 401 retry", async () => {
+    getTokenMock
+      .mockResolvedValueOnce("tok-1")
+      .mockResolvedValueOnce("tok-2");
+    fetchMock
+      .mockResolvedValueOnce(new Response("bad1", { status: 401 }))
+      .mockResolvedValueOnce(new Response("bad2", { status: 401 }));
+
+    await expect(withMcp(oauthServer, undefined, (c) => c.listTools())).rejects.toThrow("MCP HTTP 401");
+    expect(getTokenMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("never retries tools/call on 401", async () => {
+    getTokenMock.mockResolvedValueOnce("valid-token");
+    fetchMock
+      .mockResolvedValueOnce(json(1, { protocolVersion: "2025-11-25", capabilities: { tools: {} } }, { "mcp-session-id": "s2" }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }));
+
+    await expect(withMcp(oauthServer, undefined, (c) => c.callTool("draw", {}))).rejects.toThrow("MCP HTTP 401");
+    expect(getTokenMock).toHaveBeenCalledTimes(1);
+    const toolCalls = fetchMock.mock.calls.filter(([, i]) => i?.body && JSON.parse(String(i.body)).method === "tools/call");
+    expect(toolCalls).toHaveLength(1);
   });
 });
