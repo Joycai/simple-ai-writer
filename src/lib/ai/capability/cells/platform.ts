@@ -224,6 +224,8 @@ const cal = (
 ): PlatformModelRow => ({ match: eq(id), set, ...(prefill ? { prefill } : {}) });
 const MULTIMODAL = { type: "multimodal" } as const;
 const MULTIMODAL_PDF = { type: "multimodal", pdfInput: true } as const;
+const GEMINI_4_CALS = ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]
+  .map((id) => cal(id, {}, MULTIMODAL_PDF));
 
 /**
  * 智谱's eleven chat models, all measured 2026-09-19 (landscape.md §7 第十四个样本
@@ -396,11 +398,11 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
         jsonSchema: true,
         // Official model page, 2026-10-27 (not a paid route measurement).
         // Prefill only: declarations still belong to the author; limits are catalog facts.
-        models: [cal("gemini-4-argon", {}, MULTIMODAL_PDF)],
+        models: GEMINI_4_CALS,
       },
       gemini_interactions: {
         jsonSchema: true,
-        models: [cal("gemini-4-argon", {}, MULTIMODAL_PDF)],
+        models: GEMINI_4_CALS,
       },
     },
   },
@@ -507,7 +509,7 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
   newapi: RELAY,
   ollama: LOCAL,
   comfyui: LOCAL,
-  "vertex-service-account": {},
+  "vertex-service-account": { families: { gemini: { models: GEMINI_4_CALS } } },
   custom: RELAY,
 };
 
