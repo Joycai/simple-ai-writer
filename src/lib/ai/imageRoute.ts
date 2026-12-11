@@ -18,6 +18,7 @@ export function inferImageFamily(modelId: string): ImageDialect | undefined {
   const id = modelId.toLowerCase();
   if (/gpt[-_. ]image[-_. ]2[.-][56](?:\b|_)/.test(id)) return "gpt-image-2.5";
   if (/gpt[-_. ]image[-_. ]2(?:\b|_)/.test(id)) return "gpt-image-2";
+  if (/nano[-_ ]?banana[-_ ]?3(?:\b|_)/.test(id)) return "nanobanana-3";
   if (/nano[-_ ]?banana[-_ ]?2(?:\b|_)|gemini[-_.]3[.-]1[-_.]flash[-_.]image(?:\b|_)/.test(id)) return "nanobanana-2";
   if (/nano[-_ ]?banana|gemini[-_.](?:2[.-]5[-_.]flash|3[-_.]pro)[-_.]image/.test(id)) return "nanobanana";
   if (/grok[-_.]imagine[-_.]image/.test(id)) return "grok-imagine";
@@ -69,7 +70,7 @@ export function effectiveImageRoute(standard: ApiStandard, decl?: ImageRouteDecl
   const dialect = decl?.dialect ?? inferImageFamily(decl?.modelId ?? "");
   if (dialect?.startsWith("seedream-")) return "ark";
   if (dialect === "wan2.7" || dialect === "qwen-image") return "dashscope";
-  if (dialect === "nanobanana" || dialect === "nanobanana-2") {
+  if (dialect === "nanobanana" || dialect === "nanobanana-2" || dialect === "nanobanana-3") {
     return DERIVED[familyOf(standard)] === "gemini" ? "gemini" : "chat";
   }
   if (dialect === "gpt-image-2" || dialect === "gpt-image-2.5" || dialect === "grok-imagine") return "images-api";

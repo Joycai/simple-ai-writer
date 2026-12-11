@@ -61,7 +61,7 @@ import { effectiveImageRoute } from "./imageRoute";
 
 /** The declared dialect ids. Absent = generic (free-form size list). */
 export type ImageDialect =
-  | "generic" | "nanobanana-2" | "nanobanana" | "gpt-image-2" | "gpt-image-2.5" | "grok-imagine" | "wan2.7" | "qwen-image"
+  | "generic" | "nanobanana-3" | "nanobanana-2" | "nanobanana" | "gpt-image-2" | "gpt-image-2.5" | "grok-imagine" | "wan2.7" | "qwen-image"
   | "seedream-5-pro" | "seedream-5-lite" | "seedream-4";
 
 /** The generic wire fields a dialect resolves the author's choices into. */
@@ -352,6 +352,19 @@ const NANOBANANA_2: ImageDialectSpec = {
   aspects: [...WIDE_ASPECTS, "1:4", "4:1", "1:8", "8:1"],
 };
 
+// Gemini Nano Banana 3 (Vertex v1beta1, measured 2026-12-11; gemini-plan.md §11.4): tiers 1K–8K with
+// no 512; fourteen ratios; and `imageSize` also takes "WxH" — exact pixels — which is mutually
+// exclusive with `aspectRatio` (400 otherwise). Exact therefore rides `imageSize`, never `size`
+// (see imageRequestParams). The endpoint's own pixel limits were not probed: none are declared
+// here and the server's 400 is the check.
+const NANOBANANA_3: ImageDialectSpec = {
+  ...NANOBANANA,
+  id: "nanobanana-3",
+  modes: ["ratio", "exact"],
+  resolutions: ["1K", "2K", "4K", "8K"],
+  aspects: [...WIDE_ASPECTS, "1:4", "4:1", "1:8", "8:1"],
+};
+
 const GPT_IMAGE_2: ImageDialectSpec = {
   id: "gpt-image-2",
   modes: ["ratio", "exact"],
@@ -579,7 +592,7 @@ const SEEDREAM_4 = seedreamDialect("seedream-4", SEEDREAM_4X);
 /** Declared dialects that only exist behind the ark route (火山方舟). */
 
 export const IMAGE_DIALECTS: readonly ImageDialectSpec[] = [
-  NANOBANANA, NANOBANANA_2, GPT_IMAGE_2, GPT_IMAGE_2_5, GROK_IMAGINE, WAN_2_7, QWEN_IMAGE, SEEDREAM_5_PRO, SEEDREAM_5_LITE, SEEDREAM_4,
+  NANOBANANA, NANOBANANA_2, NANOBANANA_3, GPT_IMAGE_2, GPT_IMAGE_2_5, GROK_IMAGINE, WAN_2_7, QWEN_IMAGE, SEEDREAM_5_PRO, SEEDREAM_5_LITE, SEEDREAM_4,
 ];
 
 /** The spec for a declared dialect, or null for generic / unknown values. */

@@ -279,4 +279,106 @@ Interactions API（`POST {base}/interactions`）在应用中作为独立的协�
 - **流式事件与续接**：解析 `step.start`（含初始 `summary` / `content`）、`step.delta`（`text`、`thought_summary`、`thought_signature`、`arguments_delta`）、`step.stop`、`interaction.status_update`、`interaction.completed` 与 `error` 事件；遇到 `status === "requires_continuation"` 且带新 `continuation_token` 时继续以 `store: false` 发起无状态续接跳。
 - **用量归一化**：`streamUsage.ts` 将 `total_input_tokens + total_tool_use_tokens` 计入输入，将 `total_output_tokens + total_thought_tokens` 计入输出，`total_cached_tokens` 记入缓存输入。
 - **Vertex AI 服务账号**：`vertex-service-account` 平台同时提供 `gemini` 与 `gemini_interactions` 两条官方线路。Vertex Interactions 使用不带 `/publishers/google` 的路径（`global` 对应 `aiplatform.googleapis.com`，多区域 `us` / `eu` 对应 `aiplatform.{loc}.rep.googleapis.com`），通过服务账号 OAuth Bearer 鉴权并强制 `redirect: "manual"`；单区域（如 `us-central1`）会在发请求与取令牌前直接拒绝。
-- **待实测边界**：目前仅基于官方 Interactions API 文档与本地单测验证请求整形与 SSE 解析，官方 Google AI Studio、Vertex AI 与第三方中转的实际线路行为、内置工具与 `requires_continuation` 表现尚待线上实测。
+- **实测边界**：Vertex 服务账号线路已于 2026-12-11 实测（§11）；Google AI Studio 与第三方中转的实际线路行为仍待实测。
+
+## 11. Vertex AI v1beta1 实测（2026-12-11）
+
+**状态：已实测。** 渠道：服务账号 OAuth，`global` 区域，`v1beta1`；Express Key 单独列在 11.5。
+模型：`gemini-4-hydrogen` / `neon` / `carbon`（文本）、`gemini-nano-banana-3`（图像）。
+测试项目在高并发下频繁 429，批量结果按串行 + 退避重跑；`neon` 的个别格取自第一轮。
+**「200」只说明请求被接受，不说明参数生效**——温度、topP 等是否被模型实际使用没有测。
+
+### 11.1 GenerateContent（`:generateContent`，三个模型一致处）
+
+| 项 | 结果 |
+|---|---|
+| 思考档（`thinkingConfig.thinkingLevel`） | `minimal` 三个都 400；`low` / `medium` / `high` 都可；`xhigh`：**hydrogen、neon 可，carbon 400** |
+| `thinkingBudget`（含 0） | 三个都 400，「Use thinking level instead」 |
+| `temperature` / `topP` / `topK` / `seed` / `candidateCount=2` / `stopSequences` / `mediaResolution` / `labels` | 200（接受，生效与否未测） |
+| `presencePenalty` / `frequencyPenalty` | 400「Penalty is not enabled」 |
+| `responseLogprobs` / `logprobs` | 400 |
+| `maxOutputTokens` 20 / 131072 / 300000 | 均 200；20 时 `MAX_TOKENS` 且正文为空（预算被思考吃光） |
+| 函数调用 `AUTO` / `ANY` / `NONE` / `VALIDATED`，`parametersJsonSchema` | 均可 |
+| 内置工具 `googleSearch` / `urlContext` / `codeExecution` | 均可；`urlContext` 额外计 `toolUsePromptTokenCount` |
+| `googleSearch` + 函数声明同请求 | 200，返回 `functionCall`；加 `includeServerSideToolInvocations` 也 200 |
+| 结构化输出 `responseMimeType` / `responseJsonSchema` / `responseSchema` / `text/x.enum` | 均可；与 `googleSearch`、函数声明同用也可 |
+| 输入：inline PNG、inline PDF | 均可（PDF 里的文字被读出） |
+| `safetySettings` | 200 |
+| `responseModalities: ["TEXT","IMAGE"]` | 400（文本模型不出图） |
+| `streamGenerateContent?alt=sse`、`countTokens` | 200 |
+
+### 11.2 Interactions（`POST /v1beta1/projects/{p}/locations/global/interactions`）
+
+三个模型一致，除特别注明。
+
+| 项 | 结果 |
+|---|---|
+| 基础、`system_instruction`、`input` 为 steps 数组历史 | 可 |
+| `store:false`（应用现用）/ 不传 `store` / `store:true` + `previous_interaction_id` | 均可；服务端会话续接可用 |
+| `background:true` | 400「store=true is required」 |
+| `generation_config.thinking_level` | `minimal` 400；`low`/`medium`/`high` 可；`xhigh`：**hydrogen、neon 可，carbon 400**（与 11.1 一致） |
+| `thinking_summaries` `auto` / `none` | 均可 |
+| `temperature` / `top_p` / `seed` / `stop_sequences` / `max_output_tokens`（含 300000） | 200（接受；应用仍不发 `temperature` / `top_p`） |
+| `tool_choice` `any` / `none` / `allowed_tools` | 均可；有函数调用时 `status` 为 `requires_action` |
+| 内置工具 `google_search` / `url_context` / `code_execution` | 均可，输出步骤含 `*_call` / `*_result` |
+| `google_search` + 函数同请求 | 200，`requires_action` |
+| `response_format`：对象 + schema、仅 mime、数组形式 | 均可；与 `google_search`、函数同用也可 |
+| 输入 `image`（base64）、`document`（PDF） | 均可 |
+| `service_tier: "flex"` | 200 |
+| `max_output_tokens: 20` | 200，`status: incomplete`，无正文 |
+| `stream: true` | SSE：`interaction.created` → `status_update` → `step.start` … `step.stop` → `interaction.completed` → `done` |
+| 未知字段 | 400「Unknown parameter」（**严格校验**，多发一个字段就整单失败） |
+| `safety_settings: [{category, threshold}]` | 400「Unknown parameter 'category'」——**应用实际发的形状（`toInteractionsSafetySettingsArray`）本轮没有测到**，仍待查 |
+| `response_modalities` 含 image | 400（文本模型） |
+
+用量字段与 §10.2 一致：`total_input_tokens`、`total_output_tokens`、`total_thought_tokens`、`total_tool_use_tokens`。
+
+### 11.3 三个模型的差异
+
+只有一处：`xhigh` 档，carbon 不支持。其余各项一致。思考 token 的用量风格略有差异：
+carbon 在 `low` 档与部分请求里 `thoughtsTokenCount` 为空 / 0（思考很少或未计）。
+与 `catalog.ts` 现状（carbon 无 `xhigh`，neon / hydrogen 有）一致，无需改动。
+
+### 11.4 `gemini-nano-banana-3`（`generateContent`）
+
+| 项 | 结果 |
+|---|---|
+| 不传 `responseModalities` / `["TEXT","IMAGE"]` / `["IMAGE"]` | 均直接出图（JPEG） |
+| `aspectRatio` | 14 种：`1:1` `1:4` `1:8` `2:3` `3:2` `3:4` `4:1` `4:3` `4:5` `5:4` `8:1` `9:16` `16:9` `21:9`；其他值 400 并列出这份清单 |
+| `imageSize` 档 | `1K` `2K` `4K` `8K` 可；**`512`、`0.5K` 400**（与 Nano Banana 2 不同） |
+| 实测像素 | 16:9：1K→1344×756，2K→2720×1530；4:3 默认约 1152×864；4K 实测 4672×3504；**8K 实测 9344×7008（12 MB，约 11340 输出 token）**；1:8→352×2816，8:1→2816×352 |
+| `imageSize` 写成 `宽x高`（如 `1024x1024`、`1600x900`） | **可，且按精确像素出图**；与 `aspectRatio` 同发则 400「aspect_ratio cannot be specified when image_size is set to custom pixel dimensions」 |
+| 输出 token | 1K 约 1120；2K 约 1680；4K 约 3780；8K 约 11340 |
+| `imageOutputOptions`（jpeg/质量）、`personGeneration` | 200，输出始终是 `image/jpeg`，**未见效果** |
+| `thinkingLevel` | `minimal` / `medium` / `high` 可；**`low` 400**「Thinking level is not supported」；`thinkingBudget` 200 |
+| `includeThoughts` | `medium` / `high` 返回 thought part |
+| `systemInstruction`、`googleSearch`、`googleSearch` + `imageSearch` | 均可；`googleSearch` 返回 `groundingMetadata` |
+| 图生图：1 张参考图 | 可（输出 512×512，跟参考图 64×64 无关） |
+| 3 张参考图 | 可；响应里出现 `toolCall` / `toolResponse` part（模型自己用了内部工具） |
+| 一次要两张图 | 单个 candidate 内返回 2 个图片 part |
+| 只问文字问题 | 返回纯文本，不强制出图 |
+| 函数声明、`codeExecution`、`responseMimeType: json`、`candidateCount: 2` | 400 |
+| `temperature`、`seed` | 400「not supported for this model」 |
+| `safetySettings` | 200 |
+
+**对应用的含义**：现有 `nanobanana` / `nanobanana-2` 两个方言都把 `exact` 模式关掉，也都不含 `8K`；
+Nano Banana 3 要的是第三种：档位 `1K/2K/4K/8K`（无 `512`），比例 14 种，且支持精确像素与比例互斥。
+**已落地（2026-12-11）**：新增 `nanobanana-3` 方言（`imageDialects.ts`）：`ratio` + `exact` 两种模式，档位 `1K/2K/4K/8K`，
+14 种比例；`exact` 走 `imageConfig.imageSize = "WxH"` 且不带 `aspectRatio`。像素上限没有探测，不在客户端声明，交给服务端 400。
+`imageRoute.ts` 把 `nano-banana-3` 推断为该方言。`MODEL_PRESETS` 增加 `gemini-nano-banana-3`，价格按作者确认与 2.1 相同
+（文本 1.5 / 7.5，图像 1.5 / 30，每百万 token），思考档 `minimal` / `medium` / `high`；窗口沿用 2.1 的 131072，**未实测**。
+
+### 11.5 Express API Key（`AQ.` 开头）
+
+| 项 | 结果 |
+|---|---|
+| `POST https://aiplatform.googleapis.com/v1/publishers/google/models/{m}:generateContent`，头 `x-goog-api-key` 或 `?key=` | 200；`v1beta1` 同样 200 |
+| `:streamGenerateContent?alt=sse`、`:countTokens` | 200 |
+| `gemini-4-hydrogen`、`gemini-4-carbon` | 200（`neon` 当时被 429） |
+| Interactions（带项目路径） | 401「API keys are not supported by this API」；不带项目路径 404 |
+| 列模型 `GET …/publishers/google/models` | 401，同上 |
+| 把 Key 当 `Authorization: Bearer` | 401 |
+| `gemini-nano-banana-3`；显式区域主机（`us-central1-aiplatform`） | 404「Publisher model … not found or your project does not have access」，项目是 Key 绑定的另一个项目，区域被路由到 `asia-southeast1` |
+
+结论：Express 只有 GenerateContent 族；「测试连接」不能沿用服务账号的模型目录，可改用 `countTokens`。
+

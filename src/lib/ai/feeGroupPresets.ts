@@ -52,6 +52,7 @@ const PRICES: Readonly<Record<string, PriceEntry>> = {
 };
 
 const IMAGE_PRICES: Readonly<Record<string, { text: TokenRates; image: TokenRates }>> = {
+  "gemini-nano-banana-3": { text: [1.5, null, 7.5], image: [1.5, null, 30] },
   "gemini-nano-banana-2.1": { text: [1.5, null, 7.5], image: [1.5, null, 30] },
   "gemini-3.1-flash-image": { text: [0.5, null, 3], image: [0.5, null, 60] },
   "gemini-3-pro-image": { text: [2, null, 12], image: [2, null, 120] },

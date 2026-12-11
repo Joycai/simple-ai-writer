@@ -292,4 +292,14 @@ describe("keepsTransparentBackground", () => {
     expect(keepsTransparentBackground({ route: "ark" })).toBe(false);
     expect(keepsTransparentBackground(undefined)).toBe(false);
   });
+
+  it("nanobanana-3 spells exact pixels as imageSize and never beside an aspect (Vertex, measured 2026-12-11)", () => {
+    const caps = { dialect: "nanobanana-3" as const };
+    const spec = imageDialect("nanobanana-3")!;
+    expect(spec.resolutions).toEqual(["1K", "2K", "4K", "8K"]);
+    expect(spec.aspects).toHaveLength(14);
+    expect(imageRequestParams(caps, { sizingMode: "ratio", aspect: "1:8", resolution: "8K" })).toEqual({ aspect: "1:8", imageSize: "8K" });
+    expect(imageRequestParams(caps, { sizingMode: "exact", size: "1600*900", aspect: "1:1" })).toEqual({ imageSize: "1600x900" });
+    expect(() => imageRequestParams(caps, { sizingMode: "exact", size: "wide" })).toThrow();
+  });
 });

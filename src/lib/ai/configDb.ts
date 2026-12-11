@@ -1498,7 +1498,7 @@ const IMAGE_ROUTES: Record<ImageRoute, true> = {
   "images-api": true, chat: true, gemini: true, dashscope: true, comfyui: true, ark: true, responses: true, minimax: true, midjourney: true,
 };
 const IMAGE_DIALECT_IDS: Record<ImageDialect, true> = {
-  generic: true, "nanobanana-2": true, nanobanana: true, "gpt-image-2": true, "gpt-image-2.5": true, "grok-imagine": true, "wan2.7": true, "qwen-image": true,
+  generic: true, "nanobanana-3": true, "nanobanana-2": true, nanobanana: true, "gpt-image-2": true, "gpt-image-2.5": true, "grok-imagine": true, "wan2.7": true, "qwen-image": true,
   "seedream-5-pro": true, "seedream-5-lite": true, "seedream-4": true,
 };
 

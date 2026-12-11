@@ -58,5 +58,6 @@ describe("built-in model presets", () => {
     expect(byId.get("qwen4-max")?.cacheInputPrice).toBe(0.075);
     expect(byId.get("gemini-4-carbon:≥2026-12-01")?.inputPrice).toBe(4);
     expect(byId.get("gemini-nano-banana-2.1")).toMatchObject({ outputPrice: 7.5, imageTokenPrices: { output: 30 } });
+    expect(byId.get("gemini-nano-banana-3")).toMatchObject({ inputPrice: 1.5, outputPrice: 7.5, imageTokenPrices: { output: 30 } });
   });
 });

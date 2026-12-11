@@ -509,7 +509,14 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
   newapi: RELAY,
   ollama: LOCAL,
   comfyui: LOCAL,
-  "vertex-service-account": { families: { gemini: { models: GEMINI_4_CALS } } },
+  // Measured on Vertex v1beta1, 2026-12-11 (gemini-plan.md §11): structured output
+  // (`responseJsonSchema` / `response_format.schema`) and PDF input work on both routes.
+  "vertex-service-account": {
+    families: {
+      gemini: { jsonSchema: true, models: GEMINI_4_CALS },
+      gemini_interactions: { jsonSchema: true, models: GEMINI_4_CALS },
+    },
+  },
   custom: RELAY,
 };
 

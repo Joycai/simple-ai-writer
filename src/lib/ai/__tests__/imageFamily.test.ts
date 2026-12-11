@@ -10,6 +10,8 @@ describe("image model families", () => {
     ["relay/GPT-Image-2.5", "gpt-image-2.5"],
     ["gpt-image-2", "gpt-image-2"],
     ["nanoBanana2", "nanobanana-2"],
+    ["gemini-nano-banana-3", "nanobanana-3"],
+    ["gemini-nano-banana-2.1", "nanobanana-2"],
     ["gemini-3.1-flash-image-preview", "nanobanana-2"],
     ["doubao-seedream-5.0-pro", "seedream-5-pro"],
     ["qwen-image-3.0", "qwen-image"],
