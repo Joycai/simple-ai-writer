@@ -49,7 +49,7 @@ import { isGroupSelection, parseModelGroup, type ModelGroup } from "./modelGroup
 import { parseReasoningEffort, parseThinkingCategory } from "./reasoning";
 import { migrateLegacyThinking } from "./legacyThinking";
 import { parseServerTools } from "./serverTools";
-import { parseProviderPlatform, usesVertexServiceAccount } from "./platforms";
+import { parseProviderPlatform, usesVertexExpress, usesVertexServiceAccount, type PlatformId } from "./platforms";
 import { parseStructuredOutputMode } from "./jsonMode";
 import { authModesFor, type ApiStandard, type AuthMode } from "./types";
 import { migrateLegacyStandard } from "./urls";
@@ -147,7 +147,7 @@ export async function buildConfigBundle(includeKeys: boolean): Promise<ConfigBac
   const providerBackups: ProviderBackup[] = [];
   for (const p of providers) {
     const backup: ProviderBackup = { ...p };
-    if (includeKeys && !usesVertexServiceAccount(p.platform)) {
+    if (includeKeys && exportsApiKey(p.platform)) {
       const key = await loadApiKey(p.id);
       if (key) backup.apiKey = key;
     }
@@ -172,6 +172,12 @@ export async function buildConfigBundle(includeKeys: boolean): Promise<ConfigBac
     prefs: portablePrefEntries(),
     docFormats,
   };
+}
+
+// Both Vertex credential methods stay local. A restored channel keeps its
+// routes and models; on another device the author re-enters its credential.
+function exportsApiKey(platform: PlatformId | undefined): boolean {
+  return !usesVertexServiceAccount(platform) && !usesVertexExpress(platform);
 }
 
 /**
@@ -301,7 +307,7 @@ export function parseConfigBundle(
       upstreamPrefixes: parseUpstreamPrefixes(r.upstreamPrefixes),
       createdAt: num(r.createdAt, Date.now()),
     });
-    providers.push({ ...channel, ...(!usesVertexServiceAccount(channel.platform) && str(r.apiKey) ? { apiKey: r.apiKey as string } : {}) });
+    providers.push({ ...channel, ...(exportsApiKey(channel.platform) && str(r.apiKey) ? { apiKey: r.apiKey as string } : {}) });
   }
 
   const knownProviders = new Set([...existingProviderIds, ...providers.map((p) => p.id)]);

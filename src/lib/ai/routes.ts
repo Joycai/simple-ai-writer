@@ -155,6 +155,9 @@ export function endpointBaseUrl(
   channel: Pick<Provider, "host" | "baseUrl" | "platform" | "apiStandard">,
   ep: Endpoint,
 ): string {
+  if (channel.platform === "vertex-express" && ep.family === "gemini") {
+    return platformDefaultPath("vertex-express", "gemini");
+  }
   if (ep.path !== undefined && isAbsolute(ep.path)) return ep.path;
   if (ep.official) return ep.path ?? "";
   const platform = channelPlatform(channel);
@@ -230,7 +233,16 @@ export function keyOptional(
 export function normalizeChannel(p: Provider): Provider {
   let host = p.host;
   let endpoints = p.endpoints?.length ? p.endpoints : undefined;
-  if (!endpoints) {
+  if (p.platform === "vertex-express") {
+    const gemini = endpoints?.find((ep) => ep.family === "gemini");
+    endpoints = [{
+      family: "gemini",
+      official: true,
+      path: platformDefaultPath("vertex-express", "gemini"),
+      safetySettings: gemini?.safetySettings ?? p.safetySettings,
+    }];
+    host = "";
+  } else if (!endpoints) {
     const legacy = legacyEndpoint(p);
     host = host ?? legacy.host;
     endpoints = [legacy.endpoint];

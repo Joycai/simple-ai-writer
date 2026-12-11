@@ -29,7 +29,8 @@ import type { Model, Provider } from "../configDb";
 import { streamCompletion } from "../index";
 import { planRequest } from "../capability/plan";
 import { wireSummary } from "../modelSummary";
-import { PLATFORM_IDS, platformEndpoints, platformOrigin, type PlatformId } from "../platforms";
+import { PLATFORM_IDS, platformEndpoints, platformOrigin, usesVertexExpress, type PlatformId } from "../platforms";
+import { VERTEX_EXPRESS_PROBE_MODEL } from "../vertexExpress";
 import { RELAY_UPSTREAMS, isRelayPlatform, type RelayUpstreamChoice } from "../relayUpstream";
 import { routeProvider, standardOf, type Endpoint } from "../routes";
 import { SERVER_TOOL_IDS } from "../serverTools";
@@ -143,7 +144,9 @@ async function capture(opts: StreamOptions): Promise<string[]> {
 
 async function platformGolden(platform: PlatformId): Promise<string> {
   const channel = channelOf(platform);
-  const cases = [
+  const cases: readonly { modelId: string; relayUpstream?: RelayUpstreamChoice }[] = usesVertexExpress(platform)
+    ? [{ modelId: VERTEX_EXPRESS_PROBE_MODEL }]
+    : [
     ...MODEL_IDS.map((modelId) => ({ modelId, relayUpstream: undefined as RelayUpstreamChoice | undefined })),
     ...(isRelayPlatform(platform) ? UPSTREAM_CASES : []),
   ];

@@ -8,7 +8,8 @@ const CATALOG_URL = "https://us-central1-aiplatform.googleapis.com/v1beta1/publi
 const PROJECT = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const LOCATION = /^(?:global|us|eu|[a-z]+(?:-[a-z0-9]+)+)$/;
 const INTERACTIONS_LOCATIONS = new Set(["global", "us", "eu"]);
-const DEPLOYMENT_PATH = /^\/v1\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google$/;
+type VertexVersion = "v1" | "v1beta1";
+const DEPLOYMENT_PATH = /^\/(v1|v1beta1)\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google$/;
 
 function vertexHost(location: string): string {
   if (location === "global") return "aiplatform.googleapis.com";
@@ -20,16 +21,19 @@ export function isVertexInteractionsLocation(location: string): boolean {
   return INTERACTIONS_LOCATIONS.has(location);
 }
 
-export function vertexBaseUrl(projectId: string, location: string): string {
+export function vertexBaseUrl(projectId: string, location: string, version: VertexVersion = "v1"): string {
   if (!PROJECT.test(projectId) || !LOCATION.test(location)) return "";
-  return `https://${vertexHost(location)}/v1/projects/${projectId}/locations/${location}/publishers/google`;
+  return `https://${vertexHost(location)}/${version}/projects/${projectId}/locations/${location}/publishers/google`;
 }
 
-export function vertexDeployment(baseUrl: string): { projectId: string; location: string } | undefined {
+export function vertexDeployment(baseUrl: string): { projectId: string; location: string; version: VertexVersion } | undefined {
   try {
     const path = DEPLOYMENT_PATH.exec(new URL(baseUrl).pathname);
-    if (!path || vertexBaseUrl(path[1], path[2]) !== baseUrl) return undefined;
-    return { projectId: path[1], location: path[2] };
+    if (!path) return undefined;
+    const [, rawVersion, projectId, location] = path;
+    const version = rawVersion === "v1beta1" ? "v1beta1" : "v1";
+    if (vertexBaseUrl(projectId, location, version) !== baseUrl) return undefined;
+    return { projectId, location, version };
   } catch {
     return undefined;
   }
@@ -62,16 +66,23 @@ export function vertexModelUrl(baseUrl: string, name: string, action: "" | ":gen
 }
 
 export function vertexInteractionsUrl(baseUrl: string): string {
-  const { projectId, location } = requireDeployment(baseUrl);
+  const { projectId, location, version } = requireDeployment(baseUrl);
   if (!isVertexInteractionsLocation(location)) {
     throw new Error(i18n.t("aiConfig.providers.vertex.interactionsLocationUnsupported", { location }));
   }
-  return `https://${vertexHost(location)}/v1/projects/${projectId}/locations/${location}/interactions`;
+  return `https://${vertexHost(location)}/${version}/projects/${projectId}/locations/${location}/interactions`;
 }
 
-interface VertexSelection {
+export interface VertexCredentialPreview {
+  projectId: string | null;
+  clientEmail: string;
+  maskedKeyId: string | null;
+  privateKeyBytes: number;
+}
+
+export interface VertexSelection {
   selectionId: string;
-  projectId: string;
+  preview: VertexCredentialPreview & { projectId: string };
 }
 
 function credentialError(error: unknown): Error {
@@ -79,6 +90,9 @@ function credentialError(error: unknown): Error {
   const status = /^VERTEX_OAUTH_REFUSED:(\d+)$/.exec(message);
   if (status) return new Error(i18n.t("aiConfig.providers.vertex.oauthRefused", { status: status[1] }));
   if (message === "VERTEX_INVALID_CREDENTIAL") return new Error(i18n.t("aiConfig.providers.vertex.invalidCredential"));
+  if (message === "VERTEX_CREDENTIAL_FIELDS") return new Error(i18n.t("aiConfig.providers.vertex.credentialFields"));
+  if (message === "VERTEX_CREDENTIAL_TYPE") return new Error(i18n.t("aiConfig.providers.vertex.credentialType"));
+  if (message === "VERTEX_CREDENTIAL_JSON") return new Error(i18n.t("aiConfig.providers.vertex.credentialJson"));
   if (message === "VERTEX_MISSING_CREDENTIAL") return new Error(i18n.t("aiConfig.providers.vertex.missingCredential"));
   if (message.startsWith("VERTEX_OAUTH_")) return new Error(i18n.t("aiConfig.providers.vertex.oauthUnavailable"));
   return new Error(i18n.t("aiConfig.providers.vertex.credentialStoreError"));
@@ -87,6 +101,14 @@ function credentialError(error: unknown): Error {
 export async function pickVertexCredential(): Promise<VertexSelection | null> {
   try {
     return await invoke("vertex_pick_credential", { filterName: i18n.t("aiConfig.providers.vertex.jsonFile") });
+  } catch (error) {
+    throw credentialError(error);
+  }
+}
+
+export async function stageVertexCredential(json: string): Promise<VertexSelection> {
+  try {
+    return await invoke("vertex_stage_credential", { json });
   } catch (error) {
     throw credentialError(error);
   }
@@ -112,9 +134,9 @@ export async function deleteVertexCredential(providerId: string): Promise<void> 
   }
 }
 
-export async function hasVertexCredential(providerId: string): Promise<boolean> {
+export async function savedVertexCredentialPreview(providerId: string): Promise<VertexCredentialPreview | null> {
   try {
-    return await invoke("vertex_has_credential", { providerId });
+    return await invoke("vertex_credential_preview", { providerId });
   } catch (error) {
     throw credentialError(error);
   }

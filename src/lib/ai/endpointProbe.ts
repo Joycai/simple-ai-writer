@@ -33,10 +33,10 @@ import {
   type ProbeSuggestion, type TruncationResult,
 } from "./probeAnalysis";
 import { anthropicHeaders } from "./anthropic";
-import { geminiAuthHeaders } from "./gemini";
+import { geminiAuthHeaders, geminiErrorBody, geminiModelRequestUrl, geminiRequestAuth } from "./gemini";
 import { familyOf, type ApiStandard } from "./types";
 import type { ConnOptions } from "./conn";
-import { vertexAuthHeaders, vertexInteractionsModelId, vertexInteractionsUrl, vertexModelUrl } from "./vertexServiceAccount";
+import { vertexAuthHeaders, vertexInteractionsModelId, vertexInteractionsUrl } from "./vertexServiceAccount";
 import { anthropicUrl, geminiInteractionsUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl, trimBase } from "./urls";
 import { NATIVE_CHAT_PATH } from "./dashscope";
 
@@ -84,7 +84,7 @@ export type ProbeStage =
   | "binary-search"
   | "output-test";
 
-type ProbeTarget = Pick<ConnOptions, "baseUrl" | "apiKey" | "standard" | "authMode" | "modelId" | "vertexAccountId">;
+type ProbeTarget = Pick<ConnOptions, "baseUrl" | "apiKey" | "standard" | "authMode" | "modelId" | "vertexAccountId" | "platform">;
 
 interface ProbeOptions extends ProbeTarget {
   /** The context window currently configured, used to size the deep checks. */
@@ -346,24 +346,19 @@ async function chatRequest(
     }
 
     if (familyOf(t.standard) === "gemini") {
-      const vertex = t.vertexAccountId;
-      const url = vertex
-        ? vertexModelUrl(t.baseUrl, t.modelId, ":generateContent")
-        : geminiUrl(t.baseUrl, `/models/${t.modelId}:generateContent`);
-      const headers = vertex
-        ? { "Content-Type": "application/json", ...await vertexAuthHeaders(vertex, "probe", signal) }
-        : authHeaders(t);
+      const url = geminiModelRequestUrl(t, ":generateContent");
+      const auth = await geminiRequestAuth(t, "probe", signal);
       const res = await fetch(url, {
         method: "POST",
-        ...(vertex ? { redirect: "manual" as const } : {}),
-        headers,
+        ...auth,
+        headers: { "Content-Type": "application/json", ...auth.headers },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: { maxOutputTokens: maxTokens },
         }),
         signal,
       });
-      if (!res.ok) return { ok: false, status: res.status, body: await res.text() };
+      if (!res.ok) return { ok: false, status: res.status, body: await geminiErrorBody(res, t) };
       const json = asObject(await readJson(res));
       const usage = asObject(json?.usageMetadata);
       return {
@@ -594,7 +589,7 @@ function findingsFrom(
 
 async function discoverFromModelsEndpoint(s: Session): Promise<void> {
   const t = s.target;
-  if (t.vertexAccountId) return;
+  if (t.vertexAccountId || t.platform === "vertex-express") return;
   const { signal, done } = requestSignal(s.signal, 30_000);
   try {
     if (familyOf(t.standard) === "gemini" || familyOf(t.standard) === "gemini_interactions") {

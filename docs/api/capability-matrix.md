@@ -31,6 +31,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | · | · | · 按上游 |  |
 
 ## vlHighResolution
@@ -56,6 +57,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ? relay | · | · | · | · |  |
 
 ## videoInput
@@ -81,6 +83,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ? relay | · | · | · | · |  |
 
 ## videoFps
@@ -106,6 +109,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ? relay | · | · | · | · |  |
 
 ## functionCalling
@@ -131,6 +135,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | ✓ protocol | ✓ protocol |  |  |
+| vertex-express |  |  | ✓ protocol |  |  |  |
 | custom | ✓ protocol | ✓ protocol | ✓ protocol | ✓ protocol | ✓ protocol |  |
 
 ## forcedToolChoice
@@ -156,6 +161,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | ✓ protocol | ✓ protocol |  |  |
+| vertex-express |  |  | ✓ protocol |  |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | ✓ protocol | ✓ protocol | ✓ 按上游 protocol |  |
 
 ## effortWithTools
@@ -181,6 +187,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · | · |  |
 
 ## reasoningOff
@@ -206,6 +213,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · | · |  |
 
 ## effortMax
@@ -231,6 +239,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · | · |  |
 
 ## effortMinimal
@@ -256,6 +265,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · | · |  |
 
 ## temperature
@@ -281,6 +291,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | ✓ protocol | · |  |  |
+| vertex-express |  |  | ✓ protocol |  |  |  |
 | custom | ✓ protocol | ✓ 按上游 protocol | ✓ protocol | · | · |  |
 
 ## samplingWithReasoning
@@ -306,6 +317,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ protocol | ✓ protocol | · | · | · |  |
 
 ## textVerbosity
@@ -331,6 +343,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | ✓ 按上游 protocol | · | · | · |  |
 
 ## instructionsField
@@ -356,6 +369,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | ✓ 按上游 protocol | · | · | · |  |
 
 ## translateFormat
@@ -381,6 +395,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | ✓ protocol | · | · | · | · |  |
 
 ## structuredOutput
@@ -406,6 +421,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | ✓ protocol | ✓ protocol |  |  |
+| vertex-express |  |  | ✓ protocol |  |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | ✓ protocol | ✓ protocol | ✓ protocol |  |
 
 ## jsonSchema
@@ -431,6 +447,7 @@
 | ollama | ? unmeasured |  |  |  |  |  |
 | comfyui | ? unmeasured |  |  |  |  |  |
 | vertex-service-account |  |  | ✓ measured | ✓ measured |  |  |
+| vertex-express |  |  | ? unmeasured |  |  |  |
 | custom | ? 按上游 unmeasured | ? 按上游 unmeasured | ? unmeasured | ? unmeasured | ? unmeasured |  |
 
 ## jsonObjectTier
@@ -456,6 +473,7 @@
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
 | vertex-service-account |  |  | ✓ protocol | ✓ protocol |  |  |
+| vertex-express |  |  | ✓ protocol |  |  |  |
 | custom | ✓ protocol | ✓ protocol | ✓ protocol | ✓ protocol | · |  |
 
 ## promptCache
@@ -481,6 +499,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 
 ## web_search
@@ -506,6 +525,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | ? unmeasured | ? unmeasured |  |  |
+| vertex-express |  |  | ? unmeasured |  |  |  |
 | custom | · | ? 按上游 unmeasured | ? unmeasured | ? unmeasured | ? 按上游 unmeasured |  |
 
 ## web_extractor
@@ -531,6 +551,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 
 ## web_search_image
@@ -556,6 +577,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 
 ## image_search
@@ -581,6 +603,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 
 ## code_interpreter
@@ -606,6 +629,7 @@
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
 | vertex-service-account |  |  | · | · |  |  |
+| vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 
 ## 思考类目缺省

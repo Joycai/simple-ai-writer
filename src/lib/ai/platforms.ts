@@ -54,13 +54,16 @@ export type PlatformId =
   | "ollama"
   | "comfyui"
   | "vertex-service-account"
+  | "vertex-express"
   | "custom";
 
 /** Selectable values, in the order the provider drawer lists them. */
 export const PLATFORM_IDS: readonly PlatformId[] = [
   "openai", "anthropic", "google", "deepseek", "dashscope", "dashscope-plan", "dashscope-intl",
-  "xai", "minimax", "volcengine", "volcengine-plan", "zhipu", "orcarouter", "newapi", "ollama", "comfyui", "vertex-service-account", "custom",
+  "xai", "minimax", "volcengine", "volcengine-plan", "zhipu", "orcarouter", "newapi", "ollama", "comfyui", "vertex-service-account", "vertex-express", "custom",
 ];
+
+export const VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google";
 
 /**
  * One route a platform serves: a protocol family at a path below the platform's
@@ -347,6 +350,11 @@ const PROFILES: Record<PlatformId, PlatformProfile> = {
     hosts: [],
     source: "docs/api/provider-layering.md §3 — Google Vertex AI service-account OAuth",
   },
+  "vertex-express": {
+    endpoints: [{ family: "gemini", path: VERTEX_EXPRESS_BASE, official: true }],
+    hosts: [],
+    source: "docs/api/gemini-plan.md §11.5 — Google Vertex AI Express API Key",
+  },
   custom: {
     endpoints: GENERIC_ENDPOINTS,
     hosts: [],
@@ -360,6 +368,10 @@ const isVertexOfficialStandard = (s: ApiStandard): boolean =>
 /** Vertex channels use a native service-account credential instead of a stored API key. */
 export function usesVertexServiceAccount(platform: PlatformId | undefined): boolean {
   return platform === "vertex-service-account";
+}
+
+export function usesVertexExpress(platform: PlatformId | undefined): boolean {
+  return platform === "vertex-express";
 }
 
 /** Narrow a stored platform id; anything this build does not know is `custom` (rule 3). */
@@ -422,6 +434,7 @@ export function inferPlatform(baseUrl: string, standard: ApiStandard): PlatformI
  * put DashScope's fields on api.openai.com.
  */
 export function resolvePlatform(stored: PlatformId | undefined, baseUrl: string, standard: ApiStandard): PlatformId {
+  if (stored === "vertex-express") return stored;
   if (usesVertexServiceAccount(stored)) {
     return isVertexOfficialStandard(standard) ? "vertex-service-account" : inferPlatform(baseUrl, standard);
   }
@@ -526,6 +539,7 @@ export function providerWire(p: { platform?: PlatformId; baseUrl: string; apiSta
  * chose something the address doesn't name (New API, a DashScope-shaped proxy).
  */
 export function platformToStore(p: { platform?: PlatformId; baseUrl: string; apiStandard: ApiStandard }): PlatformId | undefined {
+  if (p.platform === "vertex-express") return p.platform;
   if (usesVertexServiceAccount(p.platform) && isVertexOfficialStandard(p.apiStandard)) return p.platform;
   if (!p.platform || !isCompatStandard(p.apiStandard)) return undefined;
   return p.platform === inferPlatform(p.baseUrl, p.apiStandard) ? undefined : p.platform;

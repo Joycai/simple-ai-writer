@@ -21,7 +21,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAPABILITY_IDS, effortMenuOnWire, hasCapability, resolveThinkingCategory, type CapabilityId } from "../capabilities";
-import { PLATFORM_IDS, platformEndpoints, type PlatformId } from "../platforms";
+import { PLATFORM_IDS, platformEndpoints, usesVertexExpress, type PlatformId } from "../platforms";
+import { VERTEX_EXPRESS_PROBE_MODEL } from "../vertexExpress";
 import { readsPdf } from "../configDb";
 import { wireSummary, type WireInput } from "../modelSummary";
 import { canReadVideo, sentVideoFps } from "../videoInput";
@@ -267,7 +268,9 @@ describe("every asker agrees with the capability table", () => {
     const disagreements: string[] = [];
     for (const platform of PLATFORM_IDS) for (const endpoint of platformEndpoints(platform)) {
       const standard = standardOf({ family: endpoint.family, official: !!endpoint.official });
-      for (const { modelId, relayUpstream } of CASES) {
+      // Express accepts Google's model IDs, not relay aliases or other publishers.
+      const cases: typeof CASES = usesVertexExpress(platform) ? [{ modelId: VERTEX_EXPRESS_PROBE_MODEL }] : CASES;
+      for (const { modelId, relayUpstream } of cases) {
         const ctx = { platform, standard, modelId, relayUpstream };
         // The model as the probes build it: no category declared, so what the
         // adapters resolve it to — the platform's category for the id, else the family default.

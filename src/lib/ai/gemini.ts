@@ -15,6 +15,9 @@ import { addReportedCost, costReportHeaders, costReportingPlatform, reportedCost
 import { createGeminiServerToolReader, geminiServerTools } from "./serverTools";
 import { geminiUrl } from "./urls";
 import { vertexAuthHeaders, vertexModelUrl } from "./vertexServiceAccount";
+import { vertexExpressHeaders, vertexExpressModelUrl } from "./vertexExpress";
+import type { ConnOptions } from "./conn";
+import { usesVertexExpress } from "./platforms";
 import type {
   AccumulatedToolCall, AuthMode, MessageContent, StreamMessage, StreamOptions,
 } from "./types";
@@ -196,6 +199,30 @@ export function geminiAuthHeaders(apiKey: string, authMode?: AuthMode): Record<s
   };
 }
 
+type GeminiTarget = Pick<ConnOptions, "platform" | "vertexAccountId" | "baseUrl" | "modelId" | "apiKey" | "authMode">;
+
+export function geminiModelRequestUrl(target: GeminiTarget, action: ":generateContent" | ":streamGenerateContent?alt=sse"): string {
+  if (usesVertexExpress(target.platform)) return vertexExpressModelUrl(target.modelId, action);
+  if (target.vertexAccountId) return vertexModelUrl(target.baseUrl, target.modelId, action);
+  return geminiUrl(target.baseUrl, `/models/${target.modelId}${action}`);
+}
+
+export async function geminiRequestAuth(target: GeminiTarget, purpose: "ai" | "probe", signal?: AbortSignal) {
+  if (usesVertexExpress(target.platform)) {
+    return { headers: vertexExpressHeaders(target.apiKey), redirect: "manual" as const };
+  }
+  if (target.vertexAccountId) {
+    return { headers: await vertexAuthHeaders(target.vertexAccountId, purpose, signal), redirect: "manual" as const };
+  }
+  return { headers: geminiAuthHeaders(target.apiKey, target.authMode) };
+}
+
+export async function geminiErrorBody(response: Response, target: GeminiTarget): Promise<string> {
+  const body = await response.text();
+  const key = target.apiKey.trim();
+  return usesVertexExpress(target.platform) && key ? body.split(key).join("[redacted]") : body;
+}
+
 /**
  * Every system message, joined — Gemini's one `systemInstruction`.
  *
@@ -225,10 +252,7 @@ function geminiSystemText(messages: StreamMessage[]): string | undefined {
 export async function streamGemini(opts: StreamOptions): Promise<void> {
   // Key goes in the x-goog-api-key header, never the URL — query strings leak
   // into proxy/server logs and error messages.
-  const vertex = opts.vertexAccountId;
-  const url = vertex
-    ? vertexModelUrl(opts.baseUrl, opts.modelId, ":streamGenerateContent?alt=sse")
-    : geminiUrl(opts.baseUrl, `/models/${opts.modelId}:streamGenerateContent?alt=sse`);
+  const url = geminiModelRequestUrl(opts, ":streamGenerateContent?alt=sse");
 
   // Every decision about what this request carries is the plan's
   // (capability/plan.ts); this function only spells it.
@@ -335,18 +359,16 @@ export async function streamGemini(opts: StreamOptions): Promise<void> {
     if (opts.signal?.aborted) throw opts.signal.reason ?? new DOMException("Aborted", "AbortError");
     const requestBody = continuationToken ? { ...body, continuationToken } : body;
     opts._onRequestBody?.(requestBody);
-    const auth = vertex
-      ? await vertexAuthHeaders(vertex, "ai", opts.signal)
-      : geminiAuthHeaders(opts.apiKey, opts.authMode);
+    const auth = await geminiRequestAuth(opts, "ai", opts.signal);
     const res = await fetch(url, {
       method: "POST",
-      ...(vertex ? { redirect: "manual" as const } : {}),
-      headers: { "Content-Type": "application/json", ...auth, ...costReportHeaders(platform) },
+      ...auth,
+      headers: { "Content-Type": "application/json", ...auth.headers, ...costReportHeaders(platform) },
       body: JSON.stringify(requestBody),
       signal: opts.signal,
     });
     if (!res.ok) {
-      const err = refusalText(await res.text());
+      const err = refusalText(await geminiErrorBody(res, opts));
       throw new ProviderHttpError(res.status, `Gemini API error ${res.status} (${url}): ${err}`);
     }
     if (!res.body) throw new Error("Gemini: response has no stream body");

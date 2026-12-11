@@ -207,6 +207,26 @@ describe("config backup · every field round-trips", () => {
     expect(bundle.providers[0]).not.toHaveProperty("apiKey");
   });
 
+  it("keeps Express on its single official route in the DB and backup without moving a credential", async () => {
+    const baseUrl = "https://aiplatform.googleapis.com/v1/publishers/google";
+    const express: Provider = {
+      id: "express", name: "Vertex Express", baseUrl, platform: "vertex-express", host: "",
+      apiStandard: "gemini", createdAt: 1,
+      endpoints: [{ family: "gemini", official: true, path: baseUrl }],
+    };
+    const saved = await throughDb(providerUpsert(express), listProviders);
+    expect(saved).toMatchObject(express);
+    const bundle = parseConfigBundle({
+      kind: CONFIG_BACKUP_KIND, version: 4,
+      providers: [{ ...saved, apiKey: "ignored", endpoints: [
+        { family: "gemini_interactions", official: true },
+        { family: "gemini", official: true, path: "https://wrong.example" },
+      ] }],
+    }, []);
+    expect(bundle.providers[0]).toMatchObject(express);
+    expect(bundle.providers[0]).not.toHaveProperty("apiKey");
+  });
+
   it("through the config database and back out", async () => {
     expect(await throughDb(providerUpsert(provider), listProviders)).toEqual(provider);
     expect(await throughDb(modelUpsert(model, "restored"), (db) => listModels(db))).toEqual(model);
