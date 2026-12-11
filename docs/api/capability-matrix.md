@@ -430,7 +430,7 @@
 | newapi | ? 按上游 unmeasured | ? 按上游 unmeasured | ? unmeasured | ? unmeasured | ? unmeasured |  |
 | ollama | ? unmeasured |  |  |  |  |  |
 | comfyui | ? unmeasured |  |  |  |  |  |
-| vertex-service-account |  |  | ? unmeasured | ? unmeasured |  |  |
+| vertex-service-account |  |  | ✓ measured | ✓ measured |  |  |
 | custom | ? 按上游 unmeasured | ? 按上游 unmeasured | ? unmeasured | ? unmeasured | ? unmeasured |  |
 
 ## jsonObjectTier

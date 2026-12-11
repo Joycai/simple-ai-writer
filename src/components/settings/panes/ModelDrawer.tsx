@@ -175,6 +175,7 @@ const SO_LABEL_KEY: Record<StructuredOutputMode, string> = {
 const DIALECT_LABEL_KEY: Record<string, string> = {
   "": "aiConfig.models.capsDialectGeneric",
   "generic": "aiConfig.models.capsDialectGeneric",
+  "nanobanana-3": "aiConfig.models.capsDialectNanobanana3",
   "nanobanana-2": "aiConfig.models.capsDialectNanobanana2",
   "nanobanana": "aiConfig.models.capsDialectNanobanana",
   "gpt-image-2": "aiConfig.models.capsDialectGptImage2",
@@ -2098,6 +2099,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
                   options={[
                     { value: "", label: t("aiConfig.models.capsFamilyAuto") },
                     { value: "generic", label: t("aiConfig.models.capsDialectGeneric") },
+                    { value: "nanobanana-3", label: t("aiConfig.models.capsDialectNanobanana3") },
                     { value: "nanobanana-2", label: t("aiConfig.models.capsDialectNanobanana2") },
                     { value: "nanobanana", label: t("aiConfig.models.capsDialectNanobanana") },
                     { value: "gpt-image-2", label: t("aiConfig.models.capsDialectGptImage2") },

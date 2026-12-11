@@ -47,6 +47,8 @@ export function imageRequestParams(
   if (error) throw new ImageOutputValidationError(error);
   if (selection.sizingMode === "exact") {
     if ((caps?.dialect === "nanobanana" || caps?.dialect === "nanobanana-2")) throw new ImageOutputValidationError("mode");
+    // Nano Banana 3 spells exact pixels as `imageSize: "WxH"` and refuses an aspectRatio beside it.
+    if (caps?.dialect === "nanobanana-3") return { imageSize: selection.size!.trim().replace(/[x*]/, "x") };
     if (caps?.dialect === "wan2.7" && opts?.edit) {
       const editError = validateImageSelection({ ...caps, overrides: {
         ...caps.overrides, pixels: { ...caps.overrides?.pixels, maxEdge: Math.min(caps.overrides?.pixels?.maxEdge ?? 2048, 2048) },

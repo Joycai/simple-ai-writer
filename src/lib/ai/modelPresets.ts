@@ -45,6 +45,9 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
   claude("opus-4-8"), claude("opus-4-7"), claude("opus-4-6"), claude("sonnet-4-6"),
   gemini("gemini-4-carbon"), gemini("gemini-4-argon"),
   gemini("gemini-4-neon"), gemini("gemini-4-hydrogen"), gemini("gemini-3.8-flash"),
+  // Price = 2.1's (author-confirmed 2026-12-11); thinking ladder measured on Vertex v1beta1 (gemini-plan.md §11.4).
+  // The context window is the 2.1 family's and was not measured.
+  banana("gemini-nano-banana-3", "Nano Banana 3", 131_072, ["minimal", "medium", "high"]),
   banana("gemini-nano-banana-2.1", "Nano Banana 2.1", 131_072, ["minimal", "medium", "high"]),
   banana("gemini-3.1-flash-image", "Nano Banana 2", 131_072, ["minimal", "high"], "gemini-3.1-flash-image-preview"),
   banana("gemini-3-pro-image", "Nano Banana Pro", 65_536, [], "gemini-3-pro-image-preview"),

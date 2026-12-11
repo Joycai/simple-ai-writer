@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="zh-CN" data-scheme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vertex AI 渠道配置 · 交互原型</title>
+<style>
+  /* Manuscript 语言：直角、单一强调色、token 化颜色。此处为独立原型，token 为近似值；
+     落地时一律换成 src/styles/tokens.css 的真实 token。 */
+  :root {
+    --font-sans: "Inter Tight", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", "Fira Code", Menlo, monospace;
+    --bg: #f4f0e8; --surface: #fbf9f4; --sunken: #efeadf; --ink: #2a2620; --ink-2: #6b6458; --ink-3: #9a9285;
+    --line: #d9d2c3; --line-strong: #b9b09d; --accent: #9a4a2a; --accent-weak: #f0e0d6;
+    --ok: #3d6b3a; --ok-weak: #e3ecdd; --warn: #8a6410; --warn-weak: #f3e8c9; --err: #a1342a; --err-weak: #f4dcd8;
+    --mask: #d8d0bf;
+  }
+  [data-scheme="dark"] {
+    --bg: #17150f; --surface: #1f1c15; --sunken: #181610; --ink: #ece6d8; --ink-2: #a59d8c; --ink-3: #736c5e;
+    --line: #35301f; --line-strong: #4d4630; --accent: #d98458; --accent-weak: #3a2a1f;
+    --ok: #8fc287; --ok-weak: #22301f; --warn: #d8b25a; --warn-weak: #35290f; --err: #e5877c; --err-weak: #3a1f1b;
+    --mask: #3a3526;
+  }
+  * { box-sizing: border-box; border-radius: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.55 var(--font-sans); }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  .proto-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px dashed var(--line-strong); background: var(--sunken); font-size: 12px; color: var(--ink-2); }
+  .proto-bar b { color: var(--ink); }
+  .proto-bar .sim { color: var(--warn); background: var(--warn-weak); padding: 1px 6px; }
+  .seg-mini { display: inline-flex; border: 1px solid var(--line-strong); }
+  .seg-mini button { background: transparent; border: 0; padding: 3px 10px; cursor: pointer; color: var(--ink-2); }
+  .seg-mini button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+  .stage { display: flex; justify-content: center; padding: 28px 16px 60px; }
+  .drawer { width: min(1040px, 100%); background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 12px 40px rgba(0,0,0,.12); }
+  .drawer-head { display: flex; align-items: baseline; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+  .drawer-head h1 { margin: 0; font: 600 17px/1.3 var(--font-sans); }
+  .drawer-head .sub { color: var(--ink-2); }
+  .drawer-head .x { margin-left: auto; background: none; border: 0; font-size: 18px; cursor: pointer; color: var(--ink-2); }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } .col-right { border-left: 0 !important; border-top: 1px solid var(--line); } }
+  .col-left { padding: 20px 22px 24px; }
+  .col-right { padding: 20px 22px 24px; border-left: 1px solid var(--line); background: var(--sunken); }
+
+  .field { margin-bottom: 16px; }
+  .label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--ink-3); font-size: 12px; margin-top: 5px; }
+  .input { width: 100%; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line-strong); }
+  .input.mono, .mono { font-family: var(--font-mono); font-size: 12px; }
+  .input:disabled { opacity: .6; }
+  .row { display: flex; gap: 8px; align-items: stretch; }
+  .btn { padding: 6px 12px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--ink-2); }
+  .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .btn.danger { color: var(--err); }
+  .btn.ghost { border-color: transparent; color: var(--ink-2); padding: 6px 8px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* 凭据方式：两张并排的「方式卡」，而不是一个裸 select */
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line-strong); }
+  .mode { text-align: left; padding: 12px 14px; background: var(--surface); border: 0; cursor: pointer; position: relative; }
+  .mode + .mode { border-left: 1px solid var(--line-strong); }
+  .mode[aria-checked="true"] { background: var(--accent-weak); box-shadow: inset 0 -3px 0 var(--accent); }
+  .mode .t { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .mode .d { color: var(--ink-2); font-size: 12px; margin-top: 3px; }
+  .dot { width: 9px; height: 9px; border: 1.5px solid var(--ink-3); border-radius: 50% !important; display: inline-block; }
+  .mode[aria-checked="true"] .dot { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--accent-weak); }
+  .tag { font-size: 10px; letter-spacing: .04em; padding: 0 5px; border: 1px solid var(--line-strong); color: var(--ink-2); text-transform: uppercase; }
+
+  .compare { margin-top: 10px; width: 100%; border-collapse: collapse; font-size: 12px; }
+  .compare th, .compare td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .compare th { color: var(--ink-3); font-weight: 500; width: 76px; }
+  .compare td.on { color: var(--ink); }
+
+  .drop { border: 1.5px dashed var(--line-strong); padding: 18px 14px; text-align: center; background: var(--surface); transition: background .15s, border-color .15s; }
+  .drop.over { border-color: var(--accent); background: var(--accent-weak); }
+  .drop .big { font-weight: 600; }
+  .drop .links { margin-top: 8px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  details.paste { margin-top: 8px; }
+  details.paste summary { cursor: pointer; color: var(--ink-2); font-size: 12px; }
+  textarea.input { min-height: 96px; resize: vertical; }
+
+  .note { padding: 8px 10px; font-size: 12px; border-left: 3px solid; margin-top: 10px; }
+  .note.ok { background: var(--ok-weak); border-color: var(--ok); }
+  .note.warn { background: var(--warn-weak); border-color: var(--warn); }
+  .note.err { background: var(--err-weak); border-color: var(--err); }
+  .note.info { background: var(--sunken); border-color: var(--line-strong); }
+
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { padding: 1px 8px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; font: 12px var(--font-mono); }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .chip.dim { color: var(--ink-3); }
+
+  /* 右栏：凭据预览 */
+  .pv-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-weight: 600; }
+  .pv-title .shield { color: var(--ok); }
+  .card { background: var(--surface); border: 1px solid var(--line); margin-bottom: 14px; }
+  .card-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+  .card-h .st { margin-left: auto; font-weight: 600; }
+  .st.ok { color: var(--ok); } .st.warn { color: var(--warn); } .st.err { color: var(--err); } .st.idle { color: var(--ink-3); }
+  .kv { display: grid; grid-template-columns: 112px 1fr auto; gap: 0 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .kv:last-child { border-bottom: 0; }
+  .kv .k { color: var(--ink-3); font: 12px var(--font-mono); }
+  .kv .v { font: 12px var(--font-mono); word-break: break-all; }
+  .kv .act { display: flex; gap: 2px; }
+  .kv .act button { background: none; border: 0; color: var(--ink-3); cursor: pointer; padding: 0 4px; font-size: 11px; }
+  .kv .act button:hover { color: var(--ink); }
+  .masked { letter-spacing: .08em; }
+  .blk { display: inline-block; background: var(--mask); color: transparent; user-select: none; height: 1em; vertical-align: middle; }
+  .secret-tag { font-size: 10px; color: var(--err); border: 1px solid var(--err); padding: 0 4px; margin-left: 6px; }
+  .pem { font: 11px/1.5 var(--font-mono); padding: 8px 12px; background: var(--sunken); color: var(--ink-3); }
+  .checks { list-style: none; margin: 0; padding: 4px 0; }
+  .checks li { padding: 3px 12px; display: flex; gap: 8px; font-size: 12px; }
+  .checks .i { width: 14px; text-align: center; font-weight: 700; }
+  .checks .pass .i { color: var(--ok); } .checks .fail .i { color: var(--err); } .checks .warn .i { color: var(--warn); }
+  .empty { padding: 26px 14px; text-align: center; color: var(--ink-3); }
+  pre.req { margin: 0; padding: 10px 12px; font: 11.5px/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-all; }
+  .req .m { color: var(--ink-3); } .req .u { color: var(--accent); }
+
+  .foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--line); }
+  .foot .spacer { flex: 1; }
+  .result { font-size: 12px; }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--line-strong); border-top-color: var(--ink); border-radius: 50% !important; display: inline-block; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <b>原型</b><span class="sim">模拟 · 不发请求、不保存、不上传</span>
+  <span>场景</span>
+  <span class="seg-mini" id="scen">
+    <button data-s="new" aria-pressed="true">新建渠道</button>
+    <button data-s="saved-sa">已保存 · 服务账号</button>
+    <button data-s="saved-key">已保存 · Express Key</button>
+  </span>
+  <span>主题</span>
+  <span class="seg-mini" id="theme"><button data-t="light" aria-pressed="true">亮</button><button data-t="dark" aria-pressed="false">暗</button></span>
+  <span style="margin-left:auto">导入框里的 JSON 在<b>本页内存</b>中解析并脱敏，私钥从不渲染。</span>
+</div>
+
+<div class="stage">
+<div class="drawer" role="dialog" aria-label="编辑渠道">
+  <div class="drawer-head">
+    <h1 id="ttl">添加渠道</h1><span class="sub">Google Vertex AI</span>
+    <button class="x" aria-label="关闭">×</button>
+  </div>
+
+  <div class="cols">
+    <!-- ───────── 左：配置 ───────── -->
+    <div class="col-left">
+      <div class="field">
+        <label class="label" for="name">渠道名称</label>
+        <input class="input" id="name" value="Vertex AI">
+      </div>
+
+      <div class="field">
+        <span class="label" id="modeLbl">凭据方式</span>
+        <div class="modes" role="radiogroup" aria-labelledby="modeLbl" id="modes">
+          <button class="mode" role="radio" data-m="express" aria-checked="false">
+            <div class="t"><span class="dot"></span>Express API Key <span class="tag">快速</span></div>
+            <div class="d">一串 Key 即用，无需项目与区域</div>
+          </button>
+          <button class="mode" role="radio" data-m="sa" aria-checked="true">
+            <div class="t"><span class="dot"></span>服务账号 OAuth <span class="tag">完整</span></div>
+            <div class="d">导入 JSON，按项目 / 区域调用</div>
+          </button>
+        </div>
+        <table class="compare" aria-label="两种凭据方式对比">
+          <tr><th>鉴权</th><td id="cmpAuth"></td></tr>
+          <tr><th>需要填写</th><td id="cmpNeed"></td></tr>
+          <tr><th>线路</th><td id="cmpRoute"></td></tr>
+          <tr><th>凭据存放</th><td id="cmpStore"></td></tr>
+        </table>
+      </div>
+
+      <!-- Express Key 面板 -->
+      <section id="paneExpress" hidden>
+        <div class="field">
+          <label class="label" for="ekey">API Key</label>
+          <div class="row">
+            <input class="input mono" id="ekey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Vertex AI Express Key">
+            <button class="btn" id="ekeyEye" type="button" aria-pressed="false" title="仅在输入框内临时显示">显示</button>
+          </div>
+          <div class="hint" id="ekeyHint">Key 保存后只写入系统凭据库，界面不再回显明文。</div>
+          <div id="ekeyNote"></div>
+        </div>
+      </section>
+
+      <!-- 服务账号面板 -->
+      <section id="paneSA">
+        <div class="field">
+          <span class="label">Google Cloud 服务账号</span>
+          <div id="dropWrap">
+            <div class="drop" id="drop" tabindex="0">
+              <div class="big">拖入服务账号 JSON，或</div>
+              <div class="links">
+                <button class="btn primary" id="pick" type="button">选择文件…</button>
+                <button class="btn" id="sample" type="button">载入示例（虚构）</button>
+              </div>
+              <input type="file" id="file" accept=".json,application/json" hidden>
+              <details class="paste"><summary>或粘贴 JSON 文本</summary>
+                <textarea class="input mono" id="paste" spellcheck="false" placeholder='{ "type": "service_account", … }'></textarea>
+                <div class="row" style="margin-top:6px"><button class="btn" id="pasteGo" type="button">解析</button></div>
+              </details>
+            </div>
+          </div>
+          <div id="saActions" hidden class="row">
+            <button class="btn" id="replace" type="button">更换 JSON…</button>
+            <button class="btn danger ghost" id="clear" type="button">移除凭据</button>
+          </div>
+          <div id="saNote"></div>
+        </div>
+
+        <div class="field">
+          <label class="label" for="proj">Google Cloud 项目 ID</label>
+          <input class="input mono" id="proj" placeholder="导入 JSON 后自动填入">
+          <div class="hint" id="projHint"></div>
+        </div>
+        <div class="field">
+          <label class="label" for="loc">Vertex AI 区域</label>
+          <input class="input mono" id="loc" value="global" placeholder="global">
+          <div class="chips" id="locChips" role="group" aria-label="常用区域">
+            <button class="chip" data-l="global" aria-pressed="true">global</button>
+            <button class="chip" data-l="us" aria-pressed="false">us</button>
+            <button class="chip" data-l="eu" aria-pressed="false">eu</button>
+            <button class="chip dim" data-l="us-central1" aria-pressed="false">us-central1</button>
+          </div>
+          <div class="hint" id="locHint"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ───────── 右：预览 ───────── -->
+    <aside class="col-right" aria-live="polite">
+      <h2 class="pv-title" style="font-size:13px"><span class="shield">◈</span> 凭据预览 <span class="tag" style="margin-left:auto">已脱敏</span></h2>
+      <div id="preview"></div>
+
+      <div class="card">
+        <div class="card-h">将要发送的请求（示意）</div>
+        <pre class="req" id="req"></pre>
+      </div>
+    </aside>
+  </div>
+
+  <div class="foot">
+    <button class="btn" id="test" type="button">测试连接</button>
+    <span class="result" id="testRes"></span>
+    <span class="spacer"></span>
+    <button class="btn" type="button">取消</button>
+    <button class="btn primary" id="save" type="button">保存渠道</button>
+  </div>
+</div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { mode: "sa", cred: null /* {ok, info, errors} */, saved: false, express: { value: "", saved: false, savedMasked: "" }, reveal: {}, scenario: "new" };
+
+/* ───── 脱敏工具：只做展示，原值不离开这个函数 ───── */
+const dots = (n) => "•".repeat(n);
+const maskMid = (s, head, tail) => s.length <= head + tail + 2 ? dots(Math.max(4, s.length)) : s.slice(0, head) + dots(Math.min(12, s.length - head - tail)) + s.slice(-tail);
+const maskEmail = (e) => { const [l, d] = e.split("@"); return d ? l.slice(0, 3) + dots(3) + "@" + d : maskMid(e, 3, 3); };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* 解析服务账号 JSON → 仅保留「可展示」的派生信息。私钥只留长度与结构校验，不进入 state。 */
+function inspectSA(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { return { ok: false, errors: ["不是合法的 JSON，请确认选对了文件。"] }; }
+  const checks = []; const errors = [];
+  const isSA = j && j.type === "service_account";
+  checks.push([isSA ? "pass" : "fail", `type = ${esc(j && j.type || "缺失")}${isSA ? "" : "（需要 service_account）"}`]);
+  if (!isSA) errors.push(j && j.type === "authorized_user" ? "这是个人 OAuth（authorized_user）凭据，不是服务账号密钥。" : "缺少 type=service_account，可能不是服务账号密钥文件。");
+  const pk = typeof j.private_key === "string" ? j.private_key : "";
+  const pemOk = /-----BEGIN (RSA )?PRIVATE KEY-----[\s\S]+-----END (RSA )?PRIVATE KEY-----/.test(pk);
+  checks.push([pemOk ? "pass" : "fail", pemOk ? "private_key 为有效 PEM 结构" : "private_key 缺失或不是 PEM"]);
+  if (!pemOk) errors.push("private_key 缺失或格式不对。");
+  const mail = typeof j.client_email === "string" && /^[^@\s]+@[^@\s]+$/.test(j.client_email);
+  checks.push([mail ? "pass" : "fail", mail ? "client_email 格式正确" : "client_email 缺失"]);
+  if (!mail) errors.push("client_email 缺失。");
+  const host = (() => { try { return new URL(j.token_uri).hostname; } catch { return ""; } })();
+  const hostOk = /(^|\.)googleapis\.com$/.test(host);
+  checks.push([hostOk ? "pass" : "fail", hostOk ? `token_uri 指向 ${esc(host)}` : `token_uri 主机不是 googleapis.com（${esc(host || "缺失")}）`]);
+  if (!hostOk) errors.push("token_uri 不在 googleapis.com，已拒绝（防止密钥被送往陌生主机）。");
+  const proj = typeof j.project_id === "string" ? j.project_id : "";
+  const projOk = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(proj);
+  checks.push([projOk ? "pass" : "fail", projOk ? "project_id 格式正确" : "project_id 缺失或格式不对"]);
+  if (!projOk) errors.push("project_id 缺失。");
+  const fatal = errors.length > 0;
+  let bits = ""; if (pemOk) { const body = pk.replace(/-----[^-]+-----|\s/g, ""); bits = "≈" + Math.round(body.length * 6 / 8 / 1.2 / 8) * 8 + " bit"; }
+  const info = {
+    type: j.type || "", project: proj, email: j.client_email || "", clientId: String(j.client_id || ""),
+    keyId: String(j.private_key_id || ""), keyLen: pk.length, bits, tokenUri: j.token_uri || "", universe: j.universe_domain || "googleapis.com",
+    pemHead: pk.split("\n")[0] || "",
+  };
+  return { ok: !fatal, info, checks, errors };
+}
+
+/* ───── 渲染 ───── */
+const MODES = {
+  express: { auth: "x-goog-api-key: <Key>", need: "仅 Key", route: "全局端点 · 不选区域", store: "系统凭据库（加密，设备本地）" },
+  sa: { auth: "Authorization: Bearer <短期 OAuth 令牌>", need: "JSON 文件 + 项目 + 区域", route: "按项目 / 区域（global · us · eu · 单区域）", store: "系统凭据库（JSON 整体加密，设备本地）" },
+};
+function renderModes() {
+  document.querySelectorAll(".mode").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.m === state.mode)));
+  $("#paneExpress").hidden = state.mode !== "express";
+  $("#paneSA").hidden = state.mode !== "sa";
+  const m = MODES[state.mode];
+  $("#cmpAuth").textContent = m.auth; $("#cmpNeed").textContent = m.need; $("#cmpRoute").textContent = m.route; $("#cmpStore").textContent = m.store;
+  renderAll();
+}
+
+function row(k, vHtml, { secret, key } = {}) {
+  const canReveal = key && !secret;
+  const eye = canReveal ? `<span class="act"><button data-eye="${key}" type="button" aria-pressed="${!!state.reveal[key]}">${state.reveal[key] ? "隐藏" : "显示"}</button></span>` : "<span></span>";
+  return `<div class="kv"><span class="k">${k}${secret ? '<span class="secret-tag">永不显示</span>' : ""}</span><span class="v">${vHtml}</span>${eye}</div>`;
+}
+const R = (k) => !!state.reveal[k];
+
+function previewSA() {
+  const c = state.cred;
+  if (!c) return `<div class="card"><div class="card-h">服务账号 JSON <span class="st idle">未导入</span></div><div class="empty">导入后，这里显示脱敏后的凭据信息<br>与校验结果。</div></div>`;
+  if (!c.ok && !c.info) return `<div class="card"><div class="card-h">服务账号 JSON <span class="st err">无法解析</span></div><div class="empty" style="color:var(--err)">${c.errors.map(esc).join("<br>")}</div></div>`;
+  const i = c.info;
+  const stCls = c.ok ? "ok" : "err", stTxt = c.ok ? (state.saved ? "已保存在此设备" : "已验证 · 待保存") : "校验未通过";
+  const rows = [
+    row("type", esc(i.type)),
+    row("project_id", R("proj") ? esc(i.project) : maskMid(i.project, 4, 3), { key: "proj" }),
+    row("client_email", R("mail") ? esc(i.email) : esc(maskEmail(i.email)), { key: "mail" }),
+    row("client_id", esc(maskMid(i.clientId, 3, 3))),
+    row("private_key_id", esc(maskMid(i.keyId, 4, 4))),
+    row("token_uri", esc(i.tokenUri)),
+    row("universe_domain", esc(i.universe)),
+    row("private_key", `<span class="blk" style="width:140px">${dots(18)}</span> <span style="color:var(--ink-3)">${i.keyLen} 字符${i.bits ? " · " + i.bits : ""}</span>`, { secret: true }),
+  ].join("");
+  const checks = c.checks.map(([s, t]) => `<li class="${s}"><span class="i">${s === "pass" ? "✓" : s === "fail" ? "✕" : "!"}</span><span>${t}</span></li>`).join("");
+  return `<div class="card"><div class="card-h">服务账号 JSON <span class="st ${stCls}">${stTxt}</span></div>${rows}
+    <div class="pem">${esc(i.pemHead)}<br>${dots(26)}<br>-----END PRIVATE KEY-----</div></div>
+    <div class="card"><div class="card-h">校验</div><ul class="checks">${checks}</ul></div>`;
+}
+
+function previewExpress() {
+  const e = state.express;
+  const v = e.value || "";
+  if (!v && !e.saved) return `<div class="card"><div class="card-h">Express API Key <span class="st idle">未填写</span></div><div class="empty">填写 Key 后，这里显示脱敏后的信息。</div></div>`;
+  const masked = v ? maskMid(v, 4, 4) : e.savedMasked;
+  const shape = v ? (/^AQ\./.test(v) ? "Vertex Express 形态（AQ.…）" : /^AIza/.test(v) ? "AI Studio 形态（AIza…）— 这不是 Vertex Express Key" : "未识别的前缀") : "已保存，未重新读取";
+  const warn = v && /^AIza/.test(v);
+  return `<div class="card"><div class="card-h">Express API Key <span class="st ${warn ? "warn" : "ok"}">${v ? (warn ? "形态可疑" : "已填写 · 待保存") : "已保存在此设备"}</span></div>
+    ${row("前缀", esc(v ? v.slice(0, 3) : e.savedMasked.slice(0, 3)) + "…")}
+    ${row("key", `<span class="masked">${esc(masked)}</span>`, { secret: true })}
+    ${row("长度", v ? v.length + " 字符" : "—")}
+    ${row("形态", esc(shape))}
+    ${row("绑定", "无项目 / 无区域（全局）")}
+  </div>`;
+}
+
+function reqPreview() {
+  if (state.mode === "express") {
+    const k = state.express.value ? maskMid(state.express.value, 4, 4) : (state.express.saved ? state.express.savedMasked : "••••");
+    return `<span class="m">POST</span> <span class="u">https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent</span>
+<span class="m">x-goog-api-key:</span> ${esc(k)}
+<span class="m">Interactions</span>  <span class="u">不支持 Express 线路</span>`;
+  }
+  const p = $("#proj").value.trim() || "{project}", l = $("#loc").value.trim() || "global";
+  const host = l === "global" ? "aiplatform.googleapis.com" : (l === "us" || l === "eu") ? `aiplatform.${l}.rep.googleapis.com` : `${l}-aiplatform.googleapis.com`;
+  const ia = (l === "global" || l === "us" || l === "eu") ? `<span class="u">https://${host}/v1/projects/${esc(p)}/locations/${esc(l)}/interactions</span>` : `<span style="color:var(--warn)">单区域 ${esc(l)} 不支持 Interactions</span>`;
+  return `<span class="m">POST</span> <span class="u">https://${host}/v1/projects/${esc(p)}/locations/${esc(l)}/publishers/google/models/{model}:generateContent</span>
+<span class="m">Authorization:</span> Bearer ya29.•••••••••• <span class="m">(由 JSON 现换，约 1h)</span>
+<span class="m">Interactions</span> ${ia}`;
+}
+
+function renderHints() {
+  const l = $("#loc").value.trim();
+  const single = l && !["global", "us", "eu"].includes(l);
+  $("#locHint").textContent = single ? "单区域（如 us-central1）可用 GenerateContent；Interactions 线路只支持 global / us / eu。" : "global / us / eu 同时支持 GenerateContent 与 Interactions。";
+  $("#locHint").style.color = single ? "var(--warn)" : "";
+  document.querySelectorAll("#locChips .chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.l === l)));
+  const ci = state.cred && state.cred.info; const p = $("#proj").value.trim();
+  const mismatch = ci && p && ci.project && p !== ci.project;
+  $("#projHint").innerHTML = mismatch ? `<span style="color:var(--warn)">与 JSON 中的 project_id（${esc(maskMid(ci.project, 4, 3))}）不同——跨项目调用需要该账号在目标项目有 Vertex AI User 权限。</span>` : (ci ? "已从 JSON 读取，可改为其他项目。" : "导入 JSON 后自动填入；也可手填。");
+}
+
+function renderAll() {
+  $("#preview").innerHTML = state.mode === "sa" ? previewSA() : previewExpress();
+  $("#req").innerHTML = reqPreview();
+  renderHints();
+  const has = !!(state.cred && state.cred.info);
+  $("#dropWrap").hidden = has; $("#saActions").hidden = !has;
+  $("#ttl").textContent = state.scenario === "new" ? "添加渠道" : "编辑渠道";
+  const ready = state.mode === "sa" ? !!(state.cred && state.cred.ok && $("#proj").value.trim()) : !!(state.express.value || state.express.saved);
+  $("#save").disabled = !ready; $("#test").disabled = !ready;
+  const sn = $("#saNote");
+  if (state.cred && state.cred.ok) sn.innerHTML = `<div class="note ok">${state.saved ? "凭据已保存在此设备上。" : "文件已验证，保存渠道后写入系统凭据库。"}原文件不会被修改或上传。</div>`;
+  else if (state.cred && !state.cred.ok) sn.innerHTML = `<div class="note err">${state.cred.errors.map(esc).join("<br>")}</div>`;
+  else sn.innerHTML = `<div class="note info">在 Google Cloud 控制台 → IAM → 服务账号 → 密钥 → 添加密钥(JSON) 下载。</div>`;
+}
+
+/* ───── 事件 ───── */
+function loadSA(text) {
+  state.cred = inspectSA(text); state.saved = false; state.reveal = {};
+  if (state.cred.info && state.cred.info.project && !$("#proj").value.trim()) $("#proj").value = state.cred.info.project;
+  $("#testRes").textContent = ""; renderAll();
+}
+document.querySelectorAll(".mode").forEach((b) => b.addEventListener("click", () => { state.mode = b.dataset.m; $("#testRes").textContent = ""; renderModes(); }));
+$("#modes").addEventListener("keydown", (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { state.mode = state.mode === "sa" ? "express" : "sa"; renderModes(); document.querySelector(`.mode[data-m="${state.mode}"]`).focus(); } });
+$("#pick").onclick = () => $("#file").click();
+$("#file").onchange = (e) => { const f = e.target.files[0]; if (f) f.text().then(loadSA); e.target.value = ""; };
+$("#replace").onclick = () => { state.cred = null; state.saved = false; renderAll(); };
+$("#clear").onclick = () => { state.cred = null; state.saved = false; $("#proj").value = ""; renderAll(); };
+$("#pasteGo").onclick = () => loadSA($("#paste").value);
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) f.text().then(loadSA); });
+const SAMPLE = {
+  type: "service_account", project_id: "demo-writer-123456", private_key_id: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  private_key: "-----BEGIN PRIVATE KEY-----\n" + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC".repeat(40) + "\n-----END PRIVATE KEY-----\n",
+  client_email: "writer-bot@demo-writer-123456.iam.gserviceaccount.com", client_id: "112233445566778899001",
+  auth_uri: "https://accounts.google.com/o/oauth2/auth", token_uri: "https://oauth2.googleapis.com/token", universe_domain: "googleapis.com",
+};
+$("#sample").onclick = () => loadSA(JSON.stringify(SAMPLE));
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-eye]"); if (b) { state.reveal[b.dataset.eye] = !state.reveal[b.dataset.eye]; renderAll(); } });
+$("#locChips").addEventListener("click", (e) => { const c = e.target.closest(".chip"); if (c) { $("#loc").value = c.dataset.l; renderAll(); } });
+$("#loc").oninput = $("#proj").oninput = () => { $("#testRes").textContent = ""; renderAll(); };
+$("#ekey").oninput = (e) => {
+  state.express.value = e.target.value.trim();
+  const v = state.express.value, n = $("#ekeyNote");
+  n.innerHTML = /^AIza/.test(v) ? `<div class="note warn">这看起来是 AI Studio 的 Key（AIza…）。请改用「Gemini API」渠道，Vertex Express Key 以 AQ. 开头。</div>` : "";
+  renderAll();
+};
+$("#ekeyEye").onclick = () => { const i = $("#ekey"), on = i.type === "password"; i.type = on ? "text" : "password"; $("#ekeyEye").textContent = on ? "隐藏" : "显示"; $("#ekeyEye").setAttribute("aria-pressed", String(on)); };
+$("#test").onclick = () => {
+  const r = $("#testRes"); r.innerHTML = '<span class="spin"></span> 测试中…（模拟）'; $("#test").disabled = true;
+  setTimeout(() => { const warn = state.mode === "sa" && !["global", "us", "eu"].includes($("#loc").value.trim());
+    r.innerHTML = warn ? '<span style="color:var(--ok)">✓ GenerateContent 可达</span> · <span style="color:var(--warn)">Interactions 不适用于该区域</span>' : '<span style="color:var(--ok)">✓ 模型目录可达（模拟）</span>'; renderAll(); }, 900);
+};
+$("#save").onclick = () => { if (state.mode === "sa") state.saved = true; else { state.express.saved = true; state.express.savedMasked = maskMid(state.express.value || "AQ.demo000000000", 4, 4); state.express.value = ""; $("#ekey").value = ""; } $("#testRes").innerHTML = '<span style="color:var(--ok)">✓ 已保存（模拟）</span>'; renderAll(); };
+
+/* 场景 / 主题 */
+function setScenario(s) {
+  state.scenario = s; state.cred = null; state.saved = false; state.reveal = {}; state.express = { value: "", saved: false, savedMasked: "" };
+  $("#proj").value = ""; $("#loc").value = "global"; $("#testRes").textContent = ""; $("#ekey").value = "";
+  document.querySelectorAll("#scen button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === s)));
+  if (s === "saved-sa") { state.mode = "sa"; state.cred = inspectSA(JSON.stringify(SAMPLE)); state.saved = true; $("#proj").value = SAMPLE.project_id; $("#name").value = "Vertex · 工作室"; }
+  else if (s === "saved-key") { state.mode = "express"; state.express = { value: "", saved: true, savedMasked: "AQ.Ab8R•••••••••xYz9" }; $("#name").value = "Vertex Express"; }
+  else { state.mode = "sa"; $("#name").value = "Vertex AI"; }
+  renderModes();
+}
+$("#scen").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setScenario(b.dataset.s); });
+$("#theme").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
+  document.documentElement.dataset.scheme = b.dataset.t; document.querySelectorAll("#theme button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); });
+
+setScenario("new");
+</script>
+</body>
+</html>

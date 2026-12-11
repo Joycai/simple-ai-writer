@@ -1174,7 +1174,7 @@ async function chatImage(conn: ImageConn, req: ImageRequest): Promise<ImageResul
           ],
         }],
         stream: false,
-        ...((conn.dialect === "nanobanana" || conn.dialect === "nanobanana-2") ? {
+        ...((conn.dialect === "nanobanana" || conn.dialect === "nanobanana-2" || conn.dialect === "nanobanana-3") ? {
           extra_body: { google: { image_config: {
             ...(req.aspect ? { aspect_ratio: req.aspect } : {}),
             ...(req.imageSize ? { image_size: req.imageSize } : {}),

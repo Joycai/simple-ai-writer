@@ -3483,6 +3483,7 @@
       "noteSameChangesWire": "{{note}}; max_tokens then sends {{sent}}",
       "noteProbedUnused": "measured {{value}} ({{date}}), not used",
       "capsFamilyAuto": "Auto (identify by model ID)",
+      "capsDialectNanobanana3": "Nano Banana 3",
       "capsDialectNanobanana2": "Nano Banana 2",
       "capsFamilyEffective": "Effective: {{family}}",
       "capsRouteEffective": "Effective endpoint: {{route}}",

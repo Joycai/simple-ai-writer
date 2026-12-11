@@ -1,6 +1,7 @@
 /** GenerateContent model-specific behavior, not a promise about other protocols.
  * Google documentation checked 2026-10-27 (Argon) and 2026-12-09 (Carbon / Neon / Hydrogen);
- * gemini-plan.md §9.
+ * gemini-plan.md §9. Carbon / Neon / Hydrogen live-tested on Vertex v1beta1 2026-12-11 (§11):
+ * thinking ladders and the temperature stance are unchanged by those measurements.
  */
 import { canonicalModelId } from "../modelId";
 import type { ProtocolFamily } from "../../types";

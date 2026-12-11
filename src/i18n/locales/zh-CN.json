@@ -3470,6 +3470,7 @@
       "noteSameChangesWire": "{{note}}；max_tokens 改发 {{sent}}",
       "noteProbedUnused": "实测 {{value}}（{{date}}）未采用",
       "capsFamilyAuto": "自动（按模型 ID 识别）",
+      "capsDialectNanobanana3": "Nano Banana 3",
       "capsDialectNanobanana2": "Nano Banana 2",
       "capsFamilyEffective": "当前生效：{{family}}",
       "capsRouteEffective": "当前接口：{{route}}",
