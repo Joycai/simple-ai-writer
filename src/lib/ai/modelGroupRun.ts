@@ -1,21 +1,25 @@
 import i18n from "../../i18n";
 import type { ConnPair, ResolvedModelGroup } from "./conn";
-import { ContextSizeError, ProviderHttpError, ProviderRefusalError, ProviderTaskFailedError, StreamStallError, type ModelGroupAttempt } from "./types";
+import { ContextSizeError, ProviderHttpError, ProviderRefusalError, ProviderTaskFailedError, StreamInterruptedError, StreamStallError, type ModelGroupAttempt } from "./types";
 
 const contextLimit = /context_length_exceeded|max(?:imum)? context length|context window (?:is|of|exceeded)|prompt(?:_tokens)? (?:is )?too (?:large|long)|input tokens exceed/i;
 const structuredRefusal = /content[_ -]?filter|responsibleai|prohibited_content|prompt_blocked|safety[_ -]?(?:filter|block)|sensitive[_ -]?content|data[_ -]?inspection[_ -]?failed|(?:code|type)"?\s*[:=]\s*"?(?:refused|blocked)\b/i;
 
 export function retryableModelFailure(error: unknown): boolean {
-  if (error instanceof ContextSizeError || error instanceof StreamStallError || error instanceof ProviderRefusalError || error instanceof ProviderTaskFailedError) return true;
+  if (error instanceof ContextSizeError || error instanceof StreamStallError || error instanceof StreamInterruptedError || error instanceof ProviderRefusalError || error instanceof ProviderTaskFailedError) return true;
   if (error instanceof ProviderHttpError) {
-    return [408, 425, 429].includes(error.status) || error.status >= 500
+    const upstream = error.upstreamCode;
+    const status = upstream !== undefined && Number.isInteger(upstream) && upstream >= 400 && upstream <= 599
+      ? upstream
+      : error.status;
+    return [408, 425, 429].includes(status) || status >= 500
       || structuredRefusal.test(error.message)
       || /^(?:refused|blocked|content_filter)$/i.test(error.providerCode ?? "")
       || structuredRefusal.test(error.providerCode ?? "")
       || /^(?:429|rate_limit(?:_exceeded|_error)?|resource_exhausted|overloaded(?:_error)?|server_error|service_unavailable|internal(?:_server)?_error|throttling(?:\.\w+)?)$/i.test(error.providerCode ?? "")
       || /(?:^|:\s+|—\s+)(?:refused|blocked):/i.test(error.message)
-      || (error.status === 400 && contextLimit.test(error.message))
-      || (error.status === 404 && /model_not_found|model.*(?:not found|unavailable)/i.test(error.message));
+      || (status === 400 && contextLimit.test(error.message))
+      || (status === 404 && /model_not_found|model.*(?:not found|unavailable)/i.test(error.message));
   }
   const message = error instanceof Error ? error.message : String(error);
   return /failed to fetch|fetch failed|load failed|network[_ ]?error|stream interrupted|network request failed|connection (?:refused|reset|timed out)|error sending request|timed? ?out|connection closed|(?:ECONNRESET|ECONNREFUSED|ENETUNREACH)/i.test(message);

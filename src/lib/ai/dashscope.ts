@@ -1,4 +1,4 @@
-import { ProviderHttpError } from "./types";
+import { ProviderHttpError, StreamInterruptedError } from "./types";
 import { usageSnapshot } from "./streamUsage";
 /**
  * DashScope's native protocol (百炼 `/api/v1`) — the multimodal generation
@@ -173,7 +173,7 @@ export async function streamDashscope(opts: StreamOptions): Promise<void> {
   readLine(buffer);
   // A stream closed between frames would otherwise hand half an answer over
   // as a whole one (streaming.md, the failures that look like success).
-  if (!finished) throw new Error(`${LABEL}: the stream ended before the answer finished (no finish_reason)`);
+  if (!finished) throw new StreamInterruptedError(`${LABEL}: the stream ended before the answer finished (no finish_reason)`);
 
   const { stopReason, truncated, _reasoning } = choices.finish();
   opts.onChunk({

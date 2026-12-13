@@ -502,7 +502,7 @@ export interface AgentState {
   compactChatNow: (key?: string) => Promise<CompactResult>;
 
   /** Save one open conversation to the project DB (best-effort, never throws). */
-  persistChat: (key?: string) => Promise<void>;
+  persistChat: (key?: string, expectedProjectPath?: string) => Promise<void>;
   /**
    * Undo writes from a finished turn's plan ledger (设计稿 02h 1h / 1i). Every
    * attempt — done or refused — is appended to that turn's log and persisted,

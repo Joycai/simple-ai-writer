@@ -699,9 +699,16 @@ export interface ModelGroupAttempt {
 }
 
 export class ProviderHttpError extends Error {
-  constructor(readonly status: number, message: string, readonly providerCode?: string) {
+  constructor(readonly status: number, message: string, readonly providerCode?: string, readonly upstreamCode?: number) {
     super(message);
     this.name = "ProviderHttpError";
+  }
+}
+
+export class StreamInterruptedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StreamInterruptedError";
   }
 }
 

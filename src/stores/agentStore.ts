@@ -1154,20 +1154,20 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
   },
 
-  persistChat: async (key) => {
+  persistChat: async (key, expectedProjectPath) => {
     const k = key ?? get().activeChatKey;
     const chat = get().chats[k];
     if (!chat || !chat.history || !chat.meta || chat.turns.length === 0) return;
     const { turns, history, meta, usage, title } = chat;
-    const { useProjectStore } = await import("./projectStore");
-    const { projectPath } = useProjectStore.getState();
-    if (!projectPath) return;
     try {
       const data = serializeChatSession({
         turns, history, meta, usage,
         taskId: chat.taskWorkspace?.taskId ?? null,
         stashId: chat.stashId,
       });
+      const { useProjectStore } = await import("./projectStore");
+      const { projectPath } = useProjectStore.getState();
+      if (!projectPath || (expectedProjectPath && !isSamePath(projectPath, expectedProjectPath))) return;
       const id = await upsertChatSession(
         projectPath, chat.sessionId, data, sessionPreview(turns),
         // The title rides only into a *new* row (a rename on an existing one
@@ -1177,8 +1177,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       );
       // Another persist may have raced ahead (approve() lands mid-run) — only
       // adopt the id if nothing changed the session underneath.
-      if (get().chats[k]?.history === history) patchChat(set, k, { sessionId: id });
-      await refreshSessionList(set, get);
+      if (isSamePath(projectPath, useProjectStore.getState().projectPath)) {
+        if (get().chats[k]?.history === history) patchChat(set, k, { sessionId: id });
+        await refreshSessionList(set, get);
+      }
     } catch (e) {
       // Persistence is best-effort: the chat itself must keep working.
       console.warn("chat session persist failed:", e);

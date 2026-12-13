@@ -224,6 +224,8 @@ Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**
 
 #### 模型抽屉
 
+- `panes/modelDrawerCalibration.ts` 根据上次自动填入的值和各线路的手改标记计算校准结果。用户手动清空或改回与预设相同的值，也应保留这次选择。显式选择预设可重置当前线路的自动字段。切换时分别保存每条线路的参数，保存模型时仅保留渠道仍提供的其他线路。抽屉负责表单和交互，实际请求参数仍由请求规划与适配器决定。
+
 - 图片模型族沿用 `caps.dialect`：手动选择优先、ID 保底识别、显式通用关闭识别。`imageFamily.ts` 只补运行时副本，`imageRoute.ts` 统一解析独立的接口覆盖与族默认；详见 `docs/feature/image-route.md` 的 2026-10-30 增补。
 
 - Model-list context sizes use the shared themed badge with binary K/M units (at most one decimal); tooltip and accessible name retain the exact token count and field name. The display-only formatter is separate from editable limits so rounding never changes persisted values.
@@ -944,6 +946,8 @@ document import into the workspace:
 - `webviewCaps.ts` (渲染引擎的能力底线 — probed by **feature**, never by OS or UA version: the floor the build targets, reported once per missing set under the TitleBar and always in Settings → 关于. Fill where the dependency offers a fill — pdfjs loads its `legacy/build` for exactly this — and probe only what nobody polyfills for us; see `docs/reference/architecture.md` → 渲染引擎的能力底线)
 
 ## `src/stores/`
+
+- 聊天出队时，`agent/chatJob.ts` 的 `pump` 同步登记运行名额与控制器。初始化也在同一轮的异常处理和清理范围内，避免读目录说明失败后队列停摆。异步恢复时核对控制器身份和项目路径，因为停止后同一个会话可以立即重发。停止生成时先交付缓冲的正文，再隔离旧运行持有的历史引用。持久化核对运行所属项目，避免切换项目后写错数据库。
 
 `LiveChat.codeDevelopment` 是绑定项目的临时执行授权，不进偏好或会话快照。`requestApproval` 只信调用时捕获的 chat/run/surface；在异步加载后的执行前再次校验，撤销回到逐条卡或中止，不追溯批准已有卡。
 
