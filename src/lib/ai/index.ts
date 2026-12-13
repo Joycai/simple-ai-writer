@@ -310,7 +310,11 @@ async function sendOnce(req: StreamOptions, plan: RequestPlan): Promise<boolean>
     // Dispatch on the protocol family, not the standard: the official and
     // compat halves of a family share an adapter, and branching on the standard
     // would drop every new `_compat` value into the OpenAI branch.
-    switch (familyOf(wrapped.standard)) {
+    const family = familyOf(wrapped.standard);
+    switch (family) {
+      case "openai":
+        await streamOpenAI(wrapped);
+        break;
       case "gemini":
         await streamGemini(wrapped);
         break;
@@ -326,8 +330,10 @@ async function sendOnce(req: StreamOptions, plan: RequestPlan): Promise<boolean>
       case "dashscope":
         await streamDashscope(wrapped);
         break;
-      default:
-        await streamOpenAI(wrapped);
+      default: {
+        const unhandled: never = family;
+        throw new Error(`No streaming adapter for protocol family: ${unhandled}`);
+      }
     }
     outcome = "complete";
     log.success();

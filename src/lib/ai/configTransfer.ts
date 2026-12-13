@@ -51,7 +51,7 @@ import { migrateLegacyThinking } from "./legacyThinking";
 import { parseServerTools } from "./serverTools";
 import { parseProviderPlatform, usesVertexExpress, usesVertexServiceAccount, type PlatformId } from "./platforms";
 import { parseStructuredOutputMode } from "./jsonMode";
-import { authModesFor, type ApiStandard, type AuthMode } from "./types";
+import { authModesFor, isApiStandard, type AuthMode } from "./types";
 import { migrateLegacyStandard } from "./urls";
 import { loadApiKey, saveApiKey } from "../keyStore";
 import { applyPrefEntries, portablePrefEntries } from "../prefs";
@@ -219,20 +219,6 @@ export interface StagedConfigImport extends ParsedConfigBundle {
   path: string;
 }
 
-const API_STANDARDS: ApiStandard[] = [
-  "openai",
-  "openai_compat",
-  "openai_responses",
-  "openai_responses_compat",
-  "gemini",
-  "gemini_compat",
-  "gemini_interactions",
-  "gemini_interactions_compat",
-  "anthropic",
-  "anthropic_compat",
-  "dashscope_compat",
-];
-
 function str(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
 }
@@ -269,10 +255,8 @@ export function parseConfigBundle(
     const r = item as Record<string, unknown>;
     const id = str(r.id);
     const name = str(r.name);
-    const apiStandard = API_STANDARDS.includes(r.apiStandard as ApiStandard)
-      ? (r.apiStandard as ApiStandard)
-      : null;
-    if (!id || !name || !apiStandard || typeof r.baseUrl !== "string") continue;
+    const { apiStandard } = r;
+    if (!id || !name || !isApiStandard(apiStandard) || typeof r.baseUrl !== "string") continue;
     // A backup written before the official/compat split names the family only
     // — same re-labelling as reading a pre-split DB row.
     const platform = parseProviderPlatform(r.platform, apiStandard);

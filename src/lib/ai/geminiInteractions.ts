@@ -440,8 +440,11 @@ export async function streamGeminiInteractions(opts: StreamOptions): Promise<voi
       if (eventType === "error" || (json.error && typeof eventType !== "string")) {
         const err = asRecord(json.error);
         const msg = (typeof err?.message === "string" && err.message) || (typeof json.message === "string" && json.message) || JSON.stringify(json.error ?? json);
-        const code = typeof err?.code === "string" ? err.code : typeof json.code === "string" ? json.code : undefined;
-        throw new ProviderHttpError(200, `Gemini Interactions: ${msg}`, code);
+        const code = err?.code ?? json.code;
+        const providerStatus = err?.status ?? json.status;
+        throw new ProviderHttpError(res.status, `Gemini Interactions: ${msg}`,
+          typeof code === "string" ? code : typeof providerStatus === "string" ? providerStatus : undefined,
+          typeof code === "number" ? code : undefined);
       }
 
       switch (eventType) {

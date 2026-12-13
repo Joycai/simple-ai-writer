@@ -27,6 +27,7 @@ import { chatAgentPreset, ORCHESTRATOR_PRESET } from "../../lib/agent/packs";
 import { isWorkspaceInitRequest } from "../../lib/agent/slashCommands";
 import { isWorkspaceInstructionsWrite, workspaceInitDirective, WORKSPACE_INIT_PRESET } from "../../lib/agent/workspaceInit";
 import { routeTools } from "../../lib/agent/routing";
+import type { LoreOrganizer } from "../../lib/agent/registry";
 import { resolveSubAgentConn } from "../../lib/agent/subagentModel";
 import { newChatStateMemory } from "../../lib/agent/stateFlag";
 import { repairToolCallPairing, runAgent } from "../../lib/agent/runtime";
@@ -174,7 +175,8 @@ export async function refreshSessionList(set: Set, get: Get): Promise<void> {
   const { useProjectStore } = await import("../projectStore");
   const { projectPath } = useProjectStore.getState();
   if (!projectPath) return;
-  set({ chatSessions: await listChatSessions(projectPath, openSessionIds(get())) });
+  const chatSessions = await listChatSessions(projectPath, openSessionIds(get()));
+  if (isSamePath(projectPath, useProjectStore.getState().projectPath)) set({ chatSessions });
 }
 
 /**
@@ -225,11 +227,13 @@ export function pump(set: Set, get: Get): void {
     const idx = nextRunnableJobIndex(chatQueue, runningChats, compactingChats, (j) => j.key);
     if (idx < 0) return;
     const job = chatQueue[idx];
+    const controller = new AbortController();
     set((s) => ({
       chatQueue: s.chatQueue.filter((_, i) => i !== idx),
       runningChats: [...s.runningChats, job.key],
+      chatAborts: { ...s.chatAborts, [job.key]: controller },
     }));
-    void runChatJob(job, set, get);
+    void runChatJob(job, set, get, controller);
   }
 }
 
@@ -252,11 +256,65 @@ function retryFacetImageCandidates(reports: readonly FacetImageReport[], loreInd
  * by `job.key`, never from "the current conversation", because the author may
  * be on another tab by now.
  */
-async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
+async function runChatJob(job: ChatJob, set: Set, get: Get, controller: AbortController): Promise<void> {
+  const { key, projectPath, assistantTurnId, model, modelGroup } = job;
+  const ownsSlot = () => get().chatAborts[key] === controller;
+  let current = () => ownsSlot() && !controller.signal.aborted;
+  try {
+    const { useProjectStore, loreOrganizer } = await import("../projectStore");
+    const inProject = () => isSamePath(projectPath, useProjectStore.getState().projectPath);
+    current = () => ownsSlot() && !controller.signal.aborted && inProject();
+    await executeChatJob(job, set, get, controller, current, inProject, loreOrganizer);
+  } catch (error) {
+    if (current() && !(error instanceof Error && error.name === "AbortError")) {
+      const message = String(error);
+      if (!modelGroup) recordRunOutcome(model.id, message);
+      patchChat(set, key, (chat) => ({
+        error: message,
+        turns: chat.turns.map((turn) => turn.id === assistantTurnId
+          ? { ...turn, log: appendAgentEventTo(turn.log, { kind: "run-error", message, at: Date.now() }) }
+          : turn),
+      }));
+    }
+  } finally {
+    get().rejectAll("task ended", controller);
+    if (ownsSlot()) {
+      const finishedHere = current();
+      patchChat(set, key, { retrievalProgress: null });
+      if (finishedHere) {
+        // Capture this turn before releasing the slot to a queued successor.
+        void get().persistChat(key, projectPath);
+        const failure = get().chats[key]?.error ?? null;
+        if (get().activeChatKey !== key) patchChat(set, key, { unread: true });
+        notify(
+          failure ? "error" : "done",
+          i18n.t(failure ? "notify.failedTitle" : "notify.doneTitle"),
+          failure ? i18n.t("notify.chatFailed", { error: failure }) : i18n.t("notify.chatDone"),
+        );
+      }
+      set((s) => {
+        if (s.chatAborts[key] !== controller) return {};
+        const chatAborts = { ...s.chatAborts };
+        delete chatAborts[key];
+        return { runningChats: s.runningChats.filter((k) => k !== key), chatAborts };
+      });
+    }
+    pump(set, get);
+  }
+}
+
+async function executeChatJob(
+  job: ChatJob, set: Set, get: Get, controller: AbortController, current: () => boolean, inProject: () => boolean,
+  loreOrganizer: () => LoreOrganizer,
+): Promise<void> {
   const {
     key, projectPath, focus, message, quoted, refs, model, provider, modelGroup, effectiveSubs,
     opts, wireMessage, matchText, composed, assistantTurnId,
   } = job;
+  const requireCurrent = () => {
+    if (!current()) throw new DOMException("Aborted", "AbortError");
+  };
+  requireCurrent();
   const { useAppStore } = await import("../appStore");
   const activeFilePath = focus.filePath;
   const workspaceInit = isWorkspaceInitRequest(message);
@@ -276,6 +334,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     const conn = await resolveSubAgentConn(
       "retrieval", allModels, allProviders, effectiveSubs, loadApiKey, modelGroups,
     );
+    requireCurrent();
     if ("error" in conn) return [];
     return expandAuthorIntent({
       intent,
@@ -287,6 +346,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   };
 
   const { withDirective } = await import("../../lib/agent/chatRefs");
+  requireCurrent();
   // 计划模式: repeated on every turn while the switch is on, not stated once.
   // The system layer is the only one that survives intact, and this mode is
   // toggled mid-conversation — so a one-time announcement would be buried by
@@ -327,19 +387,17 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
   // a switch onto it), not every turn: a note written mid-conversation shows
   // up when the author next opens a file under it.
   const { nearestFolderNote } = await import("../../lib/fs/folderNote");
+  requireCurrent();
   const folder = activeFilePath ? await nearestFolderNote(projectPath, activeFilePath) : null;
+  requireCurrent();
   const docBrief = docRelPath
     ? documentBrief(focus.text, { withheld: !wantsDocBody, folder })
     : null;
 
-  // The slot is already ours (pump took it); the controller is what 停止 and
-  // the card queues know this run by.
-  const controller = new AbortController();
   const semantic = { projectPath, models: useAiStore.getState().models, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups, signal: controller.signal,
     onProgress: (retrievalProgress: RetrievalProgress | null) => {
-      if (get().chatAborts[key] === controller && !controller.signal.aborted) patchChat(set, key, { retrievalProgress });
+      if (current()) patchChat(set, key, { retrievalProgress });
     } };
-  set((s) => ({ chatAborts: { ...s.chatAborts, [key]: controller } }));
   patchChat(set, key, { error: null, retrievalProgress: null });
 
   const patchAssistant = (patch: (turn: ChatTurn) => ChatTurn) =>
@@ -404,10 +462,21 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     return handle;
   };
 
+  const flushOnStop = () => {
+    stream.flush();
+    if (recoveryContext === undefined || !inProject()) return;
+    // The runtime owns the live history array while it runs. Detach it before
+    // a replacement turn can inherit that array and race the aborted runtime.
+    patchChat(set, key, ({ history, meta }) => structuredClone({ history, meta }));
+    void get().persistChat(key, projectPath);
+  };
+  controller.signal.addEventListener("abort", flushOnStop, { once: true });
   try {
     const apiKey = (await loadApiKey(provider.id)) ?? "";
+    requireCurrent();
     const conn = connOptions({ provider, model, apiKey, modelGroup });
     const rules = await loadWorkspaceInstructions(projectPath, workspaceInit);
+    requireCurrent();
 
     // ── History: seed on first turn, append afterwards ──
     const {
@@ -460,6 +529,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // see chatSystemPrompt.
       const orchestrating = chatPreset === ORCHESTRATOR_PRESET;
       const systemPrompt = await chatSystemPrompt(projectPath, orchestrating);
+      requireCurrent();
       const documentText = focus.text;
       // Follows the profile, like the panel's tasks do: a project whose
       // documents don't use rolling memory has none to inject. Loaded only
@@ -476,6 +546,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // 没绑模型 / 超时 / 出错都退回未扩展的行为，绝不让一次取材优化变成一次
       // 失败的对话。见 docs/feature/lore/lore-retrieval-plan.md §5.3
       const seedTerms = workspaceInit ? [] : await expandForRetrieval(matchText, controller.signal);
+      requireCurrent();
       const seedMatch = seedTerms.length
         ? `${matchText}\n${seedTerms.join(" ")}`
         : matchText;
@@ -530,13 +601,14 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           meta, bundle.loreReport, useLoreStore.getState().index, seed.seedContext,
         );
       }
+      requireCurrent();
       patchChat(set, key, { history, meta });
       bumpContext();
       turnContextParts = await prepareTurnFacetImages(bundle.facetImages, {
         history, conn, messageCeiling, workspaceInstructions,
         signal: controller.signal, report: bundle.loreReport,
       });
-      controller.signal.throwIfAborted();
+      requireCurrent();
       preparedImageReport = bundle.loreReport.facetImages;
 
       // Report the seeded layers into this turn's log. This is the only turn
@@ -578,7 +650,9 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       const tierNow = chatPreset === ORCHESTRATOR_PRESET ? "orchestrator" : "assist";
       const tierMeta = get().chats[key]?.meta ?? null;
       if (tierMeta && tierMeta.briefingTier !== tierNow && history[0]?.role === "system") {
-        history[0].content = await chatSystemPrompt(projectPath, tierNow === "orchestrator");
+        const prompt = await chatSystemPrompt(projectPath, tierNow === "orchestrator");
+        requireCurrent();
+        history[0].content = prompt;
         tierMeta.briefingTier = tierNow;
         patchChat(set, key, { history });
         bumpContext();
@@ -611,13 +685,17 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           history,
           meta,
           ceilingTokens: historyCeiling,
-          update: (input) =>
-            requestStateUpdate(
+          update: async (input) => {
+            const result = await requestStateUpdate(
               connOptions({ provider, model, apiKey, modelGroup }),
               input,
               controller.signal,
-            ),
+            );
+            requireCurrent();
+            return result;
+          },
         });
+        requireCurrent();
         if (updated) {
           stateFolded = true;
           history = updated.history;
@@ -637,13 +715,17 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
             triggerTokens: compactTriggerTokens,
             triggerRatio: compactTriggerRatio,
           }).tokens,
-          summarize: (input) =>
-            summarizeForCompaction(
+          summarize: async (input) => {
+            const summary = await summarizeForCompaction(
               connOptions({ provider, model, apiKey, modelGroup }),
               input,
               controller.signal,
-            ),
+            );
+            requireCurrent();
+            return summary;
+          },
         });
+        requireCurrent();
         if (compacted) {
           history = compacted.history;
           patchChat(set, key, { history });
@@ -681,6 +763,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         // turn, and 「那只罗盘呢」 is exactly the sort of turn whose words reach
         // nothing on their own.
         const turnTerms = await expandForRetrieval(matchText, controller.signal);
+        requireCurrent();
         const inj = await assembleTurnInjection({
           loreIndex: loreIdx,
           // Same match targets as the seed: the question (with its quote and
@@ -714,6 +797,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
               }
             : null,
         });
+        requireCurrent();
         turnReport = inj.loreReport;
         imageCandidates = opts?.retryFacetImages?.length
           ? retryFacetImageCandidates(opts.retryFacetImages, loreIdx)
@@ -753,7 +837,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         history, conn, messageCeiling, workspaceInstructions,
         signal: controller.signal, report: turnReport,
       });
-      controller.signal.throwIfAborted();
+      requireCurrent();
       preparedImageReport = turnReport?.facetImages;
       if (contextEvent) {
         const event = { ...contextEvent, facetImages: preparedImageReport };
@@ -796,10 +880,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       return prompts.find((pr) => pr.id === activePromptId)?.content ?? profileSystemPrompt();
     })();
 
-    // 和这个文件里其它每一处一样动态取——agentStore ↔ projectStore 是一个循环，
-    // 静态 import 会在模块求值期炸掉。
-    const { loreOrganizer } = await import("../projectStore");
-
+    requireCurrent();
     recoveryContext = recoveryRequest(history);
     const { inputTokens, outputTokens, cachedTokens, reportedCost, modelGroupCost, outcome } = await runAgent({
       accounting: { projectPath, model, task: "chat" },
@@ -812,7 +893,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       messages: history,
       turnContextParts,
       onFirstTurnContextProjection: (included) => {
-        if (!preparedImageReport || !turnContextParts?.length || get().chatAborts[key] !== controller) return;
+        if (!preparedImageReport || !turnContextParts?.length || !current()) return;
         const facetImages = projectedFacetImageReport(preparedImageReport, turnContextParts, included);
         if (facetImages === preparedImageReport) return;
         patchAssistant((turn) => ({
@@ -838,22 +919,25 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
         visionDelegate: routed.visionDelegate,
         searchReadsPages: routed.searchReadsPages,
         onLoreChanged: async (changed) => {
+          requireCurrent();
           // Those folders re-read when the write stayed inside them; the
           // whole walk only when what exists changed (see ToolContext).
           const lore = useLoreStore.getState();
           if (Array.isArray(changed)) await lore.refreshEntities(projectPath, changed);
           else if (changed) await lore.refreshEntity(projectPath, changed);
           else await lore.scanProject(projectPath);
+          requireCurrent();
           // Re-read rather than returning scanProject's own result: if a
           // later scan won the store's queue, that is the one we want.
           return useLoreStore.getState().index;
         },
         onMemoryChanged: () => {
-          void import("../memoryStore").then((m) =>
-            m.useMemoryStore.getState().loadForActiveFile(),
-          );
+          void import("../memoryStore").then((m) => {
+            if (current()) return m.useMemoryStore.getState().loadForActiveFile();
+          });
         },
         requestApproval: (p, onApplyProgress) => {
+          requireCurrent();
           if (workspaceInit && !isWorkspaceInstructionsWrite(projectPath, p)) {
             return Promise.resolve({ approved: false, reason: "/init can only create or edit the root AGENTS.md." });
           }
@@ -871,15 +955,21 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
             surface: chatSurface(key),
           });
         },
-        requestPlanApproval: (p) =>
-          get().requestPlanApproval(p, controller, chatAutoApproveKey(key), chatSurface(key)),
-        askAuthor: (q) => get().requestQuestion(q, controller, chatSurface(key)),
+        requestPlanApproval: (p) => {
+          requireCurrent();
+          return get().requestPlanApproval(p, controller, chatAutoApproveKey(key), chatSurface(key));
+        },
+        askAuthor: (q) => {
+          requireCurrent();
+          return get().requestQuestion(q, controller, chatSurface(key));
+        },
         // One gate per turn: a plan the author approved for *this* request
         // does not silently authorise the next one.
         lorePlan: createPlanGate(),
         // ...unlike the workspace, which is per SESSION — see chatTaskWorkspace.
         taskWorkspace: tw,
         resolveSubAgent: (k) => {
+          requireCurrent();
           const { models: allModels, providers: allProviders, modelGroups } = useAiStore.getState();
           return resolveSubAgentConn(k, allModels, allProviders, effectiveSubs, loadApiKey, modelGroups);
         },
@@ -894,10 +984,13 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // The card can render here (the approvals area is right above the
       // composer), so repeated truncation becomes a question instead of a
       // silent stop.
-      onTruncationLimit: (recoveries) =>
-        get().requestTruncationDecision(recoveries, controller, chatSurface(key)),
-      onRoundLimit: (roundsUsed) =>
-        get().requestRoundExtension(
+      onTruncationLimit: (recoveries) => {
+        requireCurrent();
+        return get().requestTruncationDecision(recoveries, controller, chatSurface(key));
+      },
+      onRoundLimit: (roundsUsed) => {
+        requireCurrent();
+        return get().requestRoundExtension(
           roundsUsed, effectivePreset.maxRounds, controller,
           // Evaluated here, at the cap — not at run start. A workspace the
           // model created three rounds ago counts; pausing with nothing on
@@ -905,7 +998,8 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
           // written down.
           !!tw?.taskId,
           chatSurface(key),
-        ),
+        );
+      },
       // Every runtime event marks a point where the history just grew (a
       // round's messages, a tool reply) or shrank (trimHistory) — which is
       // exactly the cadence the context bar wants to redraw at. Except
@@ -914,6 +1008,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // made the context bar re-walk the entire wire history (a CJK regex
       // over every message) dozens of times per second while a model thought.
       onEvent: (event) => {
+        if (!current()) return;
         if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
           recovery.setModel(event.attempt.modelId);
         }
@@ -941,10 +1036,12 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // Assign, not append — the runtime hands over the whole output each
       // time so it can retract a tool round's narration.
       onOutputText: (text) => {
+        if (!current()) return;
         pendingText = text;
         stream.schedule();
       },
     });
+    requireCurrent();
     recoveryStatus = outcome === "truncated" ? "truncated"
       : outcome === "paused" || controller.signal.aborted ? "interrupted" : "complete";
     // The turn is over; whatever the throttle still holds is the final text.
@@ -957,6 +1054,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
       // the author pressed 存盘 and nothing was saved.
       if (pausedId) {
         await markTaskPaused(projectPath, pausedId);
+        requireCurrent();
         // The document the work was based on, as it stands right now. This is
         // the only writer of sourceRefs: a resume compares against the state
         // the task was suspended at, which is exactly this moment.
@@ -967,6 +1065,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
             rel,
             hashText(focus.text),
           );
+          requireCurrent();
         }
       }
     }
@@ -988,48 +1087,10 @@ async function runChatJob(job: ChatJob, set: Set, get: Get): Promise<void> {
     // the next turn.
     bumpContext();
     if (!modelGroup) recordRunOutcome(model.id, null);
-  } catch (e) {
-    // Whatever streamed before the failure is still the author's to read.
-    stream.flush();
-    if ((e as Error).name !== "AbortError" && get().chatAborts[key] === controller) {
-      const msg = String(e);
-      patchChat(set, key, { error: msg });
-      if (!modelGroup) recordRunOutcome(model.id, msg);
-      patchAssistant((tn) => ({
-        ...tn,
-        log: appendAgentEventTo(tn.log, { kind: "run-error", message: msg, at: Date.now() }),
-      }));
-    }
   } finally {
-    // Drain this turn's own approvals — never another run's.
-    get().rejectAll("task ended", controller);
-    if (get().chatAborts[key] === controller) {
-      patchChat(set, key, { retrievalProgress: null });
-      set((s) => {
-        const chatAborts = { ...s.chatAborts };
-        delete chatAborts[key];
-        return { runningChats: s.runningChats.filter((k) => k !== key), chatAborts };
-      });
-      // Only on this guard: a turn the author stopped has no news worth an
-      // OS notification (stopChat released the slot before we got here).
-      const failure = get().chats[key]?.error ?? null;
-      // Finished while the author was on another tab: mark it, so the tab
-      // says so until they look (activateChat clears it).
-      if (get().activeChatKey !== key) patchChat(set, key, { unread: true });
-      notify(
-        failure ? "error" : "done",
-        i18n.t(failure ? "notify.failedTitle" : "notify.doneTitle"),
-        failure
-          ? i18n.t("notify.chatFailed", { error: failure })
-          : i18n.t("notify.chatDone"),
-      );
-    }
-    await recovery.finish(recoveryStatus);
-    // Save after every turn, success or failure — the crash that loses a
-    // session never announces itself first.
-    void get().persistChat(key);
-    // The slot is free: the next queued conversation may start.
-    pump(set, get);
+    controller.signal.removeEventListener("abort", flushOnStop);
+    stream.flush();
+    void recovery.finish(recoveryStatus);
   }
 }
 

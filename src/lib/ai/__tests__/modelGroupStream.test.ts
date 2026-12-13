@@ -61,19 +61,48 @@ describe("model-group streaming", () => {
     expect(chunks.filter((chunk) => "text" in chunk)).toEqual([{ text: "ok" }]);
   });
 
-  it("switches after a Gemini in-band unavailable error", async () => {
-    const requested: string[] = [];
+  it.each([
+    ["gemini_compat", data({ error: { code: 503, status: "UNAVAILABLE", message: "Service unavailable" } })],
+    ["gemini_interactions_compat", data({ error: { code: 503, status: "UNAVAILABLE", message: "Service unavailable" } })],
+    ["dashscope_compat", ""],
+  ] as const)("switches after an unavailable or interrupted %s stream", async (standard, firstStream) => {
+    const requested: Array<[string, string | null]> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-      const body = JSON.parse(String(init.body));
-      requested.push(url);
-      return body.model === "test-two" ? complete("ok") : new Response(data({
-        error: { code: 503, status: "UNAVAILABLE", message: "The service is currently unavailable" },
-      }));
+      const host = new URL(url).hostname;
+      const headers = new Headers(init.headers);
+      requested.push([host, headers.get("authorization") ?? headers.get("x-goog-api-key")]);
+      return host === "two.example" ? complete("ok") : new Response(firstStream);
     }));
     const { opts, chunks } = options();
-    await streamCompletion({ ...opts, standard: "gemini_compat" });
-    expect(requested).toHaveLength(2);
+    const modelGroup = { ...opts.modelGroup!, candidates: opts.modelGroup!.candidates.slice(0, 2) };
+    await streamCompletion({ ...opts, standard, modelGroup });
+    expect(requested).toEqual([["one.example", expect.stringMatching(/^(?:Bearer )?key-one$/)], ["two.example", "Bearer key-two"]]);
     expect(chunks.filter((chunk) => "text" in chunk)).toEqual([{ text: "ok" }]);
+    expect(chunks.filter((chunk) => "done" in chunk)).toHaveLength(1);
+    expect(evidence.recordUsage.mock.calls.map(([, row]: unknown[]) => (row as { model: Model }).model.id)).toEqual(["one", "two"]);
+  });
+
+  it("preserves the transport status, numeric code, and upstream status of an Interactions error", async () => {
+    const fetch = vi.fn(async () => new Response(data({
+      error: { code: 503, status: "UNAVAILABLE", message: "Service unavailable" },
+    })));
+    vi.stubGlobal("fetch", fetch);
+    const { opts } = options();
+    await expect(streamCompletion({ ...opts, standard: "gemini_interactions_compat", modelGroup: undefined }))
+      .rejects.toMatchObject({ status: 200, upstreamCode: 503, providerCode: "UNAVAILABLE" });
+  });
+
+  it.each([
+    { code: 400, status: "INVALID_ARGUMENT", message: "Invalid request" },
+    { code: 401, status: "UNAUTHENTICATED", message: "Invalid API key" },
+    { code: 1001, status: "UNAUTHENTICATED", message: "Invalid API key" },
+  ])("stops on a non-retryable Interactions error carrying $code", async (error) => {
+    const fetch = vi.fn(async () => new Response(data({ error })));
+    vi.stubGlobal("fetch", fetch);
+    const { opts } = options();
+    await expect(streamCompletion({ ...opts, standard: "gemini_interactions_compat" }))
+      .rejects.toMatchObject({ message: `Gemini Interactions: ${error.message}`, upstreamCode: error.code });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("switches after a MiniMax rate-limit response and stops on an invalid key", async () => {
@@ -153,6 +182,28 @@ describe("model-group streaming", () => {
     await expect(streamCompletion(opts)).rejects.toThrow(/interrupted/i);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(chunks).toContainEqual({ text: "partial" });
+  });
+
+  it("keeps a partial DashScope reply without switching after an interrupted stream", async () => {
+    const fetch = vi.fn(async () => new Response(data({ output: { choices: [{ message: { content: "partial" } }] } })));
+    vi.stubGlobal("fetch", fetch);
+    const { opts, chunks } = options();
+    await expect(streamCompletion({ ...opts, standard: "dashscope_compat" }))
+      .rejects.toMatchObject({ name: "StreamInterruptedError" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(chunks).toContainEqual({ text: "partial" });
+  });
+
+  it("does not switch after a server tool call has been delivered and the stream closes", async () => {
+    const fetch = vi.fn(async () => new Response(data({
+      type: "response.output_item.added", output_index: 0,
+      item: { id: "ws_1", type: "web_search_call", status: "in_progress" },
+    })));
+    vi.stubGlobal("fetch", fetch);
+    const { opts, chunks } = options();
+    await expect(streamCompletion({ ...opts, standard: "openai_responses_compat" })).rejects.toThrow(/interrupted/i);
+    expect(chunks).toContainEqual(expect.objectContaining({ serverTool: expect.objectContaining({ phase: "call", id: "ws_1" }) }));
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("skips models unable to see this request's attachment", async () => {

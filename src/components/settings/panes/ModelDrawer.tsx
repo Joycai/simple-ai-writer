@@ -37,7 +37,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useAiStore } from "../../../stores/aiStore";
-import { findModelPreset, MODEL_PRESETS, type ModelPreset } from "../../../lib/ai/modelPresets";
+import { findModelPreset, MODEL_PRESETS } from "../../../lib/ai/modelPresets";
 import { feeSummary } from "../../../lib/ai/feeGroupLabel";
 import { feeGroupOptions } from "../../../lib/ai/feeGroupList";
 import { costReportingPlatform, reportsCostFor } from "../../../lib/ai/reportedCost";
@@ -61,8 +61,8 @@ import { providerWire, usesVertexExpress, usesVertexServiceAccount } from "../..
 import { isNanoBanana3 } from "../../../lib/ai/vertexExpress";
 import { vertexDeployment } from "../../../lib/ai/vertexServiceAccount";
 import {
-  canonicalModelId, capabilityVerdict, effortMenuOnWire, hasAnyServerTool, hasCapability, platformModelCalibration,
-  temperatureReaches as temperatureReachesWire, thinkingCategoryOf, type CapabilityId, type Source,
+  canonicalModelId, capabilityVerdict, effortMenuOnWire, hasAnyServerTool, hasCapability,
+  temperatureReaches as temperatureReachesWire, type CapabilityId, type Source,
 } from "../../../lib/ai/capabilities";
 import {
   capabilityModelOf, isRelayPlatform, resolveRelayUpstream, type RelayUpstreamChoice,
@@ -75,7 +75,7 @@ import {
   jsonModeCeiling, knownJsonSchemaModel, STRUCTURED_OUTPUT_MODES, structuredOutputModesFor, type StructuredOutputMode,
 } from "../../../lib/ai/jsonMode";
 import { isMeasured, valueFacts, wireSummary, type WireItem } from "../../../lib/ai/modelSummary";
-import { categoryNote, contextNote, effortForNewId, maxOutputNote, sourceName } from "./valueNotes";
+import { categoryNote, contextNote, maxOutputNote, sourceName } from "./valueNotes";
 import { declNotSentNote } from "./declNotes";
 import {
   canSeeImages, defaultImageCaps, MAX_CONTEXT_SIZE, MAX_OUTPUT_SIZE, MAX_TEMPERATURE, MODEL_TYPES,
@@ -99,6 +99,11 @@ import { UpstreamSection } from "./UpstreamFields";
 import {
   draftFromCaps, draftRoute, imageCapsToSave, routeSeed, showsAsyncToggle, type ImageCapsDraft,
 } from "./imageCapsDraft";
+import {
+  calibrateForm, calibrateParkedRoutes, calibratePdfInput, parkDrawerRoute,
+  planModelCalibration, profileForDrawerRoute, routeFormFields, routesForDrawerSave, selectDrawerPreset,
+  type ModelCalibration, type RouteEdits,
+} from "./modelDrawerCalibration";
 
 /** i18n key per workflow-import parse failure (lib/comfy/workflow.ts). */
 const COMFY_ERR_KEYS: Record<ComfyParseError, string> = {
@@ -241,12 +246,6 @@ function initialOpen(existing: Model | undefined, add: boolean, hasUpstream: boo
 export function initialFeeGroupId(existing: Pick<Model, "feeGroupId"> | undefined, channelDefault: string | undefined): string {
   if (existing) return existing.feeGroupId ?? "";
   return channelDefault ?? "";
-}
-
-/** Family-specific measured media defaults override platform-wide defaults. */
-export function modelMediaCalibration(...[platform, modelId, family]: Parameters<typeof platformModelCalibration>) {
-  const cal = { ...platformModelCalibration(platform, modelId), ...platformModelCalibration(platform, modelId, family) };
-  return { type: cal.type, pdfInput: cal.pdfInput };
 }
 
 interface Props {
@@ -480,125 +479,57 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
 
   // An automatic match owns only untouched fields. It can replace its own
   // values when the id changes, including clearing them for an unknown id.
-  const lastCalibration = useRef<{
-    id?: string; family?: ProtocolFamily; type?: ModelType; pdf?: boolean;
-    contextSize?: string; maxOutput?: string; thinkingCategory?: ThinkingCategoryId;
-  }>({ id: existing?.modelId.trim().toLowerCase() });
+  const lastCalibration = useRef<ModelCalibration>({ id: existing?.modelId.trim().toLowerCase() });
   const mediaEdited = useRef({ type: false, pdf: false });
   const contextEdited = useRef(false);
-  const routeEdits = useRef<Partial<Record<ProtocolFamily, { maxOutput?: boolean; thinkingCategory?: boolean }>>>({});
+  const routeEdits = useRef<RouteEdits>({});
   const markRouteEdit = (field: "maxOutput" | "thinkingCategory") => {
     if (family) routeEdits.current[family] = { ...routeEdits.current[family], [field]: true };
   };
-  const presetFor = (id: string) =>
-    findModelPreset(id, onRelay ? { prefixes: channel?.upstreamPrefixes } : undefined);
-  const presetCategory = (preset: ModelPreset | undefined, target: NonNullable<typeof provider>) => {
-    if (!preset) return undefined;
-    const targetFamily = familyOf(target.apiStandard);
-    const resolved = thinkingCategoryOf({ modelId: preset.id }, {
-      standard: target.apiStandard, platform: providerWire(target).platform,
-    });
-    switch (preset.vendor) {
-      case "OpenAI": return preset.type !== "image" && (targetFamily === "openai" || targetFamily === "responses") ? resolved.value.id : undefined;
-      case "Anthropic": return targetFamily === "anthropic" ? "claude-adaptive" : undefined;
-      case "Google": return targetFamily === "gemini" || targetFamily === "gemini_interactions" ? resolved.value.id : undefined;
-      case "Alibaba Cloud": return resolved.value.id.startsWith("qwen") ? resolved.value.id : undefined;
-    }
-  };
+  const relayLookup = onRelay ? { prefixes: channel?.upstreamPrefixes } : undefined;
+  const presetFor = (id: string) => findModelPreset(id, relayLookup);
   const applyCalibration = (modelId: string, targetProvider = provider, manual = false) => {
     if (!targetProvider || !channel) return;
-    const id = modelId.trim().toLowerCase();
-    const family = familyOf(targetProvider.apiStandard);
-    const prev = lastCalibration.current;
-    if (!manual && id === prev.id && (existing || family === prev.family)) return;
-    const idChanged = id !== prev.id;
-    const routeChanged = prev.family !== undefined && family !== prev.family;
-    const preset = existing || comfySeed ? undefined : presetFor(modelId);
-    const previousPreset = existing || comfySeed ? undefined : presetFor(prev.id ?? "");
-    const resolvedOn = (p: typeof targetProvider) =>
-      thinkingCategoryOf({ modelId: modelId.trim() }, {
-        standard: p.apiStandard, platform: providerWire(p).platform, canonicalModelId: preset?.id,
-      }).value;
-    if (idChanged) {
-      setForm((f) => ({ ...f, reasoningEffort: effortForNewId(f.thinkingCategory, f.reasoningEffort, resolvedOn(targetProvider)) }));
-      const edits = { ...routeEdits.current };
-      setParked((all) => {
-        const next = { ...all };
-        for (const [f, prof] of Object.entries(all) as [ProtocolFamily, RouteProfile][]) {
-          const p = routeProvider(channel, f);
-          if (!p) continue;
-          const patch: RouteProfile = {};
-          if (prof.reasoningEffort) {
-            patch.reasoningEffort = effortForNewId(prof.thinkingCategory, prof.reasoningEffort, resolvedOn(p));
-          }
-          if (!existing && !comfySeed) {
-            if (!edits[f]?.maxOutput && prof.maxOutput === previousPreset?.maxOutput) patch.maxOutput = preset?.maxOutput;
-            if (!edits[f]?.thinkingCategory && prof.thinkingCategory === presetCategory(previousPreset, p)) {
-              patch.thinkingCategory = presetCategory(preset, p);
-            }
-          }
-          next[f] = { ...prof, ...patch };
-        }
-        return next;
-      });
-    }
-    if (existing || comfySeed) { lastCalibration.current = { id }; return; }
-
-    const platform = providerWire(targetProvider).platform;
-    const cal = modelMediaCalibration(platform, modelId, family);
-    const next = {
-      id, family,
-      type: (cal.type ?? preset?.type) as ModelType | undefined,
-      pdf: cal.pdfInput,
-      contextSize: preset?.contextSize ? formatTokenLimit(preset.contextSize) : undefined,
-      maxOutput: preset?.maxOutput ? formatTokenLimit(preset.maxOutput) : undefined,
-      thinkingCategory: presetCategory(preset, targetProvider),
-    };
-    const owns = <T,>(value: T, empty: T, previous: T | undefined, edited?: boolean) =>
-      manual || (!edited && (value === empty || value === previous));
-    const media = { ...mediaEdited.current };
-    const routeEdit = routeEdits.current[family];
-    const contextWasEdited = contextEdited.current;
-    setForm((f) => {
-      const useCategory = !routeChanged && owns(f.thinkingCategory, "auto", prev.thinkingCategory, routeEdit?.thinkingCategory);
-      const thinkingCategory = useCategory ? next.thinkingCategory ?? "auto" : f.thinkingCategory;
-      return {
-        ...f,
-        type: owns<ModelType>(f.type, "text", prev.type, media.type) ? next.type ?? "text" : f.type,
-        contextSize: owns(f.contextSize, "", prev.contextSize, contextWasEdited) ? next.contextSize ?? "" : f.contextSize,
-        maxOutput: !routeChanged && owns(f.maxOutput, "", prev.maxOutput, routeEdit?.maxOutput) ? next.maxOutput ?? "" : f.maxOutput,
-        thinkingCategory,
-        reasoningEffort: manual ? "default" : useCategory && thinkingCategory !== f.thinkingCategory
-          ? effortForCategory(resolvedOn(targetProvider), f.reasoningEffort)
-          : f.reasoningEffort,
-        thinkingBudget: manual ? "" : f.thinkingBudget,
-      };
+    const plan = planModelCalibration({
+      modelId, provider: targetProvider, previous: lastCalibration.current,
+      relay: relayLookup, existing: !!existing, comfySeed, manual,
     });
-    setPdfInput((cur) => owns(cur, false, prev.pdf, media.pdf) ? !!next.pdf : cur);
-    if (manual) {
-      mediaEdited.current = { type: false, pdf: false };
-      contextEdited.current = false;
-      delete routeEdits.current[family];
+    if (!plan) return;
+    if (plan.idChanged) {
+      const edits = { ...routeEdits.current };
+      setParked((all) => calibrateParkedRoutes(all, channel, modelId, plan, edits));
     }
-    if (preset && !routeChanged) {
-      setOpen((prev) => ({
-        ...prev, limits: !!next.contextSize || prev.limits, think: !!next.thinkingCategory || prev.think,
-        image: preset.type === "image" || prev.image,
-      }));
+    if (plan.idChanged || plan.prefill) {
+      const edits = {
+        ...routeEdits.current[plan.family],
+        type: mediaEdited.current.type, contextSize: contextEdited.current,
+      };
+      setForm((fields) => calibrateForm(fields, plan, edits));
     }
-    lastCalibration.current = next;
+    if (plan.prefill) {
+      const pdfEdited = mediaEdited.current.pdf;
+      setPdfInput((current) => calibratePdfInput(current, plan, pdfEdited));
+      if (manual) {
+        mediaEdited.current = { type: false, pdf: false };
+        contextEdited.current = false;
+        delete routeEdits.current[plan.family];
+      }
+      const { preset, next, routeChanged } = plan;
+      if (preset && !routeChanged) {
+        setOpen((previous) => ({
+          ...previous, limits: !!next.contextSize || previous.limits, think: !!next.thinkingCategory || previous.think,
+          image: preset.type === "image" || previous.image,
+        }));
+      }
+    }
+    lastCalibration.current = plan.next;
   };
 
   const applyModelPreset = (id: string) => {
-    const preset = presetFor(id);
-    if (!preset) return;
-    const previous = presetFor(form.modelId);
-    const modelId = previous === preset ? form.modelId : preset.id;
-    setForm((f) => ({
-      ...f, modelId,
-      name: !f.name || f.name === previous?.name ? preset.name ?? "" : f.name,
-    }));
-    applyCalibration(modelId, provider, true);
+    const selection = selectDrawerPreset(id, form.modelId, relayLookup);
+    if (!selection) return;
+    setForm((fields) => ({ ...fields, modelId: selection.modelId, name: selection.nameFor(fields.name) }));
+    applyCalibration(selection.modelId, provider, true);
   };
 
   const handleFetch = async () => {
@@ -807,25 +738,9 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
     if (!existing) applyCalibration(form.modelId, nextProvider);
     const now = routeFieldsNow();
     const routePreset = !existing && !parked[next] && !comfySeed ? presetFor(form.modelId) : undefined;
-    const prof = parked[next] ?? {
-      maxOutput: routePreset?.maxOutput,
-      thinkingCategory: presetCategory(routePreset, nextProvider),
-    };
-    setParked((p) => {
-      const n = { ...p, [route]: now };
-      delete n[next];
-      return n;
-    });
-    setForm((f) => ({
-      ...f,
-      maxOutput: prof.maxOutput ? formatTokenLimit(prof.maxOutput) : "",
-      temperature: prof.temperature !== undefined ? String(prof.temperature) : "",
-      reasoningEffort: prof.reasoningEffort ?? "default",
-      thinkingCategory: (prof.thinkingCategory ?? "auto") as ThinkingCategoryId | "auto",
-      thinkingBudget: prof.thinkingBudget != null ? String(prof.thinkingBudget) : "",
-      structuredOutput: prof.structuredOutput ?? "auto",
-      textVerbosity: prof.textVerbosity ?? "auto",
-    }));
+    const prof = profileForDrawerRoute(parked, nextProvider, routePreset);
+    setParked((profiles) => parkDrawerRoute(profiles, route, next, now));
+    setForm((fields) => ({ ...fields, ...routeFormFields(prof) }));
     setProbed({ at: prof.probedAt, ctx: prof.probedContextSize, out: prof.probedMaxOutput });
     setVlHighResolution(prof.vlHighResolution ?? false);
     // An image model left on 自动 follows the route's family, so moving the
@@ -843,13 +758,6 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
     }
     setRoute(next);
     setPendingRoute(null);
-  };
-
-  /** The parked routes that survive a save: ones the channel still has, minus the current one. */
-  const routesToSave = (): Model["routes"] => {
-    const out: Partial<Record<ProtocolFamily, RouteProfile>> = {};
-    for (const f of channelRoutes) if (f !== route && parked[f]) out[f] = parked[f];
-    return Object.keys(out).length ? out : undefined;
   };
 
   const [retrievalWarning, setRetrievalWarning] = useState<string | null>(null);
@@ -963,7 +871,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
         // The route (plan §2.2). A model that never picked one keeps following
         // the channel's primary route while it still takes it.
         activeRoute: !existing?.activeRoute && route === channelRoutes[0] ? undefined : route,
-        routes: routesToSave(),
+        routes: routesForDrawerSave(channelRoutes, route, parked),
         // Kept off a relay too: the choice is the author's, and a platform
         // moved back to a relay should find it (it is only read there).
         relayUpstream,

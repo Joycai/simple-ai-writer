@@ -13,7 +13,7 @@ import type { ComfyWorkflowConfig } from "../comfy/workflow";
 import type { SqlStatement } from "../sqlTx";
 import type { GeminiSafetySettings } from "./safety";
 import {
-  authModesFor, familyOf, parseTextVerbosity, type ApiStandard, type AuthMode, type ImageRoute, type TextVerbosity,
+  authModesFor, familyOf, isApiStandard, parseTextVerbosity, type ApiStandard, type AuthMode, type ImageRoute, type TextVerbosity,
 } from "./types";
 import { parseImageOutputCaps, type ImageDialect, type ImageCapabilityOverrides, type ImageParamSelection } from "./imageDialects";
 import { effectiveImageRoute, routeConventions } from "./imageRoute";
@@ -1142,32 +1142,9 @@ export function readChannel(p: Provider, writtenBase?: string): Provider {
   return normalizeChannel({ ...p, host, endpoints });
 }
 
-const API_STANDARDS: ApiStandard[] = [
-  "openai",
-  "openai_compat",
-  "openai_responses",
-  "openai_responses_compat",
-  "gemini",
-  "gemini_compat",
-  "gemini_interactions",
-  "gemini_interactions_compat",
-  "anthropic",
-  "anthropic_compat",
-  "dashscope_compat",
-];
-
-/**
- * Narrow a stored `api_standard` to the union instead of asserting it.
- *
- * The column is free text: rows predate the current names, backups and hand
- * edits land here unchecked, and a bare `as ApiStandard` hands the rest of the
- * app a value no `switch` covers. Anything unrecognised becomes
- * `openai_compat`, which is where the dispatch sent it anyway (everything
- * that is not `gemini` takes the OpenAI adapter) — so this narrows the type
- * without changing which adapter a provider talks to.
- */
+/** Keep a channel with an unrecognized database value usable as a Chat Completions relay. */
 function parseApiStandard(raw: unknown): ApiStandard {
-  return API_STANDARDS.includes(raw as ApiStandard) ? (raw as ApiStandard) : "openai_compat";
+  return isApiStandard(raw) ? raw : "openai_compat";
 }
 
 /**

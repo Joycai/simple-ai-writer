@@ -16,6 +16,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { SqlStatement } from "../../sqlTx";
+import { isApiStandard, type ApiStandard, type ProtocolFamily } from "../types";
 
 const h = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
@@ -56,6 +57,64 @@ function rowOf({ sql, values }: SqlStatement): Record<string, unknown> {
 
 /** A db whose every select answers with the rows currently staged. */
 const fakeDb = { select: async () => h.rows, execute: async () => {} } as never;
+
+const relayBase = "https://relay.example/custom";
+const standardRoutes = {
+  openai: ["openai", "https://api.openai.com/v1", true],
+  openai_compat: ["openai", relayBase, false],
+  openai_responses: ["responses", "https://api.openai.com/v1", true],
+  openai_responses_compat: ["responses", relayBase, false],
+  gemini: ["gemini", "https://generativelanguage.googleapis.com/v1beta", true],
+  gemini_compat: ["gemini", relayBase, false],
+  gemini_interactions: ["gemini_interactions", "https://generativelanguage.googleapis.com/v1beta", true],
+  gemini_interactions_compat: ["gemini_interactions", relayBase, false],
+  anthropic: ["anthropic", "https://api.anthropic.com/v1", true],
+  anthropic_compat: ["anthropic", relayBase, false],
+  dashscope_compat: ["dashscope", relayBase, false],
+} as const satisfies Record<ApiStandard, readonly [ProtocolFamily, string, boolean]>;
+
+function providerRow(apiStandard: unknown, baseUrl: string) {
+  return { id: "protocol", name: "Protocol", api_standard: apiStandard, base_url: baseUrl, created_at: 1 };
+}
+
+describe("stored provider protocols", () => {
+  it.each(Object.entries(standardRoutes))("round-trips %s through the database and backup", async (apiStandard, [family, baseUrl, official]) => {
+    expect(isApiStandard(apiStandard)).toBe(true);
+    h.rows = [providerRow(apiStandard, baseUrl)];
+    const [stored] = await listProviders(fakeDb);
+    expect(stored).toMatchObject({ apiStandard, baseUrl, endpoints: [{ family, official }] });
+    expect(await throughDb(providerUpsert(stored), listProviders)).toEqual(stored);
+    const bundle = parseConfigBundle(JSON.parse(JSON.stringify({
+      kind: CONFIG_BACKUP_KIND, version: 4, providers: [stored],
+    })), []);
+    expect(bundle.providers).toEqual([stored]);
+  });
+
+  it.each([["openai", "openai_compat"], ["openai_responses", "openai_responses_compat"],
+    ["gemini", "gemini_compat"], ["gemini_interactions", "gemini_interactions_compat"],
+    ["anthropic", "anthropic_compat"]])("preserves a relay URL stored under the old %s standard", async (legacy, migrated) => {
+    h.rows = [providerRow(legacy, relayBase)];
+    const [stored] = await listProviders(fakeDb);
+    const bundle = parseConfigBundle({
+      kind: CONFIG_BACKUP_KIND, version: 1,
+      providers: [{ id: "protocol", name: "Protocol", apiStandard: legacy, baseUrl: relayBase, createdAt: 1 }],
+    }, []);
+    expect(stored).toMatchObject({ apiStandard: migrated, baseUrl: relayBase });
+    expect(bundle.providers).toEqual([stored]);
+  });
+
+  it.each(["future_protocol", "constructor", null, 5])("falls back on a database value of %s and skips it in a backup", async (unknown) => {
+    expect(isApiStandard(unknown)).toBe(false);
+    h.rows = [providerRow(unknown, relayBase)];
+    const [stored] = await listProviders(fakeDb);
+    expect(stored).toMatchObject({ apiStandard: "openai_compat", baseUrl: relayBase });
+    const bundle = parseConfigBundle({
+      kind: CONFIG_BACKUP_KIND, version: 4,
+      providers: [stored, { ...stored, id: "unknown", apiStandard: unknown }],
+    }, []);
+    expect(bundle.providers).toEqual([stored]);
+  });
+});
 
 async function throughDb<T>(stmt: SqlStatement, read: (db: never) => Promise<T[]>): Promise<T> {
   h.rows = [rowOf(stmt)];
