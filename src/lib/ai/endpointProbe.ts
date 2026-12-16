@@ -361,12 +361,14 @@ async function chatRequest(
       if (!res.ok) return { ok: false, status: res.status, body: await geminiErrorBody(res, t) };
       const json = asObject(await readJson(res));
       const usage = asObject(json?.usageMetadata);
+      const out = asCount(usage?.candidatesTokenCount);
+      const thought = asCount(usage?.thoughtsTokenCount);
       return {
         ok: true,
         status: res.status,
         body: "",
         promptTokens: asCount(usage?.promptTokenCount),
-        completionTokens: asCount(usage?.candidatesTokenCount),
+        completionTokens: out !== undefined || thought !== undefined ? (out ?? 0) + (thought ?? 0) : undefined,
         finishReason: asText(firstChoice(json?.candidates)?.finishReason),
       };
     }

@@ -30,7 +30,7 @@
 | newapi | ✓ 按上游 protocol | ✓ 按上游 protocol | · | · | · 按上游 |  |
 | ollama | ✓ protocol |  |  |  |  |  |
 | comfyui | ✓ protocol |  |  |  |  |  |
-| vertex-service-account |  |  | · | · |  |  |
+| vertex-service-account |  |  | ✓ measured | ✓ measured |  |  |
 | vertex-express |  |  | · |  |  |  |
 | custom | ✓ 按上游 protocol | ✓ 按上游 protocol | · | · | · 按上游 |  |
 
@@ -524,7 +524,7 @@
 | newapi | · | ? 按上游 unmeasured | ? unmeasured | ? unmeasured | ? 按上游 unmeasured |  |
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
-| vertex-service-account |  |  | ? unmeasured | ? unmeasured |  |  |
+| vertex-service-account |  |  | ✓ measured | ✓ measured |  |  |
 | vertex-express |  |  | ? unmeasured |  |  |  |
 | custom | · | ? 按上游 unmeasured | ? unmeasured | ? unmeasured | ? 按上游 unmeasured |  |
 
@@ -550,7 +550,7 @@
 | newapi | · | · | · | · | · |  |
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
-| vertex-service-account |  |  | · | · |  |  |
+| vertex-service-account |  |  | ✓ measured | ✓ measured |  |  |
 | vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 
@@ -628,7 +628,7 @@
 | newapi | · | · | · | · | · |  |
 | ollama | · |  |  |  |  |  |
 | comfyui | · |  |  |  |  |  |
-| vertex-service-account |  |  | · | · |  |  |
+| vertex-service-account |  |  | ✓ measured | ✓ measured |  |  |
 | vertex-express |  |  | · |  |  |  |
 | custom | · | · | · | · | · |  |
 

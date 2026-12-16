@@ -128,6 +128,10 @@ export function toInteractionsInput(
         continue;
       }
       if ("tool_calls" in msg && msg.tool_calls) {
+        const text = textOf(msg.content ?? "");
+        if (text.trim()) {
+          input.push({ type: "model_output", content: [{ type: "text", text }] });
+        }
         for (const tc of msg.tool_calls) {
           input.push({
             type: "function_call",
@@ -201,6 +205,7 @@ function readServerToolStep(
         ...(typeof r?.snippet === "string" && r.snippet.trim() ? { content: r.snippet } : {}),
       }];
     });
+    if (!results.length && !step.is_error) return null;
     return {
       phase: "result",
       id,
@@ -232,6 +237,7 @@ function readServerToolStep(
       return typeof st === "string" && st !== "success";
     });
     const error = step.is_error ? "error" : (asRecord(failed)?.status as string | undefined);
+    if (!results.length && !error) return null;
     return {
       phase: "result",
       id,
@@ -376,6 +382,8 @@ export async function streamGeminiInteractions(opts: StreamOptions): Promise<voi
     const stepsByIndex = new Map<number, Record<string, unknown>>();
     const callsByIndex = new Map<number, { id: string; name: string; argsStr: string; argsObj?: Record<string, unknown> }>();
     const seenServerEvents = new Set<string>();
+    let lastSearchEventId: string | undefined;
+    const searchResultsById = new Map<string, Map<string, { title: string; url: string; content?: string }>>();
     const reportToolArgs = createToolArgsProgress(opts.onChunk);
     const argChars = () => {
       let n = 0;
@@ -385,6 +393,18 @@ export async function streamGeminiInteractions(opts: StreamOptions): Promise<voi
 
     const emitServerEvent = (e: ServerToolEvent | null) => {
       if (!e) return;
+      if (e.name === "web_search" && e.phase === "call") {
+        lastSearchEventId = e.id;
+      } else if (e.name === "web_search" && e.phase === "result" && e.results.length) {
+        let bucket = searchResultsById.get(e.id);
+        if (!bucket) {
+          bucket = new Map();
+          searchResultsById.set(e.id, bucket);
+        }
+        for (const r of e.results) {
+          if (r.url && !bucket.has(r.url)) bucket.set(r.url, r);
+        }
+      }
       const key = `${e.phase}:${e.id}:${e.phase === "call" ? JSON.stringify(e.input) : `${e.results.length}:${e.output ?? ""}:${e.error ?? ""}`}`;
       if (seenServerEvents.has(key)) return;
       seenServerEvents.add(key);
@@ -517,6 +537,33 @@ export async function streamGeminiInteractions(opts: StreamOptions): Promise<voi
             }
             entry.argsStr += delta.arguments;
             reportToolArgs(() => ({ name: entry!.name, chars: argChars() }));
+          } else if (delta.type === "text_annotation_delta") {
+            if (lastSearchEventId && Array.isArray(delta.annotations)) {
+              let bucket = searchResultsById.get(lastSearchEventId);
+              if (!bucket) {
+                bucket = new Map();
+                searchResultsById.set(lastSearchEventId, bucket);
+              }
+              let added = false;
+              for (const raw of delta.annotations) {
+                const ann = asRecord(raw);
+                const url = typeof ann?.url === "string" ? ann.url : "";
+                if (!url) continue;
+                const title = typeof ann?.title === "string" && ann.title ? ann.title : url;
+                if (!bucket.has(url)) {
+                  bucket.set(url, { title, url });
+                  added = true;
+                }
+              }
+              if (added) {
+                emitServerEvent({
+                  phase: "result",
+                  id: lastSearchEventId,
+                  name: "web_search",
+                  results: [...bucket.values()],
+                });
+              }
+            }
           } else {
             const step = ensureStep(idx, delta.type);
             for (const [k, v] of Object.entries(delta)) {

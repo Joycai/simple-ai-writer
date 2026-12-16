@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 import {
   calibrate,
@@ -15,7 +15,7 @@ import {
   suggestSettings,
   type ProbeFinding,
 } from "../probeAnalysis";
-import { planProbeCost } from "../endpointProbe";
+import { planProbeCost, probeEndpoint } from "../endpointProbe";
 
 describe("readEntryLimits", () => {
   it("reads vLLM's max_model_len", () => {
@@ -347,5 +347,35 @@ describe("planProbeCost", () => {
 
   it("omits a dollar figure when the model has no prices", () => {
     expect(planProbeCost({ claimedContext: 8192, priceIn: 0, priceOut: 0 }).usd).toBeUndefined();
+  });
+});
+
+describe("probeEndpoint on Gemini", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("includes thoughtsTokenCount in completionTokens for generation measurement", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (!init?.method || init.method === "GET") {
+        return Response.json({ inputTokenLimit: 1_048_576, outputTokenLimit: 65_536 });
+      }
+      expect(String(url)).toContain(":generateContent");
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: "1\n2" }] }, finishReason: "MAX_TOKENS" }],
+        usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 500, thoughtsTokenCount: 1500 },
+      });
+    }));
+
+    const report = await probeEndpoint({
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      apiKey: "gem-key",
+      standard: "gemini",
+      modelId: "gemini-4-neon",
+      measureOutput: true,
+    });
+
+    expect(report.outputTest?.produced).toBe(2000);
+    expect(report.spent.outputTokens).toBeGreaterThanOrEqual(2000);
   });
 });

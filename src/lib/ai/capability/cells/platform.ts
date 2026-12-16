@@ -509,12 +509,20 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
   newapi: RELAY,
   ollama: LOCAL,
   comfyui: LOCAL,
-  // Measured on Vertex v1beta1, 2026-12-11 (gemini-plan.md §11): structured output
-  // (`responseJsonSchema` / `response_format.schema`) and PDF input work on both routes.
+  // Measured on Vertex v1beta1, 2026-12-11 (gemini-plan.md §11) & 2026-12-16: structured output
+  // (`responseJsonSchema` / `response_format.schema`), PDF input, and all three built-in tools
+  // (`googleSearch`/`urlContext`/`codeExecution` & `google_search`/`url_context`/`code_execution`)
+  // work on both routes.
   "vertex-service-account": {
     families: {
-      gemini: { jsonSchema: true, models: GEMINI_4_CALS },
-      gemini_interactions: { jsonSchema: true, models: GEMINI_4_CALS },
+      gemini: {
+        jsonSchema: true, pdfInput: true, web_search: true, web_extractor: true, code_interpreter: true,
+        models: GEMINI_4_CALS,
+      },
+      gemini_interactions: {
+        jsonSchema: true, pdfInput: true, web_search: true, web_extractor: true, code_interpreter: true,
+        models: GEMINI_4_CALS,
+      },
     },
   },
   // Express was verified for basic GenerateContent, streaming and countTokens, not OAuth's extensions.
