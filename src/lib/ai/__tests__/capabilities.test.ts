@@ -527,9 +527,11 @@ describe("server tools, per wire", () => {
     expect(status({ platform: "google", standard: "gemini" }, "web_extractor")).toBe("no");
     expect(status({ platform: "google", standard: "gemini" }, "code_interpreter")).toBe("no");
     expect(status({ platform: "newapi", standard: "gemini_compat" }, "code_interpreter")).toBe("no");
-    // OrcaRouter's Vertex route ran all three (第十八个样本「再补测」).
+    // OrcaRouter's Vertex route ran all three (第十八个样本「再补测」), and direct Vertex SA confirmed both wires.
     for (const id of ["web_search", "web_extractor", "code_interpreter"] as const) {
       expect(status({ platform: "orcarouter", standard: "gemini_compat" }, id), id).toBe("yes");
+      expect(capabilityVerdict(id, { platform: "vertex-service-account", standard: "gemini" })).toEqual({ status: "yes", reason: "measured" });
+      expect(capabilityVerdict(id, { platform: "vertex-service-account", standard: "gemini_interactions" })).toEqual({ status: "yes", reason: "measured" });
     }
     // A local server runs no tools: explicit, not "unknown".
     expect(status({ platform: "ollama", standard: "anthropic_compat" }, "web_search")).toBe("no");
@@ -630,6 +632,8 @@ describe("pdfInput", () => {
     expect(capabilityVerdict("pdfInput", { platform: "orcarouter", standard: "anthropic_compat" })).toEqual({ status: "yes", reason: "measured" });
     expect(capabilityVerdict("pdfInput", { platform: "orcarouter", standard: "gemini_compat" })).toEqual({ status: "yes", reason: "measured" });
     expect(capabilityVerdict("pdfInput", { platform: "anthropic", standard: "anthropic" })).toEqual({ status: "yes", reason: "measured" });
+    expect(capabilityVerdict("pdfInput", { platform: "vertex-service-account", standard: "gemini" })).toEqual({ status: "yes", reason: "measured" });
+    expect(capabilityVerdict("pdfInput", { platform: "vertex-service-account", standard: "gemini_interactions" })).toEqual({ status: "yes", reason: "measured" });
     // ③ behind OrcaRouter is Vertex AI, not AI Studio: the official cell stays.
     expect(hasCapability("pdfInput", { platform: "google", standard: "gemini" })).toBe(false);
     expect(hasCapability("pdfInput", { platform: "newapi", standard: "gemini_compat" })).toBe(false);

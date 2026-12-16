@@ -296,6 +296,54 @@ describe("generateImage · Gemini shape", () => {
     mockJson({ candidates: [{ content: { parts: [] }, finishReason: "IMAGE_SAFETY" }] });
     await expect(generateImage(GEMINI, { prompt: "x" })).rejects.toThrow(/IMAGE_SAFETY/);
   });
+
+  it("ignores thought parts so thought prose and preview images never leak into output", async () => {
+    mockJson({
+      candidates: [{
+        content: {
+          parts: [
+            { thought: true, text: "internal reasoning" },
+            { thought: true, inlineData: { mimeType: "image/png", data: PNG_B64 } },
+            { text: "final caption" },
+            { inlineData: { mimeType: "image/jpeg", data: JPEG_B64 } },
+          ],
+        },
+        finishReason: "STOP",
+      }],
+    });
+    const res = await generateImage(GEMINI, { prompt: "a cat" });
+    expect(res.images).toEqual([{ dataUrl: `data:image/jpeg;base64,${JPEG_B64}`, mime: "image/jpeg" }]);
+    expect(res.text).toBe("final caption");
+  });
+
+  it("fans out Nano Banana 3 n > 1 into parallel single-candidate requests and aggregates usage", async () => {
+    const calls = mockJson({
+      candidates: [{
+        content: { parts: [{ inlineData: { mimeType: "image/jpeg", data: JPEG_B64 } }] },
+        finishReason: "STOP",
+      }],
+      usageMetadata: {
+        promptTokenCount: 10,
+        candidatesTokenCount: 1120,
+        thoughtsTokenCount: 300,
+        candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }],
+      },
+    });
+    const res = await generateImage({ ...GEMINI, modelId: "gemini-nano-banana-3", dialect: "nanobanana-3" }, {
+      prompt: "two cats",
+      n: 2,
+      imageSize: "1K",
+    });
+    expect(calls).toHaveLength(2);
+    for (const c of calls) {
+      expect((c.body.generationConfig as Record<string, unknown>).candidateCount).toBeUndefined();
+    }
+    expect(res.images).toHaveLength(2);
+    expect(res.usage).toEqual({ inputTokens: 20, outputTokens: 2840 });
+    expect(res.evidence?.requests).toBe(2);
+    expect(res.evidence?.generatedImages).toBe(2);
+    expect(res.evidence?.modalities?.image).toEqual({ outputTokens: 2240 });
+  });
 });
 
 describe("generateImage · chat route", () => {

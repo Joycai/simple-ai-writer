@@ -74,6 +74,21 @@ describe("toInteractionsInput", () => {
       { type: "function_call", id: "call_1", name: "read_file", arguments: { path: "a.md" } },
     ]);
   });
+
+  it("preserves assistant prose before function_call steps when rebuilding uncarried tool turns", () => {
+    const messages = [
+      { role: "user", content: "Check a.md" },
+      {
+        role: "assistant",
+        content: "Let me check that file.",
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "read_file", arguments: '{"path":"a.md"}' } }],
+      },
+    ] as unknown as StreamMessage[];
+    expect(toInteractionsInput(messages, "gemini-4-neon").input.slice(1)).toEqual([
+      { type: "model_output", content: [{ type: "text", text: "Let me check that file." }] },
+      { type: "function_call", id: "call_1", name: "read_file", arguments: { path: "a.md" } },
+    ]);
+  });
 });
 
 describe("streamGeminiInteractions", () => {
@@ -294,5 +309,98 @@ describe("streamGeminiInteractions", () => {
         onChunk: () => {},
       }),
     ).rejects.toThrow("Gemini Interactions: bad input");
+  });
+
+  it("extracts google_search citation URLs from text_annotation_delta without polluting model_output steps", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse(
+      { event_type: "step.start", index: 0, step: { id: "gs1", type: "google_search_call", signature: "" } },
+      { event_type: "step.delta", index: 0, delta: { type: "google_search_call", arguments: { queries: ["rust release"] } } },
+      { event_type: "step.stop", index: 0 },
+      { event_type: "step.start", index: 1, step: { call_id: "gs1", type: "google_search_result", signature: "" } },
+      { event_type: "step.delta", index: 1, delta: { type: "google_search_result", result: [{ search_suggestions: "<div/>" }], is_error: false } },
+      { event_type: "step.stop", index: 1 },
+      { event_type: "step.start", index: 2, step: { type: "model_output" } },
+      { event_type: "step.delta", index: 2, delta: { type: "text", text: "Rust 1.100.1" } },
+      {
+        event_type: "step.delta",
+        index: 2,
+        delta: {
+          type: "text_annotation_delta",
+          annotations: [
+            { type: "url_citation", url: "https://releases.rs", title: "releases.rs" },
+            { type: "url_citation", url: "https://releases.rs", title: "releases.rs" },
+            { type: "url_citation", url: "https://rust-lang.org", title: "rust-lang.org" },
+          ],
+        },
+      },
+      { event_type: "step.stop", index: 2 },
+      { event_type: "interaction.completed", interaction: { status: "completed", usage: { total_input_tokens: 10, total_output_tokens: 5 } } },
+    )));
+
+    const chunks: StreamChunk[] = [];
+    await streamCompletion({
+      baseUrl: BASE,
+      apiKey: "gem-key",
+      standard: "gemini_interactions",
+      modelId: "gemini-4-neon",
+      messages: [{ role: "user", content: "Search rust" }],
+      onChunk: (c) => chunks.push(c),
+    });
+
+    const serverEvents = chunks.filter((c) => "serverTool" in c).map((c) => c.serverTool);
+    expect(serverEvents).toHaveLength(2);
+    expect(serverEvents[0]).toMatchObject({ phase: "call", name: "web_search", input: { queries: ["rust release"] } });
+    expect(serverEvents[1]).toMatchObject({
+      phase: "result",
+      name: "web_search",
+      results: [
+        { title: "releases.rs", url: "https://releases.rs" },
+        { title: "rust-lang.org", url: "https://rust-lang.org" },
+      ],
+    });
+    const done = chunks.find((c) => "done" in c);
+    expect(done && "done" in done ? done._interactionSteps?.steps : undefined).toEqual([
+      expect.objectContaining({ id: "gs1", type: "google_search_call" }),
+      expect.objectContaining({ call_id: "gs1", type: "google_search_result" }),
+      { type: "model_output", content: [{ type: "text", text: "Rust 1.100.1" }] },
+    ]);
+  });
+
+  it("ignores ghost empty google_search steps during url_context streaming", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse(
+      { event_type: "step.start", index: 0, step: { id: "uc1", type: "url_context_call", signature: "" } },
+      { event_type: "step.delta", index: 0, delta: { type: "url_context_call", arguments: { urls: ["https://example.com"] } } },
+      { event_type: "step.stop", index: 0 },
+      { event_type: "step.start", index: 1, step: { call_id: "uc1", type: "url_context_result", signature: "" } },
+      { event_type: "step.delta", index: 1, delta: { type: "url_context_result", result: [{ url: "https://example.com", status: "success" }], is_error: false } },
+      { event_type: "step.stop", index: 1 },
+      { event_type: "step.start", index: 2, step: { type: "model_output" } },
+      { event_type: "step.delta", index: 2, delta: { type: "text", text: "Example Domain" } },
+      { event_type: "step.start", index: 3, step: { id: "gs_ghost", type: "google_search_call", signature: "" } },
+      { event_type: "step.delta", index: 3, delta: { type: "google_search_call" } },
+      { event_type: "step.stop", index: 3 },
+      { event_type: "step.start", index: 4, step: { call_id: "gs_ghost", type: "google_search_result", signature: "" } },
+      { event_type: "step.delta", index: 4, delta: { type: "google_search_result", is_error: false } },
+      { event_type: "step.delta", index: 2, delta: { type: "text_annotation_delta", annotations: [{ type: "url_citation", url: "https://example.com", title: "Example Domain" }] } },
+      { event_type: "step.stop", index: 4 },
+      { event_type: "step.stop", index: 2 },
+      { event_type: "interaction.completed", interaction: { status: "completed", usage: { total_input_tokens: 10, total_output_tokens: 5 } } },
+    )));
+
+    const chunks: StreamChunk[] = [];
+    await streamCompletion({
+      baseUrl: BASE,
+      apiKey: "gem-key",
+      standard: "gemini_interactions",
+      modelId: "gemini-4-neon",
+      messages: [{ role: "user", content: "Summarize example.com" }],
+      onChunk: (c) => chunks.push(c),
+    });
+
+    const serverEvents = chunks.filter((c) => "serverTool" in c).map((c) => c.serverTool);
+    expect(serverEvents).toEqual([
+      expect.objectContaining({ phase: "call", name: "web_extractor", input: { urls: ["https://example.com"] } }),
+      expect.objectContaining({ phase: "result", name: "web_extractor", results: [{ title: "https://example.com", url: "https://example.com" }] }),
+    ]);
   });
 });

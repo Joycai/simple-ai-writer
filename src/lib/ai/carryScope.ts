@@ -6,7 +6,7 @@ import type { StreamMessage } from "./types";
 export async function carryScope(opts: ConnOptions): Promise<string> {
   const identity = JSON.stringify([
     opts.standard, opts.baseUrl.trim().replace(/\/+$/, ""), opts.modelId,
-    opts.platform ?? "", opts.authMode ?? "default", opts.relayUpstream ?? "", opts.apiKey,
+    opts.platform ?? "", opts.authMode ?? "default", opts.relayUpstream ?? "", opts.vertexAccountId ?? "", opts.apiKey,
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");

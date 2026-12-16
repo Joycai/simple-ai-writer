@@ -328,7 +328,7 @@ Interactions API（`POST {base}/interactions`）在应用中作为独立的协�
 | `max_output_tokens: 20` | 200，`status: incomplete`，无正文 |
 | `stream: true` | SSE：`interaction.created` → `status_update` → `step.start` … `step.stop` → `interaction.completed` → `done` |
 | 未知字段 | 400「Unknown parameter」（**严格校验**，多发一个字段就整单失败） |
-| `safety_settings: [{category, threshold}]` | 400「Unknown parameter 'category'」——**应用实际发的形状（`toInteractionsSafetySettingsArray`）本轮没有测到**，仍待查 |
+| `safety_settings: [{category, threshold}]` | 400「Unknown parameter 'category'」；2026-12-16 实测应用实际发送的 `[{type, threshold}]` 形状（`toInteractionsSafetySettingsArray`）返回 **200 OK** |
 | `response_modalities` 含 image | 400（文本模型） |
 
 用量字段与 §10.2 一致：`total_input_tokens`、`total_output_tokens`、`total_thought_tokens`、`total_tool_use_tokens`。

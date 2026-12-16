@@ -19,7 +19,8 @@ describe("opaque history origin", () => {
 
   for (const change of [{ baseUrl: "https://two.example/v1" }, { apiKey: "secret-two" },
     { modelId: "another-model" }, { standard: "openai_compat" as const },
-    { platform: "orcarouter" as const }, { relayUpstream: "none" as const }]) {
+    { platform: "orcarouter" as const }, { relayUpstream: "none" as const },
+    { vertexAccountId: "sa-2" }]) {
     it(`separates ${Object.keys(change)[0]}`, async () => {
       expect(await carryScope({ ...origin, ...change })).not.toBe(await carryScope(origin));
     });
