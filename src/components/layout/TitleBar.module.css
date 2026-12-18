@@ -136,6 +136,9 @@
   background: var(--color-bg-surface);
   box-shadow: var(--shadow-lift);
   pointer-events: none;
+}
+
+:global(html[data-pointer]) .switcher::before {
   transition: transform var(--transition-menu), opacity var(--transition-fast);
 }
 

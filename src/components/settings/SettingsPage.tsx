@@ -135,8 +135,16 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
     escIntercept.current = handler;
   }, []);
 
+  const pressedBackdrop = useRef(false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        searchRef.current?.focus();
+        return;
+      }
       if (e.key !== "Escape") return;
       e.stopPropagation();
       if (escIntercept.current) escIntercept.current();
@@ -188,7 +196,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
 
   return (
     <motion.div
-      className={styles.page}
+      className={styles.overlay}
       variants={pageVariants}
       initial="initial"
       animate="animate"
@@ -196,7 +204,21 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
       // An overlay surface, not a peer view: the design system's 200ms fade,
       // not the screen-switch spring.
       transition={overlayFadeTransition}
+      onMouseDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
+      onMouseUp={(e) => {
+        const hit = pressedBackdrop.current && e.target === e.currentTarget;
+        pressedBackdrop.current = false;
+        if (hit && !escIntercept.current) onClose();
+      }}
     >
+      <div
+        className={styles.shell}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("systemSettings.title")}
+      >
       <div className={styles.header}>
         <span className={styles.title}>{t("systemSettings.title")}</span>
         <button className={styles.closeBtn} onClick={onClose} title={t("aiConfig.hub.escToClose")}>
@@ -321,6 +343,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
             {activeTab === "about" && <AboutPane />}
           </div>
         </ModalErrorBoundary>
+      </div>
       </div>
     </motion.div>
   );

@@ -240,6 +240,29 @@ export default function App() {
   // …and this window names itself, so the other instances can list it.
   useWindowTitle();
 
+  // Distinguish pointer clicks from keyboard navigation so high-frequency shortcuts
+  // (⌘1..⌘3 space switching) snap instantaneously while pointer clicks slide smoothly.
+  useEffect(() => {
+    const onPointerDown = () => {
+      document.documentElement.dataset.pointer = "1";
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Escape"].includes(e.key)
+      ) {
+        delete document.documentElement.dataset.pointer;
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
     <div
