@@ -5557,7 +5557,7 @@
       "modeRestricted": "Pool only",
       "modeRestrictedDesc": "The character can only retrieve and read entries in this pool (plus the active speaker); everything outside is invisible.",
       "modeAll": "Unrestricted",
-      "modeAllDesc": "Follows project retrieval scope across the whole knowledge base; entries below can still be pinned resident or hidden.",
+      "modeAllDesc": "Follows project retrieval scope across the whole knowledge base; expand any entry below to pin it resident or hide facets.",
       "guideSummary": "The character's own headword stays resident and is excluded here; adjust its facets under Role settings. When you speak as a lore entry outside this pool, it temporarily joins with Default rules.",
       "guideHelpCore": "Headword (index.md): On demand injects when named or aliased; Resident stays pinned in context without spending per-turn retrieval budget.",
       "guideHelpFacet": "Facets: Default follows the facet's own rule (other entries' hidden info stays isolated); Resident stays pinned and unlocks hidden info; Hidden is always invisible to this character.",

@@ -52,7 +52,7 @@ import { effectiveInputCeiling, inputCeilingFor } from "../../lib/context/budget
 import { presetFor, subAgentsFor } from "../../lib/roleplay/presets";
 import { residentCoreDirs } from "../../lib/roleplay/context";
 import {
-  effectiveKnowledge, grantConfidantInKnowledge, removeStalePathFromKnowledge,
+  countLiveFacetOverrides, effectiveKnowledge, grantConfidantInKnowledge, removeStalePathFromKnowledge,
   residentPathsForAgent, resolveCharacterKnowledge,
 } from "../../lib/roleplay/knowledge";
 import { recalledNames, type TurnContextTrace } from "../../lib/roleplay/trace";
@@ -993,8 +993,12 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
     const byKey = new Map(Object.values(loreIndex).flat().map((e) => [pathKey(e.dirPath), e] as const));
     return charKnowledge.pool.map((item) => {
       const entity = byKey.get(pathKey(item.dirPath));
-      const resCount = Object.values(item.facets ?? {}).filter((v) => v === "resident").length;
-      const hidCount = Object.values(item.facets ?? {}).filter((v) => v === "hidden").length;
+      const { resident: resCount, hidden: hidCount } = entity
+        ? countLiveFacetOverrides(entity.facets, item.facets)
+        : {
+            resident: Object.values(item.facets ?? {}).filter((v) => v === "resident").length,
+            hidden: Object.values(item.facets ?? {}).filter((v) => v === "hidden").length,
+          };
       const tags: string[] = [];
       if (item.core === "resident") tags.push(t("roleplay.knowledge.coreResidentShort", { defaultValue: "主条目常驻" }));
       if (resCount > 0) tags.push(t("roleplay.knowledge.facetResidentCount", { n: resCount, defaultValue: `${resCount} 常驻` }));

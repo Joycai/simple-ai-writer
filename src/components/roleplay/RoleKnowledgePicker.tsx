@@ -8,7 +8,8 @@ import { baseName, isSamePath, pathKey } from "../../lib/paths";
 import { categoryLabel } from "../../lib/profile/model";
 import { matchesBindingFilter } from "../../lib/roleplay/bindingPicker";
 import {
-  addPoolEntriesBatch, resetPoolEntryOverrides, setPoolCore, setPoolEntry, setPoolFacetVisibility,
+  addPoolEntriesBatch, countLiveFacetOverrides, hasPoolOverrides, resetPoolEntryOverrides,
+  setPoolCore, setPoolEntry, setPoolFacetVisibility,
 } from "../../lib/roleplay/knowledge";
 import type {
   AuthorPersona, CoreVisibility, FacetVisibility, KnowledgePoolEntry, RoleKnowledgeConfig,
@@ -128,6 +129,17 @@ export function RoleKnowledgePicker({
     [allEntries],
   );
 
+  const displayedPool = useMemo(
+    () => (knowledge.mode === "restricted" ? knowledge.pool : knowledge.pool.filter(hasPoolOverrides)),
+    [knowledge.mode, knowledge.pool],
+  );
+  const displayedPoolByKey = useMemo(() => {
+    const map = new Map<string, KnowledgePoolEntry>();
+    for (const item of displayedPool) {
+      map.set(pathKey(item.dirPath), item);
+    }
+    return map;
+  }, [displayedPool]);
   const poolByKey = useMemo(() => {
     const map = new Map<string, KnowledgePoolEntry>();
     for (const item of knowledge.pool) {
@@ -176,7 +188,7 @@ export function RoleKnowledgePicker({
 
   const q = query.trim().toLowerCase();
   const visible = nonPrimaryEntries.filter((e) =>
-    (!onlyPooled || poolByKey.has(pathKey(e.dirPath)))
+    (!onlyPooled || displayedPoolByKey.has(pathKey(e.dirPath)))
     && matchesBindingFilter(e, category, collection, q),
   );
 
@@ -215,7 +227,7 @@ export function RoleKnowledgePicker({
     onChange(addPoolEntriesBatch(knowledge, dirs, primary));
   };
 
-  const stalePoolCount = knowledge.pool.filter((item) => !byKey.has(pathKey(item.dirPath))).length;
+  const stalePoolCount = displayedPool.filter((item) => !byKey.has(pathKey(item.dirPath))).length;
   const searchLabel = t("roleplay.bindPicker.search", { entries: terms.entries });
 
   return (
@@ -237,14 +249,14 @@ export function RoleKnowledgePicker({
         <span>
           {knowledge.mode === "restricted"
             ? t("roleplay.knowledge.countRestricted", {
-                n: knowledge.pool.length,
+                n: displayedPool.length,
                 tok: residentTokens.toLocaleString(i18n.language),
-                defaultValue: `池内 ${knowledge.pool.length} 条 · 常驻约 ${residentTokens.toLocaleString(i18n.language)} tok`,
+                defaultValue: `池内 ${displayedPool.length} 条 · 常驻约 ${residentTokens.toLocaleString(i18n.language)} tok`,
               })
             : t("roleplay.knowledge.countAll", {
-                n: knowledge.pool.length,
+                n: displayedPool.length,
                 tok: residentTokens.toLocaleString(i18n.language),
-                defaultValue: `不限范围 · 自定义 ${knowledge.pool.length} 条 · 常驻约 ${residentTokens.toLocaleString(i18n.language)} tok`,
+                defaultValue: `不限范围 · 自定义 ${displayedPool.length} 条 · 常驻约 ${residentTokens.toLocaleString(i18n.language)} tok`,
               })}
         </span>
       </div>
@@ -272,7 +284,7 @@ export function RoleKnowledgePicker({
           <strong>{t("roleplay.knowledge.modeAll", { defaultValue: "不限范围" })}</strong>
           <small>
             {t("roleplay.knowledge.modeAllDesc", {
-              defaultValue: "跟随项目取材范围按需命中全库；下方勾选的条目仍可单独设为常驻或隐藏。",
+              defaultValue: "跟随项目取材范围按需命中全库；仍可在下方展开条目单独设为常驻或隐藏。",
             })}
           </small>
         </button>
@@ -387,19 +399,23 @@ export function RoleKnowledgePicker({
         </label>
       </div>
 
-      {knowledge.pool.length > 0 && (
+      {displayedPool.length > 0 && (
         <details className={styles.selected}>
           <summary>
             {knowledge.mode === "restricted"
-              ? t("roleplay.knowledge.poolSummary", { n: knowledge.pool.length, defaultValue: `已入池条目（${knowledge.pool.length}）` })
-              : t("roleplay.knowledge.customSummary", { n: knowledge.pool.length, defaultValue: `已自定义条目（${knowledge.pool.length}）` })}
+              ? t("roleplay.knowledge.poolSummary", { n: displayedPool.length, defaultValue: `已入池条目（${displayedPool.length}）` })
+              : t("roleplay.knowledge.customSummary", { n: displayedPool.length, defaultValue: `已自定义条目（${displayedPool.length}）` })}
             {stalePoolCount > 0 ? ` · ${t("roleplay.knowledge.staleSummary", { n: stalePoolCount, defaultValue: `${stalePoolCount} 条已失效` })}` : ""}
           </summary>
           <div className={styles.chips}>
-            {knowledge.pool.map((item) => {
+            {displayedPool.map((item) => {
               const entity = byKey.get(pathKey(item.dirPath));
-              const resCount = Object.values(item.facets ?? {}).filter((v) => v === "resident").length;
-              const hidCount = Object.values(item.facets ?? {}).filter((v) => v === "hidden").length;
+              const { resident: resCount, hidden: hidCount } = entity
+                ? countLiveFacetOverrides(entity.facets, item.facets)
+                : {
+                    resident: Object.values(item.facets ?? {}).filter((v) => v === "resident").length,
+                    hidden: Object.values(item.facets ?? {}).filter((v) => v === "hidden").length,
+                  };
               const tags: string[] = [];
               if (item.core === "resident") tags.push(t("roleplay.knowledge.coreResidentShort", { defaultValue: "主条目常驻" }));
               if (resCount > 0) tags.push(t("roleplay.knowledge.facetResidentCount", { n: resCount, defaultValue: `${resCount} 常驻` }));
@@ -413,7 +429,11 @@ export function RoleKnowledgePicker({
                   type="button"
                   title={item.dirPath}
                   aria-label={t("roleplay.knowledge.removeFromPool", { name: label, defaultValue: `移出知识池：${label}` })}
-                  onClick={() => onChange(setPoolEntry(knowledge, item.dirPath, false, primary))}
+                  onClick={() => onChange(
+                    knowledge.mode === "restricted"
+                      ? setPoolEntry(knowledge, item.dirPath, false, primary)
+                      : resetPoolEntryOverrides(knowledge, item.dirPath, primary),
+                  )}
                 >
                   {label}
                   <X size={12} aria-hidden />
@@ -431,9 +451,8 @@ export function RoleKnowledgePicker({
           const inPool = !!poolEntry;
           const expanded = open === e.dirPath;
           const coreMode: CoreVisibility = poolEntry?.core ?? "default";
-          const resCount = Object.values(poolEntry?.facets ?? {}).filter((v) => v === "resident").length;
-          const hidCount = Object.values(poolEntry?.facets ?? {}).filter((v) => v === "hidden").length;
-          const hasOverrides = inPool && (coreMode === "resident" || resCount > 0 || hidCount > 0);
+          const { resident: resCount, hidden: hidCount } = countLiveFacetOverrides(facets, poolEntry?.facets);
+          const hasOverrides = inPool && (coreMode === "resident" || Object.keys(poolEntry.facets ?? {}).length > 0);
           const coreOptions: { value: CoreVisibility; label: string }[] = [
             { value: "default", label: t("roleplay.knowledge.coreOnDemand", { defaultValue: "按需" }) },
             { value: "resident", label: t("roleplay.knowledge.visResident", { defaultValue: "常驻" }) },

@@ -3,8 +3,8 @@ import { ArrowLeft, BookMarked, Check, ChevronRight, Layers, RotateCcw, Search, 
 import { useTranslation } from "react-i18next";
 import { isSamePath } from "../../lib/paths";
 import {
-  defaultCharacterKnowledge, effectiveKnowledge, residentPathsForAgent, sanitizeKnowledge,
-  setPrimaryFacetVisibility, switchPrimaryKnowledge,
+  countLiveFacetOverrides, defaultCharacterKnowledge, effectiveKnowledge, hasPoolOverrides,
+  residentPathsForAgent, sanitizeKnowledge, setPrimaryFacetVisibility, switchPrimaryKnowledge,
 } from "../../lib/roleplay/knowledge";
 import { avatarGlyph, type AgentKind, type RoleKnowledgeConfig, type RoleplayAgent } from "../../lib/roleplay/model";
 import type { AreaMeta } from "../../lib/roleplay/area";
@@ -215,7 +215,11 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
     ? bound.length
     : knowledge.mode === "restricted"
       ? knowledge.pool.length
-      : residentPathsForAgent({ kind: "character", primaryDirPath: primary, boundPaths: [], knowledge }, index).length;
+      : knowledge.pool.filter(hasPoolOverrides).length;
+  const primaryCounts = useMemo(
+    () => (primaryEntry ? countLiveFacetOverrides(primaryEntry.facets, knowledge.primaryFacets) : { resident: 0, hidden: 0 }),
+    [primaryEntry, knowledge.primaryFacets],
+  );
   const tabs = [
     { page: "settings" as const, icon: Settings2, text: t("roleplay.editor.settings"), count: null },
     {
@@ -360,19 +364,19 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
                         </span>
                       </button>
                       <div className={styles.primaryFacetsStats}>
-                        {Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "resident").length > 0 && (
+                        {primaryCounts.resident > 0 && (
                           <span className={styles.statResident}>
                             {t("roleplay.knowledge.facetResidentCount", {
-                              n: Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "resident").length,
-                              defaultValue: `${Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "resident").length} 常驻`,
+                              n: primaryCounts.resident,
+                              defaultValue: `${primaryCounts.resident} 常驻`,
                             })}
                           </span>
                         )}
-                        {Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "hidden").length > 0 && (
+                        {primaryCounts.hidden > 0 && (
                           <span className={styles.statHidden}>
                             {t("roleplay.knowledge.facetHiddenCount", {
-                              n: Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "hidden").length,
-                              defaultValue: `${Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "hidden").length} 隐藏`,
+                              n: primaryCounts.hidden,
+                              defaultValue: `${primaryCounts.hidden} 隐藏`,
                             })}
                           </span>
                         )}

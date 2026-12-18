@@ -22,6 +22,25 @@ interface ResolvedCharacterKnowledge {
   poolDirs: ReadonlySet<string>;
 }
 
+export function hasPoolOverrides(entry: KnowledgePoolEntry): boolean {
+  return entry.core === "resident" || Object.keys(entry.facets ?? {}).length > 0;
+}
+
+export function countLiveFacetOverrides(
+  facets: readonly { file: string }[],
+  overrides?: Record<string, FacetVisibility>,
+): { resident: number; hidden: number } {
+  let resident = 0;
+  let hidden = 0;
+  if (!overrides) return { resident, hidden };
+  for (const f of facets) {
+    const vis = overrides[f.file];
+    if (vis === "resident") resident++;
+    else if (vis === "hidden") hidden++;
+  }
+  return { resident, hidden };
+}
+
 export function defaultCharacterKnowledge(): RoleKnowledgeConfig {
   return { mode: "restricted", pool: [] };
 }
