@@ -322,25 +322,25 @@ export function CommandPalette() {
           run: () => showScreen("roleplay"),
         });
       }
+      if (mainView === "editor" || mainView === "lore-wall") {
+        list.push({
+          id: "toggle-sidebar",
+          label: t("topBar.toggleSidebar"),
+          hint: comboLabel({ mod: true, key: "\\" }),
+          keywords: "sidebar tree 侧栏 文件树 大纲",
+          icon: <PanelLeft size={15} strokeWidth={1.6} />,
+          run: () => toggleSidebar(),
+        });
+      }
       if (mainView === "editor") {
-        list.push(
-          {
-            id: "toggle-sidebar",
-            label: t("topBar.toggleSidebar"),
-            hint: comboLabel({ mod: true, key: "\\" }),
-            keywords: "sidebar tree 侧栏 文件树 大纲",
-            icon: <PanelLeft size={15} strokeWidth={1.6} />,
-            run: () => toggleSidebar(),
-          },
-          {
-            id: "toggle-zen",
-            label: t("editor.zenMode", { defaultValue: "专注模式" }),
-            hint: comboLabel({ mod: true, shift: true, key: "f" }),
-            keywords: "zen focus distraction free 专注 全屏",
-            icon: <Fullscreen size={15} strokeWidth={1.6} />,
-            run: () => toggleZenMode(),
-          },
-        );
+        list.push({
+          id: "toggle-zen",
+          label: t("editor.zenMode", { defaultValue: "专注模式" }),
+          hint: comboLabel({ mod: true, shift: true, key: "f" }),
+          keywords: "zen focus distraction free 专注 全屏",
+          icon: <Fullscreen size={15} strokeWidth={1.6} />,
+          run: () => toggleZenMode(),
+        });
       }
       list.push(
         {

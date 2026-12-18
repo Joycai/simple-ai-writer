@@ -5,11 +5,11 @@ import { isSamePath } from "../../lib/paths";
 import { avatarGlyph, type AgentKind, type RoleplayAgent } from "../../lib/roleplay/model";
 import type { AreaMeta } from "../../lib/roleplay/area";
 import { loadPersonaCard } from "../../lib/roleplay/store";
-import { registerAiDrawerNavigation } from "../../stores/appStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useRoleplayStore, type AgentDraft } from "../../stores/roleplayStore";
 import { ModalShell } from "../common/ModalShell";
+import { ConfirmDialog } from "../common/ConfirmDialog";
 import { ModelSelector } from "../ai/ModelSelector";
 import { AreaBrowser, type AreaBrowserNavigation } from "./AreaBrowser";
 import { useImageDataUrl } from "../lore/useImageDataUrl";
@@ -27,13 +27,12 @@ function initialBindings(agent: RoleplayAgent | null) {
     agent?.kind !== "character" || !agent.primaryDirPath || !isSamePath(path, agent.primaryDirPath));
 }
 
-export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveRef, className }: {
+export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveRef }: {
   editing: RoleplayAgent | null;
   onClose: (animateReturn?: boolean) => void;
-  className?: string;
   onJump?: (turn: number) => void;
   initialPage?: Page;
-  canLeaveRef: RefObject<(() => boolean) | null>;
+  canLeaveRef: RefObject<((proceed?: () => void) => boolean) | null>;
 }) {
   const { t } = useTranslation();
   const terms = useTerms();
@@ -48,6 +47,7 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
   const mayTransition = useRoleplayStore(s => !!editingId && s.canChangeScene(editingId));
   const changingScene = useRoleplayStore(s => !!editingId && s.compacting.includes(editingId));
   const refreshAreas = useRoleplayStore(s => s.refreshAreas);
+  const ensureSession = useRoleplayStore(s => s.ensureSession);
   const [page, setPage] = useState<Page>(initialPage ?? "settings");
   const [operation, setOperation] = useState<Operation | null>(null);
   const [kind, setKind] = useState<AgentKind>(editing?.kind ?? "character");
@@ -70,6 +70,8 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
   const browseTrigger = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [discardAsk, setDiscardAsk] = useState<{ action: () => void } | null>(null);
+  const closingRef = useRef(false);
   const primaryEntry = primary ? entries.find(e => isSamePath(e.dirPath, primary)) : undefined;
   const narrator = kind === "narrator";
   const portrait = useImageDataUrl(narrator ? null : primaryEntry?.avatarPath);
@@ -85,6 +87,9 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
 
   useLayoutEffect(() => { closeButton.current?.focus(); }, []);
   useEffect(() => { void refreshAreas(); }, [refreshAreas]);
+  useEffect(() => {
+    if (editingId) void ensureSession(editingId);
+  }, [editingId, ensureSession]);
   useEffect(() => {
     if (operation === "transition") transitionPanel.current?.focus();
   }, [operation]);
@@ -116,35 +121,44 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
     || primary !== (editing?.primaryDirPath ?? null) || model !== (editing?.modelId ?? null)
     || instruction !== originalInstruction.current || area !== (editing ? editing.areaId : "new")
     || bound.length !== originalBound.length || bound.some(path => !originalBound.includes(path));
-  const canDiscard = () => !(dirty || areaNavigation.current?.dirty) || window.confirm(t("common.unsavedConfirm"));
-  const canLeave = () => !busy && operation !== "transition" && !areaNavigation.current?.busy && canDiscard();
-  const requestClose = (animateReturn = false) => {
-    if (!canLeave()) return;
+  const performClose = (animateReturn = false) => {
+    if (closingRef.current) return;
+    closingRef.current = true;
     animateReturnRef.current = animateReturn;
     if (shellCloseRef.current) shellCloseRef.current();
     else onClose(animateReturn);
   };
-  const navigation = useRef({ canLeave, escape: () => {} });
+  const hasUnsaved = () => dirty || !!areaNavigation.current?.dirty;
+  const requestLeave = (proceed?: () => void): boolean => {
+    if (closingRef.current || busy || operation === "transition" || areaNavigation.current?.busy) return false;
+    if (hasUnsaved()) {
+      if (proceed) setDiscardAsk({ action: proceed });
+      return false;
+    }
+    proceed?.();
+    return true;
+  };
+  const requestClose = (animateReturn = false) => {
+    void requestLeave(() => performClose(animateReturn));
+  };
+  const navigation = useRef({ requestLeave, escape: () => {} });
   navigation.current = {
-    canLeave,
+    requestLeave,
     escape: () => {
-      if (busy || operation === "transition") return;
+      if (closingRef.current || busy || operation === "transition") return;
       if (browsing) areaNavigation.current?.requestClose();
       else if (operation === "delete") closeOperation();
       else requestClose();
     },
   };
   useLayoutEffect(() => {
-    const guard = () => navigation.current.canLeave();
-    canLeaveRef.current = guard;
-    const unregister = registerAiDrawerNavigation({ canLeave: guard, escape: () => navigation.current.escape() });
+    canLeaveRef.current = (proceed?: () => void) => navigation.current.requestLeave(proceed);
     return () => {
       canLeaveRef.current = null;
-      unregister();
     };
   }, [canLeaveRef]);
   async function save() {
-    if (!canSave || busy) return;
+    if (!canSave || busy || closingRef.current) return;
     const store = useRoleplayStore.getState();
     const draft: AgentDraft = {
       kind, name: name ?? "", primaryDirPath: narrator ? null : primary, modelId: model, instruction,
@@ -156,20 +170,18 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
       const choice = narrator ? undefined : area;
       if (editingId) await store.updateAgent(editingId, draft, choice);
       else if (!await store.createAgent(draft, choice)) return;
-      if (shellCloseRef.current) shellCloseRef.current();
-      else onClose();
+      performClose();
     } catch (cause) {
       setError(t("roleplay.editor.saveFailed", { error: String(cause) }));
     } finally { setBusy(false); }
   }
   async function remove() {
-    if (!editingId || busy || useRoleplayStore.getState().compacting.includes(editingId)) return;
+    if (!editingId || busy || closingRef.current || useRoleplayStore.getState().compacting.includes(editingId)) return;
     setBusy(true);
     setError("");
     try {
       await useRoleplayStore.getState().removeAgent(editingId);
-      if (shellCloseRef.current) shellCloseRef.current();
-      else onClose();
+      performClose();
     }
     catch (cause) { setError(t("roleplay.editor.deleteFailed", { error: String(cause) })); }
     finally { setBusy(false); }
@@ -183,17 +195,18 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
   const savedAgent = editingId ? agents[editingId] ?? editing : null;
 
   return (
+    <>
     <ModalShell
       overlayClassName={styles.overlay}
       onClose={() => onClose(animateReturnRef.current)}
-      isDirty={dirty || !!areaNavigation.current?.dirty}
-      closeOnBackdrop={!busy && !operation && !browsing}
+      isDirty={false}
+      closeOnBackdrop={!busy && !operation && !browsing && !hasUnsaved() && !discardAsk}
       closeOnEscape
       onEscape={() => navigation.current.escape()}
       focusScopeLabel={name || title}
       closeRef={shellCloseRef}
     >
-    <section className={className ? `${styles.editor} ${className}` : styles.editor} aria-labelledby={id}>
+    <section className={styles.editor} aria-labelledby={id}>
       <header className={styles.head}>
         <button type="button" ref={closeButton} className={styles.iconBtn} disabled={busy || !!operation || !!browsing}
           onClick={event => requestClose(event.detail > 0)} title={t(editing ? "roleplay.editor.backToConversation" : "common.close")}
@@ -239,7 +252,7 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
         <div className={styles.body}>
           {editingId && <div className={styles.page} hidden={!!operation || page !== "notebook"}>
             <MemoryPanel agentId={editingId} onDirtyChange={setNoteDirty} areaOpen={!!browsing}
-              onJump={onJump ? turn => { if (canDiscard()) onJump(turn); } : undefined}
+              onJump={onJump ? turn => { void requestLeave(() => onJump(turn)); } : undefined}
               onBrowseArea={meta => {
                 browseTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
                 setBrowsing(meta);
@@ -335,5 +348,20 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
       </footer>}
     </section>
     </ModalShell>
+    {discardAsk && (
+      <ConfirmDialog
+        title={t("common.unsavedTitle", { defaultValue: "未保存的更改" })}
+        message={t("common.unsavedConfirm", { defaultValue: "有尚未保存的更改，关闭后将丢失。确定继续吗？" })}
+        confirmLabel={t("common.discard", { defaultValue: "丢弃" })}
+        danger
+        onConfirm={() => {
+          const action = discardAsk.action;
+          setDiscardAsk(null);
+          action();
+        }}
+        onClose={() => setDiscardAsk(null)}
+      />
+    )}
+    </>
   );
 }

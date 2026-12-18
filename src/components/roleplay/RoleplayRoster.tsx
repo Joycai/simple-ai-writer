@@ -54,17 +54,17 @@ function Row({ agent, onSelect, onEdit, canRemove }: {
   canRemove: boolean;
 }) {
   const { t } = useTranslation();
-  const {
-    activeAgentId, running, queue, unread, stale, sessions,
-  } = useRoleplayStore();
+  const activeAgentId = useRoleplayStore((s) => s.activeAgentId);
+  const isRunning = useRoleplayStore((s) => s.running.includes(agent.id));
+  const queuePos = useRoleplayStore((s) => s.queue.findIndex((j) => j.agentId === agent.id));
+  const isUnread = useRoleplayStore((s) => !!s.unread[agent.id]);
+  const isStale = useRoleplayStore((s) => !!s.stale[agent.id]);
+  const session = useRoleplayStore((s) => s.sessions[agent.id]);
   const [removeError, setRemoveError] = useState("");
   const removeAgent = useRoleplayStore((s) => s.removeAgent);
   const loreIndex = useLoreStore((s) => s.index);
 
   const selected = activeAgentId === agent.id;
-  const isRunning = running.includes(agent.id);
-  const queuePos = queue.findIndex((j) => j.agentId === agent.id);
-  const session = sessions[agent.id];
   const last = session?.turns[session.turns.length - 1];
 
   // 主角条目被删了：这个 agent 还能读、不能发，摘要行让位给一句说明。
@@ -91,7 +91,7 @@ function Row({ agent, onSelect, onEdit, canRemove }: {
         </span>
       </div>
     );
-  } else if (stale[agent.id]) {
+  } else if (isStale) {
     statusRow = (
       <div className={styles.status}>
         <span className={styles.dotAccentHollow} />
@@ -126,7 +126,7 @@ function Row({ agent, onSelect, onEdit, canRemove }: {
           {removeError && <div role="alert" className={styles.gone}>{removeError}</div>}
           {statusRow}
         </div>
-        {unread[agent.id] && !selected && <span className={styles.unread} aria-hidden />}
+        {isUnread && !selected && <span className={styles.unread} aria-hidden />}
         {primaryGone && canRemove && (
           <span
             className={styles.removeBtn}
@@ -163,7 +163,10 @@ export function RoleplayRoster({ onNew, onSelect, onEdit, canRemove }: {
   canRemove: boolean;
 }) {
   const { t } = useTranslation();
-  const { order, agents, running, queue } = useRoleplayStore();
+  const order = useRoleplayStore((s) => s.order);
+  const agents = useRoleplayStore((s) => s.agents);
+  const runningCount = useRoleplayStore((s) => s.running.length);
+  const queueCount = useRoleplayStore((s) => s.queue.length);
   const [query, setQuery] = useState("");
 
   const list = useMemo(() => {
@@ -219,14 +222,14 @@ export function RoleplayRoster({ onNew, onSelect, onEdit, canRemove }: {
         <span className={styles.footLabel}>{t("roleplay.concurrency", { defaultValue: "并发" })}</span>
         <span className={styles.slots}>
           {Array.from({ length: MAX_CONCURRENT_RUNS }, (_, i) => (
-            <span key={i} className={i < running.length ? styles.slotOn : styles.slotOff} />
+            <span key={i} className={i < runningCount ? styles.slotOn : styles.slotOff} />
           ))}
         </span>
-        <span className={styles.footValue}>{running.length} / {MAX_CONCURRENT_RUNS}</span>
+        <span className={styles.footValue}>{runningCount} / {MAX_CONCURRENT_RUNS}</span>
         <div className={styles.spacer} />
-        {queue.length > 0 && (
+        {queueCount > 0 && (
           <span className={styles.footLabel}>
-            {t("roleplay.queuedCount", { n: queue.length, defaultValue: `排队 ${queue.length}` })}
+            {t("roleplay.queuedCount", { n: queueCount, defaultValue: `排队 ${queueCount}` })}
           </span>
         )}
       </div>

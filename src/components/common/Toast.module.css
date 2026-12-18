@@ -63,7 +63,7 @@
 @keyframes toastIn {
   from {
     opacity: 0;
-    transform: translateY(calc(6px * var(--motion-shift))) scale(0.98);
+    transform: translateY(calc(6px * var(--motion-shift))) scale(calc(1 - 0.02 * var(--motion-shift)));
   }
   to {
     opacity: 1;

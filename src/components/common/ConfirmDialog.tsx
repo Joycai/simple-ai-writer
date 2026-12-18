@@ -12,7 +12,7 @@
  * the IME guard. Anything the shell already solves is not re-solved here.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalShell, useModalClose } from "./ModalShell";
 import { Button } from "./Button";
@@ -78,6 +78,8 @@ function ConfirmDialogPanel({
   // Focus the safe option, not the destructive one: Enter should never be the
   // key that deletes something the author only glanced at.
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmedRef = useRef(false);
+  const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
     cancelRef.current?.focus();
   }, []);
@@ -87,12 +89,16 @@ function ConfirmDialogPanel({
       <div className={styles.title}>{title}</div>
       <div className={styles.message}>{message}</div>
       <div className={styles.actions}>
-        <Button ref={cancelRef} variant="outline" onClick={requestClose}>
+        <Button ref={cancelRef} variant="outline" onClick={requestClose} disabled={confirmed}>
           {cancelLabel ?? t("common.cancel")}
         </Button>
         <Button
           variant={danger ? "danger" : "primary"}
+          disabled={confirmed}
           onClick={() => {
+            if (confirmedRef.current) return;
+            confirmedRef.current = true;
+            setConfirmed(true);
             onConfirm();
             requestClose();
           }}

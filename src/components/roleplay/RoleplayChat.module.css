@@ -8,6 +8,7 @@
   display: flex;
   min-width: 0;
   background: var(--color-bg-base);
+  container: rp-pane / inline-size;
 }
 
 .main {
@@ -40,7 +41,6 @@
   gap: var(--space-1-5);
   min-width: 0;
 }
-.bandRight { flex-shrink: 0; }
 
 .bandAvatar {
   width: 26px;
@@ -152,13 +152,15 @@
 /* ── 绑定弹层 ── */
 .bindPopover {
   position: absolute;
-  z-index: 20;
-  margin: 46px 0 0 120px;
-  width: 400px;
+  top: calc(var(--subbar-height) + 4px);
+  left: 16px;
+  z-index: var(--z-popover);
+  width: min(400px, calc(100% - 32px));
+  max-height: min(360px, calc(100vh - 140px));
+  overflow-y: auto;
   background: var(--rp-rail);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-overlay);
-  overflow: hidden;
   box-shadow: var(--shadow-lg);
   padding: 12px 0 8px;
 }
@@ -472,7 +474,8 @@
   margin-bottom: 14px;
   border-bottom: 1px solid var(--color-border-hairline);
 }
-.agentHead {
+.agentHead,
+.streamHead {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -624,8 +627,7 @@
 }
 
 .queueHint,
-.kbd,
-.refCount {
+.kbd {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1;

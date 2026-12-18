@@ -4,7 +4,7 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: var(--z-drawer);
+  z-index: var(--z-modal);
   background: var(--color-bg-overlay);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -15,7 +15,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: calc(var(--z-drawer) + 1);
+  z-index: calc(var(--z-modal) + 1);
   width: 760px;
   max-width: 96vw;
   background: var(--color-bg-base);

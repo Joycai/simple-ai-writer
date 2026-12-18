@@ -406,6 +406,10 @@
   border-radius: var(--radius-control);
   padding: 10px 12px;
 }
+.errorBar {
+  margin: 0 26px 10px;
+  flex-shrink: 0;
+}
 
 .footer {
   display: flex;

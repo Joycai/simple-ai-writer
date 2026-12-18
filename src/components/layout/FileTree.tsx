@@ -20,7 +20,7 @@ import { fileExists, openWithDefaultApp, previewHtmlWindow, readFileHead, readFi
 import { beginConvert, convertBlocker, endConvert, getConvertJobs } from "./convertJobs";
 import { baseNameOf, dropRejection, parentDirOf, type TransferMode } from "../../lib/fs/moveCopy";
 import {
-  allRows, flattenVisible, hasOpenDir, isDirOpen, openDirCount,
+  allRows, expandAllMap, flattenVisible, hasOpenDir, isDirOpen, openDirCount,
   pruneNested, pruneSelection, rangeBetween,
 } from "../../lib/fs/selection";
 import {
@@ -755,10 +755,15 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   // Every row of the tree, and the subset currently on screen. The first
   // answers "what does this selected path point at"; the second is what a
   // shift-range walks, since a range must not reach into a collapsed folder.
+  const filterActive = filterQuery.trim().length > 0;
+  const visibleTree = useMemo(
+    () => filterTreeNodes(fileTree, filterQuery),
+    [fileTree, filterQuery],
+  );
   const everyRow = useMemo(() => allRows(fileTree), [fileTree]);
   const visibleRows = useMemo(
-    () => flattenVisible(fileTree, expandedDirs),
-    [fileTree, expandedDirs],
+    () => flattenVisible(visibleTree, filterActive ? expandAllMap(visibleTree) : expandedDirs),
+    [visibleTree, filterActive, expandedDirs],
   );
   const visiblePaths = useMemo(() => new Set(visibleRows.map((r) => r.path)), [visibleRows]);
 
@@ -2088,12 +2093,6 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     cancelRelink: () => handlersRef.current.cancelRelink(),
   }), []);
 
-  const filterActive = filterQuery.trim().length > 0;
-  const visibleTree = useMemo(
-    () => filterTreeNodes(fileTree, filterQuery),
-    [fileTree, filterQuery],
-  );
-
   const ctx = useMemo<TreeCtx>(() => ({
     activeFilePath,
     filterActive,
@@ -2276,7 +2275,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
                 {t("fileTree.emptyPaletteHint", { key: comboLabel({ mod: true, key: "k" }) })}
               </div>
             </div>
-          ) : visibleTree.length === 0 ? (
+          ) : visibleTree.length === 0 && filterActive ? (
             <div className={styles.emptyFilter}>
               <span>{t("fileTree.filterEmpty", { defaultValue: "没有匹配的文档或分组" })}</span>
               <button

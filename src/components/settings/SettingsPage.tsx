@@ -4,11 +4,12 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, X, SlidersHorizontal, Layers, MessageSquare, Info, BarChart3,
   RefreshCw, FileType, FlaskConical, Palette, Search,
 } from "lucide-react";
-import { type SettingsTab } from "../../stores/appStore";
+import { type SettingsTab, useAppStore } from "../../stores/appStore";
 import { ModalErrorBoundary } from "../common/ErrorBoundary";
+import { hasOpenModal } from "../common/ModalShell";
 import { Badge } from "../common/Badge";
 import { EmptyState } from "../common/EmptyState";
-import { useImeGuard } from "../../lib/ime";
+import { imeOwnsKey, useImeGuard, type CompositionState } from "../../lib/ime";
 import { panelFade, overlayFadeTransition, useMotionPreset } from "../../lib/motion";
 import { GeneralPane } from "./panes/GeneralPane";
 import { AppearancePane } from "./panes/AppearancePane";
@@ -196,7 +197,9 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
   }));
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const ime = useImeGuard();
+  const windowIme = useRef<CompositionState>({ composing: false, endedAt: -Infinity });
   // Beta off means the item is *absent*, not disabled — the nav below it moves
   // up, nothing greys out. State rather than a one-off read: the switch is on
   // the 实验室 pane, and the author flipping it should see this item arrive
@@ -226,15 +229,71 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
 
   const pressedBackdrop = useRef(false);
 
+  const selectTab = useCallback((tab: SettingsTab) => {
+    setActiveTab(tab);
+    setMobileView("pane");
+    const gid = groupForTab(tab).id;
+    setLastSubTabByGroup((prev) => ({ ...prev, [gid]: tab }));
+  }, []);
+
+  useEffect(() => {
+    selectTab(initialTab);
+  }, [initialTab, selectTab]);
+
+  useEffect(() => {
+    const start = () => { windowIme.current.composing = true; };
+    const end = () => {
+      windowIme.current.composing = false;
+      windowIme.current.endedAt = performance.now();
+    };
+    window.addEventListener("compositionstart", start, true);
+    window.addEventListener("compositionend", end, true);
+    return () => {
+      window.removeEventListener("compositionstart", start, true);
+      window.removeEventListener("compositionend", end, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const previous = document.activeElement;
+    const focusStops = () => [...shell.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex='0']",
+    )].filter((el) => el.tabIndex >= 0 && el.getClientRects().length);
+    if (!shell.contains(previous)) {
+      (focusStops()[0] ?? shell).focus();
+    }
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || e.defaultPrevented || hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      const stops = focusStops();
+      const current = document.activeElement;
+      const first = stops[0] ?? shell;
+      const last = stops[stops.length - 1] ?? shell;
+      if (!shell.contains(current) || current === shell || current === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
+    window.addEventListener("keydown", onTab);
+    return () => {
+      window.removeEventListener("keydown", onTab);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         e.stopPropagation();
-        searchRef.current?.focus();
+        setMobileView("nav");
+        requestAnimationFrame(() => searchRef.current?.focus());
         return;
       }
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (imeOwnsKey(e, windowIme.current, performance.now())) return;
       e.stopPropagation();
       if (escIntercept.current) escIntercept.current();
       else onClose();
@@ -244,13 +303,6 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
   }, [onClose]);
 
   const pageVariants = useMotionPreset(panelFade);
-
-  const selectTab = useCallback((tab: SettingsTab) => {
-    setActiveTab(tab);
-    setMobileView("pane");
-    const gid = groupForTab(tab).id;
-    setLastSubTabByGroup((prev) => ({ ...prev, [gid]: tab }));
-  }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
   const subTabMatches = useCallback((sub: SubTabMeta) => {
@@ -351,14 +403,19 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
       onMouseUp={(e) => {
         const hit = pressedBackdrop.current && e.target === e.currentTarget;
         pressedBackdrop.current = false;
-        if (hit && !escIntercept.current) onClose();
+        if (hit && !escIntercept.current && !hasOpenModal() && !useAppStore.getState().showCommandPalette) {
+          onClose();
+        }
       }}
     >
       <div
+        ref={shellRef}
         className={styles.shell}
+        data-mobile-view={mobileView}
         role="dialog"
         aria-modal="true"
         aria-label={t("systemSettings.title")}
+        tabIndex={-1}
       >
       <div className={styles.header}>
         <div className={styles.headerLeft}>
@@ -373,8 +430,11 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
             </button>
           )}
           <span className={styles.title}>
-            {t("systemSettings.title")}
-            <span className={styles.titleCrumb}>· {t(activeGroup.labelKey)}</span>
+            <span className={styles.titleMain}>{t("systemSettings.title")}</span>
+            <span className={styles.titleCrumb}>
+              <span className={styles.titleCrumbSep}>·</span>
+              {t(activeGroup.labelKey)}
+            </span>
           </span>
         </div>
         <button className={styles.closeBtn} onClick={onClose} title={t("aiConfig.hub.escToClose")}>
@@ -396,9 +456,10 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (ime.isComposing(e)) return;
-                if (e.key === "Escape" && query && !escIntercept.current) {
+                if (e.key === "Escape" && query && !escIntercept.current && !hasOpenModal()) {
                   e.preventDefault();
-                  e.nativeEvent.stopPropagation();
+                  e.stopPropagation();
+                  e.nativeEvent.stopImmediatePropagation?.();
                   setQuery("");
                 } else if (e.key === "Enter" && firstMatchedId) {
                   e.preventDefault();

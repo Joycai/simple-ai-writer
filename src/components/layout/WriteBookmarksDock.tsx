@@ -26,6 +26,8 @@ import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { categoryColor } from "../lore/catColor";
+import { hasOpenModal } from "../common/ModalShell";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import styles from "./WriteBookmarksDock.module.css";
 
 interface Props {
@@ -41,6 +43,7 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const projectPath = useProjectStore((s) => s.projectPath);
+  useProjectStore((s) => s.workspace);
   const index = useLoreStore((s) => s.index);
   const openDetail = useLoreStore((s) => s.openDetail);
   const setMainView = useAppStore((s) => s.setMainView);
@@ -62,8 +65,16 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [bodiesByEntity, setBodiesByEntity] = useState<Record<string, Record<string, string | null>>>({});
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const loadedOrInFlightRef = useRef<Set<string>>(new Set());
+  const epochRef = useRef(0);
 
   useEffect(() => {
+    epochRef.current += 1;
+    loadedOrInFlightRef.current.clear();
+    setSearchQuery("");
+    setStackCollapsed({});
+    setRevealed({});
+    setBodiesByEntity({});
     if (projectPath) ensureLoaded(projectPath);
   }, [projectPath, ensureLoaded]);
 
@@ -87,33 +98,53 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
   // Escape closes the floating overlay on narrow viewports so it never traps focus.
   useEffect(() => {
     if (!open || !narrow) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setOpen(false);
-      }
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    };
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [open, narrow, setOpen]);
 
   // Lazy-read facet bodies only for pinned entries that are actually mounted.
   useEffect(() => {
     if (!open) return;
     const targets = layout === "tabs" ? (activeEntry ? [activeEntry] : []) : pinnedEntries;
+    const epoch = epochRef.current;
     let cancelled = false;
     for (const entry of targets) {
       const cacheKey = `${entry.dirPath}:${entry.facets.length}`;
-      if (bodiesByEntity[cacheKey]) continue;
-      void readFacetBodies(entry).then((map) => {
-        if (cancelled) return;
-        const record: Record<string, string | null> = {};
-        map.forEach((v, k) => { record[k] = v; });
-        setBodiesByEntity((prev) => ({ ...prev, [cacheKey]: record }));
-      });
+      if (loadedOrInFlightRef.current.has(cacheKey)) continue;
+      loadedOrInFlightRef.current.add(cacheKey);
+      void readFacetBodies(entry)
+        .then((map) => {
+          if (cancelled || epochRef.current !== epoch) return;
+          const record: Record<string, string | null> = {};
+          map.forEach((v, k) => { record[k] = v; });
+          setBodiesByEntity((prev) => ({ ...prev, [cacheKey]: record }));
+        })
+        .catch(() => {
+          loadedOrInFlightRef.current.delete(cacheKey);
+        });
     }
     return () => { cancelled = true; };
-  }, [open, layout, activeEntry, pinnedEntries, bodiesByEntity]);
+  }, [open, layout, activeEntry, pinnedEntries]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

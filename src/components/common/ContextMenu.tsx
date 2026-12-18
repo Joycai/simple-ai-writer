@@ -40,17 +40,22 @@ export function ContextMenu({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === "Tab") {
         onClose();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
     if (!el) return;
+    el.focus({ preventScroll: true });
     const rect = el.getBoundingClientRect();
     const pad = 8;
     const left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad));
@@ -93,6 +98,7 @@ export function ContextMenu({
       <div
         ref={menuRef}
         role="menu"
+        tabIndex={-1}
         className={styles.menu}
         style={{
           left: pos.left,

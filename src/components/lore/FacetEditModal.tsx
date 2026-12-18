@@ -37,6 +37,8 @@ import { useLoreStore } from "../../stores/loreStore";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { MarkdownPreview } from "../common/MarkdownPreview";
 import { ModalShell } from "../common/ModalShell";
+import { ConfirmDialog } from "../common/ConfirmDialog";
+import { showToast } from "../common/Toast";
 import { Select } from "../common/Select";
 import { defaultStateGroup } from "../../lib/lore/stateGroups";
 import { authoredGroupId, stateGroupChoices, type LoreStateGroup } from "../../lib/lore/model";
@@ -97,7 +99,9 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
   const [imageSelections, setImageSelections] = useState<FacetImageSelection[]>([]);
   const [bodyView, setBodyView] = useState<"editor" | "preview">("editor");
   const [loaded, setLoaded] = useState(file === null);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"save" | "delete" | null>(null);
+  const busy = busyAction !== null;
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSlots, setShowSlots] = useState(false);
   const [showAi, setShowAi] = useState(false);
@@ -260,7 +264,7 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
 
   const handleSave = async () => {
     if (!canSave || !projectPath) return;
-    setBusy(true);
+    setBusyAction("save");
     setError(null);
     let savedFile: string;
     try {
@@ -283,7 +287,7 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
         meta, body, nextGroup, definitions.find((g) => g.id === group), images);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      setBusy(false);
+      setBusyAction(null);
       return;
     }
     // The facet and gallery are already saved. A failed rescan must not retry
@@ -292,29 +296,32 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
       await refreshEntity(projectPath, entity);
     } catch (e) {
       console.warn("[FacetEditModal] Saved facet could not refresh", e);
-      window.alert(t("lore.facetImages.savedRefreshFailed"));
+      showToast(t("lore.facetImages.savedRefreshFailed"), "info");
     }
     onSaved?.(savedFile);
     requestClose();
   };
 
-  const handleDelete = async () => {
+  const executeDelete = async () => {
     if (!file || busy || !projectPath) return;
-    if (!window.confirm(t("lore.facet.deleteConfirm", {
-      title: title.trim() || file,
-      defaultValue: `删除特征「${title.trim() || file}」？文件将从磁盘移除。`,
-    }))) return;
-    setBusy(true);
+    setConfirmDeleteOpen(false);
+    setBusyAction("delete");
     setError(null);
     try {
       const expected = await readFile(`${entity.dirPath}/${file}`);
       await publishLoreChanges(entity.dirPath, [{ file, expected, content: null, remove: true }]);
-      await refreshEntity(projectPath, entity);
-      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      setBusy(false);
+      setBusyAction(null);
+      return;
     }
+    try {
+      await refreshEntity(projectPath, entity);
+    } catch (e) {
+      console.warn("[FacetEditModal] Deleted facet could not refresh", e);
+      showToast(t("lore.facetImages.savedRefreshFailed"), "info");
+    }
+    requestClose();
   };
 
   const modeLabel = (m: FacetMeta["mode"]) =>
@@ -437,8 +444,6 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
                 {body.length} {isZh ? "字" : "ch"} ≈ {formatTokens(estimateTextTokens(body))} tokens
               </div>
             </div>
-
-            {error && <div className={styles.error}>{error}</div>}
           </div>
 
           {/* ── Right: Scrollable inspector rail ── */}
@@ -731,12 +736,14 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
           </div>
         </div>
 
+        {error && <div className={`${styles.error} ${styles.errorBar}`} role="alert">{error}</div>}
+
         <div className={styles.footer}>
           {file && (
             <button
               type="button"
               className={`${styles.btn} ${styles.btnDanger}`}
-              onClick={() => void handleDelete()}
+              onClick={() => setConfirmDeleteOpen(true)}
               disabled={!loaded || busy}
               title={t("lore.facet.delete", { defaultValue: "删除特征" })}
             >
@@ -760,7 +767,7 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
           </button>
           {/* btnPrimary 只带覆盖色，基础皮在 btn 上 (与其他模态一致) */}
           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleSave} disabled={!canSave}>
-            {busy
+            {busyAction === "save"
               ? t("lore.facet.saving", { defaultValue: "保存中…" })
               : t("lore.facet.saveFacet", { defaultValue: "保存特征" })}
           </button>
@@ -780,6 +787,19 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
           if (patch.keys) setKeys(patch.keys);
         }}
         onClose={() => setShowAi(false)}
+      />
+    )}
+    {confirmDeleteOpen && (
+      <ConfirmDialog
+        title={t("lore.facet.delete", { defaultValue: "删除特征" })}
+        message={t("lore.facet.deleteConfirm", {
+          title: title.trim() || file || "",
+          defaultValue: `删除特征「${title.trim() || file || ""}」？文件将从磁盘移除。`,
+        })}
+        confirmLabel={t("common.delete", { defaultValue: "删除" })}
+        danger
+        onConfirm={() => void executeDelete()}
+        onClose={() => setConfirmDeleteOpen(false)}
       />
     )}
     </>

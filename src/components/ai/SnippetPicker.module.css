@@ -103,15 +103,13 @@
 }
 
 /* ── The popover ─────────────────────────────────────────────────────────────
-   520 wide, left-aligned on the entry, opening *upward* — it lives at the
-   bottom of a full-height drawer, so downward would leave the window. */
+   520 wide, left-aligned on the entry, portaled to body and opening *upward*
+   by default (unless there is no space above). */
 .popover {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 30;
+  position: fixed;
+  z-index: var(--z-popover);
   width: 520px;
-  max-width: min(520px, calc(100vw - 64px));
+  max-width: calc(100vw - 16px);
   max-height: 480px;
   display: flex;
   flex-direction: column;
@@ -122,11 +120,9 @@
   box-shadow: var(--snip-shadow);
   transform-origin: bottom left;
   animation: snipRise 160ms var(--ease-out);
+  outline: none;
 }
 .popoverEnd {
-  left: auto;
-  right: 0;
-  width: min(440px, calc(100vw - 24px));
   transform-origin: bottom right;
 }
 

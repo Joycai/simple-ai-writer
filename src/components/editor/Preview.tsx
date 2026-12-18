@@ -21,6 +21,8 @@ import { useProjectStore } from "../../stores/projectStore";
 import { MD_BODY_CLASS } from "../../lib/theme/markdownThemes";
 import { useScheme } from "../../lib/theme/scheme";
 import { editorViewport, useEditorStore } from "../../stores/editorStore";
+import { hasOpenModal } from "../common/ModalShell";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import styles from "./Preview.module.css";
 
 interface Props {
@@ -54,6 +56,7 @@ export function Preview({ source, basePath, filePath = null }: Props) {
   const setZoom = useAppStore((s) => s.setPreviewZoom);
   const stepZoom = useAppStore((s) => s.stepPreviewZoom);
   const projectPath = useProjectStore((s) => s.projectPath);
+  useProjectStore((s) => s.workspace);
   const projectKey = projectPath ? projectPath.replace(/\\/g, "/").replace(/\/+$/, "") : "";
   const pinnedPaths = useBookmarkStore((s) => (projectKey ? (s.byProject[projectKey] ?? EMPTY_BOOKMARKS) : EMPTY_BOOKMARKS));
   const [peek, setPeek] = useState<{ entity: LoreEntity; left: number; top: number } | null>(null);
@@ -93,16 +96,27 @@ export function Preview({ source, basePath, filePath = null }: Props) {
       if (peekRef.current?.contains(target) || target?.closest?.(`[${CITE_ATTR}]`)) return;
       setPeek(null);
     };
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setPeek(null);
-      }
+      if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.stopPropagation();
+      setPeek(null);
     };
     document.addEventListener("pointerdown", onDown);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
       window.removeEventListener("keydown", onKey, true);
     };
   }, [peek]);

@@ -349,6 +349,7 @@
   }
   .rowBody { display: none; }
   .removeBtn { display: none; }
+  .gearBtn { display: none; }
   /* 未读点原来贴在行尾，行里没有别的东西之后它要挪到头像的右上角，否则会盖住
      头像本身。 */
   .unread {

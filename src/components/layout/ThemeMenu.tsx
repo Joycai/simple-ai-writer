@@ -9,6 +9,8 @@ import { FONT_PACK_IDS } from "../../lib/theme/fontPacks";
 import { resolveContentTheme, resolvedContentPalette } from "../../lib/theme/contentColors";
 import { useScheme, type ColorScheme } from "../../lib/theme/scheme";
 import { themeMenuPosition } from "./themeMenuPosition";
+import { hasOpenModal } from "../common/ModalShell";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import styles from "./ThemeMenu.module.css";
 
 type Axis = "ui" | "font" | "content" | "markdown";
@@ -88,6 +90,8 @@ export function ThemeMenu() {
     setOpen(false);
     trigger.current?.focus();
   };
+  const closeRef = useRef(close);
+  closeRef.current = close;
 
   useEffect(() => {
     if (!open) return;
@@ -125,6 +129,28 @@ export function ThemeMenu() {
     if (!open) return;
     const first = panel.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
     first?.focus();
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current();
+    };
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [open]);
 
   const onPanelKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -219,6 +245,7 @@ export function ThemeMenu() {
           <div className={styles.overlay} data-context-menu onMouseDown={close}>
             <div
               ref={panel}
+              tabIndex={-1}
               role="dialog"
               aria-label={t("themeMenu.panelTitle")}
               className={styles.panel}

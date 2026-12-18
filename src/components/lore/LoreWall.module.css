@@ -419,7 +419,7 @@
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-surface);
   box-shadow: var(--shadow-sm);
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 .table {
@@ -459,6 +459,18 @@
 }
 .tableRowSelected {
   background: var(--color-accent-tint);
+}
+.tableRowOut {
+  opacity: 0.62;
+}
+.tableOutBadge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px dashed var(--color-border-panel);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
 }
 
 .tableCheckCol {

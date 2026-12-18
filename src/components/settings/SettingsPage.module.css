@@ -106,6 +106,10 @@
   margin-left: 6px;
 }
 
+.titleCrumbSep {
+  margin-right: 6px;
+}
+
 .closeBtn {
   width: 28px;
   height: 28px;
@@ -389,6 +393,13 @@
   .shell { height: 94vh; }
 
   .backBtn { display: inline-flex; }
+  .shell[data-mobile-view="pane"] .titleMain,
+  .shell[data-mobile-view="pane"] .titleCrumbSep { display: none; }
+  .shell[data-mobile-view="pane"] .titleCrumb {
+    margin-left: 0;
+    color: var(--color-text-primary);
+    font-weight: 600;
+  }
 
   .body[data-mobile-view="nav"] .paneHost { display: none; }
   .body[data-mobile-view="pane"] .nav { display: none; }

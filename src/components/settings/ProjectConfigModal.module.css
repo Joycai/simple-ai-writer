@@ -198,13 +198,16 @@
   padding-bottom: var(--space-6);
 }
 
+.sheetSection {
+  transition: background 400ms var(--ease-out);
+}
 .sheetSection + .sheetSection {
   border-top: 1px solid var(--color-border-hairline);
 }
 
 .sheetSectionFlash {
   background: var(--color-accent-tint);
-  transition: background 400ms var(--ease-out);
+  transition: none;
 }
 
 @media (max-width: 780px) {

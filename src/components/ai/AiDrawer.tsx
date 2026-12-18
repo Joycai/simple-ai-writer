@@ -66,11 +66,12 @@ export function AiDrawer() {
   const [showSessions, setShowSessions] = useState(false);
   const [showTasks, setShowTasks] = useState(false);
   const sessionsRef = useRef<HTMLDivElement>(null);
+  const sessionTriggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!showSessions) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Element | null;
-      if (target?.closest?.("[data-context-menu]")) return;
+      if (target?.closest?.("[data-context-menu], [data-session-menu], [data-session-menu-trigger]")) return;
       if (!sessionsRef.current?.contains(e.target as Node)) setShowSessions(false);
     };
     window.addEventListener("mousedown", onDown);
@@ -81,6 +82,9 @@ export function AiDrawer() {
   const openNewChat = () => {
     setShowTasks(false);
     setShowSessions(false);
+    if (useAppStore.getState().aiDrawerMode !== "chat") {
+      useAppStore.getState().setShowAiDrawer(true, "chat");
+    }
     const before = useAgentStore.getState().chatOrder;
     const key = newChat();
     if (before.includes(key)) setFlash((f) => ({ key, seq: (f?.seq ?? 0) + 1 }));
@@ -130,8 +134,10 @@ export function AiDrawer() {
       <div className={styles.header} ref={sessionsRef}>
         <div className={styles.sessionMenuWrap}>
           <button
+            ref={sessionTriggerRef}
             type="button"
             className={styles.sessionPicker}
+            data-session-menu-trigger
             aria-haspopup="menu"
             aria-expanded={showSessions}
             onClick={() => setShowSessions((v) => !v)}
@@ -141,7 +147,18 @@ export function AiDrawer() {
             <span className={styles.sessionTitle}>{sessionDisplay}</span>
             <ChevronDown size={12} strokeWidth={1.7} className={styles.mutedIcon} />
           </button>
-          {showSessions && <SessionMenu onClose={() => setShowSessions(false)} />}
+          {showSessions && (
+            <SessionMenu
+              anchorRef={sessionTriggerRef}
+              onPicked={() => {
+                setShowTasks(false);
+                if (useAppStore.getState().aiDrawerMode !== "chat") {
+                  useAppStore.getState().setShowAiDrawer(true, "chat");
+                }
+              }}
+              onClose={() => setShowSessions(false)}
+            />
+          )}
         </div>
 
         <div className={styles.headerActions}>
@@ -232,6 +249,7 @@ export function AiDrawer() {
               !isWide && hasMultiOrBusy && (
                 <button
                   type="button"
+                  data-session-menu-trigger
                   className={styles.tabsSummaryBtn}
                   onClick={() => setShowSessions((v) => !v)}
                   title={t("ai.chat.history", { defaultValue: "历史会话" })}
@@ -244,7 +262,7 @@ export function AiDrawer() {
                   <span>
                     {t("ai.chat.openCount", {
                       n: chatOrderLength,
-                      defaultValue: `${chatOrderLength} 段`,
+                      defaultValue: "{{n}} 个会话",
                     })}
                   </span>
                 </button>

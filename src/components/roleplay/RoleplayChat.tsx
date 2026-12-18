@@ -73,7 +73,8 @@ import {
   MentionPicker, mentionKey, mentionKeyDown,
   selectionOf, useKeptSelection, useMentionReads, useMentionSearch, useMentionState, useOwnDraft, type MentionItem,
 } from "../common/MentionPicker";
-import { useImeGuard } from "../../lib/ime";
+import { useImeGuard, imeOwnsKey, type CompositionState } from "../../lib/ime";
+import { hasOpenModal } from "../common/ModalShell";
 import { useImageDataUrl } from "../lore/useImageDataUrl";
 import { useNarrow } from "../common/useNarrow";
 import { avatarGlyph } from "../../lib/roleplay/model";
@@ -368,6 +369,42 @@ export function RoleplayChat({ agent, onEdit }: {
   // 作者亲手收起过一次就记住，此后一直折着。
   const [showSyntax, setShowSyntax] = useState(() => readPref("app:roleplaySyntaxSeen") !== "1");
   const [showBindings, setShowBindings] = useState(false);
+  const bindTriggerRef = useRef<HTMLButtonElement>(null);
+  const bindPopoverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showBindings) return;
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!bindPopoverRef.current?.contains(target) && !bindTriggerRef.current?.contains(target)) {
+        setShowBindings(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setShowBindings(false);
+      bindTriggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [showBindings]);
   const [openTrace, setOpenTrace] = useState<number | null>(null);
   /** 被拒的附件（太大 / 读不到）。下一次挑选会清掉它。 */
   const [refError, setRefError] = useState<string | null>(null);
@@ -924,6 +961,7 @@ export function RoleplayChat({ agent, onEdit }: {
           <span className={styles.bandName}>{agent.name}</span>
           {agent.kind === "narrator" && <span className={styles.kindTag}>NARRATOR</span>}
           <button
+            ref={bindTriggerRef}
             type="button"
             className={`${styles.bandPillBtn} ${showBindings ? styles.bandBtnOn : ""}`}
             onClick={() => setShowBindings((v) => !v)}
@@ -984,9 +1022,9 @@ export function RoleplayChat({ agent, onEdit }: {
       </header>
 
       {showBindings && (
-        <div className={styles.bindPopover}>
+        <div ref={bindPopoverRef} className={styles.bindPopover}>
           <div className={styles.bindHead}>
-            {t("roleplay.band.boundList", { n: boundCount, defaultValue: `本次对话注入的设定 · ${boundCount}` })}
+            {t("roleplay.band.boundList", { n: boundCount, defaultValue: `本次对话注入的条目 · ${boundCount}` })}
           </div>
           {boundEntries.length === 0 && (
             <div className={styles.bindEmpty}>{t("roleplay.band.boundNone", { defaultValue: "没有绑定任何条目" })}</div>
@@ -1124,7 +1162,7 @@ export function RoleplayChat({ agent, onEdit }: {
               <div className={styles.chatEmptyBody}>
                 {t("roleplay.chatEmpty.body", {
                   n: boundCount,
-                  defaultValue: `用一个动作或一句台词起头。TA 只知道你绑给 TA 的 ${boundCount} 项设定，不知道别的角色说过什么。`,
+                  defaultValue: `用一个动作或一句台词起头。TA 只知道你绑给 TA 的 ${boundCount} 项条目，不知道别的角色说过什么。`,
                 })}
               </div>
               <div className={styles.starters}>
@@ -1189,8 +1227,15 @@ export function RoleplayChat({ agent, onEdit }: {
           ))}
 
           {isRunning && (
-            <div className={styles.agentTurn}>
+            <div className={`${styles.agentTurn} ${agent.kind === "narrator" ? styles.narratorTurn : styles.characterTurn}`}>
               <div className={styles.streamHead}>
+                {agent.kind === "narrator" ? (
+                  <Feather size={14} strokeWidth={1.8} className={styles.narratorIcon} aria-hidden />
+                ) : (
+                  <span className={styles.turnAvatar} aria-hidden>
+                    {avatarUrl ? <img src={avatarUrl} alt="" /> : avatarGlyph(agent.name)}
+                  </span>
+                )}
                 <span className={styles.agentLabel}>{agent.name}</span>
                 <span className={styles.streamDot} />
                 <span className={styles.streamTime}>
@@ -1296,7 +1341,7 @@ export function RoleplayChat({ agent, onEdit }: {
         <div className={styles.composerHead}>
           {agent.kind === "narrator" ? (
             <span className={styles.personaHint}>
-              {t("roleplay.persona.narratorNote", { defaultValue: "旁白不扮演任何人 · 无身份设定" })}
+              {t("roleplay.persona.narratorNote", { defaultValue: "旁白不扮演任何人 · 无身份" })}
             </span>
           ) : (
             <PersonaChip agent={agent} />
@@ -1568,7 +1613,9 @@ export function RoleplayChat({ agent, onEdit }: {
  */
 function PersonaChip({ agent }: { agent: RoleplayAgent }) {
   const { t } = useTranslation();
-  const { authorPersona, setAuthorPersona, setAgentPersona } = useRoleplayStore();
+  const authorPersona = useRoleplayStore((s) => s.authorPersona);
+  const setAuthorPersona = useRoleplayStore((s) => s.setAuthorPersona);
+  const setAgentPersona = useRoleplayStore((s) => s.setAgentPersona);
   const loreIndex = useLoreStore((s) => s.index);
   const [open, setOpen] = useState(false);
   const overridden = agent.authorPersona !== null;

@@ -994,10 +994,10 @@ export function useSectionLabel(id: SectionId): string {
  * is always all-on now, so it is a pass-through that keeps the seam intact.
  *
  * Every consumer must go through here, not `appStore.mainView`: App renders the
- * sidebar off the effective view while IconRail highlights off it, and the two
- * disagreeing shows up as a rendered panel whose rail icon isn't lit. App also
- * writes the effective view back, so a bounced view can't sit in the store
- * waiting for the next folder to open onto it.
+ * space panel off the effective view while the top navigation bar (TitleBar)
+ * highlights off it, and the two disagreeing shows up as a rendered space whose
+ * tab isn't lit. App also writes the effective view back, so a bounced view
+ * can't sit in the store waiting for the next folder to open onto it.
  */
 export function useMainView(): MainView {
   const mainView = useAppStore((s) => s.mainView);

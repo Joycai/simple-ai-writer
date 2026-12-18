@@ -291,14 +291,16 @@
 .now {
   margin: var(--space-5) 0 0;
   container-type: inline-size;
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(210px, 1fr);
-  gap: var(--space-4);
-  align-items: stretch;
   padding: var(--space-3-5);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-overlay);
   background: var(--color-bg-elevated);
+}
+.nowGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(210px, 1fr);
+  gap: var(--space-4);
+  align-items: stretch;
 }
 .nowWin {
   height: 196px;
@@ -401,7 +403,7 @@
 
 /* 窄栏：AI 栏先让位，两栏收成上下栈。 */
 @container (max-width: 640px) {
-  .now { grid-template-columns: minmax(0, 1fr); }
+  .nowGrid { grid-template-columns: minmax(0, 1fr); }
   .nowRail { display: none; }
   .nowSide { width: 22%; }
 }

@@ -48,6 +48,7 @@ export function SyncPane({
   const [editConn, setEditConn] = useState(false);
   const [showAllRecords, setShowAllRecords] = useState(false);
   const [unbindConfirm, setUnbindConfirm] = useState<{ path: string; kbName: string } | null>(null);
+  const [unbindError, setUnbindError] = useState<string | null>(null);
   const [backupDialogOpen, setBackupDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -349,10 +350,14 @@ export function SyncPane({
             <div className={`${sp.paperRow} ${sp.paperRowLast}`}>
               <div className={sp.paperRowMain}>
                 <div className={sp.paperRowDesc}>{t("sync.unbindHint")}</div>
+                {unbindError && <div className={ui.rowWarn} role="alert">{unbindError}</div>}
               </div>
               <button
                 className={ui.rowBtn}
-                onClick={() => setUnbindConfirm({ path: projectPath, kbName: bound.kbName })}
+                onClick={() => {
+                  setUnbindError(null);
+                  setUnbindConfirm({ path: projectPath, kbName: bound.kbName });
+                }}
               >
                 {t("sync.aUnbindBtn")}
               </button>
@@ -411,7 +416,8 @@ export function SyncPane({
           confirmLabel={t("sync.aUnbindBtn")}
           danger
           onConfirm={() => {
-            void sync.unbind(unbindConfirm.path);
+            setUnbindError(null);
+            void sync.unbind(unbindConfirm.path).catch((e) => setUnbindError(String(e)));
           }}
           onClose={() => setUnbindConfirm(null)}
         />

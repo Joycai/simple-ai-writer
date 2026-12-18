@@ -44,8 +44,12 @@ export function FeeGroupsPane({
   // null ＝ 抽屉关着；{ group: null } ＝ 新建。
   const [editing, setEditing] = useState<{ group: FeeGroup | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FeeGroup | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+  }, []);
   // 关闭走 160ms 退场再卸载，和渠道抽屉同一节奏。
   const close = () => {
     if (closeTimer.current !== null) return;
@@ -146,6 +150,7 @@ export function FeeGroupsPane({
   );
 
   const onDelete = (g: FeeGroup) => {
+    setDeleteError(null);
     setDeleteTarget(g);
   };
 
@@ -259,6 +264,8 @@ export function FeeGroupsPane({
         </Section>
       )}
 
+      {deleteError && <div className={ui.statusError} role="alert">{deleteError}</div>}
+
       {deleteTarget && (
         <ConfirmDialog
           title={t("aiConfig.fees.deleteTitle", { defaultValue: "删除计费组" })}
@@ -269,7 +276,8 @@ export function FeeGroupsPane({
           confirmLabel={t("common.delete")}
           danger
           onConfirm={() => {
-            void removeFeeGroup(deleteTarget.id);
+            setDeleteError(null);
+            void removeFeeGroup(deleteTarget.id).catch((e) => setDeleteError(String(e)));
           }}
           onClose={() => setDeleteTarget(null)}
         />

@@ -360,8 +360,9 @@
   display: flex;
   justify-content: space-around;
   padding: 3px 4px;
-  background: color-mix(in srgb, var(--color-bg-overlay) 72%, transparent);
-  color: var(--color-on-accent);
+  background: color-mix(in srgb, var(--color-bg-surface) 90%, transparent);
+  color: var(--color-text-primary);
+  border-top: 1px solid var(--color-border-hairline);
   opacity: 0;
   transition: opacity var(--transition-fast);
 }

@@ -2,6 +2,7 @@ import type { SearchScope } from "../lib/search/globalSearch";
 import { create } from "zustand";
 import i18n from "../i18n";
 import { deletePref, LORE_SCOPE_PREFIX, PINNED_LORE_PREFIX, prunePrefsWithPrefix, readPref, WRITE_BOOKMARKS_PREFIX, writePref, writePrefMerged } from "../lib/prefs";
+import { useBookmarkStore } from "./bookmarkStore";
 import {
   capRecentProjects,
   isProjectPinned,
@@ -89,7 +90,6 @@ const FONT_KEY = "app:fontScheme";
 const MD_THEME_KEY = "app:markdownTheme";
 const PREVIEW_ZOOM_KEY = "app:previewZoom";
 const SIDEBAR_WIDTH_KEY = "app:sidebarWidth";
-const RIGHT_PANEL_WIDTH_KEY = "app:rightPanelWidth";
 const RECENT_PROJECTS_KEY = "app:recentProjects";
 const PINNED_PROJECTS_KEY = "app:pinnedProjects";
 const OPENED_AT_KEY = "app:projectOpenedAt";
@@ -175,8 +175,6 @@ function loadRecentProjects(pinned: readonly string[]): string[] {
 
 const SIDEBAR_MIN = 160;
 const SIDEBAR_MAX = 500;
-const RIGHT_PANEL_MIN = 160;
-const RIGHT_PANEL_MAX = 500;
 const AI_COMPANION_MIN = 340;
 const AI_COMPANION_MAX = 640;
 const AI_COMPANION_DEFAULT = 380;
@@ -200,8 +198,6 @@ export function clampSidebarWidth(w: number): number {
 
 const storedSidebarWidth = () =>
   clamp(parseInt(readPref(SIDEBAR_WIDTH_KEY) ?? "240", 10), SIDEBAR_MIN, SIDEBAR_MAX);
-const storedRightPanelWidth = () =>
-  clamp(parseInt(readPref(RIGHT_PANEL_WIDTH_KEY) ?? "280", 10), RIGHT_PANEL_MIN, RIGHT_PANEL_MAX);
 const storedLoreBudget = () =>
   clamp(
     parseInt(readPref(LORE_BUDGET_KEY) ?? String(LORE_BUDGET_DEFAULT), 10) || LORE_BUDGET_DEFAULT,
@@ -278,7 +274,6 @@ function prefBackedState() {
     contentDark: readPref("app:contentDark") || "morandi-content-dark",
     previewZoom: storedPreviewZoom(),
     sidebarWidth: storedSidebarWidth(),
-    rightPanelWidth: storedRightPanelWidth(),
     pinnedProjects,
     recentProjects: loadRecentProjects(pinnedProjects),
     projectOpenedAt: parseOpenedAt(readPref(OPENED_AT_KEY)),
@@ -372,10 +367,8 @@ interface AppState {
    */
   previewZoom: number;
   sidebarCollapsed: boolean;
-  rightPanelCollapsed: boolean;
   zenMode: boolean;
   sidebarWidth: number;
-  rightPanelWidth: number;
   recentProjects: string[];
   /**
    * The projects the author pinned: a set of markers over `recentProjects`,
@@ -488,13 +481,10 @@ interface AppState {
   /** Step one rung in (+1) or out (-1); no-op at the ends. */
   stepPreviewZoom: (dir: 1 | -1) => void;
   toggleSidebar: () => void;
-  toggleRightPanel: () => void;
   setSidebarCollapsed: (v: boolean) => void;
-  setRightPanelCollapsed: (v: boolean) => void;
   setZenMode: (v: boolean) => void;
   toggleZenMode: () => void;
   setSidebarWidth: (w: number | ((prev: number) => number)) => void;
-  setRightPanelWidth: (w: number | ((prev: number) => number)) => void;
   setLoreBudgetTokens: (tokens: number) => void;
   setContextUtilization: (ratio: number) => void;
   setAutoCompact: (on: boolean) => void;
@@ -632,32 +622,11 @@ const packDownloads = new Map<FontPackId, Promise<void>>();
 /** A removal in flight — a download of the same pack waits for it rather than racing it on the same folder. */
 const packRemovals = new Map<FontPackId, Promise<void>>();
 
-interface AiDrawerNavigation {
-  canLeave: () => boolean;
-  escape: () => void;
-}
-
-let aiDrawerNavigation: AiDrawerNavigation | undefined;
-
-export function registerAiDrawerNavigation(navigation: AiDrawerNavigation) {
-  aiDrawerNavigation = navigation;
-  return () => {
-    if (aiDrawerNavigation === navigation) aiDrawerNavigation = undefined;
-  };
-}
-
-export function handleAiDrawerEscape(paletteWasOpen: boolean): boolean {
-  if (!aiDrawerNavigation) return false;
-  if (!paletteWasOpen) aiDrawerNavigation.escape();
-  return true;
-}
-
 export const useAppStore = create<AppState>((set, get) => ({
   ...prefBackedState(),
   fontPacks: initialFontPacks(),
   fontFaces: {},
   sidebarCollapsed: false,
-  rightPanelCollapsed: false,
   zenMode: false,
   activeSideTab: "files",
 
@@ -846,11 +815,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleSidebar: () =>
     set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
-  toggleRightPanel: () =>
-    set((s) => ({ rightPanelCollapsed: !s.rightPanelCollapsed })),
-
   setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
-  setRightPanelCollapsed: (v) => set({ rightPanelCollapsed: v }),
 
   setSidebarWidth: (wOrFn) => {
     set((state) => {
@@ -858,15 +823,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const clamped = clamp(w, SIDEBAR_MIN, SIDEBAR_MAX);
       writePref(SIDEBAR_WIDTH_KEY, String(clamped));
       return { sidebarWidth: clamped };
-    });
-  },
-
-  setRightPanelWidth: (wOrFn) => {
-    set((state) => {
-      const w = typeof wOrFn === "function" ? wOrFn(state.rightPanelWidth) : wOrFn;
-      const clamped = clamp(w, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX);
-      writePref(RIGHT_PANEL_WIDTH_KEY, String(clamped));
-      return { rightPanelWidth: clamped };
     });
   },
 
@@ -1007,6 +963,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       prunePrefsWithPrefix(PINNED_LORE_PREFIX, (p) => !isSamePath(p, path));
       prunePrefsWithPrefix(LORE_SCOPE_PREFIX, (p) => !isSamePath(p, path));
       prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, (p) => !isSamePath(p, path));
+      useBookmarkStore.getState().evictProject(path);
       const projectOpenedAt = pruneOpenedAt(state.projectOpenedAt, [...next, ...pinnedProjects]);
       writePref(OPENED_AT_KEY, JSON.stringify(projectOpenedAt));
       return { recentProjects: next, pinnedProjects, projectOpenedAt };
@@ -1043,6 +1000,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     prunePrefsWithPrefix(PINNED_LORE_PREFIX, keep);
     prunePrefsWithPrefix(LORE_SCOPE_PREFIX, keep);
     prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, keep);
+    useBookmarkStore.getState().evictUnlisted(listed);
     const next = pruneOpenedAt(projectOpenedAt, listed);
     if (Object.keys(next).length === Object.keys(projectOpenedAt).length) return;
     writePref(OPENED_AT_KEY, JSON.stringify(next));
@@ -1136,9 +1094,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   // tab was last used. Only the mode-specific entry points (Ctrl+J/Ctrl+L, the
   // command palette, the inline bubble) name a tab, and naming one remembers it.
   setShowAiDrawer: (v, mode) => {
-    const { showAiDrawer, aiDrawerMode } = get();
-    if (showAiDrawer && (!v || (mode && mode !== aiDrawerMode)) &&
-        aiDrawerNavigation && !aiDrawerNavigation.canLeave()) return;
     set((s) => {
       if (mode && mode !== s.aiDrawerMode) writePref(AI_DRAWER_MODE_KEY, mode);
       const aiCompanionMode: AiCompanionMode = v
@@ -1146,6 +1101,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : "collapsed";
       return {
         showAiDrawer: v,
+        ...(v ? { zenMode: false } : {}),
         aiOpenBySpace: { ...s.aiOpenBySpace, [s.mainView]: v },
         aiDrawerMode: mode ?? s.aiDrawerMode,
         aiCompanionMode,
@@ -1160,6 +1116,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     writePref(AI_COMPANION_MODE_KEY, mode);
     set((s) => ({
       showAiDrawer: true,
+      zenMode: false,
       aiOpenBySpace: { ...s.aiOpenBySpace, [s.mainView]: true },
       aiCompanionMode: mode,
       aiCompanionPreferredOpenMode: mode,

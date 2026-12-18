@@ -1,5 +1,5 @@
 import { usePresentationExport } from "./usePresentationExport";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft, ArrowUpRight, BookOpen, Bookmark, Sparkles, FolderOpen, ExternalLink, FileText,
@@ -59,9 +59,11 @@ import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
 import { imageForModel } from "../../lib/image/normalize";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { useImageDataUrl, useImageThumbnails } from "./useImageDataUrl";
-import { useImeGuard } from "../../lib/ime";
+import { useImeGuard, imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { isTranslateEnabled } from "../../lib/translate/flag";
-import { ModalShell } from "../common/ModalShell";
+import { ModalShell, hasOpenModal } from "../common/ModalShell";
+import { ConfirmDialog } from "../common/ConfirmDialog";
+import { showToast } from "../common/Toast";
 import { useNarrow } from "../common/useNarrow";
 import { resolveCitation } from "../../lib/lore/citations";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
@@ -77,7 +79,7 @@ import { FacetEditModal } from "./FacetEditModal";
 import { FacetImageThumbnails, GalleryFacetLinks, galleryFacetIndex } from "./FacetImageLinks";
 import { LoreSplitModal } from "./LoreSplitModal";
 import { EntityAiHubModal } from "./ai/EntityAiHubModal";
-import { LoreReadView } from "./LoreReadView";
+import { LoreReadView, readViewAnchorCount } from "./LoreReadView";
 import { LoreImageGenerationModal } from "./ai/LoreAvatarModal";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { categoryColor } from "./catColor";
@@ -90,9 +92,11 @@ interface Props {
   onBack: () => void;
   /** Open directly in edit mode (used by the wall's card context menu). */
   initialEditing?: boolean;
+  /** Optional wall hook to run LoreDetail's dirty-draft confirmation before leaving. */
+  leaveGuardRef?: MutableRefObject<((proceed: () => void) => void) | null>;
 }
 
-export function LoreDetail({ entity: initialEntity, onBack, initialEditing = false }: Props) {
+export function LoreDetail({ entity: initialEntity, onBack, initialEditing = false, leaveGuardRef }: Props) {
   const presentationItems = usePresentationExport();
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
@@ -272,8 +276,36 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       JSON.stringify(dAliases) !== JSON.stringify(prevBase.aliases)),
   );
 
+  // Dirty-draft confirmation before navigating away or leaving edit mode.
+  const [discardAsk, setDiscardAsk] = useState<{ action: () => void } | null>(null);
+  const requestDiscard = (action: () => void) => {
+    if (!draftDirty) {
+      action();
+      return;
+    }
+    setDiscardAsk({ action });
+  };
   useEffect(() => {
-    if (!contentLoaded) return;
+    if (!leaveGuardRef) return;
+    leaveGuardRef.current = requestDiscard;
+    return () => {
+      if (leaveGuardRef.current === requestDiscard) leaveGuardRef.current = null;
+    };
+  });
+
+  // Guard external initialEntity switches when mounted without a changing key.
+  const prevInitialDirRef = useRef(initialEntity.dirPath);
+  useEffect(() => {
+    if (prevInitialDirRef.current === initialEntity.dirPath) return;
+    const nextInitial = initialEntity;
+    prevInitialDirRef.current = nextInitial.dirPath;
+    requestDiscard(() => {
+      setLoc({ category: nextInitial.category, id: nextInitial.id });
+    });
+  });
+
+  useEffect(() => {
+    if (!contentLoaded || contentLoadFailed) return;
     if (draftDirty && draftBaseRef.current?.dirPath === entity.dirPath) return;
     const base = {
       dirPath: entity.dirPath,
@@ -292,12 +324,14 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     setDSummary(base.summary);
     setDDict(base.dict);
     setDBody(base.body);
-  }, [entity.dirPath, entity.name, entity.aliases, entity.category, entity.summary, entity.dict, content, contentLoaded, draftDirty]);
+  }, [entity.dirPath, entity.name, entity.aliases, entity.category, entity.summary, entity.dict, content, contentLoaded, contentLoadFailed, draftDirty]);
 
   // R toggles Read Preview <-> Edit Workbench when no modal/input owns focus.
   const switchToRead = () => {
-    setEditingOverride(false);
-    setDetailMode("read");
+    requestDiscard(() => {
+      setEditingOverride(false);
+      setDetailMode("read");
+    });
   };
   const switchToEdit = () => {
     setDetailMode("manage");
@@ -306,29 +340,43 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const anyOverlayOpen =
     showAiHub || showImprove || showMetaImprove || showDictNormalize ||
     facetModal !== null || showSplit || showGroups || imagePurpose !== null || moreMenu !== null ||
-    assignAnchor !== null || previewIndex !== null;
+    assignAnchor !== null || previewIndex !== null || discardAsk !== null;
   useEffect(() => {
     if (anyOverlayOpen) return;
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
     const onKey = (ev: KeyboardEvent) => {
+      const app = useAppStore.getState();
+      if (hasOpenModal() || app.showCommandPalette || app.showSettings || app.showProjectConfig) return;
+      if (imeOwnsKey(ev, comp, performance.now())) return;
       if (ev.key === "Escape" && compact && compactPanelOpen) {
         ev.preventDefault();
         setCompactPanelOpen(false);
         return;
       }
       if (ev.key !== "r" && ev.key !== "R") return;
-      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const target = ev.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       if (useLoreStore.getState().detailMode === "manage" || editingOverride) {
-        setEditingOverride(false);
-        setDetailMode("read");
+        switchToRead();
       } else {
         setDetailMode("manage");
       }
     };
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [anyOverlayOpen, compact, compactPanelOpen, editingOverride, setDetailMode]);
+    return () => {
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [anyOverlayOpen, compact, compactPanelOpen, editingOverride, setDetailMode, draftDirty]);
 
   // If the previewed image gets removed (delete) while the lightbox is open,
   // close it rather than render an out-of-bounds slide.
@@ -530,14 +578,17 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   };
 
   const handleSaveEdit = async () => {
-    if (!projectPath || busy || !dName.trim()) return;
+    if (!projectPath || busy || !dName.trim() || !contentLoaded || contentLoadFailed) return;
     setBusy(true);
     try {
-      const savedAliases = dAliases.map((a) => a.trim()).filter(Boolean);
+      const savedName = dName.trim();
+      const pendingAlias = aliasInput.trim();
+      const rawAliases = pendingAlias && !dAliases.includes(pendingAlias) ? [...dAliases, pendingAlias] : dAliases;
+      const savedAliases = rawAliases.map((a) => a.trim()).filter(Boolean);
       const savedSummary = dSummary.trim();
       const savedBody = dBody.trimStart();
       const moved = await saveEntityMetaAndBody(projectPath, entity, {
-        name: dName.trim(),
+        name: savedName,
         aliases: savedAliases,
         category: dCategory,
         summary: savedSummary,
@@ -546,19 +597,25 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       if (moved.dirPath === entity.dirPath) await refreshEntity(projectPath, moved);
       else await scanProject(projectPath);
       setLoc({ category: moved.category, id: moved.id });
-      replaceLocation(() => useLoreStore.getState().openDetail(moved.dirPath));
+      replaceLocation(() => useLoreStore.getState().openDetail(moved.dirPath, editingOverride));
       draftBaseRef.current = {
         dirPath: moved.dirPath,
-        name: dName.trim(),
+        name: savedName,
         aliases: savedAliases,
         category: dCategory,
         summary: savedSummary,
         dict: dDict,
         body: savedBody,
       };
+      setDName(savedName);
+      setDAliases(savedAliases);
+      setAliasInput("");
+      setDSummary(savedSummary);
       setContent(savedBody);
       setDBody(savedBody);
       triggerFlash("index");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setBusy(false);
     }
@@ -1124,8 +1181,14 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       )}
 
       {(() => {
-        const sideOpen = compact ? compactPanelOpen : isEditMode ? inspectorOpen : tocOpen;
+        const readHasToc = contentLoaded
+          ? readViewAnchorCount(entity, content, contentLoadFailed, contentLoaded) > 1
+          : false;
+        const showSideControl = isEditMode || readHasToc;
+        const sideOpen = showSideControl && (compact ? compactPanelOpen : isEditMode ? inspectorOpen : tocOpen);
+        const compactOverlayOpen = showSideControl && compact && compactPanelOpen;
         const toggleSide = () => {
+          if (!showSideControl) return;
           if (compact) setCompactPanelOpen((v) => !v);
           else if (isEditMode) setInspectorOpen((v) => !v);
           else setTocOpen((v) => !v);
@@ -1141,7 +1204,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           <>
             <header className={styles.subbar}>
               <div className={styles.subbarLeft}>
-                <button type="button" className={styles.backBtn} onClick={onBack} title={t("common.back", { defaultValue: "返回" })}>
+                <button type="button" className={styles.backBtn} onClick={() => requestDiscard(onBack)} title={t("common.back", { defaultValue: "返回" })}>
                   <ArrowLeft size={14} strokeWidth={1.8} />
                   <span>{terms.kb}</span>
                 </button>
@@ -1155,7 +1218,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                       type="button"
                       className={styles.iconBtn}
                       disabled={!neighbors.prev}
-                      onClick={() => neighbors.prev && openDetail(neighbors.prev.dirPath)}
+                      onClick={() => neighbors.prev && requestDiscard(() => openDetail(neighbors.prev!.dirPath))}
                       aria-label={t("lore.detail.prevEntry", { defaultValue: "上一条" })}
                       title={neighbors.prev?.name}
                     >
@@ -1166,7 +1229,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                       type="button"
                       className={styles.iconBtn}
                       disabled={!neighbors.next}
-                      onClick={() => neighbors.next && openDetail(neighbors.next.dirPath)}
+                      onClick={() => neighbors.next && requestDiscard(() => openDetail(neighbors.next!.dirPath))}
                       aria-label={t("lore.detail.nextEntry", { defaultValue: "下一条" })}
                       title={neighbors.next?.name}
                     >
@@ -1214,7 +1277,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                       type="button"
                       className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
                       onClick={() => void handleSaveEdit()}
-                      disabled={busy || !dName.trim() || contentLoadFailed}
+                      disabled={busy || !dName.trim() || !contentLoaded || contentLoadFailed}
                     >
                       <Check size={12} strokeWidth={2} />
                       <span>
@@ -1249,20 +1312,22 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  className={`${styles.iconBtn} ${sideOpen ? styles.iconBtnActive : ""}`}
-                  onClick={toggleSide}
-                  aria-pressed={sideOpen}
-                  aria-label={sideLabel}
-                  title={sideLabel}
-                >
-                  {!isEditMode
-                    ? <ListTree size={15} strokeWidth={1.8} />
-                    : sideOpen
-                      ? <PanelRightClose size={15} strokeWidth={1.8} />
-                      : <PanelRightOpen size={15} strokeWidth={1.8} />}
-                </button>
+                {showSideControl && (
+                  <button
+                    type="button"
+                    className={`${styles.iconBtn} ${sideOpen ? styles.iconBtnActive : ""}`}
+                    onClick={toggleSide}
+                    aria-pressed={sideOpen}
+                    aria-label={sideLabel}
+                    title={sideLabel}
+                  >
+                    {!isEditMode
+                      ? <ListTree size={15} strokeWidth={1.8} />
+                      : sideOpen
+                        ? <PanelRightClose size={15} strokeWidth={1.8} />
+                        : <PanelRightOpen size={15} strokeWidth={1.8} />}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1280,7 +1345,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             </header>
 
             <div ref={detailMainRef} className={styles.detailMain}>
-              {compact && compactPanelOpen && (
+              {compactOverlayOpen && (
                 <button
                   type="button"
                   className={styles.sideScrim}
@@ -1303,17 +1368,17 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                   onEditFacet={(file) => setFacetModal({ file })}
                   onPreviewImage={setPreviewIndex}
                   onOpenManage={switchToEdit}
-                  next={neighbors.next ? { name: neighbors.next.name, open: () => openDetail(neighbors.next!.dirPath) } : null}
+                  next={neighbors.next ? { name: neighbors.next.name, open: () => requestDiscard(() => openDetail(neighbors.next!.dirPath)) } : null}
                   position={neighbors.index > 0 ? { index: neighbors.index, total: neighbors.total } : null}
                   degraded={orphanPack !== null}
                   flashId={flashId}
                   showToc={sideOpen}
-                  floatingToc={compact && compactPanelOpen}
+                  floatingToc={compactOverlayOpen}
                   onCloseToc={() => setCompactPanelOpen(false)}
                 />
               ) : (
                 <>
-                  <div className={`${styles.paperScroll} with-scrollbar`} inert={compact && compactPanelOpen}>
+                  <div className={`${styles.paperScroll} with-scrollbar`} inert={compactOverlayOpen}>
                     {orphanPack && (
                       <div className={styles.degradedBar}>
                         <span className={styles.degradedDot} />
@@ -1379,7 +1444,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                             className={styles.titleInput}
                             value={dName}
                             onChange={(e) => setDName(e.target.value)}
-                            disabled={contentLoadFailed}
+                            disabled={!contentLoaded || contentLoadFailed}
                             placeholder={t("lore.form.namePlaceholder", { defaultValue: "未命名条目" })}
                             aria-label={t("lore.detail.fieldName", { defaultValue: isZh ? "名称" : "Name" })}
                           />
@@ -1402,6 +1467,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                               <button
                                 type="button"
                                 className={styles.chipRemove}
+                                disabled={!contentLoaded || contentLoadFailed}
                                 onClick={() => setDAliases(dAliases.filter((_, x) => x !== i))}
                                 title={t("lore.detail.removeAlias", { defaultValue: isZh ? "移除" : "Remove" })}
                               >
@@ -1415,11 +1481,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                             value={aliasInput}
                             onChange={(e) => setAliasInput(e.target.value)}
                             {...aliasIme.imeProps}
+                            onBlur={addDraftAlias}
                             onKeyDown={(e) => {
                               if (aliasIme.isComposing(e)) return;
                               if (e.key === "Enter") { e.preventDefault(); addDraftAlias(); }
                             }}
-                            disabled={contentLoadFailed}
+                            disabled={!contentLoaded || contentLoadFailed}
                             placeholder={t("lore.detail.aliasPlaceholder", { defaultValue: isZh ? "+ 添加别名（回车）" : "+ Add alias (Enter)" })}
                           />
                         </div>
@@ -1437,7 +1504,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                           rows={2}
                           value={dSummary}
                           onChange={(e) => setDSummary(e.target.value)}
-                          disabled={contentLoadFailed}
+                          disabled={!contentLoaded || contentLoadFailed}
                           placeholder={t("lore.detail.summaryEmpty", { defaultValue: "一句话概括，命中即注入上下文…" })}
                         />
                       </div>
@@ -1475,6 +1542,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                             className={styles.bodyTextarea}
                             rows={8}
                             value={dBody}
+                            disabled={!contentLoaded}
                             onChange={(e) => setDBody(e.target.value)}
                             spellCheck={false}
                             placeholder={t("lore.detail.noContent")}
@@ -1488,7 +1556,12 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                         )}
                         {isTranslateEnabled() && (
                           <label className={styles.dictCheck}>
-                            <input type="checkbox" checked={dDict} onChange={(e) => setDDict(e.target.checked)} />
+                            <input
+                              type="checkbox"
+                              checked={dDict}
+                              disabled={!contentLoaded || contentLoadFailed}
+                              onChange={(e) => setDDict(e.target.checked)}
+                            />
                             <span>
                               {t("lore.detail.dictHint", {
                                 defaultValue: isZh
@@ -1595,6 +1668,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                         <Select
                           className={styles.eSelect}
                           value={dCategory}
+                          disabled={!contentLoaded || contentLoadFailed}
                           onChange={(v) => setDCategory(v as CategoryId)}
                           options={assignableCategories(entity.category).map((c) => ({
                             value: c.id,
@@ -1787,7 +1861,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                                 key={target}
                                 type="button"
                                 className={styles.citationBtn}
-                                onClick={() => resolved && openDetail(resolved.dirPath)}
+                                onClick={() => resolved && requestDiscard(() => openDetail(resolved.dirPath))}
                               >
                                 <span>{resolved?.name ?? target}</span>
                                 <ArrowUpRight size={12} strokeWidth={1.8} />
@@ -1856,6 +1930,21 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
           anchor={assignAnchor}
           onCommit={(add, remove) => void fileIntoCollections([entity], add, remove)}
           onClose={() => setAssignAnchor(null)}
+        />
+      )}
+
+      {discardAsk && (
+        <ConfirmDialog
+          title={t("common.unsavedTitle", { defaultValue: "未保存的更改" })}
+          message={t("common.unsavedConfirm", { defaultValue: "有未保存的修改，确认丢弃并离开？" })}
+          confirmLabel={t("common.discard", { defaultValue: "丢弃" })}
+          danger
+          onConfirm={() => {
+            const action = discardAsk.action;
+            setDiscardAsk(null);
+            action();
+          }}
+          onClose={() => setDiscardAsk(null)}
         />
       )}
     </div>

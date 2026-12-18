@@ -64,6 +64,33 @@ type Anchor = { id: string; label: string; subs: { id: string; label: string }[]
 
 const SCROLL_MARGIN = 120;
 
+/** Count sidebar anchors rendered by {@link LoreReadView} for TOC availability. */
+export function readViewAnchorCount(
+  entity: LoreEntity,
+  indexBody: string,
+  indexLoadFailed = false,
+  indexLoaded = true,
+): number {
+  const isEmpty =
+    indexLoaded &&
+    !indexLoadFailed &&
+    !indexBody.trim() &&
+    entity.facets.length === 0 &&
+    entity.images.length === 0;
+  if (isEmpty) return 0;
+  const sections = facetSections(entity);
+  const flatFacets = sections.length === 0 && entity.facets.length > 0;
+  let count = 0;
+  if (entity.summary) count += 1;
+  if (indexBody.trim() || indexLoadFailed) count += 1;
+  if (flatFacets) count += 1;
+  else {
+    for (const sec of sections) if (sec.facets.length > 0) count += 1;
+  }
+  if (entity.images.length > 0) count += 1;
+  return count;
+}
+
 /**
  * 阅读模式（设计稿 03c）：格纸墙上摊开的一张纸——主条目 + 特征全文 + 配图一次
  * 排开，注入语义退到节头短线与 mono 边注。分组复用管理台那套

@@ -267,6 +267,15 @@ describe("a forced tool choice sent as auto", () => {
       modelId: "[CC量]claude-opus-5-5",
       canonicalModelId: "claude-opus-5-5",
     })).toEqual({ requested: "required", sent: "auto", downgradedBy: "cell" });
+    for (const standard of ["anthropic_compat", "openai_compat"] as const) {
+      expect(forced({
+        standard,
+        platform: "newapi",
+        modelId: "[Bedrock]claude-opus-5-5",
+        canonicalModelId: "claude-opus-5-5",
+        relayUpstream: "bedrock",
+      })).toEqual({ requested: "required", sent: "auto", downgradedBy: "cell" });
+    }
 
     const body = JSON.parse(await bodyOf("anthropic", {
       standard: "anthropic",

@@ -262,7 +262,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--color-success, #3a7d5c);
+  background: var(--color-success);
   flex: none;
 }
 

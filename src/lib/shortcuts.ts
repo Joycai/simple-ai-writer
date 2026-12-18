@@ -90,7 +90,7 @@ export const NAV_FORWARD_COMBOS: Combo[] = IS_MAC
  * | 动作 | 键 | 实现在哪 |
  * |---|---|---|
  * | 关闭**文档** | `⌘W` / `Ctrl+W` | 这里 → `useGlobalShortcuts` |
- * | 关闭**项目** | `⇧⌘W` / `Ctrl+Shift+W` | `components/layout/ProjectRow.tsx`（项目开着时才挂） |
+ * | 关闭**项目** | `⇧⌘W` / `Ctrl+Shift+W` | `components/layout/ProjectCapsule.tsx`（项目开着时才挂） |
  * | 关闭**窗口** | `⌥⌘W`（仅 mac） | `src-tauri/src/windowmenu.rs` 的菜单项 |
  *
  * ⌘W 落在最轻的那一档，是因为作者按它的频率也是最高的——而这三个动作里，只有
@@ -120,9 +120,8 @@ export function combosLabel(combos: Combo[]): string {
 }
 
 /**
- * Screen switching — ⌘1‥⌘5 / Ctrl+1‥Ctrl+5, in the order the icon rail shows
- * them: the three workbench panels, then the two full-window views, then
- * settings.
+ * Screen switching — ⌘1‥⌘4 / Ctrl+1‥Ctrl+4, in the order the top bar shows
+ * them: the three workbench spaces (Write, Knowledge, Roleplay), then settings.
  *
  * Digits rather than letters because every letter worth having is already
  * spoken for (⌘K/⌘L/⌘J/⌘S, and CodeMirror's markdown keymap), and because a
@@ -185,7 +184,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   // 「关闭」三层里的第一层（见 CLOSE_DOC_COMBOS 的表）。面包屑末尾的 ×、⌘W、
   // 文件树右键的「关闭」走的是同一个 `closeDocument()`。
   { id: "closeDoc", category: "file", combo: CLOSE_DOC_COMBOS[0], labelKey: "closeDoc", scope: "dispatch" },
-  // 文件面板自己的绑定（components/layout/FileTree.tsx + ProjectRow.tsx）。它们
+  // 文件面板自己的绑定（components/layout/FileTree.tsx + ProjectCapsule.tsx）。它们
   // 只在「文件」标签页挂着时监听——动作说的是「这个面板里的东西」，而面板不在，
   // 折叠什么、定位到哪里就都无从谈起。⌥⌘L 而不是设计稿写的 ⇧⌘L：后者已经是
   // 「AI 润色」，两个 dispatch 撞在一起是静默的，先注册的赢。

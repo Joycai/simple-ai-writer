@@ -22,6 +22,8 @@ import { openedAtKind, splitProjects } from "../../lib/recentProjects";
 import { comboLabel, matchesCombo } from "../../lib/shortcuts";
 import { IS_TAURI } from "../../lib/platform";
 import { showToast } from "../common/Toast";
+import { hasOpenModal } from "../common/ModalShell";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { ProjectCover } from "./ProjectCover";
 import styles from "./ProjectCapsule.module.css";
 
@@ -89,16 +91,37 @@ export function ProjectCapsule() {
         setOpen(false);
       }
     };
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      trigger.focus({ preventScroll: true });
+    };
 
     position();
     if (!menu.contains(document.activeElement)) {
       menu.focus({ preventScroll: true });
     }
     window.addEventListener("resize", position);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onEscape, true);
     document.addEventListener("pointerdown", onOutside);
     document.addEventListener("focusin", onOutside);
     return () => {
       window.removeEventListener("resize", position);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onEscape, true);
       document.removeEventListener("pointerdown", onOutside);
       document.removeEventListener("focusin", onOutside);
     };

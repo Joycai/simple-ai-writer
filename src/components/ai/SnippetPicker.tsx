@@ -20,7 +20,8 @@
  * introduce itself (设计稿 1e).
  */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Search, Zap } from "lucide-react";
 import type { Prompt } from "../../lib/ai/configDb";
@@ -39,6 +40,8 @@ import {
 } from "../../lib/ai/snippets";
 import { useAiStore } from "../../stores/aiStore";
 import { useAppStore } from "../../stores/appStore";
+import { imeOwnsKey, useImeGuard, type CompositionState } from "../../lib/ime";
+import { hasOpenModal } from "../common/ModalShell";
 import { showSnippetTrace, useSnippetTrace } from "./snippetTrace";
 import styles from "./SnippetPicker.module.css";
 
@@ -107,9 +110,13 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SnippetFilter>("all");
   const [active, setActive] = useState(0);
+  const [popoverStyle, setPopoverStyle] = useState<CSSProperties>();
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const entryRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const ime = useImeGuard();
 
   const snippets = useMemo(() => snippetsOf(prompts), [prompts]);
   /* ≤5 snippets: no search box, no chips, no section headers. Three rows that
@@ -135,19 +142,85 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
     return out;
   }, [sections]);
 
+  useLayoutEffect(() => {
+    const trigger = entryRef.current;
+    if (!open || !trigger) return;
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const gap = 6;
+      const margin = 8;
+      const width = Math.min(alignEnd ? 440 : 520, window.innerWidth - 2 * margin);
+      const preferredLeft = alignEnd ? rect.right - width : rect.left;
+      const left = Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin));
+      const above = rect.top - gap - margin;
+      const below = window.innerHeight - rect.bottom - gap - margin;
+      if (above >= 200 || above >= below) {
+        setPopoverStyle({
+          left,
+          bottom: Math.max(margin, window.innerHeight - rect.top + gap),
+          width,
+          maxHeight: Math.min(480, Math.max(160, above)),
+        });
+      } else {
+        setPopoverStyle({
+          left,
+          top: Math.max(margin, rect.bottom + gap),
+          width,
+          maxHeight: Math.min(480, Math.max(160, below)),
+        });
+      }
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, alignEnd]);
+
   useEffect(() => { if (!open) { setQuery(""); setFilter("all"); } }, [open]);
   useEffect(() => { setActive(0); }, [query, filter]);
-  useEffect(() => { if (open && !simple) inputRef.current?.focus(); }, [open, simple]);
-
-  // Close on an outside click or a scroll elsewhere, like every other popover
-  // in the drawer.
   useEffect(() => {
     if (!open) return;
+    if (snippets.length > 0 && !simple) inputRef.current?.focus({ preventScroll: true });
+    else popoverRef.current?.focus({ preventScroll: true });
+  }, [open, simple, snippets.length]);
+
+  // Close on an outside click or Escape, honoring modal/command/IME priority.
+  useEffect(() => {
+    if (!open) return;
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
     const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node | null;
+      if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      entryRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [open]);
 
   // Keep the keyboard cursor in view — sections make the list tall enough that
@@ -174,7 +247,14 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); setOpen(false); return; }
+    if (ime.isComposing(e)) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      entryRef.current?.focus({ preventScroll: true });
+      return;
+    }
     // ⌥←→ switches chips: the chip row is a filter, and reaching it with Tab
     // would cost the search box its focus.
     if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !simple) {
@@ -214,6 +294,7 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
   return (
     <div className={styles.root} ref={rootRef}>
       <button
+        ref={entryRef}
         type="button"
         className={`${styles.entry} ${compact ? styles.entryCompact : ""} ${open ? styles.entryOpen : ""} ${empty ? styles.entryEmpty : ""} ${trace ? styles.entryTraced : ""}`}
         onClick={() => setOpen((o) => !o)}
@@ -229,8 +310,15 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
       {/* 存入 / 插入 的痕迹：一条赭石细线 + 一句话，1.6–2.4s 后自己褪去。 */}
       {trace && <SnippetTraceLine />}
 
-      {open && (
-        <div className={`${styles.popover} ${alignEnd ? styles.popoverEnd : ""}`} role="dialog" onKeyDown={onKeyDown}>
+      {open && createPortal(
+        <div
+          ref={popoverRef}
+          tabIndex={-1}
+          style={popoverStyle}
+          className={`${styles.popover} ${alignEnd ? styles.popoverEnd : ""}`}
+          role="dialog"
+          onKeyDown={onKeyDown}
+        >
           {empty ? (
             <div className={styles.introBody}>
               <div className={styles.introTitle}>
@@ -263,6 +351,7 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
                       className={styles.searchInput}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
+                      {...ime.imeProps}
                       placeholder={t("ai.snippets.search", { defaultValue: "搜索名字或正文" })}
                     />
                     <span className={styles.searchCount}>
@@ -360,7 +449,8 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
               {t("ai.snippets.manage", { defaultValue: "管理片段…" })}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

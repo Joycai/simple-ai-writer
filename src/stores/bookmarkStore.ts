@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { toPosixPath } from "../lib/paths";
+import { isSamePath, toPosixPath } from "../lib/paths";
 import {
   deletePref,
   readPref,
@@ -46,6 +46,8 @@ interface BookmarkState {
   ensureLoaded: (projectPath: string) => void;
   toggleBookmark: (projectPath: string, dirPath: string) => void;
   clearBookmarks: (projectPath: string) => void;
+  evictProject: (projectPath: string) => void;
+  evictUnlisted: (keepPaths: readonly string[]) => void;
 }
 
 export const useBookmarkStore = create<BookmarkState>((set, get) => ({
@@ -109,5 +111,30 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
       byProject: { ...s.byProject, [key]: [] },
       activeDirPath: null,
     }));
+  },
+
+  evictProject: (projectPath) => {
+    set((s) => {
+      let changed = false;
+      const next: Record<string, string[]> = {};
+      for (const [k, v] of Object.entries(s.byProject)) {
+        if (isSamePath(k, projectPath)) changed = true;
+        else next[k] = v;
+      }
+      return changed ? { byProject: next } : s;
+    });
+  },
+
+  evictUnlisted: (keepPaths) => {
+    const live = keepPaths.filter(Boolean);
+    set((s) => {
+      let changed = false;
+      const next: Record<string, string[]> = {};
+      for (const [k, v] of Object.entries(s.byProject)) {
+        if (live.some((p) => isSamePath(k, p))) next[k] = v;
+        else changed = true;
+      }
+      return changed ? { byProject: next } : s;
+    });
   },
 }));

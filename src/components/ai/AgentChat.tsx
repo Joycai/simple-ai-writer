@@ -32,6 +32,7 @@ import { useIsPresent } from "motion/react";
 import { ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDown, Film, FolderOpen, Image as ImageIcon, Plus, SlidersHorizontal, X } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ImageLightbox } from "../common/ImageLightbox";
+import { hasOpenModal } from "../common/ModalShell";
 import { SnippetPicker } from "./SnippetPicker";
 import { useSnippetSave, type SnippetSave } from "./SnippetSaveMenu";
 import {
@@ -82,7 +83,7 @@ import { TruncationCard } from "./TruncationCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskPanel } from "./TaskPanel";
 import { sumTokens, taskDocRevision } from "../../lib/agent/logModel";
-import { useImeGuard } from "../../lib/ime";
+import { imeOwnsKey, useImeGuard, type CompositionState } from "../../lib/ime";
 import type { AgentEvent } from "../../lib/agent/events";
 import type { TurnExport } from "../../lib/agent/chatSession";
 import { baseName, middleEllipsis, projectRelative as projectRel, toPosixPath } from "../../lib/paths";
@@ -843,24 +844,42 @@ export function AgentChat() {
 
   useEffect(() => {
     if (!attachOpen && !tuneOpen) return;
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
     const onDown = (e: MouseEvent) => {
+      if (hasOpenModal()) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest?.('[role="dialog"], [role="menu"], [role="listbox"], [data-context-menu]')) return;
+      if (target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-context-menu]')) return;
       if (attachOpen && !attachWrapRef.current?.contains(target)) setAttachOpen(false);
       if (tuneOpen && !tuneWrapRef.current?.contains(target)) setTuneOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      if (scopeMenu) {
+        e.stopPropagation();
+        setScopeMenu(null);
+        return;
+      }
       if (attachOpen) { e.stopPropagation(); setAttachOpen(false); }
       if (tuneOpen) { e.stopPropagation(); setTuneOpen(false); }
     };
     document.addEventListener("mousedown", onDown);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
       document.removeEventListener("keydown", onKey, true);
     };
-  }, [attachOpen, tuneOpen]);
+  }, [attachOpen, tuneOpen, scopeMenu]);
 
   const autoOwner = chatAutoApproveKey(activeKey);
   const hasAutoApprove = Boolean(
@@ -1316,7 +1335,7 @@ export function AgentChat() {
                     aria-expanded={attachOpen}
                     aria-label={t("ai.chat.attachMenuTitle", { defaultValue: "引用条目、文件或命令" })}
                     title={t("ai.chat.attachMenuTitle", { defaultValue: "引用条目、文件或命令" })}
-                    onClick={() => { setAttachOpen((v) => !v); setTuneOpen(false); }}
+                    onClick={() => { setAttachOpen((v) => !v); setTuneOpen(false); setScopeMenu(null); }}
                   >
                     <Plus size={15} strokeWidth={1.9} />
                   </button>
@@ -1381,7 +1400,7 @@ export function AgentChat() {
                     title={t("ai.chat.tuneMenuHint", { defaultValue: "会话调谐（思考深度、计划门控、能力、取材范围）" })}
                     aria-haspopup="dialog"
                     aria-expanded={tuneOpen}
-                    onClick={() => { setTuneOpen((v) => !v); setAttachOpen(false); }}
+                    onClick={() => { setTuneOpen((v) => !v); setAttachOpen(false); setScopeMenu(null); }}
                   >
                     <SlidersHorizontal size={14} strokeWidth={1.85} />
                     {activeTuneCount > 0 && <span className={styles.tuneBadge}>{activeTuneCount}</span>}

@@ -11,7 +11,7 @@
   min-height: 0;
 }
 
-@container rp-panel (max-width: 880px) {
+@container rp-pane (max-width: 879px) {
   .panel {
     position: absolute;
     top: 0;

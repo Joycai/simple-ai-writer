@@ -20,7 +20,8 @@
  * label into the field. A conversation that is generating cannot be deleted;
  * the icon greys out and says so.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Pencil, Pin, Search, Trash2 } from "lucide-react";
@@ -34,6 +35,9 @@ import {
 import { elapsedClock, liveLabel, roundsOf, rowLabel, type ChatLabel } from "../../lib/agent/chatLabel";
 import type { ChatState } from "../../lib/agent/chatState";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
+import { hasOpenModal } from "../common/ModalShell";
+import { useAppStore } from "../../stores/appStore";
+import { imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { ChatMark } from "./ChatMark";
 import { useNow } from "./SessionTabs";
 import styles from "./SessionMenu.module.css";
@@ -61,7 +65,15 @@ type Editing =
 
 const entryId = (e: Entry) => (e.kind === "open" ? `k:${e.key}` : `r:${e.row.id}`);
 
-export function SessionMenu({ onClose }: { onClose: () => void }) {
+export function SessionMenu({
+  onClose,
+  onPicked,
+  anchorRef,
+}: {
+  onClose: () => void;
+  onPicked?: () => void;
+  anchorRef?: RefObject<HTMLElement | null>;
+}) {
   const { t } = useTranslation();
   const rows = useAgentStore((s) => s.chatSessions);
   // One subscription for the open conversations' labels/states — the menu is
@@ -93,8 +105,56 @@ export function SessionMenu({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Editing>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; entry: Entry } | null>(null);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>();
   const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { searchRef.current?.focus(); }, []);
+  const editingRef = useRef<Editing>(null);
+  editingRef.current = editing;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => { searchRef.current?.focus({ preventScroll: true }); }, []);
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const margin = 8;
+      const width = Math.min(380, window.innerWidth - 2 * margin);
+      const rect = anchorRef?.current?.getBoundingClientRect();
+      const left = rect
+        ? Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))
+        : Math.max(margin, window.innerWidth - width - margin);
+      const top = rect ? Math.min(rect.bottom + 4, window.innerHeight - 200) : 50;
+      const maxHeight = Math.min(520, Math.max(180, window.innerHeight - top - 12));
+      setMenuStyle({ left, top, width, maxHeight });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [anchorRef]);
+
+  useEffect(() => {
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || editingRef.current) return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCloseRef.current();
+    };
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
 
   const openIds = useMemo(
     () => new Set(openEntries.map((e) => e.sessionId).filter((id): id is number => id !== null)),
@@ -116,6 +176,7 @@ export function SessionMenu({ onClose }: { onClose: () => void }) {
 
   const goTo = (e: Entry) => {
     onClose();
+    onPicked?.();
     if (e.kind === "open") activateChat(e.key);
     else void switchChatSession(e.row.id);
   };
@@ -214,11 +275,19 @@ export function SessionMenu({ onClose }: { onClose: () => void }) {
     );
   };
 
-  return (
+  return createPortal(
     <div
       className={styles.menu}
+      data-session-menu="true"
+      style={menuStyle}
       role="menu"
-      onKeyDown={(e) => { if (e.key === "Escape" && !editing) { e.stopPropagation(); onClose(); } }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !editing) {
+          e.stopPropagation();
+          onClose();
+          anchorRef?.current?.focus({ preventScroll: true });
+        }
+      }}
     >
       <div className={styles.search}>
         <Search size={12} strokeWidth={1.8} className={styles.searchIcon} />
@@ -273,7 +342,8 @@ export function SessionMenu({ onClose }: { onClose: () => void }) {
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={contextItems(menu.entry)} onClose={() => setMenu(null)} />
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

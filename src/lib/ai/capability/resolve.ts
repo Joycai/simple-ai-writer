@@ -92,6 +92,12 @@ export function familyVerdict(
   // own cells hold for whatever upstream a model has, these for one.
   const up = upstreamCellFor(platform, family, id, model);
   if (up === false) return verdict("no", "upstream");
+  // Native model refusal (e.g. Claude 5.5 forced tool_choice) overrides a
+  // blanket upstream `true` cell such as Bedrock.
+  if (id === "forcedToolChoice" && (model.catalogId ?? model.modelId) &&
+    catalogFact("forcedToolChoice", (model.catalogId ?? model.modelId)!) === false) {
+    return verdict("no", "model");
+  }
   if (up === true) return verdict("yes", "upstream");
 
   // The platform's cell: a model-id row, else the block's own value. A row is a
@@ -113,10 +119,6 @@ export function familyVerdict(
   // A route measurement wins above; otherwise honor the documented native ladder.
   if (id === "reasoningOff" && (model.catalogId ?? model.modelId) &&
     catalogFact("reasoningOff", (model.catalogId ?? model.modelId)!) === false) {
-    return verdict("no", "model");
-  }
-  if (id === "forcedToolChoice" && (model.catalogId ?? model.modelId) &&
-    catalogFact("forcedToolChoice", (model.catalogId ?? model.modelId)!) === false) {
     return verdict("no", "model");
   }
   if (rule.official === "yes" && official) return verdict("yes", "protocol");

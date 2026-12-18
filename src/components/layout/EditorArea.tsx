@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
@@ -115,10 +115,37 @@ export function EditorArea() {
     }
   }, [activeFilePath, viewOnly, filePath]);
 
-  const referencedEntities = useMemo(() => {
-    if (!activeFilePath || !isTextKind(kind)) return [];
-    return matchEntitiesInText(content, loreIndex);
-  }, [activeFilePath, kind, content, loreIndex]);
+  const [referencedEntities, setReferencedEntities] = useState<ReturnType<typeof matchEntitiesInText>>([]);
+  const prevMatchCtxRef = useRef<{
+    activeFilePath: string | null;
+    filePath: string | null;
+    kind: typeof kind;
+    loreIndex: typeof loreIndex;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!activeFilePath || !isTextKind(kind) || !isSamePath(activeFilePath, filePath)) {
+      prevMatchCtxRef.current = { activeFilePath, filePath, kind, loreIndex };
+      setReferencedEntities([]);
+      return;
+    }
+    const prev = prevMatchCtxRef.current;
+    const contextChanged =
+      !prev ||
+      prev.activeFilePath !== activeFilePath ||
+      prev.filePath !== filePath ||
+      prev.kind !== kind ||
+      prev.loreIndex !== loreIndex;
+    prevMatchCtxRef.current = { activeFilePath, filePath, kind, loreIndex };
+    if (contextChanged) {
+      setReferencedEntities(matchEntitiesInText(content, loreIndex));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setReferencedEntities(matchEntitiesInText(content, loreIndex));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [activeFilePath, filePath, kind, content, loreIndex]);
 
   const dockNarrow = areaWidth > 0 && areaWidth < (viewMode === "split" ? 1020 : 880);
 

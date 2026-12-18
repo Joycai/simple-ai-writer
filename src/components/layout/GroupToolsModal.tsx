@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
@@ -39,6 +39,8 @@ import { isSamePath, toPosixPath } from "../../lib/paths";
 import { useDigestStore } from "../../stores/digestStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
+import { ModalShell } from "../common/ModalShell";
+import { showToast } from "../common/Toast";
 import styles from "./GroupToolsModal.module.css";
 
 export type GroupToolsTab = "digest" | "spine";
@@ -84,6 +86,7 @@ export function GroupToolsModal({
   const [status, setStatus] = useState<DigestStatus>("none");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const closeRef = useRef<(() => void) | null>(null);
 
   const rawVolumes = useMemo(
     () => (projectPath ? groupVolumes(fileTree, projectPath) : []),
@@ -99,46 +102,45 @@ export function GroupToolsModal({
   );
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  useEffect(() => {
     if (!projectPath) return;
     let cancelled = false;
     setLoading(true);
     void (async () => {
-      const loadedSpine = await loadSpine(projectPath);
-      const vols = applySpine(groupVolumes(fileTree, projectPath), loadedSpine);
-      const target = vols.find((v) => v.relPath === volumeRel);
-      const loadedDigest = await loadDigest(projectPath, volumeRel);
-      let computedStatus: DigestStatus = "none";
-      if (target && target.chapters.length > 0) {
-        const editorState = useEditorStore.getState();
-        const contents: { rel: string; content: string }[] = [];
-        for (const ch of target.chapters) {
-          try {
-            const text = isSamePath(ch.path, activeFilePath)
-              ? editorState.content
-              : await readFile(ch.path);
-            contents.push({ rel: ch.relPath, content: text });
-          } catch {
-            contents.push({ rel: ch.relPath, content: "" });
+      try {
+        const loadedSpine = await loadSpine(projectPath);
+        const vols = applySpine(groupVolumes(fileTree, projectPath), loadedSpine);
+        const target = vols.find((v) => v.relPath === volumeRel);
+        const loadedDigest = await loadDigest(projectPath, volumeRel);
+        let computedStatus: DigestStatus = "none";
+        if (target && target.chapters.length > 0) {
+          const editorState = useEditorStore.getState();
+          const contents: { rel: string; content: string }[] = [];
+          for (const ch of target.chapters) {
+            try {
+              const text = isSamePath(ch.path, editorState.filePath)
+                ? editorState.content
+                : await readFile(ch.path);
+              contents.push({ rel: ch.relPath, content: text });
+            } catch {
+              contents.push({ rel: ch.relPath, content: "" });
+            }
+            if (cancelled) return;
           }
-          if (cancelled) return;
+          computedStatus = digestStatus(loadedDigest, contents);
         }
-        computedStatus = digestStatus(loadedDigest, contents);
-      }
-      if (!cancelled) {
-        setSpine(loadedSpine);
-        setDigest(loadedDigest);
-        setStatus(computedStatus);
-        setLoading(false);
+        if (!cancelled) {
+          setSpine(loadedSpine);
+          setDigest(loadedDigest);
+          setStatus(computedStatus);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          showToast(err instanceof Error ? err.message : String(err), "error");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     })();
     return () => {
@@ -153,11 +155,15 @@ export function GroupToolsModal({
 
   const persistSpine = async (next: BookSpine) => {
     if (!projectPath) return;
+    const prev = spine;
     setSaving(true);
     setSpine(next);
     try {
       await saveSpine(projectPath, next);
       spineChanged();
+    } catch (err) {
+      setSpine(prev);
+      showToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setSaving(false);
     }
@@ -202,13 +208,17 @@ export function GroupToolsModal({
   }, [digest?.updatedAt]);
 
   return (
-    <div className={styles.overlay} onMouseDown={onClose}>
+    <ModalShell
+      overlayClassName={styles.overlay}
+      focusScopeLabel={volumeName}
+      onClose={onClose}
+      closeRef={closeRef}
+    >
       <div
         className={styles.modal}
         role="dialog"
         aria-modal="true"
         aria-label={volumeName}
-        onMouseDown={(e) => e.stopPropagation()}
       >
         <div className={styles.head}>
           <div className={styles.headTitleWrap}>
@@ -240,7 +250,7 @@ export function GroupToolsModal({
           <button
             type="button"
             className={styles.closeBtn}
-            onClick={onClose}
+            onClick={() => (closeRef.current ?? onClose)()}
             aria-label={t("common.close")}
           >
             <X size={15} />
@@ -365,6 +375,7 @@ export function GroupToolsModal({
                       <button
                         type="button"
                         className={`${styles.writingChip} ${isWriting ? styles.writingChipOn : ""}`}
+                        disabled={saving}
                         onClick={() => toggleWriting(ch)}
                         title={isWriting ? t("library.unmarkWriting") : t("library.markWriting")}
                       >
@@ -417,6 +428,6 @@ export function GroupToolsModal({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

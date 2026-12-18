@@ -63,10 +63,11 @@ import { ChangeWindows, WindowRows } from "./ChangeWindows";
 import { useAgentStore, type PendingApproval } from "../../stores/agentStore";
 import { useAppStore } from "../../stores/appStore";
 import { useEditorStore } from "../../stores/editorStore";
+import { whenFocusSettles } from "../../stores/openDocument";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import type { ResolvedTerms } from "../../lib/profile";
 import styles from "./ApprovalCard.module.css";
-import { baseName, dirName, projectRelative as projectRel, toPosixPath } from "../../lib/paths";
+import { baseName, dirName, isSamePath, projectRelative as projectRel, toPosixPath } from "../../lib/paths";
 
 /** Above this, a new chapter's preview is clipped behind a toggle. */
 const CLIP_CHARS = 600;
@@ -1850,8 +1851,8 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
   // "approve everything like this" means nothing when this one is a no-op.
   const canGrant = autoApproveKey !== undefined && isAutoApprovable(proposal.kind) && !nothingToDo;
   const canLocate = proposal.kind === "edit" || proposal.kind === "rewrite" || proposal.kind === "append"
-    || proposal.kind === "insert" || proposal.kind === "create";
-  const handleLocate = () => {
+    || proposal.kind === "insert";
+  const handleLocate = async () => {
     if (!canLocate) return;
     const line = proposal.kind === "edit"
       ? (editAnchors(proposal)[0]?.line ?? 1)
@@ -1861,7 +1862,12 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
     const app = useAppStore.getState();
     if (app.aiCompanionMode === "wide") app.setAiCompanionMode("docked");
     app.setMainView("editor");
-    useProjectStore.getState().setActiveFilePath(proposal.path);
+    const editor = useEditorStore.getState();
+    if (editor.viewMode === "preview") editor.setViewMode("editor");
+    const project = useProjectStore.getState();
+    const switching = !project.activeFilePath || !isSamePath(project.activeFilePath, proposal.path);
+    project.setActiveFilePath(proposal.path);
+    if (switching) await whenFocusSettles(proposal.path);
     useEditorStore.getState().jumpToLine(line);
   };
 

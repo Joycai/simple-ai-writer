@@ -76,6 +76,7 @@ export function ConfigBackupSection({
 
   useEffect(() => {
     onDialogOpenChange?.(!!(pendingImport || deletingSlot));
+    return () => onDialogOpenChange?.(false);
   }, [pendingImport, deletingSlot, onDialogOpenChange]);
 
   useEffect(() => {
@@ -320,9 +321,7 @@ export function ConfigBackupSection({
           message={pendingImport.message}
           confirmLabel={t("systemSettings.backup.import")}
           onConfirm={() => {
-            const staged = pendingImport.staged;
-            setPendingImport(null);
-            void commitImport(staged);
+            void commitImport(pendingImport.staged);
           }}
           onClose={() => setPendingImport(null)}
         />
@@ -338,9 +337,7 @@ export function ConfigBackupSection({
           confirmLabel={t("sync.cfgDelete")}
           danger
           onConfirm={() => {
-            const id = deletingSlot.id;
-            setDeletingSlot(null);
-            void cfg.deleteSlot(id);
+            void cfg.deleteSlot(deletingSlot.id);
           }}
           onClose={() => setDeletingSlot(null)}
         />

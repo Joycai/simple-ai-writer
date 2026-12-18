@@ -161,11 +161,20 @@ export function LoreWall() {
   const [importStaged, setImportStaged] = useState<StagedLoreImport | null>(null);
   const [transferBusy, setTransferBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState<string | null>(null);
+  const detailLeaveGuardRef = useRef<((proceed: () => void) => void) | null>(null);
 
   const detailEntity = useMemo<LoreEntity | null>(() => {
     if (!detailPath) return null;
     return Object.values(index).flat().find((e) => e.dirPath === detailPath) ?? null;
   }, [detailPath, index]);
+
+  const runOutsideDetail = (fn: () => void) => {
+    if (detailEntity && detailLeaveGuardRef.current) {
+      detailLeaveGuardRef.current(fn);
+    } else {
+      fn();
+    }
+  };
 
   const avatarPaths = useMemo(
     () =>
@@ -704,7 +713,7 @@ export function LoreWall() {
 
       {newMode === "manual" && (
         <NewEntryModal
-          initialCategory={filter !== "all" ? (filter as CategoryId) : defaultCategoryId()}
+          initialCategory={filter !== "all" && findCategory(filter) ? (filter as CategoryId) : defaultCategoryId()}
           onClose={() => setNewMode(null)}
           onModeChange={setNewMode}
           onCreate={async (category, name) => {
@@ -729,7 +738,11 @@ export function LoreWall() {
                   <button
                     type="button"
                     className={styles.sideMiniBtn}
-                    onClick={() => setSlotsCategory(filter !== "all" ? filter : defaultCategoryId())}
+                    disabled={activeCategoryObj?.orphan === true}
+                    onClick={() => {
+                      if (activeCategoryObj?.orphan) return;
+                      setSlotsCategory(filter !== "all" && findCategory(filter) ? filter : defaultCategoryId());
+                    }}
                     title={t("lore.slot.manageAction", { defaultValue: "配置特征槽位" })}
                   >
                     <NotebookPen size={12} strokeWidth={1.8} />
@@ -749,7 +762,7 @@ export function LoreWall() {
                 type="button"
                 aria-pressed={filter === "all" && !detailEntity}
                 className={`${styles.sideItem} ${filter === "all" ? styles.sideItemActive : ""}`}
-                onClick={() => { setFilter("all"); if (detailEntity) openDetail(null); }}
+                onClick={() => runOutsideDetail(() => { setFilter("all"); if (detailEntity) openDetail(null); })}
               >
                 <span className={styles.sideItemText}>{t("lore.wall.allEntries", { defaultValue: `全部${terms.entries}` })}</span>
                 <span className={styles.sideItemCount}>{counts.all}</span>
@@ -761,7 +774,7 @@ export function LoreWall() {
                   type="button"
                   aria-pressed={filter === cat.id && !detailEntity}
                   className={`${styles.sideItem} ${filter === cat.id ? styles.sideItemActive : ""}`}
-                  onClick={() => { setFilter(cat.id); if (detailEntity) openDetail(null); }}
+                  onClick={() => runOutsideDetail(() => { setFilter(cat.id); if (detailEntity) openDetail(null); })}
                   onContextMenu={(ev) => {
                     ev.preventDefault();
                     setCatMenu({ x: ev.clientX, y: ev.clientY, cat });
@@ -801,7 +814,7 @@ export function LoreWall() {
                 type="button"
                 aria-pressed={colFilter === null}
                 className={`${styles.sideItem} ${colFilter === null ? styles.sideItemActive : ""}`}
-                onClick={() => { setColFilter(null); if (detailEntity) openDetail(null); }}
+                onClick={() => runOutsideDetail(() => { setColFilter(null); if (detailEntity) openDetail(null); })}
               >
                 <span className={styles.sideItemText}>{t("lore.wall.allCollections")}</span>
               </button>
@@ -814,7 +827,7 @@ export function LoreWall() {
                     type="button"
                     aria-pressed={active}
                     className={`${styles.sideItem} ${active ? styles.sideItemActive : ""}`}
-                    onClick={() => { setColFilter(active ? null : col.name); if (detailEntity) openDetail(null); }}
+                    onClick={() => runOutsideDetail(() => { setColFilter(active ? null : col.name); if (detailEntity) openDetail(null); })}
                   >
                     <span className={styles.sideItemText}>{col.name}</span>
                     <span className={styles.sideItemCount}>{col.count}</span>
@@ -851,6 +864,7 @@ export function LoreWall() {
               key={detailEntity.dirPath}
               entity={detailEntity}
               initialEditing={detailEditing}
+              leaveGuardRef={detailLeaveGuardRef}
               onBack={() => openDetail(null)}
             />
           </motion.div>
@@ -1044,12 +1058,13 @@ export function LoreWall() {
                             {filtered.map((e) => {
                               const cat = findCategory(e.category);
                               const cols = entityCollections(e);
+                              const out = isOut(e);
                               const isSelected = selected.has(e.dirPath);
                               const isPinnedBm = pinnedBookmarks.includes(e.dirPath);
                               return (
                                 <tr
                                   key={e.dirPath}
-                                  className={`${styles.tableRow} ${isSelected ? styles.tableRowSelected : ""}`}
+                                  className={`${styles.tableRow} ${out ? styles.tableRowOut : ""} ${isSelected ? styles.tableRowSelected : ""}`}
                                   onClick={(ev) => {
                                     if (selectMode || ev.shiftKey) { toggleSelect(e, ev); return; }
                                     openDetail(e.dirPath);
@@ -1075,6 +1090,11 @@ export function LoreWall() {
                                     <div className={styles.tableNameCell}>
                                       <span className={styles.sideDot} style={{ background: categoryColor(e.category) }} />
                                       <span className={styles.tableName}>{e.name}</span>
+                                      {out && (
+                                        <span className={styles.tableOutBadge}>
+                                          {t("lore.collections.scope.outShort", { defaultValue: "范围外" })}
+                                        </span>
+                                      )}
                                     </div>
                                   </td>
                                   <td>{cat ? categoryLabel(cat, isZh) : e.category}</td>
@@ -1403,7 +1423,7 @@ export function LoreWall() {
           scope={scope}
           inScopeCount={inScopeCount}
           anchor={openMenu.anchor}
-          onFilter={setColFilter}
+          onFilter={(next) => runOutsideDetail(() => { setColFilter(next); if (detailEntity) openDetail(null); })}
           onSetOnlyScope={(name) => setScope(projectPath, [name])}
           onCreate={(name) => useProjectStore.getState().setCollections([...collections, name])}
           onRename={handleRenameCollection}
@@ -1525,7 +1545,9 @@ function NewEntryModal({
 }) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
-  const [category, setCategory] = useState<CategoryId>(initialCategory);
+  const [category, setCategory] = useState<CategoryId>(() =>
+    findCategory(initialCategory) ? initialCategory : defaultCategoryId(),
+  );
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const ime = useImeGuard();
