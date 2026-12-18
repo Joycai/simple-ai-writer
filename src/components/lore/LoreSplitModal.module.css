@@ -17,7 +17,7 @@
 }
 
 .panel {
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-overlay);
   width: 100%;
@@ -26,7 +26,7 @@
   max-height: 92vh;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--lore-shadow-modal);
+  box-shadow: var(--shadow-xl);
   overflow: hidden;
   animation: scaleIn 240ms var(--ease-out);
 }
@@ -36,7 +36,8 @@
   align-items: center;
   gap: 12px;
   padding: 18px 24px;
-  border-bottom: 1px solid var(--color-border-soft);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 
@@ -56,7 +57,8 @@
 
 .headerEntity {
   padding: 2px 8px;
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   color: var(--color-text-label);
   font: 500 10px/1.4 var(--font-sans);
   letter-spacing: 0.1em;
@@ -80,8 +82,9 @@
   justify-content: center;
   width: 26px;
   height: 26px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-label);
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast);
@@ -115,6 +118,7 @@
 .swatch {
   width: 10px;
   height: 10px;
+  border-radius: var(--radius-micro);
   flex-shrink: 0;
 }
 
@@ -136,7 +140,8 @@
   word-break: break-word;
   color: var(--color-text-secondary);
   background: var(--lore-split-keep);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
 }
 
 .instructionInput {
@@ -145,8 +150,9 @@
   padding: 10px 12px;
   font: 400 13px/1.6 var(--font-serif);
   color: var(--color-text-primary);
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
 }
 .instructionInput:focus-visible { border-color: var(--color-sienna); }
@@ -171,7 +177,8 @@
   font: 400 12.5px/1.7 var(--font-serif);
   color: var(--color-text-primary);
   background: var(--lore-split-keep);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   outline: none;
 }
 .coreTextarea:focus-visible { border-color: var(--color-sienna); }
@@ -187,8 +194,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   transition: opacity var(--transition-fast);
 }
 .draftExcluded { opacity: 0.5; }
@@ -209,6 +217,7 @@
 .modeBadge {
   padding: 2px 7px;
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-micro);
   color: var(--color-sienna);
   font: 500 9px/1 var(--font-sans);
   flex-shrink: 0;
@@ -239,8 +248,9 @@
   padding: 4px 8px;
   font: 500 13px/1.4 var(--font-serif);
   color: var(--color-text-primary);
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
 }
 
@@ -249,8 +259,9 @@
   padding: 4px 8px;
   font: 400 11px/1.4 var(--font-mono);
   color: var(--color-tag-text);
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
 }
 
@@ -259,8 +270,9 @@
   padding: 4px 6px;
   font: 400 11px/1.4 var(--font-mono);
   color: var(--color-text-primary);
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
 }
 
@@ -280,9 +292,10 @@
   align-items: center;
   gap: 3px;
   padding: 2px 9px;
+  border-radius: var(--radius-micro);
   font: 400 11px/1.5 var(--font-serif);
   color: var(--color-text-dim);
-  background: var(--color-bg-inset);
+  background: var(--color-bg-elevated);
 }
 
 .keyChipRemove {
@@ -304,6 +317,7 @@
   color: var(--color-sienna);
   background: transparent;
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-micro);
   outline: none;
 }
 .keyInput::placeholder { color: var(--color-sienna); opacity: 0.8; }
@@ -323,8 +337,9 @@
   padding: 10px 12px;
   font: 400 12.5px/1.7 var(--font-serif);
   color: var(--color-text-secondary);
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
 }
 
@@ -345,8 +360,8 @@
   align-items: center;
   gap: 10px;
   padding: 12px 24px;
-  border-top: 1px solid var(--color-border-soft);
-  background: var(--color-bg-inset);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   flex-shrink: 0;
 }
 
@@ -365,8 +380,9 @@
   gap: 6px;
   padding: 8px 14px;
   font: 500 12px/1 var(--font-sans);
-  border: 1px solid var(--color-border);
-  background: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-dim);
   cursor: pointer;
   flex-shrink: 0;

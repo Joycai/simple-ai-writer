@@ -17,14 +17,14 @@
 }
 
 .panel {
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-overlay);
   width: min(1020px, 95vw);
   height: min(760px, 90vh);
   display: flex;
   flex-direction: column;
-  box-shadow: var(--lore-shadow-modal);
+  box-shadow: var(--shadow-xl);
   overflow: hidden;
   animation: scaleIn 240ms var(--ease-out);
 }
@@ -35,7 +35,8 @@
   align-items: center;
   gap: 10px;
   padding: 16px 24px 13px;
-  border-bottom: 1px solid var(--color-border-soft);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 .headerTitle {
@@ -55,8 +56,9 @@
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-elevated);
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-micro);
   color: var(--color-sienna);
   font: 500 10px/1 var(--font-sans);
   white-space: nowrap;
@@ -65,13 +67,18 @@
 .spacer { flex: 1; }
 .narrowTabs {
   display: none;
-  border: 1px solid var(--color-border);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-base);
 }
 .narrowTab {
   padding: 4px 10px;
   font: 500 11px/1.3 var(--font-sans);
   background: transparent;
   border: none;
+  border-radius: var(--radius-micro);
   color: var(--color-text-muted);
   cursor: pointer;
 }
@@ -110,6 +117,7 @@
   min-width: 0;
   min-height: 0;
   padding: 18px 24px 14px;
+  background: var(--color-bg-base);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -121,8 +129,9 @@
   padding: 9px 13px;
   font: 500 16px/1.35 var(--font-serif);
   color: var(--color-text-primary);
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
   box-sizing: border-box;
   transition: border-color var(--transition-fast);
@@ -133,8 +142,8 @@
   min-width: 0;
   min-height: 0;
   padding: 16px 20px 20px;
-  background: var(--color-bg-surface);
-  border-left: 1px solid var(--color-border-soft);
+  background: var(--color-bg-base);
+  border-left: 1px solid var(--color-border-hairline);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -146,7 +155,7 @@
   flex-direction: column;
   gap: 10px;
   padding-bottom: 14px;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 .sectionHead {
   display: flex;
@@ -200,8 +209,9 @@
   padding: 9px 13px;
   font: 400 14px/1.4 var(--font-serif);
   color: var(--color-text-primary);
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
   box-sizing: border-box;
   transition: border-color var(--transition-fast);
@@ -219,8 +229,9 @@
   align-items: center;
   gap: 10px;
   padding: 9px 13px;
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   cursor: pointer;
   text-align: left;
   width: 100%;
@@ -230,7 +241,7 @@
 .modeRowActive,
 .modeRowActive:hover {
   border-color: var(--color-sienna);
-  background: var(--lore-bg-input);
+  background: var(--color-accent-tint);
 }
 .radio {
   width: 12px;
@@ -271,8 +282,9 @@
   gap: 6px;
   align-items: center;
   padding: 7px 9px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
 }
 .chips:focus-within { border-color: var(--color-sienna); }
 .chipTag {
@@ -280,6 +292,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px 9px;
+  border-radius: var(--radius-micro);
   font: 400 12px/1.4 var(--font-serif);
   color: var(--color-tag-text);
   background: var(--color-tag-bg);
@@ -321,7 +334,11 @@
 }
 .viewToggle {
   display: flex;
-  border: 1px solid var(--color-border);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-chrome);
   overflow: hidden;
   margin-bottom: 6px;
 }
@@ -331,6 +348,7 @@
   color: var(--color-text-muted);
   background: transparent;
   border: none;
+  border-radius: var(--radius-micro);
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast);
 }
@@ -349,8 +367,9 @@
   padding: 14px 16px;
   font: 400 14px/1.75 var(--font-serif);
   color: var(--color-text-primary);
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   outline: none;
 }
 .bodyTextarea:focus-visible { border-color: var(--color-sienna); }
@@ -364,8 +383,9 @@
   width: 100%;
   overflow-y: auto;
   padding: 14px 16px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
 }
 .bodyPreviewEmpty {
   font: italic 400 12px/1.5 var(--font-serif);
@@ -383,17 +403,17 @@
   color: var(--color-error);
   background: var(--color-error-bg);
   border-left: 2px solid var(--color-error-node);
+  border-radius: var(--radius-control);
   padding: 10px 12px;
 }
 
-/* ── Footer (#F1E8D5 条) ── */
 .footer {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 12px 26px;
-  border-top: 1px solid var(--color-border-soft);
-  background: var(--color-bg-inset);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   flex-shrink: 0;
 }
 /* 长文案的 AI 入口是这条 footer 里唯一该让位的元素 (按钮见下)。 */
@@ -420,8 +440,9 @@
   gap: 6px;
   padding: 8px 16px;
   font: 500 12px/1 var(--font-sans);
-  border: 1px solid var(--color-border);
-  background: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-dim);
   cursor: pointer;
   flex-shrink: 0;
@@ -457,8 +478,9 @@
 }
 .slotChip {
   padding: 5px 11px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-surface);
   font: 400 12px/1 var(--font-serif);
   color: var(--color-text-secondary);
   cursor: pointer;
@@ -481,12 +503,14 @@
   padding: 9px 12px;
   background: var(--color-bg-surface);
   border: 1px dashed var(--color-border-accent);
+  border-radius: var(--radius-surface);
   font: italic 400 11px/1.6 var(--font-serif);
   color: var(--color-text-secondary);
 }
 .prefillBadge {
   margin-left: 6px;
   padding: 2px 6px;
+  border-radius: var(--radius-micro);
   background: var(--lore-add-bg);
   color: var(--lore-add-text);
   font: 500 9px/1 var(--font-sans);
@@ -506,8 +530,9 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-muted);
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast);
@@ -519,8 +544,9 @@
 }
 .helpBox {
   padding: 10px 12px;
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-surface);
   font: 400 11px/1.55 var(--font-sans);
   color: var(--color-text-secondary);
 }
@@ -543,8 +569,9 @@
   gap: 8px;
   width: 100%;
   padding: 9px 11px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
   color: var(--color-text-secondary);
   font: 500 12px/1.2 var(--font-sans);
   cursor: pointer;
@@ -554,7 +581,7 @@
 .hiddenSwitchRow:hover { border-color: var(--color-border-strong); }
 .hiddenSwitchRowActive {
   border-color: var(--color-sienna);
-  background: var(--lore-bg-input);
+  background: var(--color-accent-tint);
   color: var(--color-text-primary);
 }
 .hiddenIcon {
@@ -563,25 +590,28 @@
 }
 .hiddenSwitchLabel { flex: 1; }
 .toggleTrack {
-  width: 30px;
-  height: 16px;
+  width: 34px;
+  height: 20px;
   border: 1px solid var(--color-border-strong);
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-elevated);
   position: relative;
   flex-shrink: 0;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 .toggleTrackOn {
-  background: var(--color-sienna);
-  border-color: var(--color-sienna);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
 .toggleThumb {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 10px;
-  height: 10px;
-  background: var(--color-card);
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-round);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-sm);
   transition: transform var(--transition-fast);
 }
 .toggleTrackOn .toggleThumb {
@@ -593,8 +623,9 @@
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border-soft);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
 }
 .hiddenNoteInput {
   width: 100%;
@@ -603,8 +634,9 @@
   padding: 8px 10px;
   font: 400 12px/1.55 var(--font-serif);
   color: var(--color-text-primary);
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
   box-sizing: border-box;
 }
@@ -618,6 +650,7 @@
 .tplBtn {
   padding: 3px 8px;
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font: 400 11px/1.3 var(--font-sans);
@@ -635,7 +668,8 @@
   gap: 7px;
   padding: 8px 10px;
   border-left: 2px solid var(--color-sienna);
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-elevated);
   font: 400 11px/1.5 var(--font-sans);
   color: var(--color-text-secondary);
 }
@@ -653,8 +687,10 @@
 
 /* ── 状态组与优先级折叠区 ── */
 .advancedDetails {
-  border: 1px solid var(--color-border-soft);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
+  overflow: hidden;
 }
 .advancedSummary {
   display: flex;

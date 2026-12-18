@@ -36,6 +36,7 @@
 
 .keyChip {
   padding: 4px 10px;
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font: 400 12px/1.4 var(--font-serif);

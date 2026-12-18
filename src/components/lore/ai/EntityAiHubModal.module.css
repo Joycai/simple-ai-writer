@@ -4,7 +4,8 @@
 
 .head {
   padding: 16px 22px;
-  border-bottom: 1px solid var(--color-border-soft);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -25,7 +26,8 @@
 /* 头部的身份签：这条是翻译词典，所以下面多出一格。 */
 .tag {
   padding: 3px 8px;
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   font: 400 10px/1 var(--font-mono);
   color: var(--color-text-dim);
   flex-shrink: 0;
@@ -35,11 +37,11 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1px;
-  background: var(--color-border-soft);
+  background: var(--color-border-hairline);
 }
 
 .cell {
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   padding: 16px 20px;
   cursor: pointer;
   border: none;

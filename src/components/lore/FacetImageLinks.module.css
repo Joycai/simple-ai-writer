@@ -13,8 +13,10 @@
   width: 58px;
   height: 48px;
   padding: 0;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: var(--color-bg-base);
   color: var(--color-text-muted);
   cursor: zoom-in;
 }
@@ -46,8 +48,9 @@
 
 .facetLink {
   padding: 2px 6px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-inset);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-base);
   color: var(--color-accent-text);
   font: inherit;
   text-align: start;

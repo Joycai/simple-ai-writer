@@ -13,6 +13,8 @@
   position: fixed;
   inset: 0;
   background: var(--color-bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -22,18 +24,18 @@
 .modal {
   width: 500px;
   max-width: calc(100vw - 32px);
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-overlay);
   overflow: hidden;
-  box-shadow: var(--lore-shadow-modal);
+  box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
   animation: scaleIn 240ms var(--ease-out);
 }
 
 /* ── 头 ──────────────────────────────────────────────────────────────── */
-.header { padding: 20px 26px 16px; border-bottom: 1px solid var(--color-border-soft); }
+.header { padding: 20px 26px 16px; background: var(--color-bg-chrome); border-bottom: 1px solid var(--color-border-hairline); }
 /* 眉题是中性的：赭石在这张卡上只给「选中」。 */
 .eyebrow {
   font: 500 10px/1 var(--font-sans);
@@ -54,7 +56,8 @@
 .titleId { font: 400 11px/1 var(--font-mono); color: var(--color-text-faint); flex-shrink: 0; }
 .orphanTag {
   padding: 3px 8px;
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   font: 400 10px/1 var(--font-mono);
   color: var(--color-text-dim);
   flex-shrink: 0;
@@ -77,8 +80,9 @@
   text-transform: uppercase;
 }
 .choice {
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   cursor: pointer;
   outline: none;
   transition: border-color var(--transition-fast), background var(--transition-fast),
@@ -132,8 +136,9 @@
   align-items: center;
   gap: 7px;
   padding: 5px 11px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
   font: 400 12.5px/1 var(--font-serif);
   color: var(--color-text-secondary);
   cursor: pointer;
@@ -155,7 +160,8 @@
 
 /* ── 脚 ──────────────────────────────────────────────────────────────── */
 .actions {
-  border-top: 1px solid var(--color-border-soft);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   padding: 13px 26px;
   display: flex;
   align-items: center;
@@ -165,8 +171,9 @@
 .grow { flex: 1; }
 .btnGhost {
   padding: 10px 18px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 400 12.5px/1 var(--font-sans);
   cursor: pointer;
@@ -182,6 +189,7 @@
   background: var(--color-btn-neutral);
   color: var(--color-on-accent);
   border: none;
+  border-radius: var(--radius-control);
   font: 500 12.5px/1 var(--font-sans);
   cursor: pointer;
   transition: background var(--transition-fast), transform var(--transition-fast),

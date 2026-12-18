@@ -192,6 +192,7 @@
   height: 96px;
   background: var(--color-sienna);
   color: var(--color-card);
+  border-radius: var(--radius-surface);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -204,7 +205,8 @@
   object-fit: cover;
   display: block;
   flex-shrink: 0;
-  border: 1px solid var(--color-border-soft);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
 }
 .avatarWrap {
   position: relative;
@@ -212,6 +214,8 @@
   height: 96px;
   flex-shrink: 0;
   cursor: pointer;
+  border-radius: var(--radius-surface);
+  overflow: hidden;
 }
 .avatarOverlay {
   position: absolute;
@@ -268,11 +272,13 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
   color: var(--color-text-primary);
   font: 500 12px/1 var(--font-serif);
   cursor: pointer;
+  transition: border-color var(--transition-fast);
 }
 .catChip:hover:not(:disabled) { border-color: var(--color-border-strong); }
 .catChip:disabled { cursor: not-allowed; opacity: 0.6; }
@@ -286,8 +292,9 @@
 }
 .summaryBox {
   padding: 12px 14px;
-  border: 1px solid var(--color-border);
-  background: var(--lore-bg-input);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
   font: 400 13px/1.65 var(--font-serif);
   color: var(--color-text-secondary);
 }
@@ -295,6 +302,7 @@
   width: 100%;
   padding: 12px 14px;
   border: 1px dashed var(--color-border);
+  border-radius: var(--radius-surface);
   background: transparent;
   font: italic 400 12px/1.5 var(--font-serif);
   color: var(--color-text-faint);
@@ -338,20 +346,21 @@
   justify-content: center;
   gap: 6px;
   padding: 9px 0;
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
 }
 .colAction:hover { color: var(--color-text-primary); border-color: var(--color-border-strong); }
 .colActionPrimary {
   composes: colAction;
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-accent);
   color: var(--color-sienna);
 }
-.colActionPrimary:hover { color: var(--color-sienna); background: var(--color-tag-bg); }
+.colActionPrimary:hover { color: var(--color-sienna); background: var(--color-accent-tint); }
 
 /* ── 特征栏 ───────────────────────────────────────────────────────────── */
 .addBtn {
@@ -359,14 +368,16 @@
   align-items: center;
   gap: 5px;
   padding: 6px 11px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-sienna);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   flex-shrink: 0;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
-.addBtn:hover:not(:disabled) { background: var(--color-tag-bg); }
+.addBtn:hover:not(:disabled) { background: var(--color-accent-tint); border-color: var(--color-border-accent); }
 .addBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 .addLink {
   padding: 0;
@@ -383,6 +394,7 @@
 .facetsEmpty {
   padding: 20px;
   border: 1px dashed var(--color-border);
+  border-radius: var(--radius-surface);
   text-align: center;
   font: italic 400 13px/1.6 var(--font-serif);
   color: var(--color-text-muted);
@@ -432,7 +444,8 @@
   flex-shrink: 0;
   padding: 2px 6px;
   border: 1px solid var(--color-border-accent);
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   color: var(--color-sienna);
   font: 500 10px/1 var(--font-sans);
   white-space: nowrap;
@@ -440,13 +453,15 @@
 .facetHiddenNote {
   padding: 6px 10px;
   border-left: 2px dashed var(--color-border-accent);
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   font: italic 400 11.5px/1.5 var(--font-serif);
   color: var(--color-text-secondary);
 }
 .facetMode {
   flex-shrink: 0;
   padding: 3px 8px;
+  border-radius: var(--radius-micro);
   font: 500 10px/1 var(--font-sans);
 }
 .facetModeAlways {
@@ -491,6 +506,7 @@
 }
 .facetKey {
   padding: 2px 8px;
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font: 400 11px/1.5 var(--font-serif);
@@ -546,8 +562,9 @@
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 500 12px/1 var(--font-mono);
   cursor: pointer;
@@ -572,14 +589,15 @@
   padding: 4px 9px;
   font: 500 11px/1 var(--font-sans);
   color: var(--color-sienna);
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 .convertBtn:hover:not(:disabled) {
   border-color: var(--color-border-strong);
-  background: var(--color-tag-bg);
+  background: var(--color-accent-tint);
 }
 .convertBtn:disabled {
   opacity: 0.5;
@@ -594,6 +612,7 @@
 .galleryEmpty {
   padding: 22px 16px;
   border: 1px dashed var(--color-border);
+  border-radius: var(--radius-surface);
   text-align: center;
   font: italic 400 12px/1.5 var(--font-serif);
   color: var(--color-text-muted);
@@ -602,8 +621,10 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
 }
 .galleryImg {
   width: 100%;
@@ -644,6 +665,7 @@
   padding: 0;
   background: transparent;
   border: 1px solid transparent;
+  border-radius: var(--radius-micro);
   color: var(--color-text-muted);
   cursor: pointer;
 }
@@ -683,7 +705,8 @@
 .editTextarea {
   width: 100%;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   padding: 6px 8px;
   font: 400 12px/1.5 var(--font-serif);
   color: var(--color-text-primary);
@@ -706,18 +729,20 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--color-bg-base);
 }
 .editNarrowBar {
   display: none;
-  border-bottom: 1px solid var(--color-border-soft);
-  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   padding: 6px 16px;
   gap: 6px;
 }
 .editNarrowBtn {
   padding: 4px 10px;
-  border: 1px solid var(--color-border);
-  background: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-muted);
   font: 500 11px/1.3 var(--font-sans);
   cursor: pointer;
@@ -741,6 +766,7 @@
   min-width: 0;
   min-height: 0;
   padding: 20px 32px 18px;
+  background: var(--color-bg-base);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -754,11 +780,13 @@
 .editNameInput {
   width: 100%;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   padding: 8px 12px;
   font: 500 20px/1.3 var(--font-serif);
   color: var(--color-text-primary);
   box-sizing: border-box;
+  transition: border-color var(--transition-fast);
 }
 .editNameInput:focus {
   outline: none;
@@ -798,7 +826,11 @@
 }
 .editViewToggle {
   display: flex;
-  border: 1px solid var(--color-border);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-chrome);
 }
 .editViewBtn {
   padding: 3px 9px;
@@ -806,23 +838,31 @@
   color: var(--color-text-muted);
   background: transparent;
   border: none;
+  border-radius: var(--radius-micro);
   cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.editViewBtn:hover {
+  color: var(--color-text-primary);
 }
 .editViewBtnActive {
-  background: var(--color-sienna);
-  color: var(--color-on-accent);
+  background: var(--color-bg-surface);
+  color: var(--color-sienna);
+  box-shadow: var(--shadow-sm);
 }
 .editBodyTextarea {
   flex: 1;
   min-height: 0;
   width: 100%;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   padding: 16px 18px;
   font: 400 14.5px/1.75 var(--font-serif);
   color: var(--color-text-primary);
   resize: none;
   box-sizing: border-box;
+  transition: border-color var(--transition-fast);
 }
 .editBodyTextarea:focus {
   outline: none;
@@ -836,7 +876,8 @@
   overflow-y: auto;
   padding: 16px 18px;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   box-sizing: border-box;
 }
 .editBodyPreviewEmpty {
@@ -849,8 +890,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--color-border-soft);
-  background: var(--color-bg-surface);
+  border-left: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   overflow: hidden;
 }
 .editIdentityStrip {
@@ -858,7 +899,7 @@
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 .editAvatarBox {
@@ -866,6 +907,8 @@
   width: 48px;
   height: 48px;
   flex-shrink: 0;
+  border-radius: var(--radius-control);
+  overflow: hidden;
 }
 .editAvatarBox:hover .avatarOverlay,
 .editAvatarBox:focus-within .avatarOverlay { opacity: 1; }
@@ -874,11 +917,13 @@
   height: 48px;
   object-fit: cover;
   display: block;
-  border: 1px solid var(--color-border-soft);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
 }
 .editAvatarFallback {
   width: 48px;
   height: 48px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -904,8 +949,10 @@
 .editTabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border-bottom: 1px solid var(--color-border-soft);
-  background: var(--color-card);
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   flex-shrink: 0;
 }
 .editTab {
@@ -913,23 +960,26 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 9px 10px;
-  border: none;
-  border-bottom: 2px solid transparent;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
-.editTab:hover { color: var(--color-text-primary); }
+.editTab:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
 .editTabActive {
+  background: var(--color-bg-surface);
+  border-color: var(--color-border-subtle);
   color: var(--color-sienna);
-  border-bottom-color: var(--color-sienna);
 }
 .editTabCount {
   padding: 1px 5px;
+  border-radius: var(--radius-micro);
   font: 400 10px/1.2 var(--font-mono);
-  background: var(--color-bg-inset);
+  background: var(--color-bg-base);
   color: var(--color-text-label);
 }
 .editTabBody {
@@ -948,7 +998,7 @@
   flex-direction: column;
   gap: 6px;
   padding-bottom: 14px;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 .editPropSection:last-child { border-bottom: none; padding-bottom: 0; }
 .editEmptyHint {
@@ -965,14 +1015,15 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 7px 9px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--transition-fast);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
-.editFacetItem:hover { border-color: var(--color-sienna); }
+.editFacetItem:hover { border-color: var(--color-border-accent); background: var(--color-bg-hover); }
 .editFacetItemTitle {
   flex: 1;
   min-width: 0;
@@ -999,7 +1050,7 @@
   gap: 12px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 850px) {
   .editNarrowBar { display: flex; }
   .editDual { grid-template-columns: minmax(0, 1fr); }
   .editInspector { border-left: none; }
@@ -1014,10 +1065,12 @@
 .eInput {
   width: 100%;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  padding: 6px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  padding: 7px 10px;
   font: 400 14px/1.5 var(--font-serif);
   color: var(--color-text-primary);
+  transition: border-color var(--transition-fast);
 }
 .eInput:focus {
   outline: none;
@@ -1045,8 +1098,9 @@
 .eSelect.eSelect {
   width: 100%;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  padding: 6px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  padding: 7px 10px;
   font: 400 14px/1.5 var(--font-serif);
   color: var(--color-text-primary);
 }
@@ -1061,6 +1115,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px 6px 3px 8px;
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font: 500 11px/1.4 var(--font-serif);
@@ -1149,6 +1204,7 @@
   justify-content: center;
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-round);
   color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base);
@@ -1170,6 +1226,7 @@
   justify-content: center;
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-round);
   color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base);
@@ -1193,7 +1250,8 @@
 /* 缺口小结，钉在左栏落款上方 — 只在真的缺东西时出现 (屏 20)。 */
 .coverageNote {
   padding: 9px 12px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   font: 400 10px/1.7 var(--font-mono);
   color: var(--color-text-muted);
@@ -1258,6 +1316,7 @@
   gap: 10px;
   padding: 13px 16px;
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
 }
 .slotGapName {
   flex-shrink: 0;
@@ -1297,6 +1356,7 @@
   gap: 8px;
   padding: 13px 14px;
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
 }
 
 /* 编辑配图时的槽位选择 —— 已有图库靠它归类。 */
@@ -1308,7 +1368,8 @@
 }
 .imgSlotChip {
   padding: 3px 8px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
   background: var(--color-bg-base);
   font: 400 11px/1.4 var(--font-serif);
   color: var(--color-text-secondary);
@@ -1354,6 +1415,7 @@
   flex-shrink: 0;
   padding: 6px 14px;
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
   background: var(--color-bg-base);
   color: var(--color-accent);
   font: 500 11px/1 var(--font-sans);

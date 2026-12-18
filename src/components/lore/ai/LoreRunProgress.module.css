@@ -29,7 +29,8 @@
 /* 本次任务使用的模型 — 运行头小灰签 (设计稿 03a 屏 17) */
 .modelChip.modelChip {
   padding: 4px 8px;
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   font: 500 10px/1 var(--font-sans);
   color: var(--color-text-dim);
   flex-shrink: 0;
@@ -42,8 +43,9 @@
 .stopBtn {
   margin-left: 4px;
   padding: 4px 10px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-dim);
   font: 500 11px/1 var(--font-sans);
   cursor: pointer;
@@ -127,7 +129,9 @@
 /* ── Thinking chain ── */
 
 .thinking {
-  background: var(--color-bg-stream);
+  background: var(--color-bg-base);
+  border-radius: var(--radius-surface);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .thinkingHead {
@@ -169,8 +173,10 @@
 .thinkingBodyWrap {
   position: relative;
   margin: 0 14px 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: var(--color-bg-surface);
 }
 
 .thinkingBody {
