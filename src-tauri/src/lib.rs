@@ -19,6 +19,8 @@ mod protocol;
 mod scope;
 mod secrets;
 mod sqltx;
+#[cfg(target_os = "macos")]
+mod traffic_lights;
 mod transfer;
 mod vertex;
 #[cfg(target_os = "macos")]
@@ -89,6 +91,11 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
                 window.set_icon(icon)?;
+                #[cfg(target_os = "macos")]
+                {
+                    traffic_lights::apply_window(&window.as_ref().window());
+                    traffic_lights::schedule_apply(&window.as_ref().window());
+                }
             }
 
             Ok(())
@@ -183,6 +190,17 @@ pub fn run() {
             if let tauri::WindowEvent::Focused(true) = event {
                 use tauri::Manager;
                 windowmenu::refresh(window.app_handle());
+            }
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::ScaleFactorChanged { .. }
+                        | tauri::WindowEvent::ThemeChanged(_)
+                        | tauri::WindowEvent::Focused(true)
+                )
+            {
+                traffic_lights::apply_window(window);
             }
         });
 
