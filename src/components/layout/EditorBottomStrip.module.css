@@ -1,6 +1,6 @@
 .strip {
   height: var(--status-bar-height);
-  border-top: 1px solid var(--color-border-soft);
+  border-top: 1px solid var(--color-border-hairline);
   padding: 0 26px;
   display: flex;
   align-items: center;
@@ -8,7 +8,7 @@
   font: 400 11px/1 var(--font-sans);
   color: var(--color-text-muted);
   flex-shrink: 0;
-  background: var(--color-bg-surface);
+  background: var(--color-bg-chrome);
   gap: 12px;
   white-space: nowrap;
 }
@@ -46,7 +46,8 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xs);
   font: 400 11px/1 var(--font-sans);
   color: var(--color-text-dim);
   flex-shrink: 0;

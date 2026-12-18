@@ -9,6 +9,23 @@
   container: editor-area / inline-size;
 }
 
+.workspaceRow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.mainSlot {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 /* Manuscript empty state — first chapter prompt */
 .empty {
   flex: 1;
@@ -94,6 +111,7 @@
   padding: 9px 16px;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
   color: var(--color-sienna);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
@@ -117,7 +135,9 @@
 .tipCard {
   padding: 12px 14px;
   background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-hairline);
   border-left: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-surface);
 }
 .tipLabel {
   font: 500 10px/1 var(--font-sans);
@@ -155,7 +175,7 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--color-border-soft);
+  border-left: 1px solid var(--color-border-hairline);
   min-width: 0;
   background: var(--color-bg-surface);
   animation: fadeIn 160ms var(--ease-out);

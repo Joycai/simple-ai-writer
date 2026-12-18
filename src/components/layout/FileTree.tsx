@@ -4,7 +4,7 @@ import { Fragment,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioLines,
-  Folder, FolderOpen, FileText, File, FileCode, FileImage, ChevronRight,
+  BookOpen, Folder, FolderOpen, FileText, File, FileCode, FileImage, ChevronRight,
   FilePlus, FolderPlus, FileInput, RotateCw, Pencil, Trash2, AlertTriangle,
   Scissors, Copy, ClipboardPaste, TextCursorInput, Sparkles, Images,
   ChevronsDownUp, ChevronsUpDown, MoreHorizontal, Crosshair, Link2, FileOutput,
@@ -42,7 +42,7 @@ import { formatClock } from "../../lib/asr/render";
 import { subAgentModel } from "../../lib/agent/subagentModel";
 import { mentionToken } from "../../lib/agent/mentionText";
 import { useAiStore } from "../../stores/aiStore";
-import { isSamePath, relativePathFrom } from "../../lib/paths";
+import { isSamePath, projectRelative, relativePathFrom } from "../../lib/paths";
 import { IS_MAC } from "../../lib/platform";
 import { CLOSE_DOC_COMBOS, comboLabel, combosLabel, matchesCombo } from "../../lib/shortcuts";
 import { attachProjectFile, attachedKey } from "../../lib/lore/aiTask";
@@ -56,6 +56,7 @@ import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { loreEntityCount } from "../../lib/lore";
 import type { FileNode } from "../../lib/project";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
+import { GroupToolsModal, type GroupToolsTab } from "./GroupToolsModal";
 import styles from "./FileTree.module.css";
 
 /**
@@ -704,6 +705,7 @@ interface CtxMenuState { x: number; y: number; node: FileNode | null }
 
 export function FileTree() {
   const { t, i18n } = useTranslation();
+  const terms = useTerms();
   // Field selectors, not a whole-store destructure: projectStore is also where
   // the word/char counters live, and those are written on every keystroke —
   // an unselected subscription re-rendered the entire tree per character typed.
@@ -744,6 +746,11 @@ export function FileTree() {
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
   const [deleteAsk, setDeleteAsk] = useState<{ targets: TransferSource[]; afterPath: string; text: string } | null>(null);
   const [relinkAsk, setRelinkAsk] = useState<{ groupPath: string; candidates: FileNode[] } | null>(null);
+  const [groupTools, setGroupTools] = useState<{
+    volumeRel: string;
+    volumeName: string;
+    initialTab: GroupToolsTab;
+  } | null>(null);
   const [transcribeAsk, setTranscribeAsk] = useState<TranscribeAskState | null>(null);
   const googleSlides = useGoogleSlidesFileWorkflow({
     onNotice: (text) => setNotice({ text }),
@@ -1711,6 +1718,14 @@ export function FileTree() {
           kind: "item", icon: <NotebookPen size={13} />,
           label: t(rootHasNote ? "fileTree.folderNoteUpdate" : "fileTree.folderNoteCreate"),
           action: () => void askFolderNote({ path: projectPath, name: baseName(projectPath), is_dir: true, children: fileTree }, rootHasNote),
+        } as ContextMenuEntry, {
+          kind: "item", icon: <Sparkles size={13} />,
+          label: t("library.digestLabel", { group: terms.group }),
+          action: () => setGroupTools({ volumeRel: "", volumeName: baseName(projectPath), initialTab: "digest" }),
+        } as ContextMenuEntry, {
+          kind: "item", icon: <BookOpen size={13} />,
+          label: t("fileTree.groupSpineMenu", { group: terms.group }),
+          action: () => setGroupTools({ volumeRel: "", volumeName: baseName(projectPath), initialTab: "spine" }),
         } as ContextMenuEntry] : []),
         ...(hasAnyFolder ? [{
           kind: "item", icon: <ChevronsDownUp size={13} />, label: t("fileTree.collapseAll"),
@@ -1772,6 +1787,23 @@ export function FileTree() {
         label: t(hasNote ? "fileTree.folderNoteUpdate" : "fileTree.folderNoteCreate"),
         action: () => void askFolderNote(node, hasNote),
       });
+      if (projectPath) {
+        const volRel = projectRelative(projectPath, node.path);
+        if (volRel !== null) {
+          items.push(
+            {
+              kind: "item", icon: <Sparkles size={13} />,
+              label: t("library.digestLabel", { group: terms.group }),
+              action: () => setGroupTools({ volumeRel: volRel, volumeName: node.name, initialTab: "digest" }),
+            },
+            {
+              kind: "item", icon: <BookOpen size={13} />,
+              label: t("fileTree.groupSpineMenu", { group: terms.group }),
+              action: () => setGroupTools({ volumeRel: volRel, volumeName: node.name, initialTab: "spine" }),
+            },
+          );
+        }
+      }
       // 只长在戴着 ⚠ 的那种分组上，而且只在真有可选的文档时 —— 一项点开发现
       // 「没有候选」的菜单项，比没有这一项更糟。
       if (orphanAssets.has(node.path) && relinkCandidates(fileTree, node.path).length > 0) {
@@ -2306,6 +2338,15 @@ export function FileTree() {
           y={overflowAt.y}
           items={overflowItems()}
           onClose={() => setOverflowAt(null)}
+        />
+      )}
+      {groupTools && (
+        <GroupToolsModal
+          volumeRel={groupTools.volumeRel}
+          volumeName={groupTools.volumeName}
+          initialTab={groupTools.initialTab}
+          onOpenFile={(path) => { treeOpenedRef.current = path; setActiveFilePath(path); }}
+          onClose={() => setGroupTools(null)}
         />
       )}
     </TreeCtx.Provider>

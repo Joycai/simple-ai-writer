@@ -37,6 +37,7 @@ import {
   type WorkspaceProfile,
 } from "../lib/profile";
 import { isChapterFile, moveInSpineOnDisk, normalizeChapterFileName } from "../lib/context/outline";
+import { moveMemory } from "../lib/context/memory";
 import type { LoreOrganizer } from "../lib/agent/registry";
 import {
   fileEntities,
@@ -799,6 +800,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       try {
         const isChapter = !(await statPath(to))?.isDir && isChapterFile(baseName(to));
         spineMoved = await moveInSpineOnDisk(projectPath, fromRel, toRel, isChapter);
+        if (isChapter) await moveMemory(projectPath, fromRel, toRel);
       } catch (e) {
         console.error("[project] rewriting the book spine after a move failed:", e);
       }

@@ -9,7 +9,7 @@
   align-items: center;
   gap: 1px;
   padding: 4px 10px;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
   background: var(--color-bg-surface);
   flex-shrink: 0;
   /* A narrow split pane can't hold every group. Scrolling keeps the strip one
@@ -29,6 +29,7 @@
   height: 24px;
   background: none;
   border: none;
+  border-radius: var(--radius-xs);
   color: var(--color-text-muted);
   cursor: pointer;
   transition:
