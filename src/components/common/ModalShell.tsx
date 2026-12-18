@@ -142,6 +142,7 @@ export function ModalShell({
       if (!topmost() || event.key !== "Tab" || event.defaultPrevented) return;
       const stops = focusStops();
       const current = document.activeElement;
+      if (current instanceof Element && !overlay.contains(current) && current.closest('[role="listbox"], [role="menu"]')) return;
       const first = stops[0] ?? overlay;
       const last = stops[stops.length - 1] ?? overlay;
       if (!overlay.contains(current) || current === overlay || current === (event.shiftKey ? first : last)) {

@@ -329,11 +329,13 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // R toggles Read Preview <-> Edit Workbench when no modal/input owns focus.
   const switchToRead = () => {
     requestDiscard(() => {
-      resetDraft();
+      if (contentLoaded && !contentLoadFailed) resetDraft();
       setEditingOverride(false);
       setDetailMode("read");
     });
   };
+  const switchToReadRef = useRef(switchToRead);
+  switchToReadRef.current = switchToRead;
   const switchToEdit = () => {
     setDetailMode("manage");
   };
@@ -364,7 +366,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       const target = ev.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       if (useLoreStore.getState().detailMode === "manage" || editingOverride) {
-        switchToRead();
+        switchToReadRef.current();
       } else {
         setDetailMode("manage");
       }

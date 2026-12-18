@@ -90,6 +90,11 @@ export function Preview({ source, basePath, filePath = null }: Props) {
     setPeek(null);
   }, [filePath]);
 
+  const overlayOpen = useAppStore((s) => s.showSettings || s.showCommandPalette || s.showProjectConfig);
+  useEffect(() => {
+    if (overlayOpen) setPeek(null);
+  }, [overlayOpen]);
+
   useEffect(() => {
     if (!peek) return;
     const onDown = (e: PointerEvent) => {

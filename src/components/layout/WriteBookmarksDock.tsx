@@ -140,16 +140,13 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
       loadedOrInFlightRef.current.add(cacheKey);
       void readFacetBodies(entry)
         .then((map) => {
-          if (!mountedRef.current || epochRef.current !== epoch) {
-            loadedOrInFlightRef.current.delete(cacheKey);
-            return;
-          }
+          if (!mountedRef.current || epochRef.current !== epoch) return;
           const record: Record<string, string | null> = {};
           map.forEach((v, k) => { record[k] = v; });
           setBodiesByEntity((prev) => ({ ...prev, [cacheKey]: record }));
         })
         .catch(() => {
-          loadedOrInFlightRef.current.delete(cacheKey);
+          if (epochRef.current === epoch) loadedOrInFlightRef.current.delete(cacheKey);
         });
     }
   }, [open, layout, activeEntry, pinnedEntries]);

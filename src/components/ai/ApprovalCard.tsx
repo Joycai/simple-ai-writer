@@ -1860,7 +1860,8 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
         ? (proposal.insertions[0]?.line ?? 1)
         : 1;
     const app = useAppStore.getState();
-    if (app.aiCompanionMode === "wide") app.setAiCompanionMode("docked");
+    const leavingWide = app.aiCompanionMode === "wide";
+    if (leavingWide) app.setAiCompanionMode("docked");
     app.setMainView("editor");
     const editor = useEditorStore.getState();
     if (editor.viewMode === "preview") editor.setViewMode("editor");
@@ -1870,6 +1871,9 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
     if (switching) {
       const settled = await whenFocusSettles(proposal.path);
       if (!settled) return;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (!isSamePath(useEditorStore.getState().filePath, proposal.path)) return;
+    } else if (leavingWide) {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       if (!isSamePath(useEditorStore.getState().filePath, proposal.path)) return;
     }

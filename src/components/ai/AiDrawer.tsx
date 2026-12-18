@@ -58,6 +58,7 @@ export function AiDrawer() {
 
   const close = () => setShowAiDrawer(false);
   const setMode = (m: Mode) => {
+    setShowSessions(false);
     setShowTasks(false);
     setShowAiDrawer(true, m);
   };
@@ -65,6 +66,9 @@ export function AiDrawer() {
   // ── Session history menu ──
   const [showSessions, setShowSessions] = useState(false);
   const [showTasks, setShowTasks] = useState(false);
+  useEffect(() => {
+    if (!showAiDrawer) setShowSessions(false);
+  }, [showAiDrawer]);
   const sessionsRef = useRef<HTMLDivElement>(null);
   const sessionTriggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {

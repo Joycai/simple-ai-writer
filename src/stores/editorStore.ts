@@ -163,12 +163,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ viewportRevision: get().viewportRevision + 1 });
 
     // Whatever is still armed belongs to the buffer being replaced.
-    const { saveTimer, filePath: currentPath, scrollToLine: currentScroll } = get();
+    const { saveTimer } = get();
     if (saveTimer) clearTimeout(saveTimer);
     if ("content" in read) {
       const { content } = read;
       const headings = extractHeadings(content);
-      const fileChanged = !currentPath || !isSamePath(currentPath, path);
       set({
         content,
         filePath: path,
@@ -176,7 +175,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         isDirty: false,
         saveTimer: null,
         loadError: null,
-        scrollToLine: fileChanged ? null : currentScroll,
+        scrollToLine: null,
       });
       get().setDocCounts(countWords(content), content.length);
     } else {

@@ -843,7 +843,7 @@ export function AgentChat() {
   const tuneWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!attachOpen && !tuneOpen) return;
+    if (!attachOpen && !tuneOpen && !scopeMenu) return;
     const comp: CompositionState = { composing: false, endedAt: -Infinity };
     const onCompStart = () => { comp.composing = true; };
     const onCompEnd = () => {

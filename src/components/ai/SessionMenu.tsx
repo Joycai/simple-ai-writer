@@ -143,12 +143,16 @@ export function SessionMenu({
       comp.endedAt = performance.now();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || editingRef.current || menuRef.current || document.querySelector("[data-context-menu]")) return;
+      if (e.key !== "Escape" || editingRef.current?.kind === "rename" || menuRef.current || document.querySelector("[data-context-menu]")) return;
       const app = useAppStore.getState();
       if (hasOpenModal() || app.showCommandPalette || app.showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       e.preventDefault();
       e.stopPropagation();
+      if (editingRef.current?.kind === "delete") {
+        setEditing(null);
+        return;
+      }
       onCloseRef.current();
       anchorRefProp.current?.current?.focus({ preventScroll: true });
     };
