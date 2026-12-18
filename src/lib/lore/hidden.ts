@@ -17,17 +17,25 @@ export interface HiddenFacetAccess {
   primaryDirPath: string | null;
   /** Normalized `pathKey(`${dirPath}#${file}`)` keys explicitly bound to this character. */
   allowedFacets: ReadonlySet<string>;
+  /**
+   * Normalized `pathKey(`${dirPath}#${file}`)` keys explicitly hidden for this
+   * character (overrides public/auto/always/self-entry visibility).
+   */
+  deniedFacets?: ReadonlySet<string>;
 }
 
-/** True when `facet` is hidden and not accessible under `access`. */
+/** True when `facet` is hidden or explicitly denied under `access`. */
 export function isHiddenFacetIsolated(
   entityDir: string,
   facet: Pick<LoreFacet, "file" | "hidden">,
   access?: HiddenFacetAccess,
 ): boolean {
-  if (!access || !facet.hidden) return false;
+  if (!access) return false;
+  const key = pathKey(`${entityDir}#${facet.file}`);
+  if (access.deniedFacets?.has(key)) return true;
+  if (!facet.hidden) return false;
   if (access.primaryDirPath && isSamePath(entityDir, access.primaryDirPath)) return false;
-  return !access.allowedFacets.has(pathKey(`${entityDir}#${facet.file}`));
+  return !access.allowedFacets.has(key);
 }
 
 /**

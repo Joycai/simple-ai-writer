@@ -162,6 +162,10 @@ describe("roleplay roster", () => {
         {
           id: "a1", kind: "character", name: "Ava",
           primaryDirPath: ALIVE, boundPaths: [ALIVE, DEAD],
+          knowledge: {
+            mode: "restricted",
+            pool: [{ dirPath: ALIVE, core: "default" }, { dirPath: DEAD, core: "resident" }],
+          },
           somethingNewer: "keep me",
         },
         { id: "a2", kind: "character", name: "Gone", primaryDirPath: DEAD, boundPaths: [] },
@@ -170,12 +174,13 @@ describe("roleplay roster", () => {
 
     const swept = await sweepStaleRefs(PROJECT);
 
-    // persona.dirPath + a1's dead bound path + a2's primary = 3
-    expect(swept.rosterRefs).toBe(3);
+    // persona.dirPath + a1's dead bound path + a1's dead pool entry + a2's primary = 4
+    expect(swept.rosterRefs).toBe(4);
     const after = JSON.parse(files.get(rosterPath)!);
     expect(after.authorPersona.dirPath).toBeNull();
     expect(after.agents[0].primaryDirPath).toBe(ALIVE);
     expect(after.agents[0].boundPaths).toEqual([ALIVE]);
+    expect(after.agents[0].knowledge.pool).toEqual([{ dirPath: ALIVE, core: "default" }]);
     expect(after.agents[1].primaryDirPath).toBeNull();
     // A field this build does not know about must survive the rewrite.
     expect(after.agents[0].somethingNewer).toBe("keep me");

@@ -51,6 +51,9 @@ import { plannedToolTokens } from "../../lib/agent/toolCost";
 import { effectiveInputCeiling, inputCeilingFor } from "../../lib/context/budget";
 import { presetFor, subAgentsFor } from "../../lib/roleplay/presets";
 import { residentCoreDirs } from "../../lib/roleplay/context";
+import {
+  grantConfidantInKnowledge, removeStalePathFromKnowledge, residentPathsForAgent,
+} from "../../lib/roleplay/knowledge";
 import { recalledNames, type TurnContextTrace } from "../../lib/roleplay/trace";
 import { TraceBody, TraceToggle } from "./TurnTrace";
 import trace_ from "./TurnTrace.module.css";
@@ -498,30 +501,42 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
     try {
       const instruction = await loadPersonaCard(projectPath, agent.id, { strict: true });
       if (useRoleplayStore.getState().projectPath !== projectPath) return;
-      await updateAgent(agent.id, {
-        kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
-        boundPaths: agent.boundPaths.filter(p => p !== path), modelId: agent.modelId, instruction,
-      });
+      if (agent.kind === "character") {
+        const nextKnowledge = removeStalePathFromKnowledge(agent, loreIndex, path);
+        const nextBound = residentPathsForAgent({ ...agent, knowledge: nextKnowledge }, loreIndex);
+        await updateAgent(agent.id, {
+          kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
+          boundPaths: nextBound, knowledge: nextKnowledge, modelId: agent.modelId, instruction,
+        });
+      } else {
+        await updateAgent(agent.id, {
+          kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
+          boundPaths: agent.boundPaths.filter(p => p !== path), modelId: agent.modelId, instruction,
+        });
+      }
     } catch (cause) {
       setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
     }
-  }, [projectPath, agent, updateAgent, t]);
+  }, [projectPath, agent, loreIndex, updateAgent, t]);
 
   const grantConfidant = useCallback(async (dirPath: string, facetFile: string) => {
     if (!projectPath) return;
     const pin = facetKey(dirPath, facetFile);
-    if (agent.boundPaths.some((p) => pathKey(p) === pathKey(pin))) return;
+    const activeBound = residentPathsForAgent(agent, loreIndex);
+    if (activeBound.some((p) => pathKey(p) === pathKey(pin))) return;
     try {
       const instruction = await loadPersonaCard(projectPath, agent.id, { strict: true });
       if (useRoleplayStore.getState().projectPath !== projectPath) return;
+      const nextKnowledge = grantConfidantInKnowledge(agent, loreIndex, dirPath, facetFile);
+      const nextBound = residentPathsForAgent({ ...agent, knowledge: nextKnowledge }, loreIndex);
       await updateAgent(agent.id, {
         kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
-        boundPaths: [...agent.boundPaths, pin], modelId: agent.modelId, instruction,
+        boundPaths: nextBound, knowledge: nextKnowledge, modelId: agent.modelId, instruction,
       });
     } catch (cause) {
       setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
     }
-  }, [projectPath, agent, updateAgent, t]);
+  }, [projectPath, agent, loreIndex, updateAgent, t]);
   // `@` 选中的文件还在读：按角色记，切走再切回的新实例也看得见旧实例在读。
   // 读失败了也按角色记：发起读取的实例可能已经不在，拒绝提示由屏上这一个（或
   // 下一个挂上这位角色的）显示，显示过就取走。抽屉收起的退场动画期间这个实例
@@ -703,7 +718,11 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
     return open.length ? open[open.length - 1] : null;
   }, [session?.memory]);
 
-  const boundCount = agent.boundPaths.length;
+  const effectiveBoundPaths = useMemo(
+    () => residentPathsForAgent(agent, loreIndex),
+    [agent, loreIndex],
+  );
+  const boundCount = effectiveBoundPaths.length;
   const openMemoryCount = (session?.memory ?? []).filter((m) => m.status === "open").length;
   const memoriesByTurn = useMemo(() => {
     const map = new Map<number, MemoryRecord[]>();
@@ -938,8 +957,8 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
   };
 
   const boundEntries = useMemo(() => {
-    const pins = resolveLorePins(agent.boundPaths, Object.values(loreIndex).flat());
-    return agent.boundPaths.map((raw) => {
+    const pins = resolveLorePins(effectiveBoundPaths, Object.values(loreIndex).flat());
+    return effectiveBoundPaths.map((raw) => {
       const pin = pins.get(raw);
       const entity = pin?.entity;
       const facet = entity?.facets?.find((f) => f.file === pin?.facetFile);
@@ -952,7 +971,7 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
         gone,
       };
     });
-  }, [agent.boundPaths, loreIndex]);
+  }, [effectiveBoundPaths, loreIndex]);
 
   return (
     <div ref={paneRef} className={styles.pane}>
@@ -1217,7 +1236,7 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
                 <TurnLedger
                   trace={session.contextTrace[turn.index]}
                   log={session.log[turn.index]}
-                  boundPaths={agent.boundPaths}
+                  boundPaths={effectiveBoundPaths}
                   traceOpen={openTrace === turn.index}
                   onToggleTrace={() => setOpenTrace(openTrace === turn.index ? null : turn.index)}
                   onRaiseBudget={raiseLoreBudget}

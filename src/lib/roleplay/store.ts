@@ -30,8 +30,10 @@ import type { StreamMessage } from "../ai/types";
 import type { FacetImageCandidate } from "../context/facetImages";
 import { toPosixPath } from "../paths";
 import {
-  isValidAgentId, NO_PERSONA, type AuthorPersona, type FacetStateChange, type RoleplayAgent,
+  isValidAgentId, NO_PERSONA, type AuthorPersona, type FacetStateChange, type FacetVisibility,
+  type KnowledgePoolEntry, type RoleKnowledgeConfig, type RoleplayAgent,
 } from "./model";
+import { cleanFacetOverrides, sanitizeKnowledge } from "./knowledge";
 import { renderTranscript } from "./transcript";
 
 function roleplayDir(projectPath: string): string {
@@ -71,11 +73,47 @@ function coercePersona(raw: unknown): AuthorPersona {
   };
 }
 
+function coerceFacetOverrides(raw: unknown): Record<string, FacetVisibility> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, FacetVisibility> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (k && (v === "resident" || v === "hidden")) out[k] = v;
+  }
+  return cleanFacetOverrides(out);
+}
+
+function coerceKnowledge(raw: unknown, primaryDirPath: string | null): RoleKnowledgeConfig | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const mode: RoleKnowledgeConfig["mode"] = r.mode === "all" ? "all" : "restricted";
+  const primaryFacets = coerceFacetOverrides(r.primaryFacets);
+  const pool: KnowledgePoolEntry[] = [];
+  if (Array.isArray(r.pool)) {
+    for (const item of r.pool) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as Record<string, unknown>;
+      if (typeof entry.dirPath !== "string" || !entry.dirPath.trim()) continue;
+      const facets = coerceFacetOverrides(entry.facets);
+      pool.push({
+        dirPath: toPosixPath(entry.dirPath),
+        core: entry.core === "resident" ? "resident" : "default",
+        ...(facets ? { facets } : {}),
+      });
+    }
+  }
+  return sanitizeKnowledge(
+    { mode, ...(primaryFacets ? { primaryFacets } : {}), pool },
+    primaryDirPath,
+  );
+}
+
 function coerceAgent(raw: unknown): RoleplayAgent | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   if (typeof a.id !== "string" || !isValidAgentId(a.id)) return null;
   const kind = a.kind === "narrator" ? "narrator" : "character";
+  const primaryDirPath = kind === "narrator" || typeof a.primaryDirPath !== "string" ? null : toPosixPath(a.primaryDirPath);
+  const knowledge = kind === "character" ? coerceKnowledge(a.knowledge, primaryDirPath) : undefined;
   return {
     id: a.id,
     kind,
@@ -84,7 +122,7 @@ function coerceAgent(raw: unknown): RoleplayAgent | null {
     // JSON holding absolute paths, and these are matched by identity against a
     // live `LoreEntity.dirPath`. A stale spelling shows up as every character
     // reporting "primary entity gone" — see docs/feature/path-spelling-plan.md §3.
-    primaryDirPath: kind === "narrator" || typeof a.primaryDirPath !== "string" ? null : toPosixPath(a.primaryDirPath),
+    primaryDirPath,
     // 主角条目的裸 pin 在**读取时**剥掉：它的正文住在 system 层的「## 你是谁」里，
     // 再绑一次就是同一个文件在同一次请求里出现两遍。绑定器现在也不让选它了，这一行
     // 是给早于那次改动的花名册用的——迁移做在读取侧，不重写作者的文件。
@@ -96,6 +134,7 @@ function coerceAgent(raw: unknown): RoleplayAgent | null {
           .filter((pin) => kind === "narrator" || typeof a.primaryDirPath !== "string"
             || pin !== toPosixPath(a.primaryDirPath))
       : [],
+    ...(knowledge ? { knowledge } : {}),
     modelId: typeof a.modelId === "string" ? a.modelId : null,
     areaId: typeof a.areaId === "string" ? a.areaId : null,
     authorPersona: a.authorPersona ? coercePersona(a.authorPersona) : null,

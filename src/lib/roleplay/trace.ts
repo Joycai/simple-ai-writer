@@ -79,6 +79,8 @@ export interface TurnContextTrace {
   area: LoreActivationReport | null;
   /** 作者 `@` 引用、正文被内联进问句的条目。已常驻的不在这里（send 会滤掉）。 */
   refs: { name: string; dirPath: string }[];
+  /** 因作者以条目身份对话而临时加入角色知识池的条目目录（仅供取材轨迹展示）。 */
+  temporaryPersonaDir?: string | null;
   /**
    * 这一轮估算预算时用的字符/token 比。
    *

@@ -1,8 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ArrowLeft, BookMarked, Check, Layers, Search, Settings2, Square, X } from "lucide-react";
+import { ArrowLeft, BookMarked, Check, ChevronRight, Layers, RotateCcw, Search, Settings2, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isSamePath } from "../../lib/paths";
-import { avatarGlyph, type AgentKind, type RoleplayAgent } from "../../lib/roleplay/model";
+import {
+  defaultCharacterKnowledge, effectiveKnowledge, residentPathsForAgent, sanitizeKnowledge,
+  setPrimaryFacetVisibility, switchPrimaryKnowledge,
+} from "../../lib/roleplay/knowledge";
+import { avatarGlyph, type AgentKind, type RoleKnowledgeConfig, type RoleplayAgent } from "../../lib/roleplay/model";
 import type { AreaMeta } from "../../lib/roleplay/area";
 import { loadPersonaCard } from "../../lib/roleplay/store";
 import { useLoreStore } from "../../stores/loreStore";
@@ -16,6 +20,7 @@ import { useImageDataUrl } from "../lore/useImageDataUrl";
 import { AreaPicker, type AreaChoice } from "./AreaPicker";
 import { MemoryPanel } from "./MemoryPanel";
 import { RoleBindings } from "./RoleBindings";
+import { FacetVisibilityRow, RoleKnowledgePicker } from "./RoleKnowledgePicker";
 import { SceneTransition } from "./SceneTransition";
 import styles from "./AgentComposer.module.css";
 
@@ -56,6 +61,14 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
   const [choosing, setChoosing] = useState(!editing?.primaryDirPath);
   const [originalBound] = useState(() => initialBindings(editing));
   const [bound, setBound] = useState(originalBound);
+  const [originalKnowledge] = useState<RoleKnowledgeConfig>(() =>
+    editing
+      ? (effectiveKnowledge(editing, index) ?? defaultCharacterKnowledge())
+      : defaultCharacterKnowledge());
+  const [knowledge, setKnowledge] = useState<RoleKnowledgeConfig>(originalKnowledge);
+  const [primaryFacetsOpen, setPrimaryFacetsOpen] = useState(true);
+  const globalPersona = useRoleplayStore(s => s.authorPersona);
+  const effectivePersona = editing?.authorPersona ?? globalPersona;
   const [model, setModel] = useState(editing?.modelId ?? null);
   const [instruction, setInstruction] = useState("");
   const originalInstruction = useRef("");
@@ -111,16 +124,23 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
     requestAnimationFrame(() => button.current?.focus());
   };
   const choosePrimary = (path: string) => {
+    setKnowledge(prev => switchPrimaryKnowledge(prev, primary, path));
     setPrimary(path);
     setBound(paths => paths.filter(p => !isSamePath(p, path)));
     setChoosing(false);
     setQuery("");
   };
   const canSave = ready && (narrator || !!primaryEntry);
+  const knowledgeDirty = !narrator && (
+    JSON.stringify(sanitizeKnowledge(knowledge, primary)) !== JSON.stringify(originalKnowledge)
+  );
+  const boundDirty = narrator && (
+    bound.length !== originalBound.length || bound.some(path => !originalBound.includes(path))
+  );
   const dirty = noteDirty || kind !== (editing?.kind ?? "character")
     || primary !== (editing?.primaryDirPath ?? null) || model !== (editing?.modelId ?? null)
     || instruction !== originalInstruction.current || area !== (editing ? editing.areaId : "new")
-    || bound.length !== originalBound.length || bound.some(path => !originalBound.includes(path));
+    || knowledgeDirty || boundDirty;
   const performClose = (animateReturn = false) => {
     if (closingRef.current) return;
     closingRef.current = true;
@@ -160,9 +180,13 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
   async function save() {
     if (!canSave || busy || closingRef.current) return;
     const store = useRoleplayStore.getState();
+    const cleanKnowledge = !narrator ? sanitizeKnowledge(knowledge, primary) : undefined;
     const draft: AgentDraft = {
       kind, name: name ?? "", primaryDirPath: narrator ? null : primary, modelId: model, instruction,
-      boundPaths: !narrator && primary ? bound.filter(p => !isSamePath(p, primary)) : bound,
+      boundPaths: !narrator && cleanKnowledge
+        ? residentPathsForAgent({ kind: "character", primaryDirPath: primary, boundPaths: [], knowledge: cleanKnowledge }, index)
+        : bound,
+      ...(cleanKnowledge ? { knowledge: cleanKnowledge } : {}),
     };
     setBusy(true);
     setError("");
@@ -187,9 +211,19 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
     finally { setBusy(false); }
   }
 
+  const bindingsTabCount = narrator
+    ? bound.length
+    : knowledge.mode === "restricted"
+      ? knowledge.pool.length
+      : residentPathsForAgent({ kind: "character", primaryDirPath: primary, boundPaths: [], knowledge }, index).length;
   const tabs = [
     { page: "settings" as const, icon: Settings2, text: t("roleplay.editor.settings"), count: null },
-    { page: "bindings" as const, icon: Layers, text: t("roleplay.composer.bound"), count: bound.length },
+    {
+      page: "bindings" as const,
+      icon: Layers,
+      text: narrator ? t("roleplay.composer.bound") : t("roleplay.knowledge.tab", { defaultValue: "知识范围" }),
+      count: bindingsTabCount,
+    },
     ...(editing ? [{ page: "notebook" as const, icon: BookMarked, text: t("roleplay.memory.title"), count: session?.memory.length ?? 0 }] : []),
   ];
   const savedAgent = editingId ? agents[editingId] ?? editing : null;
@@ -259,7 +293,16 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
               }}/>
           </div>}
           <div className={styles.page} hidden={!!operation || page !== "bindings"}>
-            <RoleBindings primary={narrator ? null : primary} isNarrator={narrator} bound={bound} onChange={setBound}/>
+            {narrator ? (
+              <RoleBindings primary={null} isNarrator bound={bound} onChange={setBound}/>
+            ) : (
+              <RoleKnowledgePicker
+                primary={primary}
+                knowledge={knowledge}
+                onChange={setKnowledge}
+                currentPersona={effectivePersona}
+              />
+            )}
           </div>
           <div className={styles.page} hidden={!!operation || page !== "settings"}>
             <div className={styles.fields}>
@@ -291,14 +334,86 @@ export function AgentComposer({ editing, onClose, onJump, initialPage, canLeaveR
                     </button>
                   ))}</div>
                   {!visible.length && <p>{t(entries.length ? "roleplay.editor.noMatches" : "roleplay.composer.noEntities", { entries: terms.entries })}</p>}
-                </> : <div className={styles.currentCard}>
-                  <div className={styles.currentMeta}>
-                    <strong>{primaryEntry.name}</strong>
-                    {primaryEntry.summary && <p>{primaryEntry.summary}</p>}
+                </> : <>
+                  <div className={styles.currentCard}>
+                    <div className={styles.currentMeta}>
+                      <strong>{primaryEntry.name}</strong>
+                      {primaryEntry.summary && <p>{primaryEntry.summary}</p>}
+                    </div>
+                    <span className={styles.residentPill}>{t("roleplay.composer.refResident", { defaultValue: "已常驻" })}</span>
+                    <button type="button" className={styles.ghost} onClick={() => setChoosing(true)}>{t("roleplay.composer.change")}</button>
                   </div>
-                  <span className={styles.residentPill}>{t("roleplay.composer.refResident", { defaultValue: "已常驻" })}</span>
-                  <button type="button" className={styles.ghost} onClick={() => setChoosing(true)}>{t("roleplay.composer.change")}</button>
-                </div>}
+                  <div className={styles.primaryFacetsBox}>
+                    <div className={styles.primaryFacetsHead}>
+                      <button
+                        type="button"
+                        className={styles.primaryFacetsToggle}
+                        aria-expanded={primaryFacetsOpen}
+                        onClick={() => setPrimaryFacetsOpen(v => !v)}
+                      >
+                        <ChevronRight size={14} className={primaryFacetsOpen ? styles.chevronOpen : undefined} aria-hidden />
+                        <span>
+                          {t("roleplay.knowledge.primaryFacetsTitle", {
+                            n: primaryEntry.facets.length,
+                            defaultValue: `主角特征可见度（${primaryEntry.facets.length}）`,
+                          })}
+                        </span>
+                      </button>
+                      <div className={styles.primaryFacetsStats}>
+                        {Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "resident").length > 0 && (
+                          <span className={styles.statResident}>
+                            {t("roleplay.knowledge.facetResidentCount", {
+                              n: Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "resident").length,
+                              defaultValue: `${Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "resident").length} 常驻`,
+                            })}
+                          </span>
+                        )}
+                        {Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "hidden").length > 0 && (
+                          <span className={styles.statHidden}>
+                            {t("roleplay.knowledge.facetHiddenCount", {
+                              n: Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "hidden").length,
+                              defaultValue: `${Object.values(knowledge.primaryFacets ?? {}).filter(v => v === "hidden").length} 隐藏`,
+                            })}
+                          </span>
+                        )}
+                        {Object.keys(knowledge.primaryFacets ?? {}).length > 0 && (
+                          <button
+                            type="button"
+                            className={styles.resetInlineBtn}
+                            onClick={() => setKnowledge(prev => sanitizeKnowledge({ ...prev, primaryFacets: undefined }, primary))}
+                          >
+                            <RotateCcw size={11} />
+                            {t("roleplay.knowledge.resetAllDefault", { defaultValue: "全部默认" })}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className={styles.primaryFacetsNote}>
+                      {t("roleplay.knowledge.primaryFacetsNote", {
+                        defaultValue: "主条目正文已常驻；此处可覆写各特征的可见度（默认按条目自身规则自动触发，常驻始终注入，隐藏对该角色彻底不可见）。",
+                      })}
+                    </p>
+                    {primaryFacetsOpen && (
+                      primaryEntry.facets.length === 0 ? (
+                        <div className={styles.primaryFacetsEmpty}>
+                          {t("roleplay.knowledge.noFacets", { defaultValue: "该条目暂无特征。" })}
+                        </div>
+                      ) : (
+                        <div className={styles.primaryFacetsList}>
+                          {primaryEntry.facets.map(f => (
+                            <FacetVisibilityRow
+                              key={f.file}
+                              facet={f}
+                              isPrimary
+                              visibility={knowledge.primaryFacets?.[f.file] ?? "default"}
+                              onChange={vis => setKnowledge(prev => setPrimaryFacetVisibility(prev, f.file, vis, primary))}
+                            />
+                          ))}
+                        </div>
+                      )
+                    )}
+                  </div>
+                </>}
               </fieldset>}
               <label className={styles.instruction}>
                 <strong>{t("roleplay.composer.instruction")}</strong><small>{t("roleplay.composer.instructionNote")}</small>

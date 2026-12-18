@@ -54,7 +54,7 @@ import {
   type ResidentRow,
 } from "../../lib/roleplay/traceView";
 import { facetKey, type LoreActivationReport } from "../../lib/context/loreSelect";
-import { pathKey } from "../../lib/paths";
+import { isSamePath, pathKey } from "../../lib/paths";
 import type { TurnContextTrace } from "../../lib/roleplay/trace";
 import styles from "./TurnTrace.module.css";
 
@@ -291,7 +291,7 @@ function FacetLine({ facet }: { facet: FacetRow }) {
   );
 }
 
-function HitBlock({ row }: { row: HitRow }) {
+function HitBlock({ row, tempPersona }: { row: HitRow; tempPersona?: boolean }) {
   const { t } = useTranslation();
 
   // 0 字 ≠ 没读到。它的正文就在上面那段常驻里，去重后不重复装。
@@ -303,6 +303,11 @@ function HitBlock({ row }: { row: HitRow }) {
           <span className={styles.chipSm}>
             {t("roleplay.trace.seeResident", { defaultValue: "已在常驻 · 见上" })}
           </span>
+          {tempPersona && (
+            <span className={styles.chipSm}>
+              {t("roleplay.trace.tempPersona", { defaultValue: "对话者临时入池" })}
+            </span>
+          )}
           <span className={styles.spacer} />
           <span className={styles.hitTkZero}>
             0<span className={styles.tkUnit}> 字</span>
@@ -321,6 +326,11 @@ function HitBlock({ row }: { row: HitRow }) {
     <div className={styles.hit}>
       <div className={styles.rowTop}>
         <span className={styles.hitName}>{row.name}</span>
+        {tempPersona && (
+          <span className={styles.chipSm}>
+            {t("roleplay.trace.tempPersona", { defaultValue: "对话者临时入池" })}
+          </span>
+        )}
         {row.aliases && (
           <span className={styles.alias}>
             {t("roleplay.trace.alias", { s: row.aliases, defaultValue: `别名 ${row.aliases}` })}
@@ -430,7 +440,7 @@ function DropLine({ row, alreadyGranted, onGrantConfidant }: {
     "no-key": t("roleplay.trace.dropNoKey", { defaultValue: "没命中" }),
     budget: t("roleplay.trace.dropBudget", { defaultValue: "超预算" }),
     "manual-only": t("roleplay.trace.dropManual", { defaultValue: "只能手动" }),
-    hidden: t("roleplay.trace.dropHidden", { defaultValue: "他人隐藏信息" }),
+    hidden: t("roleplay.trace.dropHidden", { defaultValue: "已隐藏" }),
     resident: "",
   }[row.reason];
 
@@ -648,7 +658,13 @@ export function TraceBody({ trace, boundPaths, onRaiseBudget, onOpenArea, onUnbi
           </div>
         ) : (
           <>
-            {shown.map((r) => <HitBlock key={r.dirPath} row={r} />)}
+            {shown.map((r) => (
+              <HitBlock
+                key={r.dirPath}
+                row={r}
+                tempPersona={!!trace.temporaryPersonaDir && isSamePath(r.dirPath, trace.temporaryPersonaDir)}
+              />
+            ))}
             {!showRest && folded.restCount > 0 && (
               <button type="button" className={styles.more} onClick={() => setShowRest(true)}>
                 <ChevronRight size={7} strokeWidth={2.6} />
