@@ -108,8 +108,13 @@ function avatarReferenceSelection(
   return { configured, referenceLimit, references: selectLoreReferenceImages(sources.images, files, limit) };
 }
 
-export async function previewLoreAvatarSources(target: LoreAvatarTarget, modelId: string | null, settings: LoreAvatarModelSettings) {
-  const sources = await readAvatarSources(avatarAddress(target));
+export async function previewLoreAvatarSources(
+  target: LoreAvatarTarget,
+  modelId: string | null,
+  settings: LoreAvatarModelSettings,
+  facetFiles?: readonly string[] | null,
+) {
+  const sources = await readAvatarSources(avatarAddress(target), facetFiles ?? undefined);
   const { configured, referenceLimit, references } = avatarReferenceSelection(sources, settings, modelId, null);
   return {
     sources, references, referenceLimit,
@@ -145,7 +150,9 @@ export async function updateLoreAvatarDraft(target: LoreAvatarTarget, patch: Par
       next.selectedId = patch.selectedId === current.selectedId ? null : current.selectedId;
     }
     const changed = next.modelId !== current.modelId || next.instruction !== current.instruction
-      || next.count !== current.count || next.selectedId !== current.selectedId || next.referenceFiles !== current.referenceFiles;
+      || next.count !== current.count || next.selectedId !== current.selectedId
+      || JSON.stringify(next.referenceFiles) !== JSON.stringify(current.referenceFiles)
+      || JSON.stringify(next.facetFiles) !== JSON.stringify(current.facetFiles);
     if (changed) await writeAvatarSettings(address, next);
     return next;
   });
@@ -156,7 +163,7 @@ export async function updateLoreAvatarDraft(target: LoreAvatarTarget, patch: Par
 export async function generateLoreAvatarBatch(
   target: LoreAvatarTarget,
   settings: LoreAvatarModelSettings,
-  input: Partial<Pick<AvatarDraftSettings, "modelId" | "count" | "instruction">> = {},
+  input: Partial<Pick<AvatarDraftSettings, "modelId" | "count" | "instruction" | "facetFiles">> = {},
 ): Promise<AvatarBatch> {
   const address = avatarAddress(target);
   return withAvatarOperation(address, async () => {
@@ -167,7 +174,7 @@ export async function generateLoreAvatarBatch(
     });
     avatarDraftChanged(address);
 
-    const sources = await readAvatarSources(address);
+    const sources = await readAvatarSources(address, draft.facetFiles ?? undefined);
     const { configured, references } = avatarReferenceSelection(sources, settings, draft.modelId, draft.referenceFiles);
     if (!configured) throw new Error("No configured avatar image model was selected");
     const grouped = isGroupSelection(draft.modelId);

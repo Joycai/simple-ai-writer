@@ -168,6 +168,35 @@ describe("knowledge-base avatar generation", () => {
     expect(vi.mocked(generateImage).mock.lastCall?.[1]).not.toHaveProperty("images");
   });
 
+  it("includes all facets by default and restricts avatar sources when facetFiles are selected", async () => {
+    await writeFile(join(entryDir, "history.md"), "---\nfacet: History\n---\nSilver compass. ![compass](assets/Compass.png)");
+    await writeFile(join(entryDir, "assets/Compass.png"), "fake png");
+
+    const defaultPreview = await previewLoreAvatarSources(target(), model.id, settings);
+    expect(defaultPreview.sources.texts.map(source => source.file)).toEqual(["index.md", "history.md", "outfit.md"]);
+    expect(defaultPreview.sources.images.map(image => image.file)).toContain("assets/Compass.png");
+
+    await updateLoreAvatarDraft(target(), { facetFiles: ["outfit.md"] });
+    expect((await readLoreAvatarDraft(target())).settings.facetFiles).toEqual(["outfit.md"]);
+    const filteredPreview = await previewLoreAvatarSources(target(), model.id, settings, ["outfit.md"]);
+    expect(filteredPreview.sources.texts.map(source => source.file)).toEqual(["index.md", "outfit.md"]);
+    expect(filteredPreview.sources.images.map(image => image.file)).not.toContain("assets/Compass.png");
+
+    vi.mocked(generateImage).mockResolvedValue(output(PNG));
+    await generateLoreAvatarBatch(target(), settings);
+    const filteredPrompt = vi.mocked(generateImage).mock.lastCall?.[1].prompt;
+    expect(filteredPrompt).toContain("Dark blue wool.");
+    expect(filteredPrompt).not.toContain("Silver compass.");
+
+    await updateLoreAvatarDraft(target(), { facetFiles: [] });
+    expect((await readLoreAvatarDraft(target())).settings.facetFiles).toEqual([]);
+    await generateLoreAvatarBatch(target(), settings);
+    const emptyPrompt = vi.mocked(generateImage).mock.lastCall?.[1].prompt;
+    expect(emptyPrompt).toContain("Blue coat");
+    expect(emptyPrompt).not.toContain("Dark blue wool.");
+    expect(emptyPrompt).not.toContain("Silver compass.");
+  });
+
   it("uses the GPT Image 2.6 Images API limit for existing models without a saved limit", async () => {
     const gptImage = { ...model, modelId: "gpt-image-2.6-sunburst", caps: { edit: true } };
     const gptSettings = { ...settings, models: [gptImage] };

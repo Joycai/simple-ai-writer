@@ -11,6 +11,8 @@ export interface AvatarDraftSettings {
   selectedId: string | null;
   /** Null follows the current model's default reference selection. */
   referenceFiles: string[] | null;
+  /** Null includes all entry facets; an array restricts to those facet files. */
+  facetFiles: string[] | null;
 }
 
 export interface AvatarCandidate {
@@ -64,7 +66,7 @@ export function avatarAddress(target: LoreAvatarTarget, purpose: AvatarAddress["
 }
 
 const defaultAvatarSettings = (): AvatarDraftSettings => ({
-  modelId: null, instruction: "", count: 1, selectedId: null, referenceFiles: null,
+  modelId: null, instruction: "", count: 1, selectedId: null, referenceFiles: null, facetFiles: null,
 });
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;

@@ -9,7 +9,7 @@ import { useImageThumbnails } from "../useImageDataUrl";
 import styles from "./LoreAvatarModal.module.css";
 
 type SourcePreview = Awaited<ReturnType<typeof previewLoreAvatarSources | typeof previewLoreGallerySources>>;
-type SourceSelection = { facetFiles: string[]; referenceFiles: string[] | null };
+type SourceSelection = { facetFiles: string[] | null; referenceFiles?: string[] | null };
 
 interface Props {
   target: LoreAvatarTarget;
@@ -19,7 +19,7 @@ interface Props {
   ready: boolean;
   disabled: boolean;
   entity: LoreEntity;
-  facetFiles?: string[];
+  facetFiles?: string[] | null;
   referenceFiles?: string[] | null;
   onFacets: (files: string[]) => void;
   onReferences: (files: string[]) => void;
@@ -38,7 +38,10 @@ export function LoreImageSourceFields({
   const [loading, setLoading] = useState(false);
   // Polling the persisted draft yields new arrays even when its selections
   // are unchanged. Refresh the source preview only when a selection changes.
-  const gallerySelection = gallery ? JSON.stringify({ facetFiles: facetFiles ?? [], referenceFiles: referenceFiles ?? null }) : null;
+  const selectedFacets = gallery ? facetFiles ?? [] : facetFiles ?? entity.facets.map(facet => facet.file);
+  const sourceSelection = JSON.stringify(gallery
+    ? { facetFiles: facetFiles ?? [], referenceFiles: referenceFiles ?? null }
+    : { facetFiles: facetFiles ?? null });
   const images = preview?.referenceStatus === "supported" ? preview.sources.images : [];
   const thumbnails = useImageThumbnails(images.map(image => image.path), 96);
   const avatarLimit = preview && "referenceLimit" in preview ? preview.referenceLimit : 0;
@@ -80,9 +83,13 @@ export function LoreImageSourceFields({
     let alive = true;
     setLoading(true);
     setFailed(false);
-    const request = gallerySelection === null
-      ? previewLoreAvatarSources(target, modelId, settings)
-      : previewLoreGallerySources(target, modelId, settings, JSON.parse(gallerySelection) as SourceSelection);
+    const parsed = JSON.parse(sourceSelection) as SourceSelection;
+    const request = !gallery
+      ? previewLoreAvatarSources(target, modelId, settings, parsed.facetFiles)
+      : previewLoreGallerySources(target, modelId, settings, {
+          facetFiles: parsed.facetFiles ?? [],
+          referenceFiles: parsed.referenceFiles ?? null,
+        });
     void request.then(next => {
       if (alive) setPreview(next);
     }).catch(cause => {
@@ -93,7 +100,7 @@ export function LoreImageSourceFields({
       if (alive) setLoading(false);
     });
     return () => { alive = false; };
-  }, [target, modelId, settings, ready, entity, gallerySelection]);
+  }, [target, modelId, settings, ready, entity, gallery, sourceSelection]);
 
   return (
     <details className={styles.sources} open={gallery || undefined}>
@@ -113,13 +120,13 @@ export function LoreImageSourceFields({
           : <ul className={styles.sourceList}>
             {preview.sources.texts.map(source => <li key={source.file}>{source.title}<small>{source.file}</small></li>)}
           </ul>}
-        {gallery && entity.facets.length > 0 && (
+        {entity.facets.length > 0 && (
           <fieldset className={styles.sourceFieldset} disabled={disabled}>
             <legend>{t("lore.imageGen.facetsLabel")}</legend>
             <div className={styles.chips}>
               {entity.facets.map(facet => (
-                <button key={facet.file} type="button" aria-pressed={facetFiles?.includes(facet.file) ?? false}
-                  onClick={() => onFacets(toggle(facetFiles ?? [], facet.file))}>
+                <button key={facet.file} type="button" aria-pressed={selectedFacets.includes(facet.file)}
+                  onClick={() => onFacets(toggle(selectedFacets, facet.file))}>
                   {facet.title}
                 </button>
               ))}

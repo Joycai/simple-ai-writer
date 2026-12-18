@@ -47,10 +47,10 @@ const COUNTS: AvatarCount[] = [1, 2, 3, 4];
 const SHORTCUTS = ["portrait", "fullBody", "icon"] as const;
 
 type GalleryDraft = Awaited<ReturnType<typeof readLoreGalleryDraft>>;
-type PanelForm = AvatarDraftSettings & Partial<GalleryDraftSettings>;
-type FormPatch = Partial<PanelForm>;
+type PanelForm = AvatarDraftSettings & Partial<Omit<GalleryDraftSettings, keyof AvatarDraftSettings>>;
+type FormPatch = Partial<GalleryDraftSettings>;
 
-function mergeFormPatch<T extends FormPatch>(current: T, patch: FormPatch): T {
+function mergeFormPatch<T extends Partial<PanelForm>>(current: T, patch: FormPatch): T {
   return {
     ...current,
     ...patch,
