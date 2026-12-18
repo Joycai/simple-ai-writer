@@ -37,7 +37,8 @@
   gap: 8px;
   padding: 7px 10px;
   background: var(--color-card);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   min-width: 210px;
 }
 .searchInput {
@@ -69,6 +70,7 @@
   background: var(--color-sienna);
   color: var(--color-card);
   border: none;
+  border-radius: var(--radius-control);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   display: flex;
@@ -79,6 +81,7 @@
   padding: 8px 14px;
   background: var(--color-card);
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
   color: var(--color-sienna);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
@@ -97,7 +100,8 @@
 .btnGhost {
   padding: 8px 12px;
   background: transparent;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
@@ -122,7 +126,8 @@
 .chip {
   padding: 6px 11px;
   background: var(--color-card);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 500 12px/1 var(--font-serif);
   display: inline-flex;
@@ -163,7 +168,8 @@
   height: 28px;
   padding: 0 10px;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
@@ -242,7 +248,9 @@
 
 .card {
   background: var(--color-card);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   box-shadow: var(--lore-card-shadow);
   cursor: pointer;
   transition: transform var(--transition-base), box-shadow var(--transition-base);
@@ -293,6 +301,7 @@
 .cardAvatar {
   width: 100%;
   height: 100%;
+  border-radius: var(--radius-xs);
   background: var(--color-sienna);
   color: var(--color-card);
   display: flex;
@@ -304,6 +313,7 @@
 .cardAvatarImg {
   width: 100%;
   height: 100%;
+  border-radius: var(--radius-xs);
   object-fit: cover;
   display: block;
   background: var(--color-bg-surface);
@@ -346,6 +356,7 @@
 }
 .cardTag {
   padding: 3px 8px;
+  border-radius: var(--radius-xs);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font: 400 11px/1.4 var(--font-serif);
@@ -368,6 +379,7 @@
 .newCard {
   background: transparent;
   border: 1.5px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -404,7 +416,8 @@
 }
 .modal {
   background: var(--color-card);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--lore-shadow-modal);
   min-width: 440px;
   max-width: 520px;
@@ -441,7 +454,8 @@
 .modalInput {
   padding: 10px 12px;
   background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   font: 400 14px/1 var(--font-serif);
   color: var(--color-text-primary);
   outline: none;
@@ -475,6 +489,7 @@
   padding: 6px 12px;
   background: var(--color-card);
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
   color: var(--color-accent);
   font: 500 11.5px/1 var(--font-sans);
   cursor: pointer;

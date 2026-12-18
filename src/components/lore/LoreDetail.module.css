@@ -15,8 +15,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  border-bottom: 1px solid var(--color-border-soft);
-  background: var(--color-bg-base);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   font: 400 11px/1 var(--font-sans);
   color: var(--color-text-label);
   flex-shrink: 0;
@@ -26,7 +26,8 @@
   align-items: center;
   padding: 4px 7px;
   background: transparent;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   cursor: pointer;
 }
@@ -57,7 +58,8 @@
 .navBtn {
   padding: 4px 9px;
   background: transparent;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 500 11px/1 var(--font-sans);
   cursor: pointer;
@@ -72,7 +74,8 @@
   gap: 6px;
   padding: 5px 10px;
   background: transparent;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-muted);
   font: 500 11px/1 var(--font-sans);
   cursor: pointer;
@@ -389,7 +392,8 @@
    手动 is dimmed (it only injects when asked for). */
 .facetRow {
   background: var(--color-card);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   padding: 13px 17px;
   cursor: pointer;
   display: flex;
@@ -499,6 +503,7 @@
 /* Keep members of the same state group together in the editor. */
 .groupBox {
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
   padding: 10px 14px 12px;
 }
 .groupHead {
@@ -1363,7 +1368,7 @@
 
 /* ── 阅读|管理 两态 segmented（设计稿 03c 屏 1d） ─────────────────────────
    选中＝accent tint + 3px 赭石左边；hover 未选＝中性底，绝不赭石。 */
-.modeSwitch { display: flex; border: 1px solid var(--color-border); }
+.modeSwitch { display: flex; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); overflow: hidden; }
 .modeBtn {
   padding: 5px 13px;
   /* 基态就占住选中态那 3px 竖条的位置（透明），否则选中时凭空多出 3px、

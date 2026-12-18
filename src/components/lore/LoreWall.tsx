@@ -5,13 +5,14 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
-  Search, Sparkles, Plus, Camera, BookOpen, Pencil, FolderOpen, RotateCw, Trash2,
+  Bookmark, Search, Sparkles, Plus, Camera, BookOpen, Pencil, FolderOpen, RotateCw, Trash2,
   FileDown, FileUp, MoreHorizontal, AlertTriangle, Layers, Pin, ImageOff, NotebookPen,
   NotebookText, CheckSquare, ChevronDown, X,
 } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useLoreStore } from "../../stores/loreStore";
+import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import {
   applyLoreImport,
@@ -65,7 +66,7 @@ import { fillLayer, pushBackdrop, pushForward, springScreen, useMotionPreset } f
 import styles from "./LoreWall.module.css";
 
 import { categoryColor } from "./catColor";
-import { baseName, isSamePath } from "../../lib/paths";
+import { baseName, isSamePath, toPosixPath } from "../../lib/paths";
 
 // Stable, deterministic small rotation per entity id
 function rotationFor(id: string): number {
@@ -93,6 +94,13 @@ export function LoreWall() {
   const setCustomCategories = useProjectStore((s) => s.setCustomCategories);
   const syncBinding = useSyncStore((s) => s.binding);
   const terms = useTerms();
+  const bookmarkKey = projectPath ? toPosixPath(projectPath).replace(/\/+$/, "") : "";
+  const pinnedBookmarks = useBookmarkStore((s) => (bookmarkKey ? (s.byProject[bookmarkKey] ?? EMPTY_BOOKMARKS) : EMPTY_BOOKMARKS));
+  const ensureBookmarks = useBookmarkStore((s) => s.ensureLoaded);
+  const toggleBookmark = useBookmarkStore((s) => s.toggleBookmark);
+  useEffect(() => {
+    if (projectPath) ensureBookmarks(projectPath);
+  }, [projectPath, ensureBookmarks]);
 
   // Entering the wall re-reads disk. There is no filesystem watcher, and this
   // component is unmounted on every view switch, so it otherwise renders
@@ -603,6 +611,9 @@ export function LoreWall() {
         action: () => openDetail(e.dirPath) },
       { kind: "item", icon: <Pencil size={13} />, label: t("lore.detail.edit", { defaultValue: "编辑" }),
         action: () => openDetail(e.dirPath, true) },
+      { kind: "item", icon: <Bookmark size={13} />,
+        label: pinnedBookmarks.includes(e.dirPath) ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite"),
+        action: () => { if (projectPath) toggleBookmark(projectPath, e.dirPath); } },
       { kind: "item", icon: <FileDown size={13} />, label: t("lore.transfer.export"),
         disabled: !projectPath || transferBusy, action: () => void handleExport([e]) },
       ...presentationItems(e, transferBusy),

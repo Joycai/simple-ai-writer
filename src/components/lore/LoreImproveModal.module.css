@@ -19,7 +19,8 @@
 
 .panel {
   background: var(--color-card);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   width: 100%;
   /* 760 而不是 680: footer 一条要同时放下「模型」选择器 (240–380) 与三枚按钮，
      680 时右侧按钮会被挤到折行 —— 见 .footerRight 的注释。 */

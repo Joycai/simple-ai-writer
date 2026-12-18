@@ -1,7 +1,7 @@
 import { usePresentationExport } from "./usePresentationExport";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Sparkles, FolderOpen, ExternalLink, FileText, Plus, Pencil, Trash2, Check, X, Camera, ChevronLeft, ChevronRight, Layers, MoreHorizontal, ImageOff, EyeOff } from "lucide-react";
+import { ArrowLeft, Bookmark, Sparkles, FolderOpen, ExternalLink, FileText, Plus, Pencil, Trash2, Check, X, Camera, ChevronLeft, ChevronRight, Layers, MoreHorizontal, ImageOff, EyeOff } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -40,6 +40,7 @@ import {
 } from "../../lib/profile";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
+import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
 import { connOptions } from "../../lib/ai/conn";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveModelSelection } from "../../lib/ai/modelGroups";
@@ -77,7 +78,7 @@ import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { categoryColor } from "./catColor";
 import { Select } from "../common/Select";
 import styles from "./LoreDetail.module.css";
-import { baseName } from "../../lib/paths";
+import { baseName, toPosixPath } from "../../lib/paths";
 
 interface Props {
   entity: LoreEntity;
@@ -100,6 +101,13 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const setDetailMode = useLoreStore((s) => s.setDetailMode);
   const setMainView = useAppStore((s) => s.setMainView);
   const terms = useTerms();
+  const bookmarkKey = projectPath ? toPosixPath(projectPath).replace(/\/+$/, "") : "";
+  const pinnedBookmarks = useBookmarkStore((s) => (bookmarkKey ? (s.byProject[bookmarkKey] ?? EMPTY_BOOKMARKS) : EMPTY_BOOKMARKS));
+  const ensureBookmarks = useBookmarkStore((s) => s.ensureLoaded);
+  const toggleBookmark = useBookmarkStore((s) => s.toggleBookmark);
+  useEffect(() => {
+    if (projectPath) ensureBookmarks(projectPath);
+  }, [projectPath, ensureBookmarks]);
   const scope = useLoreStore((st) => st.scope);
   const collections = useProjectStore((st) => st.collections);
   const fileIntoCollections = useProjectStore((st) => st.fileIntoCollections);
@@ -1101,6 +1109,14 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                 {t("lore.read.modeManage", { defaultValue: "管理" })}
               </button>
             </div>
+            <button
+              className={`${styles.actionBtn} ${pinnedBookmarks.includes(entity.dirPath) ? styles.actionBtnPrimary : ""}`}
+              onClick={() => { if (projectPath) toggleBookmark(projectPath, entity.dirPath); }}
+              title={pinnedBookmarks.includes(entity.dirPath) ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
+            >
+              <Bookmark size={11} strokeWidth={1.8} />
+              {pinnedBookmarks.includes(entity.dirPath) ? t("writeBookmarks.pinned") : t("writeBookmarks.pinToWrite")}
+            </button>
             <button
               className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
               onClick={startEntityEdit}
