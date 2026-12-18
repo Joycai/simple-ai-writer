@@ -182,6 +182,35 @@ describe("pull target conflict checks", () => {
       expect.objectContaining({ action: "release" }));
   });
 
+  it("keeps a local entry created while waiting to create from pull", async () => {
+    const plan = planSync({
+      local: {}, remote: { [entry]: A }, snapshot: {}, direction: "pull",
+    });
+    let wait!: () => void;
+    let resume!: () => void;
+    const waiting = new Promise<void>(resolve => { wait = resolve; });
+    const released = new Promise<void>(resolve => { resume = resolve; });
+    projectFileLock.mockImplementationOnce(async (_path, _root, operation) => {
+      expect(operation.action).toBe("acquire");
+      wait();
+      await released;
+      return true;
+    });
+    const running = runSync({ projectPath: "/p", binding: binding({}), client, plan });
+    await waiting;
+    localHashes.set(target, C);
+    resume();
+    const result = await running;
+    expect(result.failures).toEqual([{
+      path: entry, conflict: true, message: 'Local entry "characters/ava" changed after the sync preview.',
+    }]);
+    expect(result.succeeded).toEqual([]);
+    expect(result.binding.snapshot).toEqual({});
+    expect(renamePath.mock.calls.some(([from, to]) => from === target || to === target)).toBe(false);
+    expect(projectFileLock).toHaveBeenCalledWith(expect.stringContaining("/characters/ava/destination.lock"), "/p",
+      expect.objectContaining({ action: "release" }));
+  });
+
   it("installs an intact archive over an unchanged local entry", async () => {
     localHashes.set(target, B);
     const plan = planSync({ local: { [entry]: B }, remote: { [entry]: A }, snapshot: { [entry]: B }, direction: "pull" });
