@@ -2,7 +2,9 @@
 
 /* 轮次上限 · 预算闸门 (mockup 1h) — plain panel frame, serif message. */
 .card {
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--color-bg-inset);
 }
 
@@ -43,9 +45,10 @@
 
 .btnFinish,
 .btnPause {
-  padding: 8px 14px;
+  padding: 7px 14px;
   background: transparent;
-  border: 1px solid var(--color-border-muted);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 11px/1.6 var(--font-sans);
   cursor: pointer;
@@ -56,9 +59,10 @@
 .btnPause:hover { color: var(--color-text-primary); border-color: var(--color-border-emphasis); }
 
 .btnContinue {
-  padding: 8px 14px;
+  padding: 7px 14px;
   background: var(--color-sienna);
   border: none;
+  border-radius: var(--radius-control);
   color: var(--color-on-accent);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;

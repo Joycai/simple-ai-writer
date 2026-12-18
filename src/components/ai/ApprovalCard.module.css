@@ -4,6 +4,8 @@
    left-bar card chrome in this language (mockup 1h). */
 .card {
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--color-bg-inset);
   container-type: inline-size;
   /* A column so that, in a host that runs short of height (the chat's approvals
@@ -357,8 +359,9 @@
   min-width: 0;
   font: 400 11px/1.6 var(--font-sans);
   padding: 6px var(--space-2);
-  border: 1px solid var(--color-border-panel);
-  background: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-primary);
   outline: none;
   transition: border-color var(--transition-fast);
@@ -367,9 +370,10 @@
 .rejectInput:focus { border-color: var(--color-sienna); }
 
 .btnReject {
-  padding: 8px 14px;
+  padding: 7px 14px;
   background: transparent;
   border: 1px solid var(--color-border-emphasis);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 11px/1.6 var(--font-sans);
   cursor: pointer;
@@ -381,9 +385,10 @@
 /* Quieter than the primary approve: it authorises more, but the author should
    read it as the same decision made once instead of a bigger, bolder one. */
 .btnApproveAlways {
-  padding: 8px 12px;
+  padding: 7px 12px;
   background: transparent;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 400 11px/1.6 var(--font-sans);
   white-space: nowrap;
@@ -418,9 +423,10 @@
 .batchCount.batchCount:focus-visible { border-color: var(--color-sienna); }
 
 .btnApprove {
-  padding: 8px 16px;
+  padding: 7px 16px;
   background: var(--color-sienna);
   border: none;
+  border-radius: var(--radius-control);
   color: var(--color-on-accent);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;
@@ -431,9 +437,10 @@
 /* Where 「批准」 sits on a card with nothing to authorise. Outlined rather than
    solid: pressing it lets the run continue, which is not the same act. */
 .btnSkip {
-  padding: 8px 16px;
+  padding: 7px 16px;
   background: transparent;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;

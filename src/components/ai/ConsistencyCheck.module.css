@@ -69,7 +69,9 @@
 /* ── Range: three-way segmented control ──────────────────────────── */
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  overflow: hidden;
 }
 .segment {
   padding: 5px 12px;

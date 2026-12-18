@@ -1100,12 +1100,12 @@
 /* Generate: task choice is a bounded dialog, request parameters keep the space. */
 .generateHeader { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .activeTask { display: block; margin: var(--space-1) 0; font-size: var(--font-size-lg); }
-.taskConfiguration { border: 1px solid var(--color-border-panel); background: var(--color-bg-inset); padding: var(--space-3); }
-.taskChoice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--color-border-panel); background: var(--color-bg-surface); color: var(--color-text-primary); text-align: left; }
+.taskConfiguration { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-surface); background: var(--color-bg-inset); padding: var(--space-3); }
+.taskChoice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-bg-surface); color: var(--color-text-primary); text-align: left; }
 .taskChoice:hover { background: var(--color-bg-hover); }
 .taskChoice[aria-pressed="true"] { background: var(--color-accent-tint); border-color: var(--color-border-accent); }
 .taskChoice span { font-size: var(--font-size-xs); color: var(--color-text-dim); }
-.generateDialog { margin: auto; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: var(--space-4); border: 1px solid var(--color-border-panel); background: var(--color-bg-surface); color: var(--color-text-primary); box-shadow: var(--shadow-xl); overflow: auto; }
+.generateDialog { margin: auto; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-overlay); background: var(--color-bg-surface); color: var(--color-text-primary); box-shadow: var(--shadow-xl); overflow: auto; }
 .generateDialog::backdrop { background: var(--color-bg-overlay); }
 .generateDialogBody { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); }
 .generateDialogBody details > summary, .runtimeDetails > summary { cursor: pointer; color: var(--color-text-dim); font-size: var(--font-size-xs); padding: var(--space-2) 0; }
@@ -1227,5 +1227,5 @@
     display: none;
   }
 }
-.pinnedChip { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-panel); max-width: 100%; }
+.pinnedChip { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-pill); max-width: 100%; }
 .pinnedChip > button:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

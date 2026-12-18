@@ -17,7 +17,7 @@ import { CommandPalette } from "./components/command/CommandPalette";
 import { SyncPreviewModal } from "./components/sync/SyncPreviewModal";
 import { ConfigRestoreModal } from "./components/sync/ConfigRestoreModal";
 import { Onboarding } from "./components/onboarding/Onboarding";
-import { clampSidebarWidth, useAppStore } from "./stores/appStore";
+import { clampAiCompanionWidth, clampSidebarWidth, useAppStore } from "./stores/appStore";
 // Side-effect import: the theme store subscribes to project changes at
 // module scope, so a project's `.ai-writer/themes/` joins the registry
 // whether or not Settings has ever been opened.
@@ -58,6 +58,7 @@ export default function App() {
   const {
     sidebarWidth, setSidebarWidth,
     sidebarCollapsed,
+    aiCompanionMode, aiCompanionWidth, setAiCompanionWidth, showAiDrawer,
     mainView: storedView, setMainView,
     showSettings, settingsTab, closeSettings,
   } = useAppStore();
@@ -115,6 +116,46 @@ export default function App() {
     if (dragWidth.current !== null) setSidebarWidth(dragWidth.current);
     dragWidth.current = null;
     dragBounds.current = null;
+  };
+
+  // Docked AI companion drag: mirrors sidebar rAF CSS-variable updates.
+  const aiDragWidth = useRef<number | null>(null);
+  const aiDragBounds = useRef<{ width: number; max: number } | null>(null);
+  const aiRafId = useRef<number | null>(null);
+  const flushAiWidth = () => {
+    aiRafId.current = null;
+    if (aiDragWidth.current === null) return;
+    layoutRef.current?.style.setProperty("--ai-companion-width", `${aiDragWidth.current}px`);
+  };
+  const onAiResizeStart = () => {
+    const layout = layoutRef.current;
+    const companion = layout?.querySelector<HTMLElement>("[data-ai-companion]");
+    const room = layout?.querySelector<HTMLElement>("[data-editor-room]");
+    if (layout && companion && room) {
+      const minimum = parseFloat(getComputedStyle(layout).getPropertyValue("--editor-min-pane-width")) || 320;
+      aiDragBounds.current = {
+        width: companion.offsetWidth,
+        max: companion.offsetWidth + room.clientWidth - minimum,
+      };
+    }
+    layoutRef.current?.setAttribute("data-resizing", "");
+  };
+  const onAiResizeDelta = (d: number) => {
+    const cur = aiDragWidth.current ?? aiDragBounds.current?.width ?? useAppStore.getState().aiCompanionWidth;
+    const maxCap = aiDragBounds.current ? Math.max(340, aiDragBounds.current.max) : 640;
+    aiDragWidth.current = clampAiCompanionWidth(Math.min(cur - d, maxCap));
+    if (aiRafId.current === null) aiRafId.current = requestAnimationFrame(flushAiWidth);
+  };
+  const onAiResizeEnd = () => {
+    if (aiRafId.current !== null) {
+      cancelAnimationFrame(aiRafId.current);
+      aiRafId.current = null;
+    }
+    flushAiWidth();
+    layoutRef.current?.removeAttribute("data-resizing");
+    if (aiDragWidth.current !== null) setAiCompanionWidth(aiDragWidth.current);
+    aiDragWidth.current = null;
+    aiDragBounds.current = null;
   };
   const { loadConfig } = useAiStore();
   const projectPath = useProjectStore((s) => s.projectPath);
@@ -221,6 +262,7 @@ export default function App() {
           position: "relative",
           overflow: "hidden",
           ["--sidebar-width" as any]: `${sidebarWidth}px`,
+          ["--ai-companion-width" as any]: `${aiCompanionWidth}px`,
         }}
       >
         {!projectPath ? (
@@ -244,6 +286,11 @@ export default function App() {
           </>
         )}
 
+        {showAiDrawer && aiCompanionMode === "docked" && (
+          <ResizeHandle onDelta={onAiResizeDelta} onStart={onAiResizeStart} onEnd={onAiResizeEnd} />
+        )}
+        <AiDrawer />
+
         <AnimatePresence>
           {showSettings && (
             <Suspense key="settings" fallback={null}>
@@ -253,7 +300,6 @@ export default function App() {
         </AnimatePresence>
       </div>
 
-      <AiDrawer />
       <ChatSwitchGuard />
       <InlineAiBubble />
       <CommandPalette />

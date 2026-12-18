@@ -2919,7 +2919,10 @@
       "tabGenerate": "Generate",
       "consistencyTitle": "Consistency check",
       "generateTitle": "AI assistant",
-      "tasksAction": "Tasks"
+      "tasksAction": "Tasks",
+      "dockMode": "Dock side by side",
+      "wideMode": "Expand wide",
+      "collapse": "Collapse"
     },
     "modelPicker": {
       "search": "Search models…",

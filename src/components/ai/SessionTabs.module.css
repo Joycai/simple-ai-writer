@@ -95,6 +95,7 @@
   width: 16px;
   height: 16px;
   border: none;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--color-text-faint);
   cursor: pointer;

@@ -269,7 +269,9 @@
   list-style: none;
   padding: 0;
   margin: 0;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
 }
 
 .noteRow {
@@ -315,7 +317,8 @@
   padding: 8px 16px;
   background: transparent;
   color: var(--color-text-hint);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   font: 500 12px/1.4 var(--font-sans);
   cursor: pointer;
   flex-shrink: 0;
@@ -332,6 +335,7 @@
   background: var(--color-sienna);
   color: var(--color-on-accent);
   border: none;
+  border-radius: var(--radius-control);
   font: 500 12px/1.4 var(--font-sans);
   cursor: pointer;
   flex-shrink: 0;

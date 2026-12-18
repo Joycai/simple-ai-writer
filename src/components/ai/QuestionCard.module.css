@@ -2,7 +2,9 @@
 
 /* Same frame vocabulary as RoundLimitCard: plain panel, serif message. */
 .card {
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--color-bg-inset);
 }
 
@@ -37,8 +39,9 @@
 .option {
   padding: 8px 12px;
   text-align: left;
-  background: transparent;
-  border: 1px solid var(--color-border-muted);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 12px/1.6 var(--font-sans);
   cursor: pointer;
@@ -60,8 +63,9 @@
   flex: 1;
   min-width: 0;
   padding: 7px 10px;
-  background: var(--color-bg-raised);
-  border: 1px solid var(--color-border-muted);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 12px/1.6 var(--font-sans);
   outline: none;
@@ -71,9 +75,10 @@
 .otherInput::placeholder { color: var(--color-text-hint); }
 
 .btnSend {
-  padding: 8px 14px;
+  padding: 7px 14px;
   background: var(--color-sienna);
   border: none;
+  border-radius: var(--radius-control);
   color: var(--color-on-accent);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;

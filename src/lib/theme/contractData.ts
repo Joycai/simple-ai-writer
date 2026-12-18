@@ -4,6 +4,7 @@ import type { TokenContract } from "./contract";
 
 export const TOKEN_CONTRACT: TokenContract = {
   "scale": [
+    "--ai-companion-width",
     "--ai-rail-width",
     "--bookmarks-dock-width",
     "--bookmarks-rail-width",

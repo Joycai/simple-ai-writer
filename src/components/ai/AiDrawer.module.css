@@ -1,50 +1,58 @@
 .backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: var(--color-bg-overlay);
-  z-index: calc(var(--z-panel) - 10);
-  /* enter/exit handled by Motion (AnimatePresence) — see AiDrawer.tsx */
+  z-index: var(--z-panel);
 }
 
-/* The redesigned panel is a two-column workspace (config | results), so it needs
-   far more room than the old single-column drawer. Still capped against the
-   viewport so it never becomes a full-bleed modal on a laptop screen. */
+.docked {
+  position: relative;
+  flex-shrink: 0;
+  width: min(var(--ai-companion-width, 400px), 56vw);
+  min-width: 320px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-base);
+  border-left: 1px solid var(--color-border-hairline);
+  container: ai-companion / inline-size;
+  overflow: hidden;
+}
+
 .drawer {
-  position: fixed;
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   width: 1180px;
   max-width: 94vw;
-  /* Opaque ink, not glass — the drawer is a manuscript surface, and the
-     mockup's hierarchy is bg depth + hairlines, which blur would muddy. */
   background: var(--color-bg-base);
-  border-left: 1px solid var(--color-border-panel);
+  border-left: 1px solid var(--color-border-subtle);
   box-shadow: var(--shadow-drawer);
   display: flex;
   flex-direction: column;
   z-index: var(--z-panel);
-  /* enter/exit handled by Motion (AnimatePresence) — see AiDrawer.tsx */
+  container: ai-companion / inline-size;
+  overflow: hidden;
 }
 
 /* ── Header ──────────────────────────────────────────────────────────────── */
-/* Header + mode tabs sit on one inset band (bg-inset) closed by a single
-   panel border under the tabs — the drawer's only full-width rule. */
 .header {
-  padding: 20px 26px 0;
-  background: var(--color-bg-inset);
+  padding: 14px 18px 0;
+  background: var(--color-bg-chrome);
   display: flex;
   align-items: flex-start;
-  gap: 16px;
+  gap: 12px;
   flex-shrink: 0;
 }
 
-/* Square, not round — the manuscript theme is rectangular throughout. */
 .avatar {
-  width: 34px;
-  height: 34px;
-  background: transparent;
-  border: 1px solid var(--color-border-accent);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-control);
+  background: var(--color-accent-tint);
+  border: 1px solid var(--color-border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -55,27 +63,24 @@
 .titleBlock { flex: 1; min-width: 0; }
 
 .title {
-  font: 400 20px/1.1 var(--font-serif);
+  font: 500 16px/1.2 var(--font-serif);
   color: var(--color-text-primary);
 }
 
-/* Holds the model picker (see ModelSelector). Pulled left by the trigger's own
-   padding so the model name lines up with the title above it. */
 .subtitle {
   display: flex;
   align-items: center;
-  margin: 3px 0 0 -6px;
+  margin: 2px 0 0 -6px;
   min-width: 0;
 }
 
-/* Right-hand header actions */
 .headerActions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  max-width: 68%;
+  max-width: 66%;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex-shrink: 0;
 }
 
@@ -86,112 +91,111 @@
   white-space: nowrap;
 }
 
-/* Plain text actions (任务 · 历史会话 · 新会话) — no boxes in the header. */
 .headerBtn {
-  padding: 3px 0;
+  height: var(--control-h-2xs);
+  padding: 0 var(--space-2);
   border: none;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--color-text-dim);
-  font: 400 12px/1.5 var(--font-sans);
+  font: 400 12px/1 var(--font-sans);
   cursor: pointer;
   white-space: nowrap;
-  transition: color var(--transition-fast);
+  display: inline-flex;
+  align-items: center;
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
-.headerBtn:hover:not(:disabled) { color: var(--color-sienna-hover); }
+.headerBtn:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
 .headerBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 .headerBtnAccent { color: var(--color-sienna); }
 
-/* ── Session history menu (SessionMenu.tsx owns the dropdown itself) ── */
 .sessionMenuWrap { position: relative; }
 
-/* 新会话 with its key beside it, mono like every kbd hint. */
-.newChatBtn { display: inline-flex; align-items: center; gap: 6px; }
+.newChatBtn { display: inline-flex; align-items: center; gap: 5px; }
 .newChatKey {
   font: 400 10px/1 var(--font-mono);
   color: var(--color-border-accent);
 }
 
 .closeBtn {
-  width: 26px;
-  height: 26px;
-  border: 1px solid transparent;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
-.closeBtn:hover { color: var(--color-sienna); border-color: var(--color-border); }
+.closeBtn:hover {
+  color: var(--color-sienna);
+  background: var(--color-bg-hover);
+}
 
-/* ── Mode tabs (underline) ───────────────────────────────────────────────── */
+/* ── Mode tabs ───────────────────────────────────────────────────────────── */
 .modeTabs {
   display: flex;
   align-items: center;
-  gap: 30px;
-  padding: 0 26px;
-  margin-top: 0;
-  padding-top: 20px;
-  background: var(--color-bg-inset);
-  border-bottom: 1px solid var(--color-border-panel);
+  gap: 6px;
+  padding: 10px 18px 8px;
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 
 .modeTab {
   position: relative;
-  padding: 0 0 11px;
-  font: 400 13px/1.4 var(--font-sans);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-control);
+  font: 400 12.5px/1 var(--font-sans);
   color: var(--color-text-dim);
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: color var(--transition-fast);
+  display: inline-flex;
+  align-items: center;
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
-.modeTab:hover { color: var(--color-text-secondary); }
-
-/* 对话助手 tab: the one most urgent mark across every open conversation
-   (ChatMark, size="mode") — 等作者's bars, else a result square, else the pulse. */
-.modeTabMark { display: inline-flex; margin-left: 7px; vertical-align: 1px; }
-
-/* 未读/运行中的角标。方块而不是圆点：圆点在这个应用里已经是「运行中」了。 */
-.modeTabDot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 7px;
-  vertical-align: 1px;
-  background: var(--color-accent);
+.modeTab:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
 }
 
-/* 四个 tab 在窄窗口下（设计稿 04a 屏 1i）。抽屉宽 = min(1180, 94vw)，1024 的
-   窗口只剩 963px，28 的 gap 会挤。分档收紧，「扮演」永远留在外面——它是一种
-   模式，不是一个工具，不能折进「更多」。 */
-@media (max-width: 1100px) {
-  .modeTabs { gap: 18px; padding-left: 20px; padding-right: 20px; }
+.modeTabMark { display: inline-flex; margin-left: 6px; }
+
+.modeTabActive {
+  color: var(--color-text-primary);
+  font-weight: var(--weight-medium);
+  background: var(--color-track);
 }
 
-@media (max-width: 880px) {
-  .modeTabs { gap: 14px; padding-left: 16px; padding-right: 16px; }
-  .modeTab { font-size: 12px; }
-}
-
-.modeTabActive { color: var(--color-text-primary); font-weight: 500; }
-.modeTabActive::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  background: var(--color-sienna);
-}
-
-/* Body container — each mode owns its own scrolling. */
 .body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+@container ai-companion (max-width: 520px) {
+  .header {
+    padding: 10px 12px 0;
+    gap: 8px;
+  }
+  .avatar {
+    display: none;
+  }
+  .shortcutHint {
+    display: none;
+  }
+  .modeTabs {
+    padding: 8px 12px;
+  }
 }

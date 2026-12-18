@@ -139,6 +139,7 @@
     --modal-head-height-sm: 48px;
     --bookmarks-rail-width: 38px;
     --bookmarks-dock-width: 308px;
+    --ai-companion-width: 400px;
 
     /* Letter spacing */
     --letter-label: 0.22em;       /* uppercase Inter Tight labels */

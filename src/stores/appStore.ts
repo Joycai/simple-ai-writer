@@ -100,6 +100,8 @@ const AUTO_COMPACT_KEY = "app:autoCompact";
 const COMPACT_TOKENS_KEY = "app:compactTriggerTokens";
 const COMPACT_RATIO_KEY = "app:compactTriggerRatio";
 const AI_DRAWER_MODE_KEY = "app:aiDrawerMode";
+const AI_COMPANION_MODE_KEY = "app:aiCompanionMode";
+const AI_COMPANION_WIDTH_KEY = "app:aiCompanionWidth";
 const DRAFT_COUNT_KEY = "app:draftCount";
 
 /**
@@ -175,9 +177,16 @@ const SIDEBAR_MIN = 160;
 const SIDEBAR_MAX = 500;
 const RIGHT_PANEL_MIN = 160;
 const RIGHT_PANEL_MAX = 500;
+const AI_COMPANION_MIN = 340;
+const AI_COMPANION_MAX = 640;
+const AI_COMPANION_DEFAULT = 400;
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
+}
+
+export function clampAiCompanionWidth(w: number): number {
+  return clamp(w, AI_COMPANION_MIN, AI_COMPANION_MAX);
 }
 
 /**
@@ -245,19 +254,14 @@ const storedImageMaxLongEdge = () => {
   return Number.isFinite(n) && n > 0 ? clamp(n, IMAGE_LONG_EDGE_MIN, IMAGE_LONG_EDGE_MAX) : 0;
 };
 
-/**
- * Which assistant tab the drawer reopens on — persisted like the panel widths.
- *
- * `roleplay` is downgraded when its Beta switch is off: the tab is *absent*
- * in that case, so restoring it would open the drawer onto a mode with no tab
- * to leave it by. This is the one stored mode that can stop existing between
- * two launches.
- */
 const storedAiDrawerMode = (): AiDrawerMode => {
   const raw = readPref(AI_DRAWER_MODE_KEY);
-  if (raw === "roleplay") return isRoleplayEnabled() ? "roleplay" : "generate";
   return raw === "chat" || raw === "consistency" || raw === "generate" ? raw : "generate";
 };
+const storedAiCompanionOpenMode = (): "docked" | "wide" =>
+  readPref(AI_COMPANION_MODE_KEY) === "wide" ? "wide" : "docked";
+const storedAiCompanionWidth = (): number =>
+  clampAiCompanionWidth(parseInt(readPref(AI_COMPANION_WIDTH_KEY) ?? String(AI_COMPANION_DEFAULT), 10) || AI_COMPANION_DEFAULT);
 
 /** The pref-backed slice, re-derivable in one call. */
 function prefBackedState() {
@@ -289,12 +293,15 @@ function prefBackedState() {
     imageMaxLongEdge: storedImageMaxLongEdge(),
     imageDetail: imageDetail() ?? ("" as const),
     aiDrawerMode: storedAiDrawerMode(),
+    aiCompanionPreferredOpenMode: storedAiCompanionOpenMode(),
+    aiCompanionWidth: storedAiCompanionWidth(),
     roleplayEnabled: isRoleplayEnabled(),
   };
 }
 
 export type MainView = "editor" | "lore-wall" | "roleplay";
-export type AiDrawerMode = "generate" | "chat" | "consistency" | "roleplay";
+export type AiDrawerMode = "generate" | "chat" | "consistency";
+type AiCompanionMode = "collapsed" | "docked" | "wide";
 /** Every pane the settings page renders — `openSettings(tab)` can reach all of
  *  them, so this union and SettingsPage's nav must stay in step. */
 export type SettingsTab =
@@ -427,6 +434,11 @@ interface AppState {
   paletteScopeRequest: { scope: SearchScope; seq: number } | null;
   showAiDrawer: boolean;
   aiDrawerMode: AiDrawerMode;
+  aiCompanionMode: AiCompanionMode;
+  aiCompanionPreferredOpenMode: "docked" | "wide";
+  aiCompanionWidth: number;
+  setAiCompanionMode: (mode: AiCompanionMode) => void;
+  setAiCompanionWidth: (w: number | ((prev: number) => number)) => void;
   /**
    * Bumped to ask the assistant header's model picker to open itself.
    *
@@ -644,6 +656,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   showCommandPalette: false,
   paletteScopeRequest: null,
   showAiDrawer: false,
+  aiCompanionMode: "collapsed",
   modelPickerNonce: 0,
   showOnboarding: false,
   showSettings: false,
@@ -1063,7 +1076,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       roleplayEnabled: enabled,
       mainView: !enabled && s.mainView === "roleplay" ? "editor" : s.mainView,
-      aiDrawerMode: !enabled && s.aiDrawerMode === "roleplay" ? "generate" : s.aiDrawerMode,
     }));
   },
 
@@ -1105,7 +1117,30 @@ export const useAppStore = create<AppState>((set, get) => ({
         aiDrawerNavigation && !aiDrawerNavigation.canLeave()) return;
     set((s) => {
       if (mode && mode !== s.aiDrawerMode) writePref(AI_DRAWER_MODE_KEY, mode);
-      return { showAiDrawer: v, aiDrawerMode: mode ?? s.aiDrawerMode };
+      const aiCompanionMode: AiCompanionMode = v
+        ? (s.aiCompanionMode === "collapsed" ? s.aiCompanionPreferredOpenMode : s.aiCompanionMode)
+        : "collapsed";
+      return { showAiDrawer: v, aiDrawerMode: mode ?? s.aiDrawerMode, aiCompanionMode };
+    });
+  },
+  setAiCompanionMode: (mode) => {
+    if (mode === "collapsed") {
+      get().setShowAiDrawer(false);
+      return;
+    }
+    writePref(AI_COMPANION_MODE_KEY, mode);
+    set({
+      showAiDrawer: true,
+      aiCompanionMode: mode,
+      aiCompanionPreferredOpenMode: mode,
+    });
+  },
+  setAiCompanionWidth: (wOrFn) => {
+    set((state) => {
+      const w = typeof wOrFn === "function" ? wOrFn(state.aiCompanionWidth) : wOrFn;
+      const clamped = clampAiCompanionWidth(w);
+      writePref(AI_COMPANION_WIDTH_KEY, String(clamped));
+      return { aiCompanionWidth: clamped };
     });
   },
   openModelPicker: () => set((s) => ({ modelPickerNonce: s.modelPickerNonce + 1 })),
