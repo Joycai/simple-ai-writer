@@ -534,6 +534,7 @@
 }
 .progressNow em { font-style: normal; color: var(--stg-text); }
 
+.resultScroll { flex: 1; min-height: 0; overflow-y: auto; }
 .resultCount { padding: 18px 26px 0; font: 400 13px/1 var(--font-sans); color: var(--stg-text-secondary); }
 .resultCount b { font-family: var(--font-mono); }
 .resultCount .bad { color: var(--sync-risk-text); }

@@ -106,11 +106,11 @@ export function ProjectConfigModal({ initialTab = "workspace", onClose }: Props)
     const ratios = new Map<ProjectConfigTab, number>();
     const obs = new IntersectionObserver(
       (entries) => {
-        if (performance.now() < jumpingUntil.current) return;
         for (const entry of entries) {
           const tab = (entry.target as HTMLElement).dataset.section as ProjectConfigTab | undefined;
           if (tab) ratios.set(tab, entry.isIntersecting ? entry.intersectionRatio : 0);
         }
+        if (performance.now() < jumpingUntil.current) return;
         let best: ProjectConfigTab | null = null;
         let bestRatio = 0;
         for (const { id } of SECTIONS) {

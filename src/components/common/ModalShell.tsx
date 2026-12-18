@@ -92,7 +92,7 @@ export function ModalShell({
   const [closing, setClosing] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
   const beginClose = () => {
-    if (closing) return;
+    if (closing || closeTimerRef.current !== null) return;
     setClosing(true);
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;

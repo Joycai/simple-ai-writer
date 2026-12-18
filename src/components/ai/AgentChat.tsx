@@ -859,7 +859,8 @@ export function AgentChat() {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      const app = useAppStore.getState();
+      if (hasOpenModal() || app.showCommandPalette || app.showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       if (scopeMenu) {
         e.stopPropagation();
@@ -872,12 +873,12 @@ export function AgentChat() {
     document.addEventListener("mousedown", onDown);
     window.addEventListener("compositionstart", onCompStart, true);
     window.addEventListener("compositionend", onCompEnd, true);
-    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener("compositionstart", onCompStart, true);
       window.removeEventListener("compositionend", onCompEnd, true);
-      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("keydown", onKey);
     };
   }, [attachOpen, tuneOpen, scopeMenu]);
 

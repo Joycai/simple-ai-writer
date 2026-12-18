@@ -67,6 +67,13 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
   const searchInputRef = useRef<HTMLInputElement>(null);
   const loadedOrInFlightRef = useRef<Set<string>>(new Set());
   const epochRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     epochRef.current += 1;
@@ -106,7 +113,7 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette || useAppStore.getState().showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       e.preventDefault();
       e.stopPropagation();
@@ -127,14 +134,16 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
     if (!open) return;
     const targets = layout === "tabs" ? (activeEntry ? [activeEntry] : []) : pinnedEntries;
     const epoch = epochRef.current;
-    let cancelled = false;
     for (const entry of targets) {
       const cacheKey = `${entry.dirPath}:${entry.facets.length}`;
       if (loadedOrInFlightRef.current.has(cacheKey)) continue;
       loadedOrInFlightRef.current.add(cacheKey);
       void readFacetBodies(entry)
         .then((map) => {
-          if (cancelled || epochRef.current !== epoch) return;
+          if (!mountedRef.current || epochRef.current !== epoch) {
+            loadedOrInFlightRef.current.delete(cacheKey);
+            return;
+          }
           const record: Record<string, string | null> = {};
           map.forEach((v, k) => { record[k] = v; });
           setBodiesByEntity((prev) => ({ ...prev, [cacheKey]: record }));
@@ -143,7 +152,6 @@ export function WriteBookmarksDock({ referencedEntities, narrow = false }: Props
           loadedOrInFlightRef.current.delete(cacheKey);
         });
     }
-    return () => { cancelled = true; };
   }, [open, layout, activeEntry, pinnedEntries]);
 
   const searchResults = useMemo(() => {

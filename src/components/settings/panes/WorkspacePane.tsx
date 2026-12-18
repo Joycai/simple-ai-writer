@@ -503,7 +503,7 @@ function CustomCategoriesSection() {
                     {...ime.imeProps}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !ime.isComposing(e)) void handleRename();
-                      if (e.key === "Escape") {
+                      if (e.key === "Escape" && !ime.isComposing(e)) {
                         e.preventDefault();
                         e.stopPropagation();
                         setEditing(null);

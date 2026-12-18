@@ -707,7 +707,10 @@ export function LoreWall() {
         />
       )}
       {showNewCategory && (
-        <CategorySlotsModal onClose={() => setShowNewCategory(false)} onSaved={(id) => { setFilter(id); openDetail(null); }} />
+        <CategorySlotsModal
+          onClose={() => setShowNewCategory(false)}
+          onSaved={(id) => runOutsideDetail(() => { setFilter(id); openDetail(null); })}
+        />
       )}
       {slotsCategory && <CategorySlotsModal categoryId={slotsCategory} onClose={() => setSlotsCategory(null)} />}
 

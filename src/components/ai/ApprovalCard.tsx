@@ -1865,9 +1865,14 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
     const editor = useEditorStore.getState();
     if (editor.viewMode === "preview") editor.setViewMode("editor");
     const project = useProjectStore.getState();
-    const switching = !project.activeFilePath || !isSamePath(project.activeFilePath, proposal.path);
+    const switching = !isSamePath(editor.filePath, proposal.path);
     project.setActiveFilePath(proposal.path);
-    if (switching) await whenFocusSettles(proposal.path);
+    if (switching) {
+      const settled = await whenFocusSettles(proposal.path);
+      if (!settled) return;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (!isSamePath(useEditorStore.getState().filePath, proposal.path)) return;
+    }
     useEditorStore.getState().jumpToLine(line);
   };
 

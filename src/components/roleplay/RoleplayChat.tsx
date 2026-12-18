@@ -16,7 +16,7 @@
 import { resolveLorePins } from "../../lib/lore/resolvePins";
 import { facetKey } from "../../lib/context/loreSelect";
 import { isSamePath, baseName, pathKey } from "../../lib/paths";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
 import {
@@ -305,8 +305,9 @@ function TurnBlock({ turn, ledger, memories, recalled, avatarUrl, isNarrator, on
   );
 }
 
-export function RoleplayChat({ agent, onEdit }: {
+export function RoleplayChat({ agent, jumpRef, onEdit }: {
   agent: RoleplayAgent;
+  jumpRef?: MutableRefObject<((turn: number) => void) | null>;
   onEdit: (jumpToTurn: (turn: number) => void, initialPage?: "notebook" | "bindings" | "settings", animateEntry?: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -387,7 +388,8 @@ export function RoleplayChat({ agent, onEdit }: {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      const app = useAppStore.getState();
+      if (hasOpenModal() || app.showCommandPalette || app.showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       e.preventDefault();
       e.stopPropagation();
@@ -769,6 +771,13 @@ export function RoleplayChat({ agent, onEdit }: {
         ?.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
     });
   };
+  useLayoutEffect(() => {
+    if (!jumpRef) return;
+    jumpRef.current = jumpToTurn;
+    return () => {
+      if (jumpRef.current === jumpToTurn) jumpRef.current = null;
+    };
+  });
   // 归纳中不发：store 会拒绝，这里让按钮先说清楚。`@` 选中的文件还在读也不发：
   // 发出去的是不带附件的 `@潮`，读完的附件落进清空的输入框。
   const canSend = draft.trim().length > 0 && !compacting && !reading;

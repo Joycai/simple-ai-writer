@@ -135,6 +135,7 @@ export function CommandPalette() {
   const setShowCommandPalette = useAppStore((s) => s.setShowCommandPalette);
   const setShowAiDrawer = useAppStore((s) => s.setShowAiDrawer);
   const showAiDrawer = useAppStore((s) => s.showAiDrawer);
+  const zenMode = useAppStore((s) => s.zenMode);
   const setMainView = useAppStore((s) => s.setMainView);
   const mainView = useAppStore((s) => s.mainView);
   const roleplayEnabled = useAppStore((s) => s.roleplayEnabled);
@@ -342,16 +343,17 @@ export function CommandPalette() {
           run: () => toggleZenMode(),
         });
       }
+      const aiVisible = showAiDrawer && !(zenMode && mainView === "editor" && !!projectPath);
       list.push(
         {
           id: "toggle-ai",
-          label: showAiDrawer
+          label: aiVisible
             ? t("command.cmdCloseAi", { defaultValue: "收起 AI 助手" })
             : t("command.cmdOpenAi", { defaultValue: "打开 AI 助手" }),
           hint: comboLabel({ mod: true, key: "j" }),
           keywords: "ai assistant companion chat 助手 对话",
           icon: <Sparkles size={15} strokeWidth={1.6} />,
-          run: () => setShowAiDrawer(!showAiDrawer),
+          run: () => setShowAiDrawer(!aiVisible),
         },
         {
           id: "close-project",
@@ -365,7 +367,7 @@ export function CommandPalette() {
     }
     return list;
   }, [
-    uiScheme, projectPath, roleplayEnabled, mainView, showAiDrawer, terms.kb, t,
+    uiScheme, projectPath, roleplayEnabled, mainView, showAiDrawer, zenMode, terms.kb, t,
     setTheme, openSettings, openProjectConfig, showScreen, toggleSidebar, toggleZenMode, setShowAiDrawer,
   ]);
 

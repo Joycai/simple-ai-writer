@@ -266,8 +266,9 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
     }
     const onTab = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || e.defaultPrevented || hasOpenModal() || useAppStore.getState().showCommandPalette) return;
-      const stops = focusStops();
       const current = document.activeElement;
+      if (current instanceof Element && !shell.contains(current) && current.closest('[role="listbox"], [role="menu"], [role="dialog"]')) return;
+      const stops = focusStops();
       const first = stops[0] ?? shell;
       const last = stops[stops.length - 1] ?? shell;
       if (!shell.contains(current) || current === shell || current === (e.shiftKey ? first : last)) {

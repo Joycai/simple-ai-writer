@@ -127,7 +127,7 @@
 
 /* A full-width settings row in the consistency footer. Keep exceptions visible
    without pushing the forecast and thinking control onto accidental rows. */
-.panel { display:flex; width:100%; min-width:0; }
+.panel { display:flex; flex-direction:column; width:100%; min-width:0; }
 .panel .trigger {
   width:100%; min-width:0; min-height:32px; padding:8px 10px;
   border:1px solid var(--color-border-muted); border-radius:var(--radius-control); line-height:1.5;
@@ -135,6 +135,9 @@
 .panel .named { min-width:0; overflow-wrap:anywhere; }
 .panel .count { white-space:nowrap; }
 .panel .caret { margin-left:auto; }
-.panel .popover { left:0; right:0; min-width:0; }
+.panel .popover {
+  position:static; bottom:auto; left:auto; right:auto;
+  min-width:0; margin-top:6px; box-shadow:none; animation:none;
+}
 .panel .head { flex-wrap:wrap; }
 .panel .item { flex-wrap:wrap; line-height:1.5; }

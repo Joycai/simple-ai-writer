@@ -204,7 +204,7 @@ export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEn
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette || useAppStore.getState().showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       e.preventDefault();
       e.stopPropagation();

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Pin, PinOff, X, ZoomIn, ZoomOut } from "lucide-react";
 import { renderMarkdown } from "../../lib/fs/markdown";
@@ -104,7 +105,7 @@ export function Preview({ source, basePath, filePath = null }: Props) {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (hasOpenModal() || useAppStore.getState().showCommandPalette || useAppStore.getState().showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       e.stopPropagation();
       setPeek(null);
@@ -330,7 +331,7 @@ export function Preview({ source, basePath, filePath = null }: Props) {
       >
         <div ref={ref} data-document-base={basePath ?? undefined} className={`${styles.page} ${MD_BODY_CLASS}`} data-ai-selection />
       </div>
-      {peek && (
+      {peek && createPortal(
         <div
           ref={peekRef}
           className={styles.peek}
@@ -394,7 +395,8 @@ export function Preview({ source, basePath, filePath = null }: Props) {
               <ArrowUpRight size={12} />
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       <div className={styles.zoom} role="group" aria-label={t("editor.zoom.label")}>
         <button

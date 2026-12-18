@@ -163,17 +163,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ viewportRevision: get().viewportRevision + 1 });
 
     // Whatever is still armed belongs to the buffer being replaced.
-    const { saveTimer } = get();
+    const { saveTimer, filePath: currentPath, scrollToLine: currentScroll } = get();
     if (saveTimer) clearTimeout(saveTimer);
     if ("content" in read) {
       const { content } = read;
       const headings = extractHeadings(content);
-      set({ content, filePath: path, headings, isDirty: false, saveTimer: null, loadError: null });
+      const fileChanged = !currentPath || !isSamePath(currentPath, path);
+      set({
+        content,
+        filePath: path,
+        headings,
+        isDirty: false,
+        saveTimer: null,
+        loadError: null,
+        scrollToLine: fileChanged ? null : currentScroll,
+      });
       get().setDocCounts(countWords(content), content.length);
     } else {
       // filePath stays null (not `path`) — see loadError's doc comment above.
       set({
         content: "", filePath: null, headings: [], isDirty: false, saveTimer: null,
+        scrollToLine: null,
         loadError: { path, message: String(read.error) },
       });
     }

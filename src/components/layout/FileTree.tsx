@@ -751,6 +751,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const dragRef = useRef<TransferSource[] | null>(null);
   const springTimer = useRef<{ path: string; id: number } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const filterIme = useImeGuard();
 
   // Every row of the tree, and the subset currently on screen. The first
   // answers "what does this selected path point at"; the second is what a
@@ -2189,10 +2190,12 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
               className={styles.searchInput}
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
+              {...filterIme.imeProps}
               placeholder={t("fileTree.filterPlaceholder", { defaultValue: "筛选文档或分组…" })}
               aria-label={t("fileTree.filterPlaceholder", { defaultValue: "筛选文档或分组…" })}
               onKeyDown={(e) => {
-                if (e.key === "Escape" && filterQuery) {
+                if (e.key === "Escape" && filterQuery && !filterIme.isComposing(e)) {
+                  e.preventDefault();
                   e.stopPropagation();
                   setFilterQuery("");
                 }

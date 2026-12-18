@@ -131,8 +131,8 @@ export function AiDrawer() {
       aria-label={headerTitle}
     >
       {/* Row 1: Session picker + 4 compact icon actions */}
-      <div className={styles.header} ref={sessionsRef}>
-        <div className={styles.sessionMenuWrap}>
+      <div className={styles.header}>
+        <div className={styles.sessionMenuWrap} ref={sessionsRef}>
           <button
             ref={sessionTriggerRef}
             type="button"
@@ -166,7 +166,7 @@ export function AiDrawer() {
             type="button"
             className={`${styles.iconBtn} ${showTasks ? styles.iconBtnActive : ""}`}
             aria-pressed={showTasks}
-            onClick={() => setShowTasks((v) => !v)}
+            onClick={() => { setShowSessions(false); setShowTasks((v) => !v); }}
             title={t("ai.taskWorkspace.title", { defaultValue: "任务工作区" })}
             aria-label={t("ai.taskWorkspace.title", { defaultValue: "任务工作区" })}
           >
@@ -185,7 +185,7 @@ export function AiDrawer() {
           <button
             type="button"
             className={styles.iconBtn}
-            onClick={() => setAiCompanionMode(isWide ? "docked" : "wide")}
+            onClick={() => { setShowSessions(false); setAiCompanionMode(isWide ? "docked" : "wide"); }}
             title={t(isWide ? "ai.drawer.dockMode" : "ai.drawer.wideMode")}
             aria-label={t(isWide ? "ai.drawer.dockMode" : "ai.drawer.wideMode")}
           >

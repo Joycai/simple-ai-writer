@@ -109,8 +109,12 @@ export function SessionMenu({
   const searchRef = useRef<HTMLInputElement>(null);
   const editingRef = useRef<Editing>(null);
   editingRef.current = editing;
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const anchorRefProp = useRef(anchorRef);
+  anchorRefProp.current = anchorRef;
 
   useEffect(() => { searchRef.current?.focus({ preventScroll: true }); }, []);
 
@@ -139,12 +143,14 @@ export function SessionMenu({
       comp.endedAt = performance.now();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || editingRef.current) return;
-      if (hasOpenModal() || useAppStore.getState().showCommandPalette) return;
+      if (e.key !== "Escape" || editingRef.current || menuRef.current || document.querySelector("[data-context-menu]")) return;
+      const app = useAppStore.getState();
+      if (hasOpenModal() || app.showCommandPalette || app.showSettings) return;
       if (imeOwnsKey(e, comp, performance.now())) return;
       e.preventDefault();
       e.stopPropagation();
       onCloseRef.current();
+      anchorRefProp.current?.current?.focus({ preventScroll: true });
     };
     window.addEventListener("compositionstart", onCompStart, true);
     window.addEventListener("compositionend", onCompEnd, true);
@@ -281,13 +287,6 @@ export function SessionMenu({
       data-session-menu="true"
       style={menuStyle}
       role="menu"
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !editing) {
-          e.stopPropagation();
-          onClose();
-          anchorRef?.current?.focus({ preventScroll: true });
-        }
-      }}
     >
       <div className={styles.search}>
         <Search size={12} strokeWidth={1.8} className={styles.searchIcon} />

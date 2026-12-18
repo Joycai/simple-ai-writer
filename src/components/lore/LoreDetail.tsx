@@ -329,6 +329,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   // R toggles Read Preview <-> Edit Workbench when no modal/input owns focus.
   const switchToRead = () => {
     requestDiscard(() => {
+      resetDraft();
       setEditingOverride(false);
       setDetailMode("read");
     });

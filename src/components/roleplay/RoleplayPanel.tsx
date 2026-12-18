@@ -252,6 +252,7 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
                 <RoleplayChat
                   key={active.id}
                   agent={active}
+                  jumpRef={jumpFromNotebook}
                   onEdit={(jump, page, animateEntry) => {
                     jumpFromNotebook.current = jump;
                     openEdit(active, page ?? "settings", animateEntry);

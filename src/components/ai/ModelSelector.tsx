@@ -326,6 +326,8 @@ export function ModelSelector({
   // drawer, whose handler sits on window in the bubble phase (see App.tsx).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const app = useAppStore.getState();
+      if (app.showCommandPalette || app.showSettings) return;
       // A modal may cover the drawer without unmounting its global picker.
       if (!controlled && hasOpenModal()) return;
       // ⌘M belongs to the assistant header's global picker alone — a modal's

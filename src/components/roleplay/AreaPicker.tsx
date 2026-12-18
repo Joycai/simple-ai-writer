@@ -35,6 +35,7 @@ export function AreaPicker({ areas, value, agentId, nameOf, query, onQuery, onPi
   const q = query.trim().toLowerCase();
   const visible = q ? areas.filter((a) => a.name.toLowerCase().includes(q)) : areas;
   const free = areas.filter((a) => a.boundTo === null || a.boundTo === agentId).length;
+  const activeIdx = value === "new" ? 0 : value !== null && free > 0 ? 1 : value === null ? 2 : 0;
   const modeRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pickExisting = () =>
     onPick(
@@ -92,6 +93,7 @@ export function AreaPicker({ areas, value, agentId, nameOf, query, onQuery, onPi
           type="button"
           role="radio"
           aria-checked={value === "new"}
+          tabIndex={activeIdx === 0 ? 0 : -1}
           className={`${styles.mode} ${value === "new" ? styles.modeOn : ""}`}
           onClick={() => onPick("new")}
           onKeyDown={(e) => onModeKeyDown(e, 0)}
@@ -111,6 +113,7 @@ export function AreaPicker({ areas, value, agentId, nameOf, query, onQuery, onPi
           type="button"
           role="radio"
           aria-checked={value !== "new" && value !== null}
+          tabIndex={activeIdx === 1 ? 0 : -1}
           className={`${styles.mode} ${value !== "new" && value !== null ? styles.modeOn : ""}`}
           disabled={free === 0}
           onClick={pickExisting}
@@ -133,6 +136,7 @@ export function AreaPicker({ areas, value, agentId, nameOf, query, onQuery, onPi
           type="button"
           role="radio"
           aria-checked={value === null}
+          tabIndex={activeIdx === 2 ? 0 : -1}
           className={`${styles.mode} ${value === null ? styles.modeOn : ""}`}
           onClick={() => onPick(null)}
           onKeyDown={(e) => onModeKeyDown(e, 2)}
