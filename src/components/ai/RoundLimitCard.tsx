@@ -9,6 +9,7 @@
  */
 
 import { useTranslation } from "react-i18next";
+import { RotateCcw } from "lucide-react";
 import { useAgentStore, type PendingRoundLimit } from "../../stores/agentStore";
 import styles from "./RoundLimitCard.module.css";
 
@@ -24,11 +25,15 @@ export function RoundLimitCard({ item, description, finishLabel, onStop }: {
   return (
     <div className={styles.card}>
       <div className={styles.header}>
+        <RotateCcw size={13} strokeWidth={1.8} className={styles.headerIcon} aria-hidden />
         <span className={styles.headerTitle}>
           {t("ai.roundLimit.title", { defaultValue: "已达轮数上限" })}
         </span>
         <span className={styles.headerRounds}>
           {t("ai.roundLimit.rounds", { defaultValue: "{{n}} 轮", n: item.roundsUsed })}
+        </span>
+        <span className={styles.statusTag}>
+          {t("ai.approval.statusPending", { defaultValue: "待确认" })}
         </span>
       </div>
       <div className={styles.body}>

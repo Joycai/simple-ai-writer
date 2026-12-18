@@ -722,52 +722,54 @@ function ResultBody({
 
   return (
     <>
-      <div className={s.resultCount}>
-        {t("sync.resultOk")} <b>{result.succeeded.length}</b>
-        {result.failures.length > 0 && (
-          <>
-            {" · "}
-            {t("sync.resultFailed")} <b className={s.bad}>{result.failures.length}</b>
-          </>
+      <div className={s.resultScroll}>
+        <div className={s.resultCount}>
+          {t("sync.resultOk")} <b>{result.succeeded.length}</b>
+          {result.failures.length > 0 && (
+            <>
+              {" · "}
+              {t("sync.resultFailed")} <b className={s.bad}>{result.failures.length}</b>
+            </>
+          )}
+        </div>
+
+        {conflicts.length > 0 && (
+          <div className={`${s.group} ${s.groupConflict}`}>
+            <div className={s.groupTitle}>{t("sync.resultMoved", { n: conflicts.length })}</div>
+            <div className={s.groupItems}>
+              {conflicts.map((f) => (
+                <div key={f.path}>{prettyPath(f.path)}</div>
+              ))}
+            </div>
+            <button
+              className={`${s.btnPrimary} ${s.groupBtn}`}
+              onClick={() => projectPath && void startPreview(projectPath, direction)}
+            >
+              {t("sync.repreview", { n: conflicts.length })}
+            </button>
+          </div>
+        )}
+
+        {others.length > 0 && (
+          <div className={`${s.group} ${s.groupOther}`}>
+            <div className={s.groupTitle}>{t("sync.resultOther", { n: others.length })}</div>
+            <div className={s.groupItems}>
+              {others.map((f) => (
+                <div key={f.path}>
+                  {prettyPath(f.path)} <i>{f.message}</i>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {result.backupPath && (
+          <div className={s.backupRow}>
+            <span className={s.backupTag}>{t("sync.backup")}</span>
+            <span className={s.backupPath}>{result.backupPath}</span>
+          </div>
         )}
       </div>
-
-      {conflicts.length > 0 && (
-        <div className={`${s.group} ${s.groupConflict}`}>
-          <div className={s.groupTitle}>{t("sync.resultMoved", { n: conflicts.length })}</div>
-          <div className={s.groupItems}>
-            {conflicts.map((f) => (
-              <div key={f.path}>{prettyPath(f.path)}</div>
-            ))}
-          </div>
-          <button
-            className={`${s.btnPrimary} ${s.groupBtn}`}
-            onClick={() => projectPath && void startPreview(projectPath, direction)}
-          >
-            {t("sync.repreview", { n: conflicts.length })}
-          </button>
-        </div>
-      )}
-
-      {others.length > 0 && (
-        <div className={`${s.group} ${s.groupOther}`}>
-          <div className={s.groupTitle}>{t("sync.resultOther", { n: others.length })}</div>
-          <div className={s.groupItems}>
-            {others.map((f) => (
-              <div key={f.path}>
-                {prettyPath(f.path)} <i>{f.message}</i>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {result.backupPath && (
-        <div className={s.backupRow}>
-          <span className={s.backupTag}>{t("sync.backup")}</span>
-          <span className={s.backupPath}>{result.backupPath}</span>
-        </div>
-      )}
 
       <div className={s.foot} style={{ marginTop: 6 }}>
         <div className={s.footNote}>

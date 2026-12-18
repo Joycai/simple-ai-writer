@@ -18,7 +18,7 @@ import {
   type Combo,
 } from "./lib/shortcuts";
 import { navBack, navForward } from "./stores/navStore";
-import { handleAiDrawerEscape, screenNeedsProject, useAppStore } from "./stores/appStore";
+import { screenNeedsProject, useAppStore } from "./stores/appStore";
 import { useEditorStore } from "./stores/editorStore";
 import { closeDocument, saveDocument } from "./stores/openDocument";
 import { useProjectStore } from "./stores/projectStore";
@@ -61,7 +61,9 @@ export function useGlobalShortcuts() {
       }
       if (matchesCombo(e, { mod: true, key: "l" })) {
         e.preventDefault();
-        if (showAiDrawer && aiDrawerMode === "chat") setShowAiDrawer(false);
+        const { zenMode, mainView } = useAppStore.getState();
+        const isZen = zenMode && mainView === "editor" && !!useProjectStore.getState().projectPath;
+        if (!isZen && showAiDrawer && aiDrawerMode === "chat") setShowAiDrawer(false);
         else setShowAiDrawer(true, "chat");
         return;
       }
@@ -73,14 +75,33 @@ export function useGlobalShortcuts() {
       // 一致性检查 by name.
       if (matchesCombo(e, { mod: true, key: "j" })) {
         e.preventDefault();
-        setShowAiDrawer(!showAiDrawer);
+        const { zenMode, mainView } = useAppStore.getState();
+        const isZen = zenMode && mainView === "editor" && !!useProjectStore.getState().projectPath;
+        setShowAiDrawer(isZen ? true : !showAiDrawer);
         return;
       }
       if (matchesCombo(e, { key: "Escape" })) {
         if (e.defaultPrevented || hasOpenModal() || imeOwnsKey(e, composition, performance.now())) return;
-        setShowCommandPalette(false);
-        if (showAiDrawer && handleAiDrawerEscape(showCommandPalette)) return;
-        setShowAiDrawer(false);
+        const { zenMode, setZenMode, mainView, showSettings } = useAppStore.getState();
+        if (showCommandPalette) {
+          setShowCommandPalette(false);
+          return;
+        }
+        if (showSettings) return;
+        if (zenMode && mainView === "editor" && useProjectStore.getState().projectPath) {
+          setZenMode(false);
+          return;
+        }
+        if (showAiDrawer) {
+          setShowAiDrawer(false);
+        }
+        return;
+      }
+      if (matchesCombo(e, { mod: true, shift: true, key: "f" })) {
+        e.preventDefault();
+        if (useProjectStore.getState().projectPath && useAppStore.getState().mainView === "editor") {
+          useAppStore.getState().toggleZenMode();
+        }
         return;
       }
       if (matchesCombo(e, { mod: true, key: "," })) {
@@ -88,18 +109,20 @@ export function useGlobalShortcuts() {
         useAppStore.getState().openSettings();
         return;
       }
-      // ⌘1‥⌘5 — the icon rail from the keyboard. Ahead of the AI block and
-      // free of any caret guard: a modifier+digit is not text input, so these
-      // work with the cursor sitting in the manuscript.
       for (const { screen, combo } of SCREEN_COMBOS) {
         if (!matchesCombo(e, combo)) continue;
         e.preventDefault();
-        // 知识库 / 文库 are a folder's data — before one is open there is
-        // nothing behind ⌘3 and ⌘4, and the rail's own buttons are disabled
-        // for the same reason (appStore.screenNeedsProject). Swallowed rather
-        // than let through: the digit is still this listener's.
         if (screenNeedsProject(screen) && !useProjectStore.getState().projectPath) return;
+        if (screen === "roleplay" && !useAppStore.getState().roleplayEnabled) return;
         useAppStore.getState().showScreen(screen);
+        return;
+      }
+      if (matchesCombo(e, { mod: true, key: "\\" })) {
+        e.preventDefault();
+        const mv = useAppStore.getState().mainView;
+        if (useProjectStore.getState().projectPath && (mv === "editor" || mv === "lore-wall")) {
+          useAppStore.getState().toggleSidebar();
+        }
         return;
       }
       if (matchesCombo(e, { mod: true, key: "s" })) {

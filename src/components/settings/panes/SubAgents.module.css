@@ -58,6 +58,8 @@
 
 .card {
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--stg-bg-input);
 }
 /* Only an *enabled* subagent that can't run is worth a loud frame — a
@@ -79,6 +81,7 @@
   flex: none;
   width: 8px;
   height: 8px;
+  border-radius: var(--radius-pill);
   background: var(--stg-border-menu);
 }
 .dotReady { background: var(--stg-ok); }
@@ -96,6 +99,7 @@
 .req {
   flex: none;
   padding: 2px var(--space-2);
+  border-radius: var(--radius-micro);
   background: var(--stg-card-head);
   color: var(--stg-text-warm);
   font-size: var(--font-size-xs);
@@ -381,8 +385,8 @@ input.chunkInput {
 /* 小一号的开关：轨 36×20、钮 12px；开的位移 = 36 − 2 边 − 12 钮 − 3 起点 − 3 终点 = 16px。
    钮是 settingsUi 里的哈希类，这里用「唯一子元素」和 aria-checked 选，不引它的名字。 */
 .toggleSmall {
-  width: 36px;
-  height: 20px;
+  width: 34px;
+  height: 18px;
   margin-top: 1px;
 }
 .toggleSmall > :first-child {

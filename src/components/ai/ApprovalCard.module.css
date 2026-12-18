@@ -4,39 +4,40 @@
    left-bar card chrome in this language (mockup 1h). */
 .card {
   border: 1px solid var(--color-border-accent);
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-sm);
   container-type: inline-size;
-  /* A column so that, in a host that runs short of height (the chat's approvals
-     band), the body is what gives way and the header and footer keep their
-     size. In a host with room this lays out exactly like blocks. */
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-/* An edit whose replacement is the text it replaces. Not an error and not
-   hidden: one step quieter on the edge, and a 「跳过」 where 「批准」 would be
-   (设计稿 02h 1l). */
 .cardQuiet {
-  border-color: color-mix(in oklab, var(--color-border-accent) 55%, var(--color-bg-inset));
+  border-color: color-mix(in oklab, var(--color-border-accent) 55%, var(--color-bg-surface));
 }
 
 .header {
   display: flex;
   flex-shrink: 0;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 10px var(--space-3);
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5) var(--space-3);
   border-bottom: 1px solid var(--color-hairline);
 }
+.headerIcon {
+  flex-shrink: 0;
+  color: var(--color-accent);
+}
 .headerTitle {
-  font: 400 12px/1.5 var(--font-sans);
+  font: 500 12px/1.4 var(--font-sans);
   color: var(--color-text-primary);
   white-space: nowrap;
 }
 .headerFile {
   min-width: 0;
-  font: 400 10px/1.5 var(--font-mono);
+  font: 400 10.5px/1.4 var(--font-mono);
   color: var(--color-text-hint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -45,9 +46,17 @@
 .headerDelta {
   margin-left: auto;
   flex-shrink: 0;
-  font: 400 11px/1.5 var(--font-mono);
+  font: 400 11px/1.4 var(--font-mono);
   color: var(--color-text-hint);
   font-variant-numeric: tabular-nums;
+}
+.statusTag {
+  flex-shrink: 0;
+  font: 500 var(--font-size-2xs)/1.3 var(--font-sans);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
 }
 
 /* The two numbers that say which way the change went. They carry the same
@@ -146,7 +155,8 @@
   width: 100%;
   padding: 6px 8px;
   background: none;
-  border: 1px dashed var(--color-border-panel);
+  border: 1px dashed var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-hint);
   font: 400 10px/1.6 var(--font-mono);
   text-align: left;
@@ -167,6 +177,7 @@
   white-space: pre-wrap;
   word-break: break-word;
   background: var(--color-diff-add-bg);
+  border-radius: var(--radius-control);
   padding: 10px 12px;
   max-height: 180px;
   overflow-y: auto;
@@ -190,7 +201,8 @@
 .previewBlockClipped {
   font: 400 var(--font-size-reading)/1.85 var(--font-serif);
   color: var(--color-text-prose);
-  background: var(--color-bg-base);
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-control);
   padding: 12px 14px;
   word-break: break-word;
   overflow-y: auto;
@@ -225,7 +237,8 @@
 .htmlFrameTall {
   display: block;
   width: 100%;
-  border: 1px solid var(--color-border-soft);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   height: 240px;
 }
 .htmlFrameTall {
@@ -239,7 +252,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  background: var(--color-bg-base);
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-control);
   padding: 10px 12px;
 }
 .movePath {
@@ -257,6 +271,8 @@
   display: flex;
   flex-direction: column;
   background: var(--color-diff-del-bg);
+  border-radius: var(--radius-control);
+  overflow: hidden;
 }
 
 .deleteRow {
@@ -309,7 +325,8 @@
   font: 400 12px/1.7 var(--font-mono);
   white-space: pre;
   overflow-x: auto;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   padding: 10px 12px;
   border-left: 3px solid transparent;
@@ -346,10 +363,48 @@
 .footer {
   display: flex;
   flex-shrink: 0;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3) var(--space-3);
   border-top: 1px solid var(--color-hairline);
+}
+
+.footerTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.footerBtns {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1-5);
+  flex-wrap: wrap;
+}
+
+.btnLocate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 400 11px/1.4 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+.btnLocate:hover:not(:disabled) {
+  color: var(--color-accent-text);
+  background: var(--color-bg-hover);
+}
+.btnLocate:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .rejectInput {
@@ -357,8 +412,9 @@
   min-width: 0;
   font: 400 11px/1.6 var(--font-sans);
   padding: 6px var(--space-2);
-  border: 1px solid var(--color-border-panel);
-  background: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-primary);
   outline: none;
   transition: border-color var(--transition-fast);
@@ -367,9 +423,10 @@
 .rejectInput:focus { border-color: var(--color-sienna); }
 
 .btnReject {
-  padding: 8px 14px;
+  padding: 7px 14px;
   background: transparent;
   border: 1px solid var(--color-border-emphasis);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 11px/1.6 var(--font-sans);
   cursor: pointer;
@@ -381,9 +438,10 @@
 /* Quieter than the primary approve: it authorises more, but the author should
    read it as the same decision made once instead of a bigger, bolder one. */
 .btnApproveAlways {
-  padding: 8px 12px;
+  padding: 7px 12px;
   background: transparent;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 400 11px/1.6 var(--font-sans);
   white-space: nowrap;
@@ -410,7 +468,9 @@
   padding: 0 6px;
   gap: 4px;
   background: transparent;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-top-left-radius: var(--radius-control);
+  border-bottom-left-radius: var(--radius-control);
   border-right: none;
   color: var(--color-text-secondary);
   font: 400 11px/1.6 var(--font-sans);
@@ -418,9 +478,10 @@
 .batchCount.batchCount:focus-visible { border-color: var(--color-sienna); }
 
 .btnApprove {
-  padding: 8px 16px;
+  padding: 7px 16px;
   background: var(--color-sienna);
   border: none;
+  border-radius: var(--radius-control);
   color: var(--color-on-accent);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;
@@ -431,9 +492,10 @@
 /* Where 「批准」 sits on a card with nothing to authorise. Outlined rather than
    solid: pressing it lets the run continue, which is not the same act. */
 .btnSkip {
-  padding: 8px 16px;
+  padding: 7px 16px;
   background: transparent;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-secondary);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;
@@ -463,7 +525,8 @@
   width: 64px;
   height: 64px;
   object-fit: cover;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   flex: none;
 }
 
@@ -476,6 +539,7 @@
   margin: var(--space-2) 0 0;
   padding: var(--space-2) var(--space-3);
   background: var(--color-bg-elevated);
+  border-radius: var(--radius-control);
 }
 
 .docxOriginMarked {
@@ -527,7 +591,8 @@
 
 .gsOutlineItem {
   padding: 8px 10px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   background: var(--color-bg-elevated);
   display: flex;
   flex-direction: column;
@@ -556,7 +621,8 @@
 .gsLayoutTag {
   font: 400 10px/1 var(--font-mono);
   color: var(--color-text-hint);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-micro);
   padding: 2px 5px;
 }
 
@@ -584,7 +650,8 @@
   align-items: baseline;
   gap: 5px;
   padding: 2px 7px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   background: var(--color-bg-base);
   font-size: 11.5px;
   color: var(--color-text-secondary);
@@ -667,7 +734,8 @@
   letter-spacing: 0.08em;
   color: var(--color-on-accent);
   background: var(--color-accent);
-  padding: 4px 7px;
+  border-radius: var(--radius-pill);
+  padding: 3px 8px;
 }
 
 .docxChanges {
@@ -761,6 +829,7 @@
   font: 400 11px/1.7 var(--font-sans);
   color: var(--color-text-secondary);
   background: var(--color-diff-del-bg);
+  border-radius: var(--radius-control);
   padding: 10px 12px;
 }
 
@@ -786,7 +855,7 @@
   padding: 2px 12px;
 }
 .pptxLintRow { color: var(--color-text-hint); }
-.pptxLintLost { background: var(--color-diff-del-bg); }
+.pptxLintLost { background: var(--color-diff-del-bg); border-radius: var(--radius-micro); }
 .pptxLintLines {
   flex: none;
   font-family: var(--font-mono);
@@ -946,11 +1015,9 @@
      still runs off the edge. Two lines is also where 设计稿 1k takes it. */
   .header {
     flex-wrap: wrap;
-    row-gap: 2px;
+    row-gap: 4px;
   }
 
-  /* Two lines (1k): the title and the one number on the first, the file and
-     the sizes moved off the first line on the second. */
   .headerTitle {
     order: 0;
   }
@@ -960,8 +1027,12 @@
     margin-left: auto;
   }
 
-  .headerFile {
+  .statusTag {
     order: 2;
+  }
+
+  .headerFile {
+    order: 3;
     flex-basis: 100%;
   }
 
@@ -970,26 +1041,26 @@
     font: 400 10px/1.4 var(--font-mono);
   }
 
-  /* 页脚三行 (1k). The reason gets a line of its own; 拒绝 and 批准 split the
-     next, 批准 on the right; the standing grants drop to a line of small text
-     under them. In the rail they are the controls that must be hardest to hit
-     by accident — not a third button squeezed between the other two. */
-  .footer {
+  .footerTop {
+    flex-wrap: wrap;
+  }
+
+  .footerBtns {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px 6px;
   }
 
-  .footer > * {
+  .footerBtns > * {
     grid-column: 1 / -1;
   }
 
-  .footer > .btnReject {
+  .footerBtns > .btnReject {
     grid-column: 1;
   }
 
-  .footer > .btnApprove,
-  .footer > .btnSkip {
+  .footerBtns > .btnApprove,
+  .footerBtns > .btnSkip {
     grid-column: 2;
   }
 
@@ -1001,15 +1072,13 @@
     white-space: nowrap;
   }
 
-  /* After the two buttons whatever their order in the markup: `order` moves them
-     past 批准 before grid placement fills the row. */
-  .footer > .btnApproveAlways,
-  .footer > .batchGroup {
+  .footerBtns > .btnApproveAlways,
+  .footerBtns > .batchGroup {
     order: 1;
     justify-self: center;
   }
 
-  .footer > .btnApproveAlways {
+  .footerBtns > .btnApproveAlways {
     padding: 0;
     border: none;
     background: none;
@@ -1017,12 +1086,11 @@
     color: var(--color-text-muted);
   }
 
-  /* The standing grant keeps its accent in the small-text line too. */
-  .footer > .btnAllowProgram {
+  .footerBtns > .btnAllowProgram {
     color: var(--color-sienna);
   }
 
-  .footer > .btnApproveAlways:hover:not(:disabled) {
+  .footerBtns > .btnApproveAlways:hover:not(:disabled) {
     color: var(--color-sienna);
     text-decoration: underline;
   }

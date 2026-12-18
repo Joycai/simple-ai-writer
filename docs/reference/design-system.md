@@ -28,7 +28,7 @@
 ### 主界面主题菜单
 
 顶栏的主题入口常驻，窄于 900px 可用宽度时收成图标，语言留在更多菜单。
-明暗模式（浅色／深色／跟随系统）在一级，外观主题及 Markdown 排版在二级；
+明暗模式（浅色／深色／跟随系统）在一级，外观主题、字体方案（含内置四种与 `harmonyos` / `misans` 可下载字体包状态与点选下载／重试）、Markdown 配色及 Markdown 排版在二级；
 跟随系统时二级外观列表分浅、深两组，分别保存偏好，不退出跟随系统。
 两级浮层通过 portal 挂到 body，背景、文字、边框、阴影、选中与焦点均读主题令牌；
 只有色样局部声明主题作用域，避免菜单继承待选主题的配色。
@@ -39,10 +39,8 @@
 卸载后 Esc 失效。列表限高滚动，主题名允许换行。上下键循环、Home/End
 跳首尾，右键或 Enter/Space 进入子菜单，左键／Esc 返回父项；一级 Esc
 关闭并归还触发器焦点，Tab／Shift+Tab 关闭后继续向后／向前移动。点击选项立即应用并关闭，不做悬停换肤。
-首次打开加载完整注册表，坏主题禁用并指向外观设置；字体与主题文件管理留在设置。
-AI 入口集中在右侧竖栏及面板标题，提示实际绑定的 Ctrl+J／⌘J；Ctrl+K／⌘K 仍为命令面板。
-右侧竖栏按钮用水平文字逐行居中堆叠，`AI` 保持一行，中文显示为 `AI / 助 / 手`。
-不使用竖排 writing-mode，避免 WebView 将拉丁字母拆开、换列后打乱顺序；完整名称保留在无障碍标签与提示中。
+首次打开加载完整注册表并刷新本地字体包状态，坏主题禁用并指向外观设置；字体包删除与主题文件管理留在设置。
+AI 伴侣入口收敛到顶栏右侧按钮与面板标题，提示实际绑定的 Ctrl+J／⌘J（切换收起／停靠／宽浮层三态 `AiDrawer`）；Ctrl+K／⌘K 仍为命令面板。
 
 ### 编辑工作区的尺寸适配
 
@@ -75,14 +73,14 @@ The UI targets a restrained, modern **Apple-like aesthetic**. These rules are th
 
 ### 令牌速查 (Token reference — `tokens.css`)
 - **Easing**: `--ease-out` (enter/expand, default), `--ease-spring` (brief pop accents only), `--ease-in-out` (symmetric size/position), `--ease-settle` (in-place folds, chips and snaps in settings — fast start, soft landing, no overshoot).
-- **Transitions**: `--transition-fast` (120ms, hover/press), `--transition-base` (200ms), `--transition-slow` (320ms, panels/drawers). All pre-bound to `--ease-out`. **侧栏折叠 is a decision change from this**: `.sidebar` (`Sidebar.module.css`) animates *nothing* when it collapses. `width` is a layout property on a flex child that never unmounts (`App.tsx` only swaps the class), so every frame of a 320ms collapse hands the `flex: 1` content column a new width and makes CodeMirror re-measure wrapping — ~19 forced relayouts of the whole document column per toggle — and the trigger is re-clicking an already-active IconRail tab, i.e. the same button as a 100+/day tab switch. It is deliberately zero-transition (`plans/031-sidebar-collapse-no-transition.md`); don't "fix" it back, and don't shorten it to 120ms instead — there is no compositor-only way to collapse a flex sibling. The token itself is unchanged and still right for drawers and panels.
-- **Radius**: **all zero** (设计稿 01a/05a 收紧为全局无圆角 — the manuscript reads as cut paper, not rounded cards). The whole `--radius-*` scale is 0 in `tokens.css`; modules keep reading the tokens so a future turn of the dial is still one edit. The only sanctioned circles are dot indicators, spinners and radio marks — `border-radius: 50%` or `--radius-round`. Switch knobs are **square** (设计稿 05a draws the settings toggle as a flat square block — see 设置页色系 below). Never write any other literal radius, and don't "fix" a square control back to round.
-- **Shadow (elevation)**: `--shadow-sm` (resting cards/inputs) → `--shadow-md` (raised) → `--shadow-lg` (popovers/menus/dropdowns) → `--shadow-xl` (modals); `--shadow-drawer` is the side-cast shadow for panels that slide in from an edge. `--shadow-focus` for focus rings. Each theme defines its own set (dark deeper, light subtle).
+- **Transitions**: `--transition-fast` (120ms, hover/press), `--transition-menu` (160ms, popovers/menus/switcher indicator), `--transition-base` (200ms), `--transition-slow` (320ms, panels/drawers). All pre-bound to `--ease-out`. **侧栏折叠 is a decision change from this**: `.sidebar` (`Sidebar.module.css`) animates *nothing* when it collapses. `width` is a layout property on a flex child that never unmounts (`App.tsx` only swaps the class), so every frame of a 320ms collapse hands the `flex: 1` content column a new width and makes CodeMirror re-measure wrapping — ~19 forced relayouts of the whole document column per toggle — and the trigger is re-clicking an already-active IconRail tab, i.e. the same button as a 100+/day tab switch. It is deliberately zero-transition (`plans/031-sidebar-collapse-no-transition.md`); don't "fix" it back, and don't shorten it to 120ms instead — there is no compositor-only way to collapse a flex sibling. The token itself is unchanged and still right for drawers and panels.
+- **Radius**: **Editorial Studio 5-tier scale** (`4 / 6 / 10 / 14 / 999px`, updated 2026-12-18): `--radius-xs` (`4px`) → `--radius-sm` (`6px`) → `--radius-md` (`10px`) → `--radius-lg` / `--radius-xl` (`14px`) → `--radius-pill` / `--radius-round` (`999px`), plus semantic roles (`--radius-micro` / `--radius-control` / `--radius-surface` / `--radius-overlay`). All component CSS modules keep reading `var(--radius-*)` (or sanctioned `0` / `50%` / `999px`, enforced by `uiContract.test.ts`); never hardcode arbitrary pixel radii.
+- **Shadow (elevation)**: `--shadow-sm` (resting cards/inputs) → `--shadow-md` (raised) → `--shadow-lg` (popovers/menus/dropdowns) → `--shadow-xl` (modals); `--shadow-lift` and `--shadow-selected` for Editorial Studio interactive surfaces; `--shadow-drawer` is the side-cast shadow for panels that slide in from an edge. `--shadow-focus` for focus rings. Each theme defines its own set (dark deeper, light subtle).
 - **Accent**: `--color-accent`, `--color-accent-hover`, `--color-accent-ring`, `--color-accent-tint`, `--color-accent-tint-strong`.
 - **Tags**: `--color-tag-bg` / `--color-tag-text` for the neutral badge. Model-type tags get one hue each — `--color-type-{text,multimodal,vision,image,video,asr}-{bg,fg}` — so a model list is scannable without reading the labels.
-- **Surfaces**: `--color-bg-base` → `--color-bg-surface` → `--color-bg-elevated`, plus `--color-bg-hover` for a *neutral* row hover. Use accent tint for **selected**, `--color-bg-hover` for merely **hovered** — tinting a hover reads as a selection that isn't there.
+- **Surfaces & Borders**: `--color-bg-base` (canvas) → `--color-bg-surface` (paper/card) → `--color-bg-chrome` (derived 92% surface tint for topbar/chrome) → `--color-bg-elevated`, plus `--color-bg-hover` for a *neutral* row hover, `--color-border-subtle` / `--color-border-hairline` / `--color-track` for restrained dividers. Use accent tint for **selected**, `--color-bg-hover` for merely **hovered** — tinting a hover reads as a selection that isn't there.
 - **Glass**: `--glass-bg-strong` + `--glass-blur` (the editor's floating find/replace bar and go-to-line dialog — the only glass surfaces); `--glass-bg` and `--glass-border` are core-contract tokens that no component currently reads.
-- **Typography**: `--font-serif` (body/editor), `--font-sans` (UI chrome/labels), `--font-mono` (code, numeric, prefix editor). Size scale `--font-size-2xs` 10 → `--font-size-3xl` 44, with `--font-size-base` 14 sitting between `md` (13) and `lg` (17) for settings rows and nav items. Serif/sans are **swapped per font scheme** (see below); mono is fixed.
+- **Typography & Controls**: `--font-serif` (body/editor), `--font-sans` (UI chrome/labels), `--font-mono` (code, numeric, prefix editor). Size scale `--font-size-2xs` 10 → `--font-size-3xl` 44 (with `--font-size-base` 14), line-height ladder `--leading-none` (1) → `--leading-manuscript` (1.95), weight ladder `--weight-{normal,medium,semibold}` (`400/500/600`), spacing scale `--space-half` (`2px`)..`--space-9` (`56px`), and control height ladder `--control-h-2xs` (`22px`) → `--control-h-row-lg` (`44px`). Serif/sans are **swapped per font scheme** (see below); mono is fixed.
 - **Layering (`--z-*`)**: `--z-drawer` (60, full-window settings/archive overlays) → `--z-panel` (100, AI drawer & floating bars) → `--z-modal` (200, dialogs/command palette) → `--z-modal-nested` (500, modals stacked above another modal) → `--z-popover` (1000, portaled menus/dropdowns) → `--z-lightbox` (1200, full-screen image viewers) → `--z-critical` (1500, error boundary). Component CSS modules must use `--z-*` tokens for any stacking layer `>= 50` (`uiContract.test.ts`).
 
 ### 字体方案 (Font schemes — `data-font`)
@@ -175,7 +173,7 @@ Rules of the road:
 - **注入语义写在每一行上**：常驻 = 3px `--color-sienna` 左边（它总会进上下文）、自动 = `--color-border-strong` 描边徽标、手动 = 灰描边徽标 + `opacity:.75`（要手动点名才进去）。**状态组用虚线框收拢成员**，组头列名称与判断条件。组内按取材优先级降序，每行显示 `优先级 N · 字数`，多个成员可供同一段描写取用。
 - **特征编辑弹窗**（屏 16，`FacetEditModal`）：640px 单列，字段顺序 名称 / 注入方式 / 触发词 / 状态组·优先级 / 正文。注入方式是**三行单选**、每行自带"什么时候会注入"的一句话——这句话就是旧版左栏「检索行为」说明卡的替代品，说明贴在选项上比贴在角落有用。左侧的特征列表也一并删了：列表现在是详情页的特征栏（屏 15），弹窗只编辑打开它的那一条。正文右下角 `字数 ≈ tokens`（`estimateTextTokens`，与预检同一把尺）。
 - **特征关联配图**：编辑器在正文下显示关联图的缩略图、全尺寸预览和解除关联入口。「从配图选择」展开可搜索的复选网格，网格在表单正文内另设滚动上限，短窗口依然可以滚到全部选项。「上传并关联」暂存本地图片，随特征一起保存。阅读与管理模式复用配图缩略图和大图预览，配图下的特征名可定位到对应正文或管理行。删除配图的确认列出受影响的特征。
-- **墙上的卡片**（屏 14，`LoreWall`）：标签行是**特征名**（`◈` 前缀），不复读别名（别名已经在名字下面那行）；卡片底部虚线上一条 `N 特征 · M 配图`。头像是方块——全局零圆角。
+- **墙上的卡片**（屏 14，`LoreWall`）：标签行是**特征名**（`◈` 前缀），不复读别名（别名已经在名字下面那行）；卡片底部虚线上一条 `N 特征 · M 配图`，整体采用 Editorial Studio 五级圆角令牌与克制发丝边框。
 - **术语**：UI 一律 **特征**（不是"分面"）。i18n 里 `lore.facet.*` 的 key 名保留（磁盘 frontmatter 字段仍叫 `facet`），只有文案改了；三种模式的中文是 自动 / 常驻 / 手动。
 
 #### v3 · 条目阅读模式（设计稿 03c 屏 1a–1f，`LoreReadView`）

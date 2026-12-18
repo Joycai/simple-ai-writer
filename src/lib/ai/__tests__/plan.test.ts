@@ -248,6 +248,51 @@ describe("a forced tool choice sent as auto", () => {
     expect(planRequest({ standard: "openai", baseUrl: "", modelId: "gpt-5" }).toolChoice).toBeUndefined();
     expect(forced({ standard: "openai", modelId: "gpt-5", toolChoice: "none" })).toEqual({ requested: "none", sent: "none" });
   });
+
+  it("downgrades forced tool_choice on Claude 5.5 models (including relay canonical ids) while keeping 5.0 and 4.6", async () => {
+    const named = { type: "function" as const, function: { name: "pick" } };
+    for (const modelId of [
+      "claude-opus-5-5",
+      "claude-opus-5.5",
+      "anthropic/claude-opus-5-5",
+      "claude-opus-5-5-20261101",
+      "claude-sonnet-5-5",
+    ]) {
+      expect(forced({ standard: "anthropic", modelId })).toEqual({ requested: "required", sent: "auto", downgradedBy: "cell" });
+      expect(forced({ standard: "anthropic", modelId, toolChoice: named })).toEqual({ requested: named, sent: "auto", downgradedBy: "cell" });
+    }
+    expect(forced({
+      standard: "anthropic_compat",
+      platform: "newapi",
+      modelId: "[CC量]claude-opus-5-5",
+      canonicalModelId: "claude-opus-5-5",
+    })).toEqual({ requested: "required", sent: "auto", downgradedBy: "cell" });
+    for (const standard of ["anthropic_compat", "openai_compat"] as const) {
+      expect(forced({
+        standard,
+        platform: "newapi",
+        modelId: "[Bedrock]claude-opus-5-5",
+        canonicalModelId: "claude-opus-5-5",
+        relayUpstream: "bedrock",
+      })).toEqual({ requested: "required", sent: "auto", downgradedBy: "cell" });
+    }
+
+    const body = JSON.parse(await bodyOf("anthropic", {
+      standard: "anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      apiKey: "test",
+      modelId: "claude-opus-5-5",
+      tools: [TOOL],
+      toolChoice: "required",
+      messages: [{ role: "user", content: "Test" }],
+      onChunk: () => {},
+    }));
+    expect(body.tool_choice).toEqual({ type: "auto" });
+
+    for (const modelId of ["claude-opus-5", "claude-opus-4-6"]) {
+      expect(forced({ standard: "anthropic", modelId })).toEqual({ requested: "required", sent: "required" });
+    }
+  });
 });
 
 describe("the JSON shaping", () => {

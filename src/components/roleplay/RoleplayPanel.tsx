@@ -19,7 +19,7 @@ import { avatarGlyph, type RoleplayAgent } from "../../lib/roleplay/model";
 import styles from "./RoleplayPanel.module.css";
 
 const PAGE_ENTER_ANIMATIONS = new Set([
-  "roleplayEditorEnter", "roleplayConversationEnter", "roleplayPageReducedEnter",
+  "roleplayConversationEnter", "roleplayPageReducedEnter",
 ]);
 
 const SAMPLE = "*推开门，屋里没有点灯。*\n「你还在等？」";
@@ -32,18 +32,25 @@ export function RoleplayPanel() {
 function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const { t } = useTranslation();
   const loreIndex = useLoreStore((s) => s.index);
-  const {
-    loaded, rosterError, order, agents, activeAgentId, load, reset, checkBindings, createAgent, select,
-  } = useRoleplayStore();
+  const loaded = useRoleplayStore((s) => s.loaded);
+  const rosterError = useRoleplayStore((s) => s.rosterError);
+  const order = useRoleplayStore((s) => s.order);
+  const agents = useRoleplayStore((s) => s.agents);
+  const activeAgentId = useRoleplayStore((s) => s.activeAgentId);
+  const load = useRoleplayStore((s) => s.load);
+  const reset = useRoleplayStore((s) => s.reset);
+  const checkBindings = useRoleplayStore((s) => s.checkBindings);
+  const createAgent = useRoleplayStore((s) => s.createAgent);
+  const select = useRoleplayStore((s) => s.select);
 
   const [editing, setEditing] = useState<RoleplayAgent | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
-  const [pageMotion, setPageMotion] = useState<"enter-editor" | "return-to-chat" | null>(null);
-  const [initialPage, setInitialPage] = useState<"bindings">();
+  const [pageMotion, setPageMotion] = useState<"return-to-chat" | null>(null);
+  const [initialPage, setInitialPage] = useState<"notebook" | "bindings" | "settings">();
   const editorTrigger = useRef<HTMLElement | null>(null);
-  const canLeaveEditor = useRef<(() => boolean) | null>(null);
+  const canLeaveEditor = useRef<((proceed?: () => void) => boolean) | null>(null);
   const jumpFromNotebook = useRef<((turn: number) => void) | null>(null);
 
   useEffect(() => {
@@ -92,18 +99,49 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
     editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
   const openNew = () => {
-    if ((composerOpen && !editing) || canLeaveEditor.current?.() === false) return;
-    rememberEditorTrigger();
-    setPageMotion(null);
-    setInitialPage(undefined);
-    setEditing(null);
-    setComposerOpen(true);
+    if (composerOpen && !editing) return;
+    const go = () => {
+      rememberEditorTrigger();
+      setPageMotion(null);
+      setInitialPage("settings");
+      setEditing(null);
+      setComposerOpen(true);
+    };
+    if (composerOpen && canLeaveEditor.current) {
+      canLeaveEditor.current(go);
+      return;
+    }
+    go();
+  };
+  const openEdit = (
+    target: RoleplayAgent,
+    page: "notebook" | "bindings" | "settings" = "settings",
+    _animateEntry = false,
+  ) => {
+    const go = () => {
+      rememberEditorTrigger();
+      setPageMotion(null);
+      setInitialPage(page);
+      setEditing(target);
+      setComposerOpen(true);
+    };
+    if (composerOpen && canLeaveEditor.current) {
+      canLeaveEditor.current(go);
+      return;
+    }
+    go();
   };
   const selectRole = (id: string) => {
-    if (canLeaveEditor.current?.() === false) return;
-    if (composerOpen) closeEditor(false);
-    else setPageMotion(null);
-    void select(id);
+    const go = () => {
+      if (composerOpen) closeEditor(false);
+      else setPageMotion(null);
+      void select(id);
+    };
+    if (composerOpen && canLeaveEditor.current) {
+      canLeaveEditor.current(go);
+      return;
+    }
+    go();
   };
 
   return (
@@ -191,8 +229,13 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
         </div>
       ) : (
         <div className={styles.split}>
-          {order.length > 0 && <div className={composerOpen ? styles.editingRoster : styles.roster}>
-            <RoleplayRoster onNew={openNew} onSelect={selectRole} canRemove={!composerOpen} />
+          {order.length > 0 && <div className={styles.roster}>
+            <RoleplayRoster
+              onNew={openNew}
+              onSelect={selectRole}
+              onEdit={(target) => openEdit(target, "settings", false)}
+              canRemove={!composerOpen}
+            />
           </div>}
           <div
             className={pageMotion ? `${styles.workspace} ${styles.workspaceAnimating}` : styles.workspace}
@@ -209,13 +252,10 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
                 <RoleplayChat
                   key={active.id}
                   agent={active}
+                  jumpRef={jumpFromNotebook}
                   onEdit={(jump, page, animateEntry) => {
-                    rememberEditorTrigger();
                     jumpFromNotebook.current = jump;
-                    setPageMotion(animateEntry ? "enter-editor" : null);
-                    setInitialPage(page);
-                    setEditing(active);
-                    setComposerOpen(true);
+                    openEdit(active, page ?? "settings", animateEntry);
                   }}
                 />
               </div>
@@ -230,7 +270,6 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
                 editing={editing}
                 initialPage={initialPage}
                 canLeaveRef={canLeaveEditor}
-                className={pageMotion === "enter-editor" ? styles.editorEnter : undefined}
                 onClose={animateReturn => closeEditor(true, animateReturn)}
                 onJump={editing && activeAgentId === editing.id ? (turn) => {
                   closeEditor();

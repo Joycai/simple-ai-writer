@@ -11,6 +11,7 @@
  */
 
 import { useTranslation } from "react-i18next";
+import { AlertTriangle } from "lucide-react";
 import { useAgentStore, type PendingTruncation } from "../../stores/agentStore";
 import styles from "./RoundLimitCard.module.css";
 
@@ -21,11 +22,15 @@ export function TruncationCard({ item }: { item: PendingTruncation }) {
   return (
     <div className={styles.card}>
       <div className={styles.header}>
+        <AlertTriangle size={13} strokeWidth={1.8} className={styles.headerIcon} aria-hidden />
         <span className={styles.headerTitle}>
           {t("ai.truncation.title", { defaultValue: "输出反复被上限截断" })}
         </span>
         <span className={styles.headerRounds}>
           {t("ai.truncation.count", { defaultValue: "{{n}} 次", n: item.recoveries })}
+        </span>
+        <span className={styles.statusTag}>
+          {t("ai.approval.statusPending", { defaultValue: "待确认" })}
         </span>
       </div>
       <div className={styles.body}>

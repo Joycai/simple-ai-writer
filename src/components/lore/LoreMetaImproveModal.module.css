@@ -17,7 +17,8 @@
   width: 100%;
   padding: 8px 10px;
   background: var(--color-bg-base);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   font: 400 13px/1.4 var(--font-serif);
   color: var(--color-text-primary);
   outline: none;
@@ -31,7 +32,8 @@
   width: 100%;
   padding: 8px 10px;
   background: var(--color-bg-base);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   font: 400 13px/1.4 var(--font-serif);
   color: var(--color-text-primary);
 }
@@ -50,6 +52,7 @@
 }
 .badge {
   padding: 2px 7px;
+  border-radius: var(--radius-xs);
   background: var(--color-warning-bg);
   color: var(--color-warning-text);
   font: 500 10px/1.4 var(--font-sans);

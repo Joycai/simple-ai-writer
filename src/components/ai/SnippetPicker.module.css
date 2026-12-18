@@ -27,6 +27,7 @@
   padding: 5px 9px;
   background: transparent;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 11px/1.4 var(--font-sans);
   cursor: pointer;
@@ -35,6 +36,18 @@
 }
 .entry:hover { color: var(--color-accent-text); border-color: var(--color-border-accent); }
 .entry:active { transform: scale(0.96); }
+.entryCompact {
+  width: var(--control-h-xs);
+  height: var(--control-h-xs);
+  padding: 0;
+  border: 0;
+  justify-content: center;
+  color: var(--color-text-muted);
+}
+.entryCompact:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
 .entryChevron { opacity: 0.7; }
 
 /* Open: the only state that fills. It has to read as "this button owns the
@@ -90,25 +103,29 @@
 }
 
 /* ── The popover ─────────────────────────────────────────────────────────────
-   520 wide, left-aligned on the entry, opening *upward* — it lives at the
-   bottom of a full-height drawer, so downward would leave the window. */
+   520 wide, left-aligned on the entry, portaled to body and opening *upward*
+   by default (unless there is no space above). */
 .popover {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 30;
+  position: fixed;
+  z-index: var(--z-popover);
   width: 520px;
-  max-width: min(520px, calc(100vw - 64px));
+  max-width: calc(100vw - 16px);
   max-height: 480px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--color-bg-stream);
-  border: 1px solid var(--color-border-input);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--snip-shadow);
   transform-origin: bottom left;
   animation: snipRise 160ms var(--ease-out);
+  outline: none;
 }
+.popoverEnd {
+  transform-origin: bottom right;
+}
+
 @keyframes snipRise {
   from { opacity: 0; transform: translateY(calc(2px * var(--motion-shift))); }
   to   { opacity: 1; transform: translateY(0); }
@@ -150,6 +167,7 @@
   padding: 5px 10px;
   background: transparent;
   border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 400 11px/1 var(--font-mono);
   cursor: pointer;
@@ -183,7 +201,7 @@
   align-items: baseline;
   gap: 6px;
   padding: 14px 13px 7px;
-  background: var(--color-bg-stream);
+  background: var(--color-bg-surface);
   font: 500 10px/1 var(--font-sans);
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -303,8 +321,8 @@
   align-items: center;
   gap: var(--space-4);
   padding: 11px 13px;
-  border-top: 1px solid var(--color-hairline);
-  background: var(--color-bg-inset);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
 }
 .hint {
   font: 400 10px/1.5 var(--font-mono);

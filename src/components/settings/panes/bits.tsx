@@ -3,8 +3,14 @@
  * eyebrow-over-rule section, a label-left / control-right row, a chip and a
  * toggle. Kept here so the panes read as content rather than as markup.
  */
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import ui from "../settingsUi.module.css";
+
+const SheetPaneContext = createContext(false);
+
+export function ProjectSheetProvider({ children }: { children: ReactNode }) {
+  return <SheetPaneContext.Provider value={true}>{children}</SheetPaneContext.Provider>;
+}
 
 const WIDTHS = {
   narrow: ui.innerNarrow,   // 关于
@@ -27,10 +33,11 @@ export function Pane({
   drawer?: ReactNode;
   children: ReactNode;
 }) {
+  const inSheet = useContext(SheetPaneContext);
   return (
-    <div className={ui.pane}>
-      <div className={`${ui.scroll} with-scrollbar`}>
-        <div className={`${ui.inner} ${WIDTHS[width]}`}>{children}</div>
+    <div className={`${ui.pane} ${inSheet ? ui.paneSheet : ""}`}>
+      <div className={`${inSheet ? ui.scrollSheet : `${ui.scroll} with-scrollbar`}`}>
+        <div className={`${ui.inner} ${inSheet ? ui.innerSheet : ""} ${WIDTHS[width]}`}>{children}</div>
       </div>
       {drawer}
     </div>

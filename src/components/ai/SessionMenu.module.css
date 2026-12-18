@@ -1,21 +1,20 @@
 /* 历史会话 dropdown (设计稿 02b 屏 1e). */
 
 .menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 10;
-  width: 440px;
-  max-width: calc(100vw - 40px);
-  background: var(--color-bg-inset);
-  border: 1px solid var(--color-border-input);
+  position: fixed;
+  z-index: var(--z-popover);
+  width: min(380px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-lg);
   padding: 0 0 var(--space-1);
   /* Pinned and named sessions are uncapped by design, so the menu has to run long. */
   max-height: min(520px, 70vh);
   overflow-y: auto;
   animation: dropIn 160ms var(--ease-out);
-  transform-origin: top right;
+  transform-origin: top left;
 }
 
 /* ── Search head ── */
@@ -24,10 +23,10 @@
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--color-hairline);
+  border-bottom: 1px solid var(--color-border-hairline);
   position: sticky;
   top: 0;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-surface);
   z-index: 1;
 }
 .searchIcon { color: var(--color-text-hint); flex-shrink: 0; }
@@ -162,6 +161,7 @@
   align-items: center;
   justify-content: center;
   border: none;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
@@ -214,6 +214,7 @@
   flex: 1;
   min-width: 0;
   border: 1px solid var(--color-sienna);
+  border-radius: var(--radius-control);
   background: var(--color-bg-base);
   outline: none;
   padding: 3px 6px;
@@ -235,7 +236,7 @@
 /* The rule under 最近, in the serif's italic: a note in the margin, not UI. */
 .footnote {
   padding: 6px 12px 10px calc(12px + 9px + 9px);
-  font: italic 400 11.5px/1.5 var(--font-serif);
+  font: 400 11.5px/1.5 var(--font-sans);
   color: var(--color-text-hint);
 }
 .footer {
@@ -244,7 +245,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 7px 12px 4px;
-  border-top: 1px solid var(--color-hairline);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   margin-top: 2px;
   font: 400 10px/1.4 var(--font-sans);
   color: var(--color-text-hint);

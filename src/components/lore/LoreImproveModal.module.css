@@ -18,8 +18,9 @@
 }
 
 .panel {
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   width: 100%;
   /* 760 而不是 680: footer 一条要同时放下「模型」选择器 (240–380) 与三枚按钮，
      680 时右侧按钮会被挤到折行 —— 见 .footerRight 的注释。 */
@@ -27,7 +28,7 @@
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--lore-shadow-modal);
+  box-shadow: var(--shadow-xl);
   overflow: hidden;
   animation: scaleIn 240ms var(--ease-out);
 }
@@ -45,8 +46,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 20px 28px 18px;
-  border-bottom: 1px solid var(--color-border-soft);
+  padding: 18px 26px 16px;
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 
@@ -104,8 +106,9 @@
 .closeBtn {
   width: 26px;
   height: 26px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -138,9 +141,10 @@
   word-break: break-word;
   max-height: 200px;
   overflow-y: auto;
-  background: var(--color-card);
+  background: var(--color-bg-base);
+  border-radius: var(--radius-control);
   margin: 0;
-  border-top: 1px solid var(--color-border-soft);
+  border-top: 1px solid var(--color-border-hairline);
 }
 
 /* ── Input section ── */
@@ -168,8 +172,9 @@
 .textarea {
   width: 100%;
   padding: 12px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 13px/1.7 var(--font-serif);
   resize: vertical;
@@ -199,6 +204,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font: 500 11px/1.4 var(--font-serif);
@@ -239,10 +245,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 28px;
-  border-top: 1px solid var(--color-border-soft);
+  padding: 12px 26px;
+  border-top: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-chrome);
 }
 
 .footerNote {
@@ -282,14 +288,15 @@
   align-items: center;
   gap: 6px;
   padding: 8px 16px;
-  background: var(--color-sienna);
+  background: var(--color-accent);
   color: var(--color-on-accent);
   border: none;
+  border-radius: var(--radius-control);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   transition: background var(--transition-fast), transform var(--transition-fast);
 }
-.btnPrimary:hover:not(:disabled) { background: var(--color-sienna-hover); transform: translateY(-1px); }
+.btnPrimary:hover:not(:disabled) { background: var(--color-accent-hover); transform: translateY(-1px); }
 .btnPrimary:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 .btnPrimary:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -298,14 +305,15 @@
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  background: transparent;
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
   color: var(--color-sienna);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   transition: background var(--transition-fast);
 }
-.btnSecondary:hover:not(:disabled) { background: var(--color-tag-bg); }
+.btnSecondary:hover:not(:disabled) { background: var(--color-accent-tint); }
 .btnSecondary:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .btnGhost {
@@ -313,8 +321,9 @@
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
@@ -327,6 +336,7 @@
   background: var(--color-error-bg);
   color: var(--color-error);
   border: 1px solid var(--color-error);
+  border-radius: var(--radius-control);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
 }
@@ -343,8 +353,8 @@
   width: 240px;
   flex-shrink: 0;
   padding: 18px;
-  border-right: 1px solid var(--color-border-soft);
-  background: var(--color-bg-base);
+  border-right: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -360,8 +370,9 @@
 /* 写入目标列表 (设计稿 03a 屏 09): 主词条 / 各特征 / + 生成新特征 */
 .targetItem {
   padding: 9px 11px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 12px/1.4 var(--font-serif);
   display: block;
@@ -376,8 +387,8 @@
 .targetItem:hover:not(:disabled) { border-color: var(--color-border-strong); }
 .targetItem:disabled { cursor: default; opacity: 0.7; }
 .targetItemActive.targetItemActive {
-  background: var(--color-sienna);
-  border-color: var(--color-sienna);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
   color: var(--color-on-accent);
   font-weight: 500;
   opacity: 1;
@@ -390,8 +401,9 @@
 .goalHint {
   margin-top: auto;
   padding: 10px 12px;
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
   font: italic 400 11px/1.55 var(--font-serif);
   color: var(--color-text-secondary);
 }
@@ -437,7 +449,9 @@
 .diffGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--color-border-soft);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   min-height: 220px;
 }
 .diffPane {
@@ -495,6 +509,7 @@
   padding: 9px 12px;
   background: var(--color-bg-base);
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
 }
 
 .draftStripMark {
@@ -507,8 +522,9 @@
   flex: 1;
   min-width: 0;
   padding: 5px 8px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 500 12px/1.4 var(--font-serif);
   outline: none;
@@ -520,8 +536,9 @@
 .draftKeysInput {
   width: 100%;
   padding: 8px 10px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-tag-text);
   font: 400 12px/1.5 var(--font-serif);
   outline: none;

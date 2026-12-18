@@ -19,19 +19,21 @@
   max-width: 96vw;
   height: 760px;
   max-height: 92vh;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: var(--lore-shadow-modal);
+  box-shadow: var(--shadow-xl);
   animation: scaleIn 240ms var(--ease-out);
 }
 
 /* ── Header ── */
 .header {
-  padding: 20px 28px 18px;
-  border-bottom: 1px solid var(--color-border-soft);
+  padding: 18px 26px 16px;
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 .headerRow {
@@ -50,7 +52,8 @@
 .closeBtn {
   width: 26px;
   height: 26px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   background: var(--color-card);
   color: var(--color-text-label);
   display: flex;
@@ -80,8 +83,8 @@
   width: 320px;
   flex-shrink: 0;
   padding: 20px 22px;
-  border-right: 1px solid var(--color-border-soft);
-  background: var(--color-bg-base);
+  border-right: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -143,8 +146,9 @@
    outranks its base class without depending on bundle order. */
 .select.select {
   padding: 8px 10px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 12px/1.4 var(--font-serif);
   width: 100%;
@@ -152,8 +156,9 @@
 
 .input {
   padding: 8px 10px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 13px/1.5 var(--font-serif);
   outline: none;
@@ -164,8 +169,9 @@
 
 .textarea {
   padding: 12px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 13px/1.7 var(--font-serif);
   outline: none;
@@ -185,8 +191,9 @@
 }
 .catChip {
   padding: 4px 10px;
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
   color: var(--color-text-label);
   font: 400 11px/1.4 var(--font-serif);
   cursor: pointer;
@@ -204,7 +211,8 @@
 /* ── Result card: 候选卡「新条目」态 — 1.5px sienna 强边框 ── */
 .resultCard {
   border: 1.5px solid var(--color-sienna);
-  background: var(--color-card);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-base);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -226,6 +234,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  border-radius: var(--radius-micro);
   font: 500 10px/1 var(--font-sans);
   color: var(--lore-add-text);
   background: var(--lore-add-bg);
@@ -244,8 +253,9 @@
   gap: 4px;
   align-items: center;
   padding: 6px 8px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   min-height: 36px;
   cursor: text;
   transition: border-color var(--transition-fast);
@@ -256,6 +266,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font: 500 11px/1.4 var(--font-serif);
@@ -283,8 +294,9 @@
 /* ── Hint card (dashed) ── */
 .hintCard {
   padding: 11px 13px;
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-surface);
   font: italic 400 11px/1.55 var(--font-serif);
   color: var(--color-text-secondary);
 }
@@ -305,9 +317,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 28px;
-  border-top: 1px solid var(--color-border-soft);
-  background: var(--color-bg-inset);
+  padding: 12px 26px;
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   flex-shrink: 0;
 }
 .footerNote {
@@ -335,14 +347,15 @@
   align-items: center;
   gap: 6px;
   padding: 8px 16px;
-  background: var(--color-sienna);
+  background: var(--color-accent);
   color: var(--color-on-accent);
   border: none;
+  border-radius: var(--radius-control);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   transition: background var(--transition-fast), transform var(--transition-fast);
 }
-.btnPrimary:hover:not(:disabled) { background: var(--color-sienna-hover); transform: translateY(-1px); }
+.btnPrimary:hover:not(:disabled) { background: var(--color-accent-hover); transform: translateY(-1px); }
 .btnPrimary:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 .btnPrimary:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -351,22 +364,24 @@
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  background: transparent;
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
   color: var(--color-sienna);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
   transition: background var(--transition-fast);
 }
-.btnSecondary:hover { background: var(--color-tag-bg); }
+.btnSecondary:hover { background: var(--color-accent-tint); }
 
 .btnGhost {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  background: transparent;
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
@@ -382,6 +397,7 @@
   background: var(--color-error-bg);
   color: var(--color-error);
   border: 1px solid var(--color-error);
+  border-radius: var(--radius-control);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
 }

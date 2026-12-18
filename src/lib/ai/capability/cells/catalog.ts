@@ -34,6 +34,8 @@ interface IntrinsicFacts {
   reasons?: false;
   /** Native reasoning cannot be disabled; route measurements may override this default. */
   reasoningOff?: false;
+  /** Model rejects forced tool_choice (any / tool) and accepts auto or none only. */
+  forcedToolChoice?: false;
   /** Documented maximum thinking budget; only refines an existing budget control. */
   maxThinkingBudget?: number;
   /** Official effort ladder; parameter spelling remains the category's job. */
@@ -84,6 +86,12 @@ const MODEL_CATALOG: readonly CatalogRow[] = bySpecificity<CatalogRow>([
     .map((p) => row(p, { effortProfile: { family: "anthropic", levels: ALWAYS_LEVELS } })),
   ...["claude-sonnet-5", "claude-fable-5", "claude-haiku-5-5", "claude-haiku-5.5"]
     .map((p) => row(p, { effortProfile: { family: "anthropic", levels: GPT_LEVELS } })),
+  // Claude 5.5 dropped forced tool_choice (`any` / `tool`) and accepts `auto` or `none` only.
+  ...["claude-opus-5-5", "claude-opus-5.5", "claude-sonnet-5-5", "claude-sonnet-5.5"]
+    .map((p): CatalogRow => ({
+      match: new RegExp(`^${p.replace(/\./g, "\\.")}(?:$|[.-])`),
+      set: { forcedToolChoice: false as const },
+    })),
   ...["gemini-4-carbon", "gemini-4-argon"]
     .map((p) => row(p, { effortProfile: { family: "gemini", levels: GEMINI_LEVELS } })),
   { match: eq("gemini-3.8-flash"), set: { effortProfile: { family: "gemini", levels: GEMINI_LEVELS } } },

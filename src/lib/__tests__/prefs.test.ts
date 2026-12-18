@@ -92,6 +92,15 @@ describe("isPrefKey", () => {
   it("recognises a per-project key but not the bare prefix", () => {
     expect(prefs.isPrefKey(`${prefs.PINNED_LORE_PREFIX}D:/books/a`)).toBe(true);
     expect(prefs.isPrefKey(prefs.PINNED_LORE_PREFIX)).toBe(false);
+    expect(prefs.isPrefKey(`${prefs.WRITE_BOOKMARKS_PREFIX}D:/books/a`)).toBe(true);
+    expect(prefs.isPrefKey(prefs.WRITE_BOOKMARKS_PREFIX)).toBe(false);
+  });
+
+  it("recognises the Editorial Studio layout keys", () => {
+    expect(prefs.isPrefKey("app:aiCompanionMode")).toBe(true);
+    expect(prefs.isPrefKey("app:aiCompanionWidth")).toBe(true);
+    expect(prefs.isPrefKey("app:bookmarksDockOpen")).toBe(true);
+    expect(prefs.isPrefKey("app:bookmarksDockLayout")).toBe(true);
   });
 
   it("ignores keys the app does not own", () => {
@@ -268,18 +277,23 @@ describe("collecting per-project preferences", () => {
     // and the cross-instance race its header documents), and it is still on
     // screen in 「已固定」 — sweeping it would delete the lore pins of a
     // project the author deliberately kept.
+    const pin = (path: string) => `${prefs.PINNED_LORE_PREFIX}${path}`;
+    const bookmark = (path: string) => `${prefs.WRITE_BOOKMARKS_PREFIX}${path}`;
     h.select.mockResolvedValueOnce([
       { key: "app:recentProjects", value: JSON.stringify(["D:/books/live"]) },
       { key: "app:pinnedProjects", value: JSON.stringify(["D:/books/kept"]) },
       { key: pin("D:/books/kept"), value: "[]" },
       { key: pin("D:/books/gone"), value: "[]" },
+      { key: bookmark("D:/books/live"), value: "[]" },
+      { key: bookmark("D:/books/gone"), value: "[]" },
     ]);
 
     await prefs.hydratePrefs();
     await prefs.flushPrefs();
 
     expect(prefs.readPref(pin("D:/books/kept"))).toBe("[]");
-    expect(deleted()).toEqual([pin("D:/books/gone")]);
+    expect(prefs.readPref(bookmark("D:/books/live"))).toBe("[]");
+    expect(deleted().sort()).toEqual([pin("D:/books/gone"), bookmark("D:/books/gone")].sort());
   });
 
   it("matches by path identity, not by spelling", async () => {
@@ -347,6 +361,7 @@ describe("backup subset", () => {
       { key: "app:recentProjects", value: '["D:/books/a"]' },
       { key: "manuscript:onboarding-done", value: "true" },
       { key: `${prefs.PINNED_LORE_PREFIX}D:/books/a`, value: "[]" },
+      { key: `${prefs.WRITE_BOOKMARKS_PREFIX}D:/books/a`, value: "[]" },
     ]);
     await prefs.hydratePrefs();
   });
@@ -357,6 +372,7 @@ describe("backup subset", () => {
     expect(keys).not.toContain("app:recentProjects");
     expect(keys).not.toContain("manuscript:onboarding-done");
     expect(keys.some((k) => k.startsWith(prefs.PINNED_LORE_PREFIX))).toBe(false);
+    expect(keys.some((k) => k.startsWith(prefs.WRITE_BOOKMARKS_PREFIX))).toBe(false);
   });
 
   it("refuses the same keys on the way back in", () => {
@@ -366,6 +382,7 @@ describe("backup subset", () => {
       ["app:fontScheme", "song"],
       ["app:recentProjects", '["E:/somebody-elses/project"]'],
       [`${prefs.PINNED_LORE_PREFIX}E:/somebody-elses/project`, "[]"],
+      [`${prefs.WRITE_BOOKMARKS_PREFIX}E:/somebody-elses/project`, "[]"],
       ["someOtherApp:token", "nope"],
     ]);
 
@@ -568,6 +585,12 @@ describe("refreshPrefs", () => {
       for (const key of prefs.WINDOW_LOCAL_PREF_KEYS) {
         expect(prefs.isPrefKey(key)).toBe(true);
       }
+      expect(prefs.WINDOW_LOCAL_PREF_KEYS).toEqual(expect.arrayContaining([
+        "app:aiCompanionMode",
+        "app:aiCompanionWidth",
+        "app:bookmarksDockOpen",
+        "app:bookmarksDockLayout",
+      ]));
     });
   });
 });

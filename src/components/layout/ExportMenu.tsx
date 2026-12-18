@@ -14,10 +14,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Download } from "lucide-react";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
+import { showToast } from "../common/Toast";
+import { isDocxExportEnabled } from "../../lib/docx/flag";
+import { docxPathFor, exportMarkdownToDocx } from "../../lib/docx";
+import { currentFormats, useDocFormatStore } from "../../stores/docFormatStore";
+import { useEditorStore } from "../../stores/editorStore";
+import { saveDocument, getWritingFocus, useWritingFocus } from "../../stores/openDocument";
 import { exportHtml, exportMarkdown, exportPdf, isExportableDocument } from "../../lib/fs/export";
-import { getWritingFocus, useWritingFocus } from "../../stores/openDocument";
-import styles from "./TitleBar.module.css";
+import styles from "./DocHeader.module.css";
 import { baseName, dirName } from "../../lib/paths";
 
 /** How long the button shows what just happened before returning to normal. */
@@ -63,7 +69,7 @@ export function ExportMenu() {
     return { content: text, title, baseDir: dirOf(filePath) };
   };
 
-  const run = async (kind: "markdown" | "html" | "pdf") => {
+  const run = async (kind: "markdown" | "html" | "pdf" | "docx") => {
     // Only reachable in the instant between the author's click and a file
     // switch settling; nothing to export and nothing worth saying about it.
     const doc = current();
@@ -73,17 +79,47 @@ export function ExportMenu() {
       if (kind === "markdown") {
         await exportMarkdown(content);
         flash(t("editor.exportCopied"));
+        showToast(t("editor.exportCopied"), "success");
       } else if (kind === "html") {
         const saved = await exportHtml(content, title, baseDir);
-        if (saved) flash(t("editor.exportSaved"));
+        if (saved) {
+          flash(t("editor.exportSaved"));
+          showToast(t("editor.exportSaved"), "success");
+        }
+      } else if (kind === "docx") {
+        const { filePath } = getWritingFocus();
+        if (!filePath) return;
+        const outPath = await saveDialog({
+          defaultPath: docxPathFor(filePath),
+          filters: [{ name: "Word Document", extensions: ["docx"] }],
+        });
+        if (!outPath) return;
+        if (useEditorStore.getState().isDirty) {
+          await saveDocument();
+        }
+        await useDocFormatStore.getState().hydrate();
+        const { presets, defaultId } = currentFormats();
+        const preset = presets.find((p) => p.id === defaultId) ?? presets[0];
+        if (!preset) return;
+        const res = await exportMarkdownToDocx(filePath, preset.format, outPath);
+        flash(t("editor.exportSaved"));
+        showToast(
+          res.degraded.length > 0
+            ? t("editor.exportSavedWithNotes", { defaultValue: "已导出 {{name}}（含 {{n}} 项降级）", name: baseName(res.path), n: res.degraded.length })
+            : t("editor.exportSavedPath", { defaultValue: "已导出 {{name}}", name: baseName(res.path) }),
+          "success",
+        );
       } else {
         await exportPdf(content, title, baseDir);
       }
     } catch (e) {
-      flash(t("editor.exportFailed", { message: e instanceof Error ? e.message : String(e) }));
+      const msg = t("editor.exportFailed", { message: e instanceof Error ? e.message : String(e) });
+      flash(msg);
+      showToast(msg, "error");
     }
   };
 
+  const docxEnabled = isDocxExportEnabled();
   const items: ContextMenuEntry[] = [
     // 一个 .txt 走的是和 .md 完全相同的三条路（预览、导出都按 Markdown 渲染）。
     // 与其为它单立一类，不如在菜单第一行把这件事说出来（设计稿 01e 屏 1d-1）。
@@ -93,6 +129,9 @@ export function ExportMenu() {
     { kind: "item", label: t("editor.exportMarkdown"), action: () => void run("markdown") },
     { kind: "item", label: t("editor.exportHtml"), action: () => void run("html") },
     { kind: "item", label: t("editor.exportPdf"), action: () => void run("pdf") },
+    ...(docxEnabled
+      ? [{ kind: "item" as const, label: t("editor.exportDocx", { defaultValue: "导出 Word (.docx)" }), badge: "Beta", action: () => void run("docx") }]
+      : []),
   ];
 
   return (

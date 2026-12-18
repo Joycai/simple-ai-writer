@@ -14,9 +14,18 @@
   overflow: hidden;
 }
 
+.paneSheet {
+  flex: none;
+  overflow: visible;
+}
+
 .scroll {
   flex: 1;
   overflow-y: auto;
+}
+
+.scrollSheet {
+  overflow: visible;
 }
 
 /* Content column. A settings pane reads badly stretched across a wide desktop
@@ -26,6 +35,10 @@
   margin: 0 auto;
   box-sizing: border-box;
   max-width: 960px;
+}
+.innerSheet {
+  padding: var(--space-4) var(--space-6) var(--space-5);
+  max-width: none;
 }
 .innerNarrow { max-width: 560px; }
 .innerCompact { max-width: 860px; }
@@ -147,7 +160,7 @@
   white-space: nowrap;
   padding: var(--space-1) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -177,15 +190,15 @@
 
 /* ─── Toggle switch ──────────────────────────────────────────────────────── */
 
-/* 设计稿 05a: bordered square track, flat square knob. Reads --stg-* directly —
-   the off-border and knob tones have no generic --color-* role. */
+/* Editorial Studio: pill track + circular knob, tinted off-track and solid accent on-track. */
 .toggle {
   flex: none;
   position: relative;
-  width: 42px;
+  width: 38px;
   height: 22px;
   padding: 0;
   border: 1px solid var(--stg-border-menu);
+  border-radius: var(--radius-pill);
   background: var(--stg-card-head);
   cursor: pointer;
   transition: background var(--transition-fast), border-color var(--transition-fast);
@@ -194,14 +207,15 @@
 
 .toggleKnob {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 14px;
-  height: 14px;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
   background: var(--stg-knob);
   transition: transform var(--transition-fast), background var(--transition-fast);
 }
-.toggleOn .toggleKnob { transform: translateX(21px); background: var(--stg-bg-input); }
+.toggleOn .toggleKnob { transform: translateX(16px); background: var(--stg-bg-input); }
 
 /* ─── Selectable cards (font scheme, markdown theme, workspace profile) ──── */
 
@@ -223,7 +237,7 @@
   text-align: left;
   padding: var(--space-3);
   border: 1.5px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   transition: background var(--transition-fast), border-color var(--transition-fast),
@@ -268,6 +282,7 @@
   padding: var(--space-3);
   background: var(--color-bg-base);
   border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-control);
   pointer-events: none;
 }
 .mdSample > :first-child { margin-top: 0; }
@@ -296,7 +311,7 @@
 .tag {
   flex: none;
   padding: 3px var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font-size: var(--font-size-xs);
@@ -335,7 +350,7 @@
   display: inline-block;
   flex: none;
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-micro);
   background: var(--color-tag-bg);
   color: var(--color-tag-text);
   font-family: var(--font-mono);
@@ -351,7 +366,7 @@
   white-space: nowrap;
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -367,7 +382,7 @@
   white-space: nowrap;
   padding: var(--space-2) var(--space-5);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-accent);
   color: var(--color-bg-base);
   font-size: var(--font-size-md);
@@ -384,30 +399,6 @@
 .primaryBtn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ─── Status line under an action row ────────────────────────────────────── */
-
-/* 一行浅底路标：一块东西搬走之后，旧位置说一声它去了哪（设计稿 05m 1c）。
-   链接的写法同实验室的「接着去 →」：带细线的字，不是按钮。 */
-.signpost {
-  margin-top: var(--space-4);
-  padding: var(--space-2) var(--space-4);
-  background: var(--stg-hint);
-  border-left: 2px solid var(--color-accent);
-  font-size: var(--font-size-sm);
-  line-height: 1.6;
-  color: var(--color-text-secondary);
-}
-.signpostLink {
-  font: inherit;
-  color: var(--color-accent);
-  font-weight: 500;
-  padding-bottom: 1px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
-  transition: color var(--transition-fast), border-color var(--transition-fast);
-}
-.signpostLink:hover {
-  color: var(--color-sienna-hover);
-  border-bottom-color: currentColor;
-}
 
 .statusOk {
   margin-top: var(--space-2);
@@ -453,7 +444,7 @@
   background: var(--stg-stat);
   border: 1px solid var(--stg-kbd-border);
   border-bottom-width: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-micro);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   font-weight: 500;
@@ -473,7 +464,7 @@
 .statCard {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   background: var(--stg-stat);
 }
 
@@ -666,7 +657,7 @@
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-2);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   text-align: left;
   cursor: pointer;
@@ -691,7 +682,7 @@
   flex: none;
   display: flex;
   padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   color: var(--color-text-muted);
   transition: color var(--transition-fast), background var(--transition-fast),
     transform var(--transition-fast);

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import styles from "./ContextMenu.module.css";
 
@@ -31,21 +31,62 @@ export function ContextMenu({
   items: ContextMenuEntry[];
   onClose: () => void;
 }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; flippedY: boolean }>({
+    left: x,
+    top: y,
+    flippedY: false,
+  });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === "Tab") {
+        onClose();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  // Clamp into the viewport using an estimated menu size (items are fixed-height).
-  const height = items.reduce(
-    (h, it) => h + (it.kind === "divider" ? 9 : it.hint ? 44 : 30),
-    10,
-  );
-  const left = Math.min(x, window.innerWidth - 204);
-  const top = Math.min(y, window.innerHeight - height - 8);
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    const left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad));
+    const fitsBelow = y + rect.height <= window.innerHeight - pad;
+    const flippedY = !fitsBelow && y - rect.height >= pad;
+    const top = flippedY
+      ? y - rect.height
+      : Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad));
+    setPos({ left, top, flippedY });
+  }, [x, y, items]);
+
+  const onMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const el = menuRef.current;
+    if (!el) return;
+    const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+    if (buttons.length === 0) return;
+    const idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      buttons[(idx + 1) % buttons.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      buttons[(idx - 1 + buttons.length) % buttons.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      buttons[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      buttons[buttons.length - 1]?.focus();
+    }
+  };
 
   return createPortal(
     <div
@@ -55,16 +96,26 @@ export function ContextMenu({
       onContextMenu={(e) => { e.preventDefault(); onClose(); }}
     >
       <div
+        ref={menuRef}
+        role="menu"
+        tabIndex={-1}
         className={styles.menu}
-        style={{ left, top }}
+        style={{
+          left: pos.left,
+          top: pos.top,
+          transformOrigin: pos.flippedY ? "bottom left" : "top left",
+        }}
         onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={onMenuKeyDown}
       >
         {items.map((it, i) =>
           it.kind === "divider" ? (
-            <div key={i} className={styles.divider} />
+            <div key={i} className={styles.divider} role="separator" />
           ) : (
             <button
               key={i}
+              type="button"
+              role="menuitem"
               className={`${styles.item} ${it.danger ? styles.itemDanger : ""} ${it.hint ? styles.itemWithHint : ""}`}
               disabled={it.disabled}
               onClick={() => { onClose(); it.action(); }}

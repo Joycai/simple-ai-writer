@@ -9,17 +9,14 @@
   position: fixed;
   z-index: calc(var(--z-modal-nested) - 80);
   width: 250px;
-  background: var(--color-bg-raised);
-  border: 1px solid var(--lore-flip-border);
-  box-shadow: var(--lore-shadow-modal);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   max-height: 70vh;
-  /* 上挂用 riseIn 而不是 dropIn——global.css 里 dropIn / riseIn 上方的注释就是这条规则：
-     「下挂用 dropIn（从触发器落下），上挂用 riseIn」。本菜单的锚点恒为
-     above: true（LoreWall 是唯一调用点，浮层底边贴着按钮顶边），
-     用 dropIn 会让它从 4px 上方掉下来，方向与它实际生长的方向相反。
-     原点相应是 bottom left（左沿对齐同 ContextMenu，纵向从按钮那条边长出）。 */
   animation: riseIn 140ms var(--ease-out);
   transform-origin: bottom left;
 }
@@ -55,22 +52,23 @@
 }
 
 /* ── 行 ───────────────────────────────────────────────────────────────── */
-.list { padding: 3px 0; display: flex; flex-direction: column; overflow-y: auto; }
+.list { padding: var(--space-1); display: flex; flex-direction: column; overflow-y: auto; }
 /* 整个浮层禁手，行不再可点。 */
 .listBusy { pointer-events: none; opacity: 0.45; }
 .row {
-  padding: 8px 14px;
+  padding: 8px 10px;
   display: flex;
   align-items: center;
   gap: 9px;
   cursor: pointer;
   background: none;
   border: none;
+  border-radius: var(--radius-control);
   text-align: left;
   width: 100%;
   transition: background var(--transition-fast);
 }
-.row:hover { background: var(--color-bg-tinted); }
+.row:hover { background: var(--color-bg-hover); }
 /* 当前分类照常列出：「都在这儿了」本身就是一次有用的回答。点和字一起退成淡色。 */
 .rowHere { cursor: default; background: var(--lore-sub-bg); }
 .rowHere:hover { background: var(--lore-sub-bg); }

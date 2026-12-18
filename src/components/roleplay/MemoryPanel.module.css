@@ -4,11 +4,23 @@
 .panel {
   width: 300px;
   flex-shrink: 0;
-  background: var(--rp-rail);
-  border-left: 1px solid var(--color-border-panel);
+  background: var(--color-bg-chrome);
+  border-left: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+@container rp-pane (inline-size < 880px) {
+  .panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(320px, 88%);
+    z-index: var(--z-panel);
+    box-shadow: var(--shadow-lg);
+  }
 }
 
 .head {
@@ -217,16 +229,18 @@
 /* 手动记一条 */
 .form {
   padding: 12px 14px;
-  margin: 0 0 6px;
-  background: var(--rp-input);
-  border-bottom: 1px solid var(--color-hairline);
+  margin: 6px 10px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
 }
 
 .kindRow { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
 
 .kindChip {
   padding: 4px 9px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
   background: none;
   font-family: var(--font-sans);
   font-size: 11px;
@@ -236,17 +250,19 @@
 }
 
 .kindChipOn {
-  background: var(--rp-row-selected);
-  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+  border-color: var(--color-border-accent);
   color: var(--color-accent-text);
 }
 
 .input,
 .textarea {
   width: 100%;
+  box-sizing: border-box;
   padding: 8px 10px;
-  background: var(--rp-rail);
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
   font-family: var(--font-serif);
   font-size: 13px;
@@ -267,8 +283,9 @@
 .ghost,
 .primary {
   padding: 6px 14px;
-  border: 1px solid var(--color-border-panel);
-  background: none;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   font-family: var(--font-sans);
   font-weight: 500;
   font-size: 11px;
@@ -375,7 +392,8 @@
 
 .areaKey {
   padding: 2px 6px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-micro);
   font-family: var(--font-sans);
   font-size: 10px;
   line-height: 1.4;
@@ -417,10 +435,10 @@
 }
 .embedded .head { align-items: center; padding: 0 0 var(--space-2); }
 .embedded .title { font-size: var(--font-size-xl); line-height: 1.4; }
-.embedded .iconBtn { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid var(--color-border-input); color: var(--color-text-primary); }
+.embedded .iconBtn { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-bg-surface); color: var(--color-text-primary); }
 .embedded .scroll { overflow: visible; }
 .embedded .actions { opacity: 1; flex-wrap: wrap; }
-.embedded .record { margin-block: 5px; padding: 12px 14px; border: 1px solid var(--color-border-panel); border-left: 2px solid var(--color-border-strong); background: var(--color-bg-surface); }
+.embedded .record { margin-block: 5px; padding: 12px 14px; border: 1px solid var(--color-border-subtle); border-left: 2px solid var(--color-border-strong); border-radius: var(--radius-surface); background: var(--color-bg-surface); }
 .embedded .recordTitle { font-size: var(--font-size-lg); overflow-wrap: anywhere; }
 .embedded .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .embedded .groupLabel { padding-inline: 0; }

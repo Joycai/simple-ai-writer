@@ -317,6 +317,8 @@ interface RoleplayState {
   toggleSubAgent: (id: string, kind: SubAgentKind) => void;
 
   select: (id: string | null) => Promise<void>;
+  /** Ensure a session's persisted history/memory are loaded without switching `activeAgentId`. */
+  ensureSession: (id: string) => Promise<void>;
   /** `quote` = 编辑器里选中的正文，随这一条消息上线（transcript 里仍只存作者敲的字）。 */
   send: (agentId: string, text: string, refs?: AttachedItem[], quote?: string) => Promise<void>;
   stop: (agentId: string) => void;
@@ -1571,11 +1573,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       await persistRoster();
     },
 
-    select: async (id) => {
-      set((st) => ({
-        activeAgentId: id,
-        unread: id ? { ...st.unread, [id]: false } : st.unread,
-      }));
+    ensureSession: async (id) => {
       const { projectPath } = get();
       if (!id || !projectPath || get().sessions[id]) return;
 
@@ -1644,6 +1642,14 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         error: retry ? retry.error : author ? i18n.t("roleplay.unanswered") : null,
       }));
       void get().checkBindings();
+    },
+
+    select: async (id) => {
+      set((st) => ({
+        activeAgentId: id,
+        unread: id ? { ...st.unread, [id]: false } : st.unread,
+      }));
+      if (id) await get().ensureSession(id);
     },
 
     send: async (agentId, text, refs = [], quote) => {

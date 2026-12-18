@@ -4,8 +4,10 @@
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: var(--z-drawer);
+  z-index: var(--z-modal);
   background: var(--color-bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .drawer {
@@ -13,11 +15,14 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: calc(var(--z-drawer) + 1);
+  z-index: calc(var(--z-modal) + 1);
   width: 760px;
   max-width: 96vw;
-  background: var(--rp-canvas);
-  border-left: 1px solid var(--color-border-panel);
+  background: var(--color-bg-base);
+  border-left: 1px solid var(--color-border-subtle);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
@@ -29,8 +34,8 @@
   align-items: center;
   gap: 12px;
   padding: 18px 26px;
-  border-bottom: 1px solid var(--color-border-panel);
-  background: var(--rp-rail);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
 }
 
 .title {
@@ -45,6 +50,7 @@
 .iconBtn {
   display: flex;
   border: none;
+  border-radius: var(--radius-control);
   background: none;
   padding: 4px;
   color: var(--color-text-dim);
@@ -58,11 +64,13 @@
    装饰——它是索引，不是内容。 */
 .rail {
   flex-shrink: 0;
-  width: 132px;
+  width: 140px;
   display: flex;
   flex-direction: column;
-  padding: 14px 0;
-  border-right: 1px solid var(--color-hairline);
+  gap: 2px;
+  padding: 12px 8px;
+  border-right: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   overflow-y: auto;
 }
 
@@ -70,17 +78,19 @@
   text-align: left;
   border: none;
   border-left: 2px solid transparent;
+  border-radius: var(--radius-control);
   background: none;
-  padding: 9px 18px;
+  padding: 8px 12px;
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 1;
   color: var(--color-text-dim);
   cursor: pointer;
 }
-.railItem:hover { color: var(--color-text-primary); background: var(--rp-row-hover); }
+.railItem:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
 .railItemOn {
   border-left-color: var(--color-accent);
+  background: var(--color-accent-tint);
   color: var(--color-text-primary);
 }
 
@@ -88,11 +98,16 @@
 
 .column { width: 560px; max-width: calc(100% - 52px); margin: 0 auto; }
 
-/* 与对话区同一套：作者一条赭石左规，角色直接落在纸上。 */
+/* 与对话区对齐：作者右侧着色回合卡片，角色直接落在纸上。 */
 .authorTurn {
-  border-left: 2px solid var(--color-border-accent);
-  padding-left: 18px;
-  margin-bottom: 26px;
+  margin-left: auto;
+  width: fit-content;
+  max-width: 86%;
+  background: var(--color-accent-tint);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 26%, transparent);
+  border-radius: var(--radius-overlay);
+  padding: 10px 16px 14px;
+  margin-bottom: 22px;
 }
 
 .agentTurn { padding-left: 20px; margin-bottom: 10px; }
@@ -110,6 +125,8 @@
   color: var(--color-text-dim);
   margin-bottom: 9px;
 }
+
+.authorTurn .label { justify-content: flex-end; }
 
 .agentTurn .label { color: var(--color-accent); }
 

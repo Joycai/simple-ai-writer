@@ -3,9 +3,9 @@
    长得不一样只会让作者以为是两种不同的东西。 */
 
 .section {
-  margin: 20px 26px 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--color-border-panel);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border-hairline);
 }
 
 .labelRow { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
@@ -37,7 +37,11 @@
   text-wrap: pretty;
 }
 
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+
+@container rp-editor (max-width: 620px) {
+  .modes { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* 「没有记忆区」的后果。左规一道竖线，不用图标也不用整块底色——它是一句提醒，
    不是一次报错，而这一节本身已经够满了。 */
@@ -47,7 +51,9 @@
   line-height: 1.75;
   color: var(--color-text-dim);
   border-left: 2px solid var(--color-warning);
-  padding-left: 10px;
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+  background: var(--color-bg-surface);
   margin-bottom: 12px;
   text-wrap: pretty;
 }
@@ -56,13 +62,15 @@
   display: flex;
   flex-direction: column;
   padding: 12px 14px;
-  border: 1px solid var(--color-border-panel);
-  background: var(--rp-rail);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
   text-align: left;
   cursor: pointer;
 }
-.mode:hover { border-color: var(--color-border-strong); }
-.modeOn { border-color: var(--color-accent); background: var(--rp-row-selected); }
+.mode:hover:not(:disabled) { border-color: var(--color-border-strong); }
+.mode:disabled { opacity: 0.5; cursor: default; }
+.modeOn { border-color: var(--color-accent); background: var(--color-accent-tint); }
 
 .modeHead { display: flex; align-items: center; gap: 10px; }
 
@@ -93,15 +101,20 @@
 .modeOn .modeDesc { color: var(--color-text-soft); }
 
 /* ── 列表 ────────────────────────────────────────────────────────────────── */
-.list { border: 1px solid var(--color-border-panel); }
+.list {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  background: var(--color-bg-surface);
+}
 
 .listHead {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: var(--rp-rail);
-  border-bottom: 1px solid var(--color-border-panel);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   color: var(--color-text-label);
 }
 
@@ -145,11 +158,11 @@
   cursor: pointer;
 }
 .row:last-child { border-bottom: none; }
-.row:hover:not(:disabled) { background: var(--rp-row-hover); }
+.row:hover:not(:disabled) { background: var(--color-bg-hover); }
 
 .rowOn {
   border-left-color: var(--color-accent);
-  background: var(--rp-row-selected);
+  background: var(--color-accent-tint);
 }
 
 /* 已占用的**显示但不可选**——藏起来的话，作者会以为它不见了。 */
@@ -176,8 +189,8 @@
   width: 17px;
   height: 17px;
   border-radius: var(--radius-round);
-  background: var(--rp-input);
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;

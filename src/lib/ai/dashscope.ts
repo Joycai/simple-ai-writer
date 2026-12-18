@@ -161,19 +161,28 @@ export async function streamDashscope(opts: StreamOptions): Promise<void> {
     else if (trimmed.startsWith("data:")) parseData(trimmed.slice(5).trim());
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line for next read
-    for (const line of lines) readLine(line);
+  let eof = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        eof = true;
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line for next read
+      for (const line of lines) readLine(line);
+    }
+    // No sentinel on this wire: the stream simply ends.
+    readLine(buffer);
+    // A stream closed between frames would otherwise hand half an answer over
+    // as a whole one (streaming.md, the failures that look like success).
+    if (!finished) throw new StreamInterruptedError(`${LABEL}: the stream ended before the answer finished (no finish_reason)`);
+  } finally {
+    if (!eof) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  // No sentinel on this wire: the stream simply ends.
-  readLine(buffer);
-  // A stream closed between frames would otherwise hand half an answer over
-  // as a whole one (streaming.md, the failures that look like success).
-  if (!finished) throw new StreamInterruptedError(`${LABEL}: the stream ended before the answer finished (no finish_reason)`);
 
   const { stopReason, truncated, _reasoning } = choices.finish();
   opts.onChunk({

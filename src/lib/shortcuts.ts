@@ -90,7 +90,7 @@ export const NAV_FORWARD_COMBOS: Combo[] = IS_MAC
  * | 动作 | 键 | 实现在哪 |
  * |---|---|---|
  * | 关闭**文档** | `⌘W` / `Ctrl+W` | 这里 → `useGlobalShortcuts` |
- * | 关闭**项目** | `⇧⌘W` / `Ctrl+Shift+W` | `components/layout/ProjectRow.tsx`（项目开着时才挂） |
+ * | 关闭**项目** | `⇧⌘W` / `Ctrl+Shift+W` | `components/layout/ProjectCapsule.tsx`（项目开着时才挂） |
  * | 关闭**窗口** | `⌥⌘W`（仅 mac） | `src-tauri/src/windowmenu.rs` 的菜单项 |
  *
  * ⌘W 落在最轻的那一档，是因为作者按它的频率也是最高的——而这三个动作里，只有
@@ -120,9 +120,8 @@ export function combosLabel(combos: Combo[]): string {
 }
 
 /**
- * Screen switching — ⌘1‥⌘5 / Ctrl+1‥Ctrl+5, in the order the icon rail shows
- * them: the three workbench panels, then the two full-window views, then
- * settings.
+ * Screen switching — ⌘1‥⌘4 / Ctrl+1‥Ctrl+4, in the order the top bar shows
+ * them: the three workbench spaces (Write, Knowledge, Roleplay), then settings.
  *
  * Digits rather than letters because every letter worth having is already
  * spoken for (⌘K/⌘L/⌘J/⌘S, and CodeMirror's markdown keymap), and because a
@@ -130,17 +129,16 @@ export function combosLabel(combos: Combo[]): string {
  * sits in the manuscript, which is exactly when the author wants them.
  */
 export const SCREEN_COMBOS: { screen: AppScreen; combo: Combo }[] = [
-  { screen: "files", combo: { mod: true, key: "1" } },
-  { screen: "outline", combo: { mod: true, key: "2" } },
-  { screen: "knowledge", combo: { mod: true, key: "3" } },
-  { screen: "library", combo: { mod: true, key: "4" } },
-  { screen: "settings", combo: { mod: true, key: "5" } },
+  { screen: "write", combo: { mod: true, key: "1" } },
+  { screen: "knowledge", combo: { mod: true, key: "2" } },
+  { screen: "roleplay", combo: { mod: true, key: "3" } },
+  { screen: "settings", combo: { mod: true, key: "4" } },
 ];
 
 /** Settings answers to its own ⌘, as well as its screen digit. */
 const SETTINGS_COMBOS: Combo[] = [
   { mod: true, key: "," },
-  { mod: true, key: "5" },
+  { mod: true, key: "4" },
 ];
 
 /** "dispatch" = wired into useGlobalShortcuts; "info" = implemented locally
@@ -174,10 +172,11 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "navForward", category: "global", keysLabel: combosLabel(NAV_FORWARD_COMBOS), labelKey: "navForward", scope: "dispatch" },
 
   // ─── View (screen switching — see SCREEN_COMBOS) ──────────────────────
-  { id: "viewFiles", category: "view", combo: { mod: true, key: "1" }, labelKey: "viewFiles", scope: "dispatch" },
-  { id: "viewOutline", category: "view", combo: { mod: true, key: "2" }, labelKey: "viewOutline", scope: "dispatch" },
-  { id: "viewKnowledge", category: "view", combo: { mod: true, key: "3" }, labelKey: "viewKnowledge", scope: "dispatch" },
-  { id: "viewLibrary", category: "view", combo: { mod: true, key: "4" }, labelKey: "viewLibrary", scope: "dispatch" },
+  { id: "viewWrite", category: "view", combo: { mod: true, key: "1" }, labelKey: "viewWrite", scope: "dispatch" },
+  { id: "viewKnowledge", category: "view", combo: { mod: true, key: "2" }, labelKey: "viewKnowledge", scope: "dispatch" },
+  { id: "viewRoleplay", category: "view", combo: { mod: true, key: "3" }, labelKey: "viewRoleplay", scope: "dispatch" },
+  { id: "toggleSidebar", category: "view", combo: { mod: true, key: "\\" }, labelKey: "toggleSidebar", scope: "dispatch" },
+  { id: "toggleZen", category: "view", combo: { mod: true, shift: true, key: "f" }, labelKey: "toggleZen", scope: "dispatch" },
   { id: "openSettings", category: "view", keysLabel: combosLabel(SETTINGS_COMBOS), labelKey: "openSettings", scope: "dispatch" },
 
   // ─── File ─────────────────────────────────────────────────────────────
@@ -185,7 +184,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   // 「关闭」三层里的第一层（见 CLOSE_DOC_COMBOS 的表）。面包屑末尾的 ×、⌘W、
   // 文件树右键的「关闭」走的是同一个 `closeDocument()`。
   { id: "closeDoc", category: "file", combo: CLOSE_DOC_COMBOS[0], labelKey: "closeDoc", scope: "dispatch" },
-  // 文件面板自己的绑定（components/layout/FileTree.tsx + ProjectRow.tsx）。它们
+  // 文件面板自己的绑定（components/layout/FileTree.tsx + ProjectCapsule.tsx）。它们
   // 只在「文件」标签页挂着时监听——动作说的是「这个面板里的东西」，而面板不在，
   // 折叠什么、定位到哪里就都无从谈起。⌥⌘L 而不是设计稿写的 ⇧⌘L：后者已经是
   // 「AI 润色」，两个 dispatch 撞在一起是静默的，先注册的赢。

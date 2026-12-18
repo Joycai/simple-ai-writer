@@ -1,7 +1,8 @@
 import type { SearchScope } from "../lib/search/globalSearch";
 import { create } from "zustand";
 import i18n from "../i18n";
-import { deletePref, LORE_SCOPE_PREFIX, PINNED_LORE_PREFIX, prunePrefsWithPrefix, readPref, writePref, writePrefMerged } from "../lib/prefs";
+import { deletePref, LORE_SCOPE_PREFIX, PINNED_LORE_PREFIX, prunePrefsWithPrefix, readPref, WRITE_BOOKMARKS_PREFIX, writePref, writePrefMerged } from "../lib/prefs";
+import { useBookmarkStore } from "./bookmarkStore";
 import {
   capRecentProjects,
   isProjectPinned,
@@ -14,7 +15,7 @@ import {
   pruneOpenedAt,
 } from "../lib/recentProjects";
 import { MAX_DRAFTS } from "../lib/ai/drafts";
-import { isRoleplayEnabled } from "../lib/roleplay/flag";
+import { isRoleplayEnabled, setRoleplayEnabled as persistRoleplayEnabled } from "../lib/roleplay/flag";
 import { DEFAULT_MAX_OUTPUT_KEY, DEFAULT_MAX_OUTPUT_MAX } from "../lib/ai/modelLimits";
 import {
   DEFAULT_IMAGE_LONG_EDGE, IMAGE_LONG_EDGE_KEY, IMAGE_LONG_EDGE_MAX, IMAGE_LONG_EDGE_MIN,
@@ -22,7 +23,6 @@ import {
 import { IMAGE_DETAIL_KEY, imageDetail } from "../lib/ai/imagePart";
 import type { ImageDetail } from "../lib/ai/types";
 import { isSamePath, toPosixPath } from "../lib/paths";
-import { docModel } from "../lib/profile/active";
 import {
   CONTEXT_UTILIZATION_DEFAULT,
   CONTEXT_UTILIZATION_MAX,
@@ -90,7 +90,6 @@ const FONT_KEY = "app:fontScheme";
 const MD_THEME_KEY = "app:markdownTheme";
 const PREVIEW_ZOOM_KEY = "app:previewZoom";
 const SIDEBAR_WIDTH_KEY = "app:sidebarWidth";
-const RIGHT_PANEL_WIDTH_KEY = "app:rightPanelWidth";
 const RECENT_PROJECTS_KEY = "app:recentProjects";
 const PINNED_PROJECTS_KEY = "app:pinnedProjects";
 const OPENED_AT_KEY = "app:projectOpenedAt";
@@ -101,6 +100,8 @@ const AUTO_COMPACT_KEY = "app:autoCompact";
 const COMPACT_TOKENS_KEY = "app:compactTriggerTokens";
 const COMPACT_RATIO_KEY = "app:compactTriggerRatio";
 const AI_DRAWER_MODE_KEY = "app:aiDrawerMode";
+const AI_COMPANION_MODE_KEY = "app:aiCompanionMode";
+const AI_COMPANION_WIDTH_KEY = "app:aiCompanionWidth";
 const DRAFT_COUNT_KEY = "app:draftCount";
 
 /**
@@ -174,11 +175,16 @@ function loadRecentProjects(pinned: readonly string[]): string[] {
 
 const SIDEBAR_MIN = 160;
 const SIDEBAR_MAX = 500;
-const RIGHT_PANEL_MIN = 160;
-const RIGHT_PANEL_MAX = 500;
+const AI_COMPANION_MIN = 340;
+const AI_COMPANION_MAX = 640;
+const AI_COMPANION_DEFAULT = 380;
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
+}
+
+export function clampAiCompanionWidth(w: number): number {
+  return clamp(w, AI_COMPANION_MIN, AI_COMPANION_MAX);
 }
 
 /**
@@ -192,8 +198,6 @@ export function clampSidebarWidth(w: number): number {
 
 const storedSidebarWidth = () =>
   clamp(parseInt(readPref(SIDEBAR_WIDTH_KEY) ?? "240", 10), SIDEBAR_MIN, SIDEBAR_MAX);
-const storedRightPanelWidth = () =>
-  clamp(parseInt(readPref(RIGHT_PANEL_WIDTH_KEY) ?? "280", 10), RIGHT_PANEL_MIN, RIGHT_PANEL_MAX);
 const storedLoreBudget = () =>
   clamp(
     parseInt(readPref(LORE_BUDGET_KEY) ?? String(LORE_BUDGET_DEFAULT), 10) || LORE_BUDGET_DEFAULT,
@@ -246,19 +250,14 @@ const storedImageMaxLongEdge = () => {
   return Number.isFinite(n) && n > 0 ? clamp(n, IMAGE_LONG_EDGE_MIN, IMAGE_LONG_EDGE_MAX) : 0;
 };
 
-/**
- * Which assistant tab the drawer reopens on — persisted like the panel widths.
- *
- * `roleplay` is downgraded when its Beta switch is off: the tab is *absent*
- * in that case, so restoring it would open the drawer onto a mode with no tab
- * to leave it by. This is the one stored mode that can stop existing between
- * two launches.
- */
 const storedAiDrawerMode = (): AiDrawerMode => {
   const raw = readPref(AI_DRAWER_MODE_KEY);
-  if (raw === "roleplay") return isRoleplayEnabled() ? "roleplay" : "generate";
-  return raw === "chat" || raw === "consistency" || raw === "generate" ? raw : "generate";
+  return raw === "chat" || raw === "consistency" || raw === "generate" ? raw : "chat";
 };
+const storedAiCompanionOpenMode = (): "docked" | "wide" =>
+  readPref(AI_COMPANION_MODE_KEY) === "wide" ? "wide" : "docked";
+const storedAiCompanionWidth = (): number =>
+  clampAiCompanionWidth(parseInt(readPref(AI_COMPANION_WIDTH_KEY) ?? String(AI_COMPANION_DEFAULT), 10) || AI_COMPANION_DEFAULT);
 
 /** The pref-backed slice, re-derivable in one call. */
 function prefBackedState() {
@@ -275,7 +274,6 @@ function prefBackedState() {
     contentDark: readPref("app:contentDark") || "morandi-content-dark",
     previewZoom: storedPreviewZoom(),
     sidebarWidth: storedSidebarWidth(),
-    rightPanelWidth: storedRightPanelWidth(),
     pinnedProjects,
     recentProjects: loadRecentProjects(pinnedProjects),
     projectOpenedAt: parseOpenedAt(readPref(OPENED_AT_KEY)),
@@ -290,18 +288,21 @@ function prefBackedState() {
     imageMaxLongEdge: storedImageMaxLongEdge(),
     imageDetail: imageDetail() ?? ("" as const),
     aiDrawerMode: storedAiDrawerMode(),
+    aiCompanionPreferredOpenMode: storedAiCompanionOpenMode(),
+    aiCompanionWidth: storedAiCompanionWidth(),
+    roleplayEnabled: isRoleplayEnabled(),
   };
 }
 
-export type MainView = "editor" | "lore-wall" | "library";
-export type AiDrawerMode = "generate" | "chat" | "consistency" | "roleplay";
+export type MainView = "editor" | "lore-wall" | "roleplay";
+export type AiDrawerMode = "generate" | "chat" | "consistency";
+type AiCompanionMode = "collapsed" | "docked" | "wide";
 /** Every pane the settings page renders — `openSettings(tab)` can reach all of
  *  them, so this union and SettingsPage's nav must stay in step. */
 export type SettingsTab =
   | "mcp"
   | "general"
   | "appearance"
-  | "workspace"
   | "docx-format"
   | "providers-models"
   | "fees"
@@ -315,38 +316,28 @@ export type SettingsTab =
   | "shortcuts"
   | "about"
   | "sync";
-export type SideTab = "files" | "outline" | "search";
+export type ProjectConfigTab = "workspace" | "semantic" | "sync";
+type SideTab = "files" | "outline";
 
 /**
- * A *screen* — one destination of the icon rail, and what the ⌘1‥⌘5 shortcuts
- * switch between (see `showScreen`).
- *
- * Deliberately not `MainView`: two of the five are sidebar panels sharing the
- * editor view and one is the settings overlay, which is not a MainView at all.
- * The rail's own vocabulary is the one the author sees, so it is the one the
- * shortcuts speak.
+ * A *screen* — one destination of the top space switcher, and what the
+ * ⌘1‥⌘4 shortcuts switch between (see `showScreen`).
  */
-export type AppScreen = "files" | "outline" | "knowledge" | "library" | "settings";
+export type AppScreen = "write" | "knowledge" | "roleplay" | "settings";
 
 /**
  * Whether a view is one an open folder is a precondition for.
  *
- * The knowledge base and the library are both *project* data — the wall reads
- * `.ai-writer/lore/`, the library the book spine — so with no folder open they
- * have nothing to show and nowhere to write. The editor is the only view that
- * stands on its own: it is where the recents list is offered.
- *
- * The rule itself is applied in three places, all of which come back here:
- * `projectStore.useMainView` (what renders and what the rail lights),
- * `IconRail` (the buttons), and `useGlobalShortcuts` (⌘3 / ⌘4).
+ * The knowledge base and the theater are both *project* data — with no folder
+ * open there is nothing for either to show and the launcher is shown instead.
  */
 export function viewNeedsProject(view: MainView): boolean {
-  return view === "lore-wall" || view === "library";
+  return view === "lore-wall" || view === "roleplay";
 }
 
-/** The same gate in the rail's vocabulary — see AppScreen on why there are two. */
+/** The same gate in the top switcher's vocabulary — see AppScreen on why there are two. */
 export function screenNeedsProject(screen: AppScreen): boolean {
-  return screen === "knowledge" || screen === "library";
+  return screen === "knowledge" || screen === "roleplay";
 }
 
 interface AppState {
@@ -376,9 +367,8 @@ interface AppState {
    */
   previewZoom: number;
   sidebarCollapsed: boolean;
-  rightPanelCollapsed: boolean;
+  zenMode: boolean;
   sidebarWidth: number;
-  rightPanelWidth: number;
   recentProjects: string[];
   /**
    * The projects the author pinned: a set of markers over `recentProjects`,
@@ -437,7 +427,13 @@ interface AppState {
    */
   paletteScopeRequest: { scope: SearchScope; seq: number } | null;
   showAiDrawer: boolean;
+  aiOpenBySpace: Record<MainView, boolean>;
   aiDrawerMode: AiDrawerMode;
+  aiCompanionMode: AiCompanionMode;
+  aiCompanionPreferredOpenMode: "docked" | "wide";
+  aiCompanionWidth: number;
+  setAiCompanionMode: (mode: AiCompanionMode) => void;
+  setAiCompanionWidth: (w: number | ((prev: number) => number)) => void;
   /**
    * Bumped to ask the assistant header's model picker to open itself.
    *
@@ -454,6 +450,10 @@ interface AppState {
    *  flag to keep settings out of the back/forward history. */
   showSettings: boolean;
   settingsTab: SettingsTab;
+  showProjectConfig: boolean;
+  projectConfigTab: ProjectConfigTab;
+  roleplayEnabled: boolean;
+  setRoleplayEnabled: (on: boolean) => void;
 
   setTheme: (theme: ThemeMode) => void;
   /** Pick the appearance theme for one polarity. */
@@ -481,11 +481,10 @@ interface AppState {
   /** Step one rung in (+1) or out (-1); no-op at the ends. */
   stepPreviewZoom: (dir: 1 | -1) => void;
   toggleSidebar: () => void;
-  toggleRightPanel: () => void;
   setSidebarCollapsed: (v: boolean) => void;
-  setRightPanelCollapsed: (v: boolean) => void;
+  setZenMode: (v: boolean) => void;
+  toggleZenMode: () => void;
   setSidebarWidth: (w: number | ((prev: number) => number)) => void;
-  setRightPanelWidth: (w: number | ((prev: number) => number)) => void;
   setLoreBudgetTokens: (tokens: number) => void;
   setContextUtilization: (ratio: number) => void;
   setAutoCompact: (on: boolean) => void;
@@ -550,6 +549,8 @@ interface AppState {
   setShowOnboarding: (v: boolean) => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
+  openProjectConfig: (tab?: ProjectConfigTab) => void;
+  closeProjectConfig: () => void;
 }
 
 function resolveTheme(mode: ThemeMode): "dark" | "light" {
@@ -621,42 +622,26 @@ const packDownloads = new Map<FontPackId, Promise<void>>();
 /** A removal in flight — a download of the same pack waits for it rather than racing it on the same folder. */
 const packRemovals = new Map<FontPackId, Promise<void>>();
 
-interface AiDrawerNavigation {
-  canLeave: () => boolean;
-  escape: () => void;
-}
-
-let aiDrawerNavigation: AiDrawerNavigation | undefined;
-
-export function registerAiDrawerNavigation(navigation: AiDrawerNavigation) {
-  aiDrawerNavigation = navigation;
-  return () => {
-    if (aiDrawerNavigation === navigation) aiDrawerNavigation = undefined;
-  };
-}
-
-export function handleAiDrawerEscape(paletteWasOpen: boolean): boolean {
-  if (!aiDrawerNavigation) return false;
-  if (!paletteWasOpen) aiDrawerNavigation.escape();
-  return true;
-}
-
 export const useAppStore = create<AppState>((set, get) => ({
   ...prefBackedState(),
   fontPacks: initialFontPacks(),
   fontFaces: {},
   sidebarCollapsed: false,
-  rightPanelCollapsed: false,
+  zenMode: false,
   activeSideTab: "files",
 
   mainView: "editor",
   showCommandPalette: false,
   paletteScopeRequest: null,
   showAiDrawer: false,
+  aiOpenBySpace: { editor: false, "lore-wall": false, roleplay: false },
+  aiCompanionMode: "collapsed",
   modelPickerNonce: 0,
   showOnboarding: false,
   showSettings: false,
   settingsTab: "general",
+  showProjectConfig: false,
+  projectConfigTab: "workspace",
 
   setTheme: (theme) => {
     writePref(THEME_KEY, theme);
@@ -830,11 +815,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleSidebar: () =>
     set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
-  toggleRightPanel: () =>
-    set((s) => ({ rightPanelCollapsed: !s.rightPanelCollapsed })),
-
   setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
-  setRightPanelCollapsed: (v) => set({ rightPanelCollapsed: v }),
 
   setSidebarWidth: (wOrFn) => {
     set((state) => {
@@ -842,15 +823,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const clamped = clamp(w, SIDEBAR_MIN, SIDEBAR_MAX);
       writePref(SIDEBAR_WIDTH_KEY, String(clamped));
       return { sidebarWidth: clamped };
-    });
-  },
-
-  setRightPanelWidth: (wOrFn) => {
-    set((state) => {
-      const w = typeof wOrFn === "function" ? wOrFn(state.rightPanelWidth) : wOrFn;
-      const clamped = clamp(w, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX);
-      writePref(RIGHT_PANEL_WIDTH_KEY, String(clamped));
-      return { rightPanelWidth: clamped };
     });
   },
 
@@ -990,6 +962,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       prunePrefsWithPrefix(PINNED_LORE_PREFIX, (p) => !isSamePath(p, path));
       prunePrefsWithPrefix(LORE_SCOPE_PREFIX, (p) => !isSamePath(p, path));
+      prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, (p) => !isSamePath(p, path));
+      useBookmarkStore.getState().evictProject(path);
       const projectOpenedAt = pruneOpenedAt(state.projectOpenedAt, [...next, ...pinnedProjects]);
       writePref(OPENED_AT_KEY, JSON.stringify(projectOpenedAt));
       return { recentProjects: next, pinnedProjects, projectOpenedAt };
@@ -1025,6 +999,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const keep = (p: string) => listed.some((q) => isSamePath(q, p));
     prunePrefsWithPrefix(PINNED_LORE_PREFIX, keep);
     prunePrefsWithPrefix(LORE_SCOPE_PREFIX, keep);
+    prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, keep);
+    useBookmarkStore.getState().evictUnlisted(listed);
     const next = pruneOpenedAt(projectOpenedAt, listed);
     if (Object.keys(next).length === Object.keys(projectOpenedAt).length) return;
     writePref(OPENED_AT_KEY, JSON.stringify(next));
@@ -1064,36 +1040,47 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveSideTab: (tab) => set({ activeSideTab: tab }),
 
-  setMainView: (v) => set({ mainView: v }),
+  setRoleplayEnabled: (on) => {
+    persistRoleplayEnabled(on);
+    const enabled = isRoleplayEnabled();
+    set((s) => ({
+      roleplayEnabled: enabled,
+      mainView: !enabled && s.mainView === "roleplay" ? "editor" : s.mainView,
+    }));
+  },
+
+  setMainView: (v) =>
+    set((s) => {
+      const nextOpen = !!s.aiOpenBySpace[v];
+      return {
+        mainView: v,
+        zenMode: v === "editor" ? s.zenMode : false,
+        showAiDrawer: nextOpen,
+        aiCompanionMode: nextOpen ? s.aiCompanionPreferredOpenMode : "collapsed",
+      };
+    }),
+  setZenMode: (v) => set({ zenMode: v }),
+  toggleZenMode: () => set((s) => ({ zenMode: s.mainView === "editor" ? !s.zenMode : false })),
 
   showScreen: (screen) => {
     const s = get();
-    // The palette is modal — whatever it was asked to find, the answer was
-    // "go here", and leaving it up would cover the screen it just reached.
-    // The AI drawer is a companion panel, not a modal: it stays.
     if (s.showCommandPalette) s.setShowCommandPalette(false);
     if (screen === "settings") {
       s.openSettings();
       return;
     }
     if (s.showSettings) s.closeSettings();
+    if (s.showProjectConfig) s.closeProjectConfig();
     if (screen === "knowledge") {
       s.setMainView("lore-wall");
       return;
     }
-    if (screen === "library") {
-      // Same gate the rail applies: without the ordered spine there is no
-      // library to show, and `useMainView` would bounce it back to the editor
-      // anyway — leaving a stored view no rail icon is lit for.
-      if (!docModel().ordered) return;
-      s.setMainView("library");
+    if (screen === "roleplay") {
+      if (!s.roleplayEnabled) return;
+      s.setMainView("roleplay");
       return;
     }
-    // files / outline: sidebar panels, so the workbench has to be showing and
-    // the sidebar unfolded for the switch to be visible at all.
     s.setMainView("editor");
-    s.setActiveSideTab(screen);
-    s.setSidebarCollapsed(false);
   },
   // A scoped request is one-shot. Every ordinary open/close path clears it so
   // a past Cmd+P cannot override the palette's remembered tab on a later Cmd+K.
@@ -1107,18 +1094,48 @@ export const useAppStore = create<AppState>((set, get) => ({
   // tab was last used. Only the mode-specific entry points (Ctrl+J/Ctrl+L, the
   // command palette, the inline bubble) name a tab, and naming one remembers it.
   setShowAiDrawer: (v, mode) => {
-    const { showAiDrawer, aiDrawerMode } = get();
-    if (showAiDrawer && (!v || (mode && mode !== aiDrawerMode)) &&
-        aiDrawerNavigation && !aiDrawerNavigation.canLeave()) return;
     set((s) => {
       if (mode && mode !== s.aiDrawerMode) writePref(AI_DRAWER_MODE_KEY, mode);
-      return { showAiDrawer: v, aiDrawerMode: mode ?? s.aiDrawerMode };
+      const aiCompanionMode: AiCompanionMode = v
+        ? (s.aiCompanionMode === "collapsed" ? s.aiCompanionPreferredOpenMode : s.aiCompanionMode)
+        : "collapsed";
+      return {
+        showAiDrawer: v,
+        ...(v ? { zenMode: false } : {}),
+        aiOpenBySpace: { ...s.aiOpenBySpace, [s.mainView]: v },
+        aiDrawerMode: mode ?? s.aiDrawerMode,
+        aiCompanionMode,
+      };
+    });
+  },
+  setAiCompanionMode: (mode) => {
+    if (mode === "collapsed") {
+      get().setShowAiDrawer(false);
+      return;
+    }
+    writePref(AI_COMPANION_MODE_KEY, mode);
+    set((s) => ({
+      showAiDrawer: true,
+      zenMode: false,
+      aiOpenBySpace: { ...s.aiOpenBySpace, [s.mainView]: true },
+      aiCompanionMode: mode,
+      aiCompanionPreferredOpenMode: mode,
+    }));
+  },
+  setAiCompanionWidth: (wOrFn) => {
+    set((state) => {
+      const w = typeof wOrFn === "function" ? wOrFn(state.aiCompanionWidth) : wOrFn;
+      const clamped = clampAiCompanionWidth(w);
+      writePref(AI_COMPANION_WIDTH_KEY, String(clamped));
+      return { aiCompanionWidth: clamped };
     });
   },
   openModelPicker: () => set((s) => ({ modelPickerNonce: s.modelPickerNonce + 1 })),
   setShowOnboarding: (v) => set({ showOnboarding: v }),
-  openSettings: (tab) => set({ showSettings: true, settingsTab: tab ?? "general" }),
+  openSettings: (tab) => set({ showSettings: true, settingsTab: tab ?? "general", showProjectConfig: false }),
   closeSettings: () => set({ showSettings: false }),
+  openProjectConfig: (tab) => set({ showProjectConfig: true, projectConfigTab: tab ?? "workspace", showSettings: false }),
+  closeProjectConfig: () => set({ showProjectConfig: false }),
 }));
 
 // Initialize theme + font scheme + markdown theme on load using persisted

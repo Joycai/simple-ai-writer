@@ -1,11 +1,14 @@
 import { startUsageDelivery } from "./lib/ai/usageOutbox";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
+import { useTranslation } from "react-i18next";
+import { Minimize2 } from "lucide-react";
 import "./styles/global.css";
+import styles from "./App.module.css";
 import { TitleBar } from "./components/layout/TitleBar";
+import { ToastViewport } from "./components/common/Toast";
 import { WebviewCapsNotice } from "./components/common/WebviewCapsNotice";
-import { IconRail } from "./components/layout/IconRail";
-import { AiRail } from "./components/layout/AiRail";
+import { ProjectLauncher } from "./components/layout/ProjectLauncher";
 import { Sidebar } from "./components/layout/Sidebar";
 import { EditorArea } from "./components/layout/EditorArea";
 import { ResizeHandle } from "./components/layout/ResizeHandle";
@@ -13,12 +16,12 @@ import { AiDrawer } from "./components/ai/AiDrawer";
 import { ChatSwitchGuard } from "./components/ai/ChatSwitchGuard";
 import { InlineAiBubble } from "./components/ai/InlineAiBubble";
 import { LoreWall } from "./components/lore/LoreWall";
-import { LibraryView } from "./components/library/LibraryView";
+import { RoleplayPanel } from "./components/roleplay/RoleplayPanel";
 import { CommandPalette } from "./components/command/CommandPalette";
 import { SyncPreviewModal } from "./components/sync/SyncPreviewModal";
 import { ConfigRestoreModal } from "./components/sync/ConfigRestoreModal";
 import { Onboarding } from "./components/onboarding/Onboarding";
-import { clampSidebarWidth, useAppStore } from "./stores/appStore";
+import { clampAiCompanionWidth, clampSidebarWidth, useAppStore } from "./stores/appStore";
 // Side-effect import: the theme store subscribes to project changes at
 // module scope, so a project's `.ai-writer/themes/` joins the registry
 // whether or not Settings has ever been opened.
@@ -47,8 +50,12 @@ import { fillLayer } from "./lib/motion";
 const SettingsPage = lazy(() =>
   import("./components/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
+const ProjectConfigModal = lazy(() =>
+  import("./components/settings/ProjectConfigModal").then((m) => ({ default: m.ProjectConfigModal })),
+);
 
 export default function App() {
+  const { t } = useTranslation();
   useEffect(() => installExternalLinkNavigation({
     projectPath: () => useProjectStore.getState().projectPath,
     openFile: (path) => {
@@ -58,9 +65,11 @@ export default function App() {
   }), []);
   const {
     sidebarWidth, setSidebarWidth,
-    sidebarCollapsed,
+    sidebarCollapsed, zenMode, setZenMode,
+    aiCompanionMode, aiCompanionWidth, setAiCompanionWidth, showAiDrawer,
     mainView: storedView, setMainView,
-    showSettings, settingsTab, openSettings, closeSettings,
+    showSettings, settingsTab, closeSettings,
+    showProjectConfig, projectConfigTab, closeProjectConfig,
   } = useAppStore();
 
   // Sidebar drag: the width is consumed only as a CSS variable, so the drag
@@ -117,10 +126,50 @@ export default function App() {
     dragWidth.current = null;
     dragBounds.current = null;
   };
+
+  // Docked AI companion drag: mirrors sidebar rAF CSS-variable updates.
+  const aiDragWidth = useRef<number | null>(null);
+  const aiDragBounds = useRef<{ width: number; max: number } | null>(null);
+  const aiRafId = useRef<number | null>(null);
+  const flushAiWidth = () => {
+    aiRafId.current = null;
+    if (aiDragWidth.current === null) return;
+    layoutRef.current?.style.setProperty("--ai-companion-width", `${aiDragWidth.current}px`);
+  };
+  const onAiResizeStart = () => {
+    const layout = layoutRef.current;
+    const companion = layout?.querySelector<HTMLElement>("[data-ai-companion]");
+    const room = layout?.querySelector<HTMLElement>("[data-editor-room]");
+    if (layout && companion && room) {
+      const minimum = parseFloat(getComputedStyle(layout).getPropertyValue("--editor-min-pane-width")) || 320;
+      aiDragBounds.current = {
+        width: companion.offsetWidth,
+        max: companion.offsetWidth + room.clientWidth - minimum,
+      };
+    }
+    layoutRef.current?.setAttribute("data-resizing", "");
+  };
+  const onAiResizeDelta = (d: number) => {
+    const cur = aiDragWidth.current ?? aiDragBounds.current?.width ?? useAppStore.getState().aiCompanionWidth;
+    const maxCap = aiDragBounds.current ? Math.max(340, aiDragBounds.current.max) : 640;
+    aiDragWidth.current = clampAiCompanionWidth(Math.min(cur - d, maxCap));
+    if (aiRafId.current === null) aiRafId.current = requestAnimationFrame(flushAiWidth);
+  };
+  const onAiResizeEnd = () => {
+    if (aiRafId.current !== null) {
+      cancelAnimationFrame(aiRafId.current);
+      aiRafId.current = null;
+    }
+    flushAiWidth();
+    layoutRef.current?.removeAttribute("data-resizing");
+    if (aiDragWidth.current !== null) setAiCompanionWidth(aiDragWidth.current);
+    aiDragWidth.current = null;
+    aiDragBounds.current = null;
+  };
   const { loadConfig } = useAiStore();
+  const projectPath = useProjectStore((s) => s.projectPath);
   // Not `mainView` from the store — see useMainView: a view whose precondition
-  // isn't met (no folder open, for the knowledge base and the library) falls
-  // back to the editor.
+  // isn't met (no folder open, or roleplay disabled) falls back to the editor.
   const view = useMainView();
 
   // ...and the store follows that fallback rather than keeping the view it was
@@ -132,6 +181,12 @@ export default function App() {
   useEffect(() => {
     if (storedView !== view) setMainView(view);
   }, [storedView, view, setMainView]);
+
+  useEffect(() => {
+    if ((!projectPath || view !== "editor") && zenMode) {
+      setZenMode(false);
+    }
+  }, [projectPath, view, zenMode, setZenMode]);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -196,6 +251,32 @@ export default function App() {
   // …and this window names itself, so the other instances can list it.
   useWindowTitle();
 
+  // Distinguish pointer clicks from keyboard navigation so high-frequency shortcuts
+  // (⌘1..⌘3 space switching) snap instantaneously while pointer clicks slide smoothly.
+  useEffect(() => {
+    const onPointerDown = () => {
+      document.documentElement.dataset.pointer = "1";
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Escape"].includes(e.key)
+      ) {
+        delete document.documentElement.dataset.pointer;
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, []);
+
+  const isZen = zenMode && !!projectPath && view === "editor" && !showSettings;
+  const isWideAi = !isZen && showAiDrawer && aiCompanionMode === "wide";
+
   return (
     <MotionConfig reducedMotion="user">
     <div
@@ -207,10 +288,10 @@ export default function App() {
         background: "var(--color-bg-base)",
       }}
     >
-      <TitleBar />
+      {!isZen && <TitleBar />}
       {/* Under the TitleBar, above every view: the webview is older than the
           build was made for, so some feature will break when reached. */}
-      <WebviewCapsNotice />
+      {!isZen && <WebviewCapsNotice />}
 
       {/* `position: relative` so the settings page can fill exactly this band —
           everything below the TitleBar, which stays put as the drag region. */}
@@ -222,27 +303,43 @@ export default function App() {
           position: "relative",
           overflow: "hidden",
           ["--sidebar-width" as any]: `${sidebarWidth}px`,
+          ["--ai-companion-width" as any]: `${aiCompanionWidth}px`,
         }}
       >
-        <IconRail onOpenSettings={() => openSettings()} />
-        {view === "editor" && <Sidebar />}
-        {!sidebarCollapsed && view === "editor" && (
-          <ResizeHandle onDelta={onResizeDelta} onStart={onResizeStart} onEnd={onResizeEnd} />
+        {!projectPath ? (
+          <div style={{ display: isWideAi ? "none" : "contents" }}>
+            <ProjectLauncher />
+          </div>
+        ) : (
+          <div
+            style={{
+              display: isWideAi ? "none" : "flex",
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+            }}
+          >
+            {view === "editor" && !isZen && <Sidebar />}
+            {!sidebarCollapsed && view === "editor" && !isZen && (
+              <ResizeHandle onDelta={onResizeDelta} onStart={onResizeStart} onEnd={onResizeEnd} />
+            )}
+
+            <div data-editor-room style={{ flex: 1, position: "relative", minWidth: 0, overflow: "hidden" }}>
+              {/* 主视图切换不做转场（方案 044）：⌘1‥⌘3（lib/shortcuts.ts SCREEN_COMBOS）
+                  直达，属键盘高频动作。key 保留：换空间仍是整棵重挂。 */}
+              <div key={view} style={fillLayer}>
+                {view === "editor" && <EditorArea />}
+                {view === "lore-wall" && <LoreWall />}
+                {view === "roleplay" && <RoleplayPanel />}
+              </div>
+            </div>
+          </div>
         )}
 
-        <div data-editor-room style={{ flex: 1, position: "relative", minWidth: 0, overflow: "hidden" }}>
-          {/* 主视图切换不做转场（方案 044）：⌘1‥⌘5（lib/shortcuts.ts SCREEN_COMBOS）
-              直达，属键盘高频动作，AUDIT §1「永不动画」。原先的 AnimatePresence +
-              viewSlide 让退场层在弹簧落定（约 0.3s）前与新视图同时挂载——编辑器与
-              知识库两棵重树叠在一起。key 保留：换视图仍是整棵重挂。 */}
-          <div key={view} style={fillLayer}>
-            {view === "editor" && <EditorArea />}
-            {view === "lore-wall" && <LoreWall />}
-            {view === "library" && <LibraryView />}
-          </div>
-        </div>
-
-        <AiRail />
+        {!isZen && showAiDrawer && aiCompanionMode === "docked" && (
+          <ResizeHandle onDelta={onAiResizeDelta} onStart={onAiResizeStart} onEnd={onAiResizeEnd} />
+        )}
+        {!isZen && <AiDrawer />}
 
         <AnimatePresence>
           {showSettings && (
@@ -253,16 +350,33 @@ export default function App() {
         </AnimatePresence>
       </div>
 
-      <AiDrawer />
+      {isZen && (
+        <button
+          type="button"
+          className={styles.zenExit}
+          onClick={() => setZenMode(false)}
+          title={t("editor.exitZenTitle", { defaultValue: "退出专注模式 · Esc" })}
+        >
+          <Minimize2 size={13} />
+          <span>{t("editor.exitZen", { defaultValue: "退出专注" })}</span>
+          <kbd className={styles.zenExitKbd}>Esc</kbd>
+        </button>
+      )}
       <ChatSwitchGuard />
       <InlineAiBubble />
       <CommandPalette />
+      {showProjectConfig && (
+        <Suspense fallback={null}>
+          <ProjectConfigModal initialTab={projectConfigTab} onClose={closeProjectConfig} />
+        </Suspense>
+      )}
       {/* Outside the settings shell on purpose: a sync survives the settings
           page being closed, and the run must keep its progress and its backup
           location on screen until the author dismisses the result. */}
       <SyncPreviewModal />
       <ConfigRestoreModal />
       <Onboarding />
+      <ToastViewport />
     </div>
     </MotionConfig>
   );

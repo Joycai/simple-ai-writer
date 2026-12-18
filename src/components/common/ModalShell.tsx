@@ -90,10 +90,14 @@ export function ModalShell({
   const { t } = useTranslation();
 
   const [closing, setClosing] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
   const beginClose = () => {
-    if (closing) return;
+    if (closing || closeTimerRef.current !== null) return;
     setClosing(true);
-    window.setTimeout(onClose, EXIT_MS);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, EXIT_MS);
   };
   // Latest-value ref, same pattern as requestCloseRef below.
   if (closeRef) closeRef.current = beginClose;
@@ -107,6 +111,10 @@ export function ModalShell({
     const id = idRef.current;
     modalStack.push(id);
     return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       const i = modalStack.lastIndexOf(id);
       if (i >= 0) modalStack.splice(i, 1);
     };
@@ -124,12 +132,17 @@ export function ModalShell({
     const focusFirst = () => (focusStops()[0] ?? overlay).focus();
     focusFirst();
     const onFocus = (event: FocusEvent) => {
-      if (topmost() && event.target instanceof Node && !overlay.contains(event.target)) focusFirst();
+      const inPortaledPopup = event.target instanceof Element
+        && Boolean(event.target.closest('[role="listbox"], [role="menu"]'));
+      if (topmost() && event.target instanceof Node && !overlay.contains(event.target) && !inPortaledPopup) {
+        focusFirst();
+      }
     };
     const onTab = (event: KeyboardEvent) => {
       if (!topmost() || event.key !== "Tab" || event.defaultPrevented) return;
       const stops = focusStops();
       const current = document.activeElement;
+      if (current instanceof Element && !overlay.contains(current) && current.closest('[role="listbox"], [role="menu"]')) return;
       const first = stops[0] ?? overlay;
       const last = stops[stops.length - 1] ?? overlay;
       if (!overlay.contains(current) || current === overlay || current === (event.shiftKey ? first : last)) {

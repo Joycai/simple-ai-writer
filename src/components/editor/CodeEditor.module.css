@@ -50,7 +50,7 @@
 
 .wrap :global(.cm-scroller) {
   overflow: auto;
-  padding: 64px 0 32px;
+  padding: 36px 0 32px;
   /* Restore a slim scrollbar (global CSS hides all of them) so the reader can
      see position and drag to the end of long chapters. */
   scrollbar-width: thin;

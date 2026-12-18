@@ -15,11 +15,14 @@
 
 import { resolveLorePins } from "../../lib/lore/resolvePins";
 import { facetKey } from "../../lib/context/loreSelect";
-import { baseName, pathKey } from "../../lib/paths";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isSamePath, baseName, pathKey } from "../../lib/paths";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
-import { ChevronDown, ChevronRight, Image as ImageIcon, RotateCw, X } from "lucide-react";
+import {
+  ArrowUp, ChevronDown, ChevronRight, CornerUpLeft, Feather, History, Image as ImageIcon,
+  Layers, NotebookPen, PanelRightClose, PanelRightOpen, RotateCw, SlidersHorizontal, Undo2, UserRound, X,
+} from "lucide-react";
 import { useRoleplayStore } from "../../stores/roleplayStore";
 import { roleplayComposerOf, useComposerStore } from "../../stores/composerStore";
 import { useLoreStore } from "../../stores/loreStore";
@@ -70,7 +73,11 @@ import {
   MentionPicker, mentionKey, mentionKeyDown,
   selectionOf, useKeptSelection, useMentionReads, useMentionSearch, useMentionState, useOwnDraft, type MentionItem,
 } from "../common/MentionPicker";
-import { useImeGuard } from "../../lib/ime";
+import { useImeGuard, imeOwnsKey, type CompositionState } from "../../lib/ime";
+import { hasOpenModal } from "../common/ModalShell";
+import { useImageDataUrl } from "../lore/useImageDataUrl";
+import { useNarrow } from "../common/useNarrow";
+import { avatarGlyph } from "../../lib/roleplay/model";
 import { applyLineKind, classifySegment, type ScriptSegmentKind } from "../../lib/roleplay/markup";
 import { projectFilesFromTree } from "../../lib/fs/images";
 import { readFile } from "../../lib/fs/fileio";
@@ -199,7 +206,7 @@ function TurnLedger({
   );
 }
 
-function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, confirm, doomed }: {
+function TurnBlock({ turn, ledger, memories, recalled, avatarUrl, isNarrator, onOpenArea, onRewind, confirm, doomed }: {
   turn: SceneTurn;
   /** 回复末尾那两本可以查的账：取材条 + 执行日志（设计稿 04c · 1a）。 */
   ledger?: React.ReactNode;
@@ -207,6 +214,8 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
   memories?: MemoryRecord[];
   /** 这一轮从记忆区里想起来的东西。 */
   recalled?: { name: string; dirPath: string }[];
+  avatarUrl?: string | null;
+  isNarrator?: boolean;
   onOpenArea?: () => void;
   /** 只有作者轮、且不是最后一轮时给——回到最后一轮等于什么也没撤销。 */
   onRewind?: () => void;
@@ -223,12 +232,14 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
         id={`rp-turn-${turn.index}`}
       >
         <div className={styles.authorLabel}>
-          {t("roleplay.me", { defaultValue: "我" })}
+          <UserRound size={12} strokeWidth={1.8} />
+          <span>{t("roleplay.me", { defaultValue: "我" })}</span>
           {turn.speakerName && <span className={styles.personaName}>{turn.speakerName}</span>}
           {/* 悬停才出现：它是一个撤销动作，不该在稿面上一直举着手。 */}
           {onRewind && (
             <button type="button" className={styles.rewindBtn} onClick={onRewind}>
-              {t("roleplay.rewind.here", { defaultValue: "回到这里重说" })}
+              <Undo2 size={11} strokeWidth={1.8} />
+              <span>{t("roleplay.rewind.here", { defaultValue: "回到这里重说" })}</span>
             </button>
           )}
         </div>
@@ -244,7 +255,7 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
           结果。「记下了…」在回复之后用向右的箭头。**方向就是它和这一轮的关系。** */}
       {recalled && recalled.length > 0 && (
         <div className={styles.recallTrace + dim}>
-          <span className={styles.traceArrowLeft} aria-hidden />
+          <CornerUpLeft size={12} strokeWidth={1.8} className={styles.traceIcon} aria-hidden />
           {recalled.length === 1 ? (
             <span>
               {t("roleplay.recall.one", { defaultValue: "想起了" })}
@@ -265,15 +276,27 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
           )}
         </div>
       )}
-      <div className={styles.agentTurn + dim} id={`rp-turn-${turn.index}`}>
-        <div className={styles.agentLabel}>{turn.speakerName}</div>
+      <div
+        className={`${styles.agentTurn} ${isNarrator ? styles.narratorTurn : styles.characterTurn}${dim}`}
+        id={`rp-turn-${turn.index}`}
+      >
+        <div className={styles.agentHead}>
+          {isNarrator ? (
+            <Feather size={14} strokeWidth={1.8} className={styles.narratorIcon} aria-hidden />
+          ) : (
+            <span className={styles.turnAvatar} aria-hidden>
+              {avatarUrl ? <img src={avatarUrl} alt="" /> : avatarGlyph(turn.speakerName)}
+            </span>
+          )}
+          <div className={styles.agentLabel}>{turn.speakerName}</div>
+        </div>
         <ScriptText text={turn.text} />
       </div>
       {/* 很轻的一道痕迹：不能像系统通知那样打断阅读，但也不能轻到看不见——
           作者需要知道角色**真的**记住了，这是建立信任的地方。 */}
       {memories?.map((m) => (
         <div key={m.id} className={styles.memoryTrace + dim}>
-          <span className={styles.traceArrowRight} aria-hidden />
+          <NotebookPen size={12} strokeWidth={1.8} className={styles.traceIcon} aria-hidden />
           {t("roleplay.memory.recorded", { title: m.title, defaultValue: `记下了：${m.title}` })}
         </div>
       ))}
@@ -282,9 +305,10 @@ function TurnBlock({ turn, ledger, memories, recalled, onOpenArea, onRewind, con
   );
 }
 
-export function RoleplayChat({ agent, onEdit }: {
+export function RoleplayChat({ agent, jumpRef, onEdit }: {
   agent: RoleplayAgent;
-  onEdit: (jumpToTurn: (turn: number) => void, initialPage?: "bindings", animateEntry?: boolean) => void;
+  jumpRef?: MutableRefObject<((turn: number) => void) | null>;
+  onEdit: (jumpToTurn: (turn: number) => void, initialPage?: "notebook" | "bindings" | "settings", animateEntry?: boolean) => void;
 }) {
   const { t } = useTranslation();
   // 字段级订阅，且只订阅**自己**的会话：最多三个 agent 并发生成，整库订阅
@@ -346,6 +370,43 @@ export function RoleplayChat({ agent, onEdit }: {
   // 作者亲手收起过一次就记住，此后一直折着。
   const [showSyntax, setShowSyntax] = useState(() => readPref("app:roleplaySyntaxSeen") !== "1");
   const [showBindings, setShowBindings] = useState(false);
+  const bindTriggerRef = useRef<HTMLButtonElement>(null);
+  const bindPopoverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showBindings) return;
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!bindPopoverRef.current?.contains(target) && !bindTriggerRef.current?.contains(target)) {
+        setShowBindings(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const app = useAppStore.getState();
+      if (hasOpenModal() || app.showCommandPalette || app.showSettings) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setShowBindings(false);
+      bindTriggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [showBindings]);
   const [openTrace, setOpenTrace] = useState<number | null>(null);
   /** 被拒的附件（太大 / 读不到）。下一次挑选会清掉它。 */
   const [refError, setRefError] = useState<string | null>(null);
@@ -418,6 +479,17 @@ export function RoleplayChat({ agent, onEdit }: {
   const loreIndex = useLoreStore((s) => s.index);
   const fileTree = useProjectStore((s) => s.fileTree);
   const projectPath = useProjectStore((s) => s.projectPath);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const compactInspector = useNarrow(paneRef, 880);
+  const avatarPath = useMemo(() => {
+    if (agent.kind === "narrator" || !agent.primaryDirPath) return null;
+    for (const entities of Object.values(loreIndex)) {
+      const hit = entities.find((e) => isSamePath(e.dirPath, agent.primaryDirPath));
+      if (hit) return hit.avatarPath;
+    }
+    return null;
+  }, [loreIndex, agent.kind, agent.primaryDirPath]);
+  const avatarUrl = useImageDataUrl(avatarPath);
 
   /* 取材条上失效绑定那一行的「解除绑定」：摘掉这一条路径。扮演指令住在人设卡里而
      不在 agent 上，而 updateAgent 的 draft 要它——读回来原样写回，别的字段照抄。 */
@@ -699,6 +771,13 @@ export function RoleplayChat({ agent, onEdit }: {
         ?.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
     });
   };
+  useLayoutEffect(() => {
+    if (!jumpRef) return;
+    jumpRef.current = jumpToTurn;
+    return () => {
+      if (jumpRef.current === jumpToTurn) jumpRef.current = null;
+    };
+  });
   // 归纳中不发：store 会拒绝，这里让按钮先说清楚。`@` 选中的文件还在读也不发：
   // 发出去的是不带附件的 `@潮`，读完的附件落进清空的输入框。
   const canSend = draft.trim().length > 0 && !compacting && !reading;
@@ -876,56 +955,85 @@ export function RoleplayChat({ agent, onEdit }: {
   }, [agent.boundPaths, loreIndex]);
 
   return (
-    <div className={styles.pane}>
-      <div className={styles.main}>
-      {/* ── 顶部信息带 ── 一行小字，需要时才展开 ── */}
-      <div className={`${styles.band} ${showMemory ? styles.bandNarrow : ""}`}>
-        <span className={styles.bandName}>{agent.name}</span>
-        {agent.kind === "narrator" && <span className={styles.kindTag}>NARRATOR</span>}
-        <span className={styles.sep} />
-        <button
-          type="button"
-          className={styles.bandBtn}
-          onClick={() => setShowBindings((v) => !v)}
-        >
-          {t("roleplay.band.bound", { n: boundCount, defaultValue: `绑定 ${boundCount} 项设定` })}
-          <ChevronDown size={9} strokeWidth={2.4} />
-        </button>
-        <span className={styles.sep} />
-        {/* 「本角色」不是装饰：抽屉头部那个 picker 长得一模一样，改的却是全局
-            默认值，而这一个是**永久重绑这个 agent**。两个控件同形不同义，标签
-            是唯一能当场分清它们的东西。 */}
-        <div className={styles.modelSlot}>
-          <ModelSelector
-            prefix={t("roleplay.band.modelScope", { defaultValue: "本角色" })}
-            value={agent.modelId ?? undefined}
-            onChange={(id) => void setAgentModel(agent.id, id)}
-            onFollowGlobal={() => void setAgentModel(agent.id, null)}
-          />
+    <div ref={paneRef} className={styles.pane}>
+      <div className={styles.main} inert={compactInspector && showMemory}>
+      {/* ── 舞台顶栏 · 46px ── */}
+      <header className={`${styles.band} ${showMemory ? styles.bandNarrow : ""}`}>
+        <div className={styles.bandLeft}>
+          <span className={`${styles.bandAvatar} ${agent.kind === "narrator" ? styles.bandAvatarNarrator : ""}`} aria-hidden>
+            {agent.kind === "narrator"
+              ? <Feather size={14} strokeWidth={1.8} />
+              : avatarUrl
+                ? <img src={avatarUrl} alt="" />
+                : avatarGlyph(agent.name)}
+          </span>
+          <span className={styles.bandName}>{agent.name}</span>
+          {agent.kind === "narrator" && <span className={styles.kindTag}>NARRATOR</span>}
+          <button
+            ref={bindTriggerRef}
+            type="button"
+            className={`${styles.bandPillBtn} ${showBindings ? styles.bandBtnOn : ""}`}
+            onClick={() => setShowBindings((v) => !v)}
+            aria-expanded={showBindings}
+          >
+            <Layers size={12} strokeWidth={1.8} />
+            <span>{t("roleplay.band.bound", { n: boundCount, defaultValue: `绑定 ${boundCount} 项` })}</span>
+            <ChevronDown size={10} strokeWidth={2.2} />
+          </button>
+          <div className={styles.modelSlot}>
+            <ModelSelector
+              prefix={t("roleplay.band.modelScope", { defaultValue: "本角色" })}
+              value={agent.modelId ?? undefined}
+              onChange={(id) => void setAgentModel(agent.id, id)}
+              onFollowGlobal={() => void setAgentModel(agent.id, null)}
+            />
+          </div>
         </div>
-        <button
-          type="button"
-          className={`${styles.bandBtn} ${showMemory ? styles.bandBtnOn : ""}`}
-          onClick={() => setShowMemory((v) => !v)}
-        >
-          {t("roleplay.memory.open", { defaultValue: "记事本" })}
-          {openMemoryCount > 0 && <span className={styles.memoryCount}>{openMemoryCount}</span>}
-        </button>
-        <div className={styles.spacer} />
-        <span className={styles.isolation}>
-          {agent.kind === "narrator"
-            ? t("roleplay.band.narratorScope", { defaultValue: "可读全部角色记录" })
-            : t("roleplay.band.isolated", { defaultValue: "记忆独立 · 仅此角色可见" })}
-        </span>
-        <button type="button" className={styles.bandBtn} onClick={event => onEdit(jumpToTurn, undefined, event.detail > 0)}>
-          {t("roleplay.editAgent", { defaultValue: "编辑" })}
-        </button>
-      </div>
+
+        <div className={styles.bandRight}>
+          <span className={styles.isolation}>
+            {agent.kind === "narrator"
+              ? t("roleplay.band.narratorScope", { defaultValue: "可读全部角色记录" })
+              : t("roleplay.band.isolated", { defaultValue: "记忆独立" })}
+          </span>
+          <button
+            type="button"
+            className={styles.bandActionBtn}
+            onClick={event => onEdit(jumpToTurn, "settings", event.detail > 0)}
+            title={t("roleplay.editAgent", { defaultValue: "角色配置" })}
+          >
+            <SlidersHorizontal size={13} strokeWidth={1.8} />
+            <span>{t("roleplay.editAgent", { defaultValue: "角色配置" })}</span>
+          </button>
+          {archives.length > 0 && (
+            <button
+              type="button"
+              className={styles.bandActionBtn}
+              onClick={() => setShowArchive(true)}
+              title={t("roleplay.archive.view", { defaultValue: "查看归档" })}
+            >
+              <History size={13} strokeWidth={1.8} />
+              <span>{t("roleplay.archive.bar", { n: archives.length, defaultValue: `已封存 ${archives.length} 场` })}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`${styles.bandActionBtn} ${showMemory ? styles.bandActionActive : ""}`}
+            onClick={() => setShowMemory((v) => !v)}
+            aria-expanded={showMemory}
+            title={t("roleplay.memory.open", { defaultValue: "记事本" })}
+          >
+            {showMemory ? <PanelRightClose size={14} strokeWidth={1.8} /> : <PanelRightOpen size={14} strokeWidth={1.8} />}
+            <span>{t("roleplay.memory.open", { defaultValue: "记事本" })}</span>
+            {openMemoryCount > 0 && <span className={styles.memoryCount}>{openMemoryCount}</span>}
+          </button>
+        </div>
+      </header>
 
       {showBindings && (
-        <div className={styles.bindPopover}>
+        <div ref={bindPopoverRef} className={styles.bindPopover}>
           <div className={styles.bindHead}>
-            {t("roleplay.band.boundList", { n: boundCount, defaultValue: `本次对话注入的设定 · ${boundCount}` })}
+            {t("roleplay.band.boundList", { n: boundCount, defaultValue: `本次对话注入的条目 · ${boundCount}` })}
           </div>
           {boundEntries.length === 0 && (
             <div className={styles.bindEmpty}>{t("roleplay.band.boundNone", { defaultValue: "没有绑定任何条目" })}</div>
@@ -1063,7 +1171,7 @@ export function RoleplayChat({ agent, onEdit }: {
               <div className={styles.chatEmptyBody}>
                 {t("roleplay.chatEmpty.body", {
                   n: boundCount,
-                  defaultValue: `用一个动作或一句台词起头。TA 只知道你绑给 TA 的 ${boundCount} 项设定，不知道别的角色说过什么。`,
+                  defaultValue: `用一个动作或一句台词起头。TA 只知道你绑给 TA 的 ${boundCount} 项条目，不知道别的角色说过什么。`,
                 })}
               </div>
               <div className={styles.starters}>
@@ -1090,6 +1198,8 @@ export function RoleplayChat({ agent, onEdit }: {
             <TurnBlock
               key={turn.index}
               turn={turn}
+              avatarUrl={avatarUrl}
+              isNarrator={agent.kind === "narrator"}
               memories={memoriesByTurn.get(turn.index)}
               recalled={recalledNames(session.contextTrace[turn.index]?.area ?? null)}
               onOpenArea={() => setShowMemory(true)}
@@ -1126,8 +1236,15 @@ export function RoleplayChat({ agent, onEdit }: {
           ))}
 
           {isRunning && (
-            <div className={styles.agentTurn}>
+            <div className={`${styles.agentTurn} ${agent.kind === "narrator" ? styles.narratorTurn : styles.characterTurn}`}>
               <div className={styles.streamHead}>
+                {agent.kind === "narrator" ? (
+                  <Feather size={14} strokeWidth={1.8} className={styles.narratorIcon} aria-hidden />
+                ) : (
+                  <span className={styles.turnAvatar} aria-hidden>
+                    {avatarUrl ? <img src={avatarUrl} alt="" /> : avatarGlyph(agent.name)}
+                  </span>
+                )}
                 <span className={styles.agentLabel}>{agent.name}</span>
                 <span className={styles.streamDot} />
                 <span className={styles.streamTime}>
@@ -1233,7 +1350,7 @@ export function RoleplayChat({ agent, onEdit }: {
         <div className={styles.composerHead}>
           {agent.kind === "narrator" ? (
             <span className={styles.personaHint}>
-              {t("roleplay.persona.narratorNote", { defaultValue: "旁白不扮演任何人 · 无身份设定" })}
+              {t("roleplay.persona.narratorNote", { defaultValue: "旁白不扮演任何人 · 无身份" })}
             </span>
           ) : (
             <PersonaChip agent={agent} />
@@ -1458,13 +1575,23 @@ export function RoleplayChat({ agent, onEdit }: {
               className={styles.sendBtn}
               onClick={doSend}
               disabled={!canSend}
+              aria-label={t("roleplay.composer.send", { defaultValue: "发送" })}
+              title={t("roleplay.composer.send", { defaultValue: "发送" })}
             >
-              {t("roleplay.composer.send", { defaultValue: "发送" })}
+              <ArrowUp size={16} strokeWidth={2.2} />
             </button>
           </div>
         </div>
       </div>
       </div>
+      {compactInspector && showMemory && (
+        <button
+          type="button"
+          className={styles.sideScrim}
+          aria-label={t("common.close", { defaultValue: "关闭" })}
+          onClick={() => setShowMemory(false)}
+        />
+      )}
       {showArchive && archives.length > 0 && (
         <ArchiveViewer
           scenes={archives}
@@ -1495,7 +1622,9 @@ export function RoleplayChat({ agent, onEdit }: {
  */
 function PersonaChip({ agent }: { agent: RoleplayAgent }) {
   const { t } = useTranslation();
-  const { authorPersona, setAuthorPersona, setAgentPersona } = useRoleplayStore();
+  const authorPersona = useRoleplayStore((s) => s.authorPersona);
+  const setAuthorPersona = useRoleplayStore((s) => s.setAuthorPersona);
+  const setAgentPersona = useRoleplayStore((s) => s.setAgentPersona);
   const loreIndex = useLoreStore((s) => s.index);
   const [open, setOpen] = useState(false);
   const overridden = agent.authorPersona !== null;

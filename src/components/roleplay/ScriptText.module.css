@@ -41,8 +41,9 @@
   gap: 9px;
   padding: 8px 12px;
   margin-top: 12px;
+  border-radius: var(--radius-control);
   background: var(--rp-meta-bg);
-  border-left: 1px dashed var(--rp-meta-rule);
+  border-left: 2px dashed var(--rp-meta-rule);
 }
 
 .metaTag {

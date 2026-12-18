@@ -1,14 +1,15 @@
 import { Fragment,
   useState, useRef, useEffect, useMemo, createContext, useContext, memo,
-  type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent,
+  type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioLines,
-  Folder, FolderOpen, FileText, File, FileCode, FileImage, ChevronRight,
+  BookOpen, Folder, FolderOpen, FileText, File, FileCode, FileImage, ChevronRight,
   FilePlus, FolderPlus, FileInput, RotateCw, Pencil, Trash2, AlertTriangle,
   Scissors, Copy, ClipboardPaste, TextCursorInput, Sparkles, Images,
   ChevronsDownUp, ChevronsUpDown, MoreHorizontal, Crosshair, Link2, FileOutput,
   Monitor, Presentation, X, NotebookPen, NotebookText, ExternalLink, Download,
+  Plus, Search,
 } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { classifyProjectFile, isImagePath, isSlidesPath, type ProjectFile } from "../../lib/fs/images";
@@ -19,7 +20,7 @@ import { fileExists, openWithDefaultApp, previewHtmlWindow, readFileHead, readFi
 import { beginConvert, convertBlocker, endConvert, getConvertJobs } from "./convertJobs";
 import { baseNameOf, dropRejection, parentDirOf, type TransferMode } from "../../lib/fs/moveCopy";
 import {
-  allRows, flattenVisible, hasOpenDir, isDirOpen, openDirCount,
+  allRows, expandAllMap, flattenVisible, hasOpenDir, isDirOpen, openDirCount,
   pruneNested, pruneSelection, rangeBetween,
 } from "../../lib/fs/selection";
 import {
@@ -42,7 +43,7 @@ import { formatClock } from "../../lib/asr/render";
 import { subAgentModel } from "../../lib/agent/subagentModel";
 import { mentionToken } from "../../lib/agent/mentionText";
 import { useAiStore } from "../../stores/aiStore";
-import { isSamePath, relativePathFrom } from "../../lib/paths";
+import { isSamePath, projectRelative, relativePathFrom } from "../../lib/paths";
 import { IS_MAC } from "../../lib/platform";
 import { CLOSE_DOC_COMBOS, comboLabel, combosLabel, matchesCombo } from "../../lib/shortcuts";
 import { attachProjectFile, attachedKey } from "../../lib/lore/aiTask";
@@ -51,11 +52,10 @@ import { chatComposerOf, useComposerStore } from "../../stores/composerStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { closeDocument, flushIfOpen, whenFocusSettles } from "../../stores/openDocument";
-import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
-import { loreEntityCount } from "../../lib/lore";
 import type { FileNode } from "../../lib/project";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
+import { GroupToolsModal, type GroupToolsTab } from "./GroupToolsModal";
 import styles from "./FileTree.module.css";
 
 /**
@@ -142,6 +142,7 @@ function setMultiDragImage(e: DragEvent, label: string): void {
 
 interface TreeCtx {
   activeFilePath: string | null;
+  filterActive: boolean;
   /** Paths in the sidebar selection — one after a plain click, more after ⌘/⇧. */
   selected: ReadonlySet<string>;
   /** Click a row: updates the selection, and opens the file unless modified. */
@@ -459,7 +460,7 @@ const TreeNode = memo(function TreeNode({
 }: { node: FileNode; depth: number; parentName: string | null }) {
   const { t } = useTranslation();
   const {
-    activeFilePath, selected, onRowClick, creatingIn,
+    activeFilePath, filterActive, selected, onRowClick, creatingIn,
     renamingPath, openMenu, deleteAsk, confirmDelete, cancelDelete,
     relinkAsk, confirmRelink, cancelRelink,
     transcribeAsk, confirmTranscribe, cancelTranscribe,
@@ -474,7 +475,7 @@ const TreeNode = memo(function TreeNode({
   // `isDirOpen` owns the default so the rendered tree and the flattened one the
   // selection ranges over cannot disagree about which rows exist.
   const stored = useProjectStore((s) => s.expandedDirs[node.path]);
-  const open = isDirOpen(stored, depth);
+  const open = filterActive || isDirOpen(stored, depth);
   const setOpen = (next: boolean) =>
     useProjectStore.getState().setDirExpanded(node.path, next);
   const isActive = !node.is_dir && isSamePath(activeFilePath, node.path);
@@ -649,51 +650,27 @@ const TreeNode = memo(function TreeNode({
 
 // ── Footer counters ───────────────────────────────────────────────────────────
 
-/**
- * 三个计数，在自己的组件里 —— `wordCount` 每敲一个字就写一次，而订阅它的组件如果
- * 是 FileTree 本身，整棵树就会跟着每个字符重渲一遍。
- */
-/** 12,431 → 12.4k —— 窄栏里三个计数只剩两段，字数也跟着让出四个字符。 */
-function shortCount(n: number): string {
-  return n < 10000 ? n.toLocaleString() : `${(n / 1000).toFixed(1)}k`;
-}
-
-function FooterCounts() {
-  const { t } = useTranslation();
-  const wordCount = useEditorStore((s) => s.wordCount);
-  const fileTree = useProjectStore((s) => s.fileTree);
-  const loreCount = useLoreStore((s) => loreEntityCount(s.index));
-  const terms = useTerms();
-  const docCount = useMemo(() => {
-    const count = (nodes: FileNode[]): number =>
-      nodes.reduce(
-        (n, node) => n + (!node.is_dir && /\.md$/i.test(node.name) ? 1 : 0) + count(node.children ?? []),
-        0,
-      );
-    return count(fileTree);
-  }, [fileTree]);
-  // 容器查询换得了版式，换不了字：两种拼法都渲染，让 CSS 藏掉一种
-  // （design-system → Density tiers inside a resizable panel）。
-  return (
-    <>
-      <span className={`${styles.footerText} ${styles.wideOnly}`}>
-        {t("fileTree.footerCounts", {
-          words: wordCount.toLocaleString(),
-          docs: docCount,
-          docLabel: terms.docs,
-          entries: loreCount,
-          entryLabel: terms.entries,
-        })}
-      </span>
-      <span className={`${styles.footerText} ${styles.narrowOnly}`}>
-        {t("fileTree.footerCountsNarrow", {
-          words: shortCount(wordCount),
-          docs: docCount,
-          docLabel: terms.docs,
-        })}
-      </span>
-    </>
-  );
+function filterTreeNodes(nodes: FileNode[], query: string): FileNode[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return nodes;
+  const walk = (list: FileNode[]): FileNode[] => {
+    const out: FileNode[] = [];
+    for (const node of list) {
+      const hit = node.name.toLowerCase().includes(q);
+      if (node.is_dir) {
+        if (hit) {
+          out.push(node);
+        } else {
+          const kids = node.children ? walk(node.children) : [];
+          if (kids.length > 0) out.push({ ...node, children: kids });
+        }
+      } else if (hit) {
+        out.push(node);
+      }
+    }
+    return out;
+  };
+  return walk(nodes);
 }
 
 // ── Context menu ──────────────────────────────────────────────────────────────
@@ -702,8 +679,10 @@ interface CtxMenuState { x: number; y: number; node: FileNode | null }
 
 // ── Main FileTree ─────────────────────────────────────────────────────────────
 
-export function FileTree() {
+export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const { t, i18n } = useTranslation();
+  const terms = useTerms();
+  const [filterQuery, setFilterQuery] = useState("");
   // Field selectors, not a whole-store destructure: projectStore is also where
   // the word/char counters live, and those are written on every keystroke —
   // an unselected subscription re-rendered the entire tree per character typed.
@@ -744,6 +723,11 @@ export function FileTree() {
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
   const [deleteAsk, setDeleteAsk] = useState<{ targets: TransferSource[]; afterPath: string; text: string } | null>(null);
   const [relinkAsk, setRelinkAsk] = useState<{ groupPath: string; candidates: FileNode[] } | null>(null);
+  const [groupTools, setGroupTools] = useState<{
+    volumeRel: string;
+    volumeName: string;
+    initialTab: GroupToolsTab;
+  } | null>(null);
   const [transcribeAsk, setTranscribeAsk] = useState<TranscribeAskState | null>(null);
   const googleSlides = useGoogleSlidesFileWorkflow({
     onNotice: (text) => setNotice({ text }),
@@ -766,16 +750,21 @@ export function FileTree() {
   // so the validity check has to consult something synchronous.
   const dragRef = useRef<TransferSource[] | null>(null);
   const springTimer = useRef<{ path: string; id: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const filterIme = useImeGuard();
 
   // Every row of the tree, and the subset currently on screen. The first
   // answers "what does this selected path point at"; the second is what a
   // shift-range walks, since a range must not reach into a collapsed folder.
+  const filterActive = filterQuery.trim().length > 0;
+  const visibleTree = useMemo(
+    () => filterTreeNodes(fileTree, filterQuery),
+    [fileTree, filterQuery],
+  );
   const everyRow = useMemo(() => allRows(fileTree), [fileTree]);
   const visibleRows = useMemo(
-    () => flattenVisible(fileTree, expandedDirs),
-    [fileTree, expandedDirs],
+    () => flattenVisible(visibleTree, filterActive ? expandAllMap(visibleTree) : expandedDirs),
+    [visibleTree, filterActive, expandedDirs],
   );
   const visiblePaths = useMemo(() => new Set(visibleRows.map((r) => r.path)), [visibleRows]);
 
@@ -1711,6 +1700,14 @@ export function FileTree() {
           kind: "item", icon: <NotebookPen size={13} />,
           label: t(rootHasNote ? "fileTree.folderNoteUpdate" : "fileTree.folderNoteCreate"),
           action: () => void askFolderNote({ path: projectPath, name: baseName(projectPath), is_dir: true, children: fileTree }, rootHasNote),
+        } as ContextMenuEntry, {
+          kind: "item", icon: <Sparkles size={13} />,
+          label: t("library.digestLabel", { group: terms.group }),
+          action: () => setGroupTools({ volumeRel: "", volumeName: baseName(projectPath), initialTab: "digest" }),
+        } as ContextMenuEntry, {
+          kind: "item", icon: <BookOpen size={13} />,
+          label: t("fileTree.groupSpineMenu", { group: terms.group }),
+          action: () => setGroupTools({ volumeRel: "", volumeName: baseName(projectPath), initialTab: "spine" }),
         } as ContextMenuEntry] : []),
         ...(hasAnyFolder ? [{
           kind: "item", icon: <ChevronsDownUp size={13} />, label: t("fileTree.collapseAll"),
@@ -1772,6 +1769,23 @@ export function FileTree() {
         label: t(hasNote ? "fileTree.folderNoteUpdate" : "fileTree.folderNoteCreate"),
         action: () => void askFolderNote(node, hasNote),
       });
+      if (projectPath) {
+        const volRel = projectRelative(projectPath, node.path);
+        if (volRel !== null) {
+          items.push(
+            {
+              kind: "item", icon: <Sparkles size={13} />,
+              label: t("library.digestLabel", { group: terms.group }),
+              action: () => setGroupTools({ volumeRel: volRel, volumeName: node.name, initialTab: "digest" }),
+            },
+            {
+              kind: "item", icon: <BookOpen size={13} />,
+              label: t("fileTree.groupSpineMenu", { group: terms.group }),
+              action: () => setGroupTools({ volumeRel: volRel, volumeName: node.name, initialTab: "spine" }),
+            },
+          );
+        }
+      }
       // 只长在戴着 ⚠ 的那种分组上，而且只在真有可选的文档时 —— 一项点开发现
       // 「没有候选」的菜单项，比没有这一项更糟。
       if (orphanAssets.has(node.path) && relinkCandidates(fileTree, node.path).length > 0) {
@@ -1929,29 +1943,30 @@ export function FileTree() {
     return items;
   };
 
-  /**
-   * ⋯ 的内容随宽度变：≥360px 时「导入文件 / 刷新」已经升到工具栏上，菜单里就只剩
-   * 「全部展开」一项——「定位当前文档」已经是工具栏的常驻按钮（设计稿 01d §2a），菜单里再放一份是两个入口指同一个按钮。档位是容器查询，JS 看不见它——所以在**打开菜单的这一刻**量一次容器，
-   * 一次测量，不是每行一次。
-   */
-  const overflowItems = (): ContextMenuEntry[] => {
-    const wide = (containerRef.current?.clientWidth ?? 240) >= 359;
-    const items: ContextMenuEntry[] = [
-      { kind: "item", icon: <ChevronsUpDown size={13} />, label: t("fileTree.expandAll"),
-        disabled: !hasAnyFolder,
-        action: () => { useProjectStore.getState().expandAllDirs(); setNotice(null); } },
-    ];
-    if (!wide) {
-      items.push(
-        { kind: "divider" },
-        { kind: "item", icon: <FileInput size={13} />, label: t("fileTree.importDoc"),
-          action: () => { const d = createTarget(); if (d) void handleImport(d); } },
-        { kind: "item", icon: <RotateCw size={13} />, label: t("fileTree.refresh"),
-          action: () => void refreshFileTree() },
-      );
-    }
-    return items;
-  };
+  /* ⋯ 菜单收纳全部次要动作，工具栏只保留节标题、新建文档与更多按钮。 */
+  const overflowItems = (): ContextMenuEntry[] => [
+    { kind: "item", icon: <FolderPlus size={13} />, label: t("fileTree.newFolder"),
+      action: () => startCreateHere("folder") },
+    { kind: "item", icon: <FileInput size={13} />, label: t("fileTree.importDoc"),
+      disabled: importing,
+      action: () => { const d = createTarget(); if (d) void handleImport(d); } },
+    { kind: "divider" },
+    { kind: "item", icon: <Crosshair size={13} />, label: t("fileTree.revealCurrent"),
+      disabled: !activeFilePath,
+      shortcut: comboLabel(COMBO_REVEAL_DOC),
+      action: revealCurrent },
+    {
+      kind: "item",
+      icon: anyOpenDir ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />,
+      label: t(anyOpenDir ? "fileTree.collapseAll" : "fileTree.expandAll"),
+      disabled: !hasAnyFolder,
+      shortcut: comboLabel(COMBO_COLLAPSE_ALL),
+      action: toggleCollapseAll,
+    },
+    { kind: "divider" },
+    { kind: "item", icon: <RotateCw size={13} />, label: t("fileTree.refresh"),
+      action: () => void refreshFileTree() },
+  ];
 
   // ── Keyboard (scoped to the tree, which takes focus on click) ────────────────
 
@@ -2081,6 +2096,7 @@ export function FileTree() {
 
   const ctx = useMemo<TreeCtx>(() => ({
     activeFilePath,
+    filterActive,
     selected,
     creatingIn,
     creatingType,
@@ -2104,11 +2120,11 @@ export function FileTree() {
     activeFilePath, selected, creatingIn, creatingType, createError,
     renamingPath, renameError, draggingPaths, dragOverDir, springPath, cutPaths,
     docCounts, orphanAssets, pictureDirs, deleteAsk, relinkAsk, transcribeAsk,
-    googleSlides.ask, anyBusy, stableHandlers,
+    googleSlides.ask, anyBusy, stableHandlers, filterActive,
   ]);
 
   const footer = () => {
-    // 三件事共用这一行，永不叠加：剪贴板活着的时候，字数不是当下最重要的信息。
+    // 剪贴板或定位当前文档按需显示，不再常驻旧字数脚线。
     if (clipboard) {
       const count = clipboard.entries.length;
       const paste = comboLabel({ mod: true, key: "v" });
@@ -2134,83 +2150,68 @@ export function FileTree() {
         </div>
       );
     }
-    return <div className={styles.footer}><FooterCounts /></div>;
+    return null;
   };
 
   return (
     <TreeCtx.Provider value={ctx}>
-      <div className={styles.container} ref={containerRef}>
-        {/* 节标题与工具栏本来就是同一行的左右两半（设计稿 01b §1f）。 */}
+      <div className={styles.container}>
         <div className={styles.toolbar}>
-          <span className={styles.toolbarLabel}>{t("sidebar.files")}</span>
+          {headerTabs ?? <span className={styles.toolbarLabel}>{t("sidebar.files")}</span>}
           <span className={styles.toolbarSpacer} />
           <button
+            type="button"
             className={styles.toolbarBtn}
             title={t("fileTree.newFile")}
+            aria-label={t("fileTree.newFile")}
             onClick={() => startCreateHere("file")}
           >
-            <FilePlus size={14} strokeWidth={1.6} />
+            <Plus size={15} strokeWidth={1.8} />
           </button>
           <button
-            className={styles.toolbarBtn}
-            title={t("fileTree.newFolder")}
-            onClick={() => startCreateHere("folder")}
-          >
-            <FolderPlus size={14} strokeWidth={1.6} />
-          </button>
-          {/* 导入组 —— 只在 ≥360px 的宽档从 ⋯ 里升上来。 */}
-          <span className={`${styles.toolbarDivider} ${styles.wide}`} />
-          <button
-            className={`${styles.toolbarBtn} ${styles.wide}`}
-            title={t("fileTree.importDoc")}
-            disabled={importing}
-            onClick={() => { const d = createTarget(); if (d) void handleImport(d); }}
-          >
-            <FileInput size={14} strokeWidth={1.6} />
-          </button>
-          <button
-            className={`${styles.toolbarBtn} ${styles.wide}`}
-            title={t("fileTree.refresh")}
-            onClick={() => void refreshFileTree()}
-          >
-            <RotateCw size={13} strokeWidth={1.6} />
-          </button>
-          {/* 视图组 */}
-          <span className={`${styles.toolbarDivider} ${styles.wide}`} />
-          {/* 定位当前文档：视图组第一枚（设计稿 01d §2a）。它作用于一个点、比「全部折叠」
-              更常按，且两者是一对反义动作——折叠完想回到当前文档时手不用动。禁用语法沿用
-              「全部折叠」（opacity .4、无 hover、无 tooltip）：唯一的禁用条件是没有打开的
-              文档。按钮是动词、脚线是状态，两个都留（§2c）。 */}
-          <button
-            className={`${styles.toolbarBtn} ${styles.revealBtn}`}
-            title={activeFilePath ? `${t("fileTree.revealCurrent")} ${comboLabel(COMBO_REVEAL_DOC)}` : undefined}
-            disabled={!activeFilePath}
-            onClick={revealCurrent}
-          >
-            <Crosshair size={14} strokeWidth={1.7} />
-          </button>
-          <button
-            className={`${styles.toolbarBtn} ${!anyOpenDir && hasAnyFolder ? styles.armed : ""}`}
-            title={hasAnyFolder
-              ? `${t(anyOpenDir ? "fileTree.collapseAll" : "fileTree.expandAll")} · ${comboLabel(COMBO_COLLAPSE_ALL)}`
-              : undefined}
-            disabled={!hasAnyFolder}
-            onClick={toggleCollapseAll}
-          >
-            {anyOpenDir
-              ? <ChevronsDownUp size={14} strokeWidth={1.7} />
-              : <ChevronsUpDown size={14} strokeWidth={1.8} />}
-          </button>
-          <button
+            type="button"
             className={styles.toolbarBtn}
             title={t("fileTree.more")}
+            aria-label={t("fileTree.more")}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               setOverflowAt({ x: r.right - 4, y: r.bottom + 2 });
             }}
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size={15} />
           </button>
+        </div>
+
+        <div className={styles.searchWrap}>
+          <div className={styles.searchBox}>
+            <Search size={13} />
+            <input
+              type="text"
+              className={styles.searchInput}
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              {...filterIme.imeProps}
+              placeholder={t("fileTree.filterPlaceholder", { defaultValue: "筛选文档或分组…" })}
+              aria-label={t("fileTree.filterPlaceholder", { defaultValue: "筛选文档或分组…" })}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && filterQuery && !filterIme.isComposing(e)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setFilterQuery("");
+                }
+              }}
+            />
+            {filterQuery && (
+              <button
+                type="button"
+                className={styles.searchClear}
+                onClick={() => setFilterQuery("")}
+                aria-label={t("common.clear", { defaultValue: "清空" })}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 就地展开的确认条，不弹模态。说的是**数量** —— 那是树自己没法说的话。
@@ -2277,8 +2278,19 @@ export function FileTree() {
                 {t("fileTree.emptyPaletteHint", { key: comboLabel({ mod: true, key: "k" }) })}
               </div>
             </div>
+          ) : visibleTree.length === 0 && filterActive ? (
+            <div className={styles.emptyFilter}>
+              <span>{t("fileTree.filterEmpty", { defaultValue: "没有匹配的文档或分组" })}</span>
+              <button
+                type="button"
+                className={styles.emptyFilterBtn}
+                onClick={() => setFilterQuery("")}
+              >
+                {t("fileTree.clearFilter", { defaultValue: "清除筛选" })}
+              </button>
+            </div>
           ) : (
-            fileTree.map((node) => (
+            visibleTree.map((node) => (
               <TreeNode key={node.path} node={node} depth={0} parentName={null} />
             ))
           )}
@@ -2306,6 +2318,15 @@ export function FileTree() {
           y={overflowAt.y}
           items={overflowItems()}
           onClose={() => setOverflowAt(null)}
+        />
+      )}
+      {groupTools && (
+        <GroupToolsModal
+          volumeRel={groupTools.volumeRel}
+          volumeName={groupTools.volumeName}
+          initialTab={groupTools.initialTab}
+          onOpenFile={(path) => { treeOpenedRef.current = path; setActiveFilePath(path); }}
+          onClose={() => setGroupTools(null)}
         />
       )}
     </TreeCtx.Provider>

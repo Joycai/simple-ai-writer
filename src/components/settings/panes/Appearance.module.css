@@ -25,6 +25,7 @@
   grid-column: span 2;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--stg-line-row);
+  border-radius: var(--radius-surface);
   background: var(--stg-hint);
   font-size: var(--font-size-sm);
   line-height: 1.7;
@@ -132,6 +133,7 @@
 .packButton {
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   background: none;
   font: inherit;
   font-size: var(--font-size-sm);

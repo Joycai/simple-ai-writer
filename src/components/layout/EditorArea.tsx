@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
+import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { editorViewport, useEditorStore } from "../../stores/editorStore";
 import { canSplitEditor, effectiveViewMode } from "../../lib/editor/layout";
+import { matchEntitiesInText } from "../../lib/lore";
 import { loadIntoEditor } from "../../stores/openDocument";
 import { CodeEditor } from "../editor/CodeEditor";
 import { EditorScrollNav } from "../editor/EditorScrollNav";
@@ -12,9 +14,11 @@ import { Preview } from "../editor/Preview";
 import { ImagePreview } from "../editor/ImagePreview";
 import { HtmlPreview } from "../editor/HtmlPreview";
 import { EditorBottomStrip } from "./EditorBottomStrip";
+import { DocHeader } from "./DocHeader";
+import { WriteBookmarksDock } from "./WriteBookmarksDock";
 import { FileNotice } from "./FileNotice";
 import { MOD_KEY } from "../../lib/platform";
-import { docKindOf, fileNoticeReason, isViewOnlyKind } from "../../lib/fs/docKind";
+import { docKindOf, fileNoticeReason, isTextKind, isViewOnlyKind } from "../../lib/fs/docKind";
 import { afterViewportRestore } from "../../lib/editor/viewport";
 import { linkScrollers } from "../../lib/editor/scrollSync";
 import { editorScrollMap, previewScrollMap } from "../../lib/editor/scrollAnchors";
@@ -31,10 +35,15 @@ export function EditorArea() {
   const { content, filePath, loadError, editorView, setContent } = useEditorStore();
   const viewMode = useEditorStore(effectiveViewMode);
   const areaRef = useRef<HTMLDivElement>(null);
+  const [areaWidth, setAreaWidth] = useState(0);
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (!area) return;
-    const measure = () => useEditorStore.getState().setCanSplit(canSplitEditor(area.clientWidth));
+    const measure = () => {
+      const w = area.clientWidth;
+      setAreaWidth(w);
+      useEditorStore.getState().setCanSplit(canSplitEditor(w));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area);
@@ -44,6 +53,7 @@ export function EditorArea() {
     };
   }, []);
   const setShowCommandPalette = useAppStore((s) => s.setShowCommandPalette);
+  const loreIndex = useLoreStore((s) => s.index);
   const terms = useTerms();
 
   // What this pane *is* for the open file is decided by the same classifier
@@ -105,9 +115,43 @@ export function EditorArea() {
     }
   }, [activeFilePath, viewOnly, filePath]);
 
-  if (!projectPath || !activeFilePath) {
-    return (
-      <div className={styles.area} ref={areaRef}>
+  const [referencedEntities, setReferencedEntities] = useState<ReturnType<typeof matchEntitiesInText>>([]);
+  const prevMatchCtxRef = useRef<{
+    activeFilePath: string | null;
+    filePath: string | null;
+    kind: typeof kind;
+    loreIndex: typeof loreIndex;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!activeFilePath || !isTextKind(kind) || !isSamePath(activeFilePath, filePath)) {
+      prevMatchCtxRef.current = { activeFilePath, filePath, kind, loreIndex };
+      setReferencedEntities([]);
+      return;
+    }
+    const prev = prevMatchCtxRef.current;
+    const contextChanged =
+      !prev ||
+      prev.activeFilePath !== activeFilePath ||
+      prev.filePath !== filePath ||
+      prev.kind !== kind ||
+      prev.loreIndex !== loreIndex;
+    prevMatchCtxRef.current = { activeFilePath, filePath, kind, loreIndex };
+    if (contextChanged) {
+      setReferencedEntities(matchEntitiesInText(content, loreIndex));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setReferencedEntities(matchEntitiesInText(content, loreIndex));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [activeFilePath, filePath, kind, content, loreIndex]);
+
+  const dockNarrow = areaWidth > 0 && areaWidth < (viewMode === "split" ? 1020 : 880);
+
+  const renderMainBody = () => {
+    if (!projectPath || !activeFilePath) {
+      return (
         <div className={styles.empty}>
           <div className={styles.emptyInner}>
             <div className={styles.emptyEyebrow}>{terms.emptyEyebrow}</div>
@@ -145,53 +189,43 @@ export function EditorArea() {
             </div>
           </div>
         </div>
-        <EditorBottomStrip />
-      </div>
-    );
-  }
+      );
+    }
 
-  if (kind === "convertible" && /\.pdf$/i.test(activeFilePath)) {
-    return <div className={styles.area} ref={areaRef}>
-      <Suspense fallback={<div role="status">{t("pdf.loading")}</div>}>
-        <PdfPreview key={`${projectPath}:${activeFilePath}`} path={activeFilePath} />
-      </Suspense>
-      <EditorBottomStrip />
-    </div>;
-  }
+    if (kind === "convertible" && /\.pdf$/i.test(activeFilePath)) {
+      return (
+        <div className={styles.panes}>
+          <Suspense fallback={<div role="status">{t("pdf.loading")}</div>}>
+            <PdfPreview key={`${projectPath}:${activeFilePath}`} path={activeFilePath} />
+          </Suspense>
+        </div>
+      );
+    }
 
-  if (isImage) {
-    return (
-      <div className={styles.area} ref={areaRef}>
+    if (isImage) {
+      return (
         <div className={styles.panes}>
           <ImagePreview path={activeFilePath} />
         </div>
-        <EditorBottomStrip />
-      </div>
-    );
-  }
+      );
+    }
 
-  // The file isn't in the buffer, and won't be. Render a non-editable page
-  // instead of the CodeEditor — showing it with empty content would let the
-  // very next keystroke autosave over whatever is actually on disk. Which page
-  // depends on why (`fileNoticeReason`): a .docx was never read and offers
-  // 转换文档; a binary the decoder refused is not a failure and retrying it is
-  // pointless; permissions or an I/O fault is, and isn't.
-  const failedRead = loadError && isSamePath(loadError.path, activeFilePath) ? loadError.message : null;
-  const notice = kind && fileNoticeReason(kind, failedRead);
-  if (notice) {
+    // The file isn't in the buffer, and won't be. Render a non-editable page
+    // instead of the CodeEditor — showing it with empty content would let the
+    // very next keystroke autosave over whatever is actually on disk. Which page
+    // depends on why (`fileNoticeReason`): a .docx was never read and offers
+    // 转换文档; a binary the decoder refused is not a failure and retrying it is
+    // pointless; permissions or an I/O fault is, and isn't.
+    const failedRead = loadError && isSamePath(loadError.path, activeFilePath) ? loadError.message : null;
+    const notice = kind && fileNoticeReason(kind, failedRead);
+    if (notice) {
+      return <FileNotice key={activeFilePath} path={activeFilePath} reason={notice} message={failedRead ?? undefined} />;
+    }
+
+    const showEditor = viewMode === "editor" || viewMode === "split";
+    const showPreview = viewMode === "preview" || viewMode === "split";
+
     return (
-      <div className={styles.area} ref={areaRef}>
-        <FileNotice key={activeFilePath} path={activeFilePath} reason={notice} message={failedRead ?? undefined} />
-        <EditorBottomStrip />
-      </div>
-    );
-  }
-
-  const showEditor = viewMode === "editor" || viewMode === "split";
-  const showPreview = viewMode === "preview" || viewMode === "split";
-
-  return (
-    <div className={styles.area} ref={areaRef}>
       <div className={styles.panes}>
         {showEditor && (
           <div className={styles.editorPane}>
@@ -209,7 +243,19 @@ export function EditorArea() {
           </div>
         )}
       </div>
-      <EditorBottomStrip />
+    );
+  };
+
+  return (
+    <div className={styles.area} ref={areaRef}>
+      <DocHeader />
+      <div className={styles.workspaceRow}>
+        <div className={styles.mainSlot}>{renderMainBody()}</div>
+        {projectPath && (
+          <WriteBookmarksDock referencedEntities={referencedEntities} narrow={dockNarrow} />
+        )}
+      </div>
+      <EditorBottomStrip refsCount={referencedEntities.length} />
     </div>
   );
 }

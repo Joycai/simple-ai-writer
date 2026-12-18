@@ -34,7 +34,7 @@
 
 .paneTitle {
   margin: 0;
-  font-family: var(--font-serif-settings);
+  font-family: var(--font-sans);
   font-size: var(--font-size-xl);
   font-weight: 600;
   line-height: 1.25;
@@ -49,6 +49,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 1px 6px;
+  border-radius: var(--radius-micro);
   background: var(--stg-badge-bg);
   color: var(--stg-badge-text);
 }
@@ -90,7 +91,7 @@
   font-weight: 500;
   line-height: 1.2;
   border: 1px solid var(--stg-border-mid);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   color: var(--stg-text);
   white-space: nowrap;
@@ -218,6 +219,7 @@
   background: var(--stg-warn-bg);
   border: 1px solid var(--stg-border-warn);
   border-left: 3px solid var(--stg-accent);
+  border-radius: var(--radius-surface);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -244,6 +246,7 @@
   padding: var(--space-3) var(--space-4);
   background: var(--stg-stat);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
   font-size: var(--font-size-sm);
   color: var(--stg-text-secondary);
 }
@@ -256,12 +259,15 @@
   grid-template-columns: 228px minmax(0, 1fr);
   min-height: 540px;
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--stg-card);
 }
 
 .workspaceEmpty {
   margin-top: var(--space-4);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
   background: var(--stg-card);
   min-height: 420px;
   display: flex;
@@ -382,6 +388,7 @@
   line-height: 1.3;
   padding: 1px 5px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-micro);
   color: var(--stg-text-secondary);
   background: var(--stg-bg-input);
   flex-shrink: 0;
@@ -482,7 +489,7 @@
 
 .detailTitleLeft h2 {
   margin: 0;
-  font-family: var(--font-serif-settings);
+  font-family: var(--font-sans);
   font-size: var(--font-size-lg);
   font-weight: 600;
   line-height: 1.25;
@@ -557,6 +564,7 @@
   padding: 2px 7px;
   background: var(--stg-bg);
   border: 1px solid var(--stg-line-row);
+  border-radius: var(--radius-micro);
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: left;
@@ -573,6 +581,7 @@
   font-size: var(--font-size-2xs);
   color: var(--stg-text-faint);
   padding: 2px 6px;
+  border-radius: var(--radius-micro);
   background: var(--stg-stat);
 }
 
@@ -587,6 +596,7 @@
   margin: var(--space-3) var(--space-5) 0;
   padding: 10px 14px;
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
   background: var(--stg-bg);
   display: flex;
   align-items: center;
@@ -658,6 +668,7 @@
   line-height: 1.55;
   background: var(--stg-stat);
   border-left: 2px solid var(--stg-border-menu);
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   display: flex;
   align-items: center;
@@ -1077,7 +1088,7 @@
 
 .emptyState h3 {
   margin: 0;
-  font-family: var(--font-serif-settings);
+  font-family: var(--font-sans);
   font-size: var(--font-size-lg);
   font-weight: 600;
   color: var(--stg-text);
@@ -1101,6 +1112,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
   background: var(--stg-stat);
   color: var(--stg-text-faint);
   font-family: var(--font-mono);
@@ -1119,6 +1131,34 @@
   animation: fadeIn 180ms var(--ease-out);
   font-family: var(--font-sans);
   color: var(--stg-text);
+
+  /* ModalShell portals to body, outside SettingsPage's --stg-* workspace remap. */
+  --stg-bg:               var(--color-bg-surface);
+  --stg-bg-input:         var(--color-bg-base);
+  --stg-card:             var(--color-bg-surface);
+  --stg-card-head:        var(--color-bg-chrome);
+  --stg-stat:             var(--color-bg-elevated);
+  --stg-hint:             var(--color-bg-elevated);
+  --stg-overlay:          var(--color-bg-overlay);
+  --stg-accent:           var(--color-accent);
+  --stg-accent-hover:     var(--color-accent-hover);
+  --stg-focus-ring:       var(--color-accent-ring);
+  --stg-text:             var(--color-text-primary);
+  --stg-text-secondary:   var(--color-text-secondary);
+  --stg-text-warm:        var(--color-text-secondary);
+  --stg-text-desc:        var(--color-text-muted);
+  --stg-text-faint:       var(--color-text-muted);
+  --stg-text-placeholder: var(--color-text-faint);
+  --stg-border:           var(--color-border-subtle);
+  --stg-border-mid:       var(--color-border-strong);
+  --stg-border-menu:      var(--color-border-strong);
+  --stg-border-soft:      var(--color-border-hairline);
+  --stg-line-row:         var(--color-border-hairline);
+  --stg-line-section:     var(--color-border-subtle);
+  --stg-badge-bg:         var(--color-tag-bg);
+  --stg-badge-text:       var(--color-tag-text);
+  --stg-kbd-border:       var(--color-border-strong);
+  --stg-knob:             var(--color-text-muted);
 }
 
 .overlayCentered {
@@ -1134,6 +1174,9 @@
   background: var(--stg-bg);
   color: var(--stg-text);
   border-left: 1px solid var(--stg-border-menu);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-drawer);
   display: flex;
   flex-direction: column;
@@ -1146,6 +1189,8 @@
   background: var(--stg-bg);
   color: var(--stg-text);
   border: 1px solid var(--stg-border-menu);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
@@ -1164,7 +1209,7 @@
 
 .drawerHead h2 {
   margin: 0;
-  font-family: var(--font-serif-settings);
+  font-family: var(--font-sans);
   font-size: var(--font-size-lg);
   font-weight: 600;
   color: var(--stg-text);
@@ -1202,6 +1247,8 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   border: 1px solid var(--stg-border-menu);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   margin-bottom: 22px;
   background: var(--stg-bg-input);
 }
@@ -1307,7 +1354,7 @@
   padding: var(--space-2) 10px;
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border-mid);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   font-family: var(--font-sans);
   font-size: var(--font-size-md);
   color: var(--stg-text);
@@ -1350,6 +1397,7 @@
   font-size: var(--font-size-xs);
   padding: 2px 7px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   color: var(--stg-text-desc);
   transition: border-color var(--transition-fast), color var(--transition-fast),
@@ -1372,6 +1420,8 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   border: 1px solid var(--stg-border-menu);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--stg-bg-input);
 }
 
@@ -1455,6 +1505,7 @@
   padding: var(--space-2) 10px;
   background: var(--stg-card);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-control);
   font-size: var(--font-size-sm);
   color: var(--stg-text-secondary);
   flex-wrap: wrap;
@@ -1480,6 +1531,7 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   color: var(--stg-text-secondary);
   transition: background var(--transition-fast), border-color var(--transition-fast),
@@ -1504,6 +1556,7 @@
   background: var(--stg-hint);
   border: 1px solid var(--stg-border);
   border-left: 2px solid var(--stg-accent);
+  border-radius: var(--radius-surface);
   font-size: var(--font-size-sm);
   color: var(--stg-text-secondary);
   line-height: 1.6;

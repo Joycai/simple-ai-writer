@@ -31,11 +31,90 @@
 .toolbar {
   display: flex;
   align-items: center;
-  height: 28px;
-  padding: 0 6px 0 12px;
+  height: 38px;
+  padding: 0 8px 0 10px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
   font-family: var(--font-sans);
+  gap: 4px;
+}
+
+.searchWrap {
+  padding: 8px 10px 4px;
+  flex-shrink: 0;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h-md);
+  padding: 0 9px;
+  border-radius: var(--radius-surface);
+  background: var(--color-track);
+  border: 1px solid transparent;
+  color: var(--color-text-muted);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.searchBox:focus-within {
+  background: var(--color-bg-surface);
+  border-color: var(--color-sienna);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-primary);
+}
+
+.searchInput::placeholder {
+  color: var(--color-text-faint);
+}
+
+.searchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+}
+
+.searchClear:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.emptyFilter {
+  padding: 24px 16px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.emptyFilterBtn {
+  height: var(--control-h-xs);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+  color: var(--color-sienna);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+}
+
+.emptyFilterBtn:hover {
+  background: var(--color-bg-elevated);
 }
 
 .toolbarLabel {
@@ -49,15 +128,6 @@
 
 .toolbarSpacer { flex: 1; }
 
-/* 一条竖细线把「新建组｜导入组｜视图组」分开，只在 ≥360px 的宽档出现。 */
-.toolbarDivider {
-  width: 1px;
-  height: 12px;
-  margin: 0 3px;
-  background: var(--color-border-soft);
-  flex-shrink: 0;
-}
-
 .toolbarBtn {
   display: flex;
   align-items: center;
@@ -68,6 +138,7 @@
   color: var(--color-text-faint);
   background: transparent;
   border: none;
+  border-radius: var(--radius-xs);
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast);
 }
@@ -85,21 +156,6 @@
   background: transparent;
 }
 .container:hover .toolbarBtn:disabled { color: var(--color-text-faint); }
-
-/* 「已全部折叠」＝下一次点是展开：实底赭石 + 图标翻转。这个态持续存在，
-   于是反向动作在同一个位置、同一个手指（设计稿 01b §2c）。 */
-.toolbarBtn.armed,
-.container:hover .toolbarBtn.armed {
-  color: var(--color-on-accent);
-  background: var(--color-sienna);
-}
-
-/* 「定位当前文档」按下时实底赭石一闪，松手即回（设计稿 01d §2b）：它没有反向动作，
-   所以不像「全部折叠」那样留住。 */
-.toolbarBtn.revealBtn:active:not(:disabled) {
-  color: var(--color-on-accent);
-  background: var(--color-sienna);
-}
 
 /* ── 就地确认条（折叠 / 传输失败）───────────────────────────────────── */
 
@@ -177,6 +233,8 @@
     12px + min(var(--depth, 0), 4) * var(--row-step) + max(var(--depth, 0) - 4, 0) * 4px
   );
   padding-right: 10px;
+  margin: 0 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   user-select: none;
   position: relative;
@@ -310,10 +368,11 @@
   flex: 1;
   min-width: 0;
   height: 22px;
-  padding: 0 5px;
+  padding: 0 6px;
   box-sizing: border-box;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-sienna);
+  border-radius: var(--radius-xs);
   outline: none;
   font: 400 12.5px/1 var(--font-serif);
   color: var(--color-text-primary);
@@ -422,7 +481,8 @@
   color: var(--color-on-accent);
   background: var(--color-sienna);
   border: none;
-  padding: 8px 11px;
+  border-radius: var(--radius-control);
+  padding: 8px 12px;
   cursor: pointer;
   transition: background var(--transition-fast);
 }
@@ -470,8 +530,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 同一句话的两种拼法，见 FooterCounts。 */
-.narrowOnly { display: none; }
+/* 同一句话的两种拼法，保留 footerText。 */
 .footerAction {
   flex-shrink: 0;
   font: 400 10px/1 var(--font-sans);
@@ -508,8 +567,6 @@
   .container { --row-step: 8px; }
   .rightCol { display: none; }
   .toolbarLabel { display: none; }
-  .wideOnly { display: none; }
-  .narrowOnly { display: block; }
 }
 /* <200px：行矮一档，工具栏按钮缩到 20。 */
 @container (max-width: 198px) {
@@ -518,11 +575,6 @@
 /* <180px：名字与行内间距各让一步，到此为止 —— 再窄该拖宽面板。 */
 @container (max-width: 178px) {
   .container { --row-gap: 5px; --row-name: 12.5px; }
-}
-/* <360px：导入与刷新退回 ⋯ 菜单里（那个菜单在打开时自己量一次宽度，见 FileTree
-   的 overflowItems —— 一次测量，不是每行一次）。 */
-@container (max-width: 358px) {
-  .wide { display: none; }
 }
 /* ≥400px：缩进放大，层级更好读。 */
 @container (min-width: 399px) {

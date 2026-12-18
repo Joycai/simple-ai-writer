@@ -32,6 +32,7 @@ import {
   type ServerToolEvent,
 } from "./serverTools";
 import { createToolArgsProgress } from "./toolArgsProgress";
+import { drainReaderToEof } from "./sseDrain";
 import { addReportedCost, costReportHeaders, costReportingPlatform, reportedCostOf } from "./reportedCost";
 import { planRequest } from "./capability/plan";
 import { anthropicUrl } from "./urls";
@@ -913,26 +914,36 @@ export async function streamAnthropic(opts: StreamOptions): Promise<void> {
       }
     };
 
-    while (!ended) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue; // `event:` lines carry no payload
-        parseData(trimmed.slice(5).trim());
-        if (ended) break;
+    let eof = false;
+    try {
+      while (!ended) {
+        const { done, value } = await reader.read();
+        if (done) {
+          eof = true;
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue; // `event:` lines carry no payload
+          parseData(trimmed.slice(5).trim());
+          if (ended) break;
+        }
       }
+      // Stream ended without a message_stop — flush any buffered final line so a
+      // last usage report or stop reason isn't lost.
+      if (!ended) {
+        const tail = buffer.trim();
+        if (tail.startsWith("data:")) parseData(tail.slice(5).trim());
+      }
+      if (!ended) throw new Error("Anthropic: stream interrupted before message_stop");
+      if (!eof) eof = await drainReaderToEof(reader, { signal: opts.signal });
+    } finally {
+      if (!eof) await reader.cancel().catch(() => {});
+      reader.releaseLock();
     }
-    // Stream ended without a message_stop — flush any buffered final line so a
-    // last usage report or stop reason isn't lost.
-    if (!ended) {
-      const tail = buffer.trim();
-      if (tail.startsWith("data:")) parseData(tail.slice(5).trim());
-    }
-    if (!ended) throw new Error("Anthropic: stream interrupted before message_stop");
     opts._onUsageComplete?.();
     flushServerCalls();
     total = {

@@ -168,12 +168,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if ("content" in read) {
       const { content } = read;
       const headings = extractHeadings(content);
-      set({ content, filePath: path, headings, isDirty: false, saveTimer: null, loadError: null });
+      set({
+        content,
+        filePath: path,
+        headings,
+        isDirty: false,
+        saveTimer: null,
+        loadError: null,
+        scrollToLine: null,
+      });
       get().setDocCounts(countWords(content), content.length);
     } else {
       // filePath stays null (not `path`) — see loadError's doc comment above.
       set({
         content: "", filePath: null, headings: [], isDirty: false, saveTimer: null,
+        scrollToLine: null,
         loadError: { path, message: String(read.error) },
       });
     }

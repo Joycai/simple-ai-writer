@@ -8,6 +8,7 @@
   letter-spacing: 0.12em;
   color: var(--stg-accent);
   border: 1px solid var(--stg-border-warn);
+  border-radius: var(--radius-micro);
   padding: 4px 5px;
   align-self: center;
 }
@@ -133,7 +134,7 @@
 }
 
 .rowName {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.3;
   font-weight: 500;
@@ -145,6 +146,7 @@
   font-size: 10px;
   letter-spacing: 0.1em;
   color: var(--stg-accent);
+  border-radius: var(--radius-micro);
   background: var(--stg-badge-bg);
   padding: 4px 7px;
 }
@@ -155,6 +157,7 @@
   font-size: 10px;
   color: var(--stg-text-warm);
   border: 1px solid var(--stg-kbd-border);
+  border-radius: var(--radius-micro);
   padding: 3px 5px;
 }
 
@@ -196,11 +199,13 @@
   font-size: 10px;
   color: var(--stg-text-warm);
   border: 1px solid var(--stg-kbd-border);
+  border-radius: var(--radius-micro);
   padding: 4px 6px;
 }
 
 .previewFrame {
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
   background: var(--stg-card);
   padding: 22px 20px 18px;
   display: flex;
@@ -424,6 +429,9 @@
   z-index: 6;
   background: var(--stg-bg);
   border-left: 1px solid var(--stg-border);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -453,6 +461,7 @@
   flex: none;
   background: transparent;
   border: none;
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   cursor: pointer;
 }
@@ -469,7 +478,7 @@
 
 .nameInput {
   width: 100%;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 19px;
   font-weight: 500;
   color: var(--stg-text);
@@ -494,6 +503,7 @@
   padding: 6px;
   background: transparent;
   border: none;
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   cursor: pointer;
 }
@@ -581,6 +591,7 @@
   color: var(--stg-text);
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   padding: 6px 8px;
   outline: none;
   flex: 1;
@@ -593,6 +604,7 @@
   color: var(--stg-text);
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   padding: 6px 8px;
   min-width: 0;
   max-width: 100%;
@@ -606,6 +618,7 @@
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
 }
 
@@ -635,6 +648,7 @@
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
 }
 .sizeWrap:focus-within { border-color: var(--stg-accent); box-shadow: var(--shadow-focus); }
@@ -765,6 +779,8 @@
 .headTable {
   margin: 10px 0 0;
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
 }
 
 .headRowHead,
@@ -826,9 +842,10 @@
   padding: 13px 15px 15px;
   background: var(--stg-hint);
   border-left: 2px solid var(--stg-border-warn);
+  border-radius: var(--radius-surface);
 }
 .onBlockHead { display: flex; align-items: center; gap: 9px; }
-.onBlockMark { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--stg-text-warm); box-sizing: border-box; }
+.onBlockMark { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--stg-text-warm); border-radius: var(--radius-micro); box-sizing: border-box; }
 .onBlockTitle {
   font-size: 10px;
   font-weight: 500;
@@ -846,6 +863,7 @@
   padding: 9px 11px;
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-control);
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--stg-text);
@@ -864,6 +882,8 @@
 .levelPanel {
   border: 1px solid var(--stg-border);
   border-top: none;
+  border-bottom-left-radius: var(--radius-surface);
+  border-bottom-right-radius: var(--radius-surface);
   background: var(--stg-card);
   padding: 12px 14px 4px;
 }
@@ -925,6 +945,7 @@
   font-size: 12.5px;
   padding: 8px 18px;
   border: 1px solid transparent;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -961,6 +982,7 @@
   padding: 12px 14px;
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border-warn);
+  border-radius: var(--radius-surface);
   box-shadow: var(--shadow-lg);
 }
 
@@ -1005,6 +1027,7 @@
   height: 28px;
   background: transparent;
   border: none;
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   cursor: pointer;
 }
@@ -1020,6 +1043,7 @@
   padding: 8px 16px;
   background: transparent;
   border: 1px solid var(--stg-accent);
+  border-radius: var(--radius-control);
   color: var(--stg-accent);
   cursor: pointer;
 }
@@ -1039,6 +1063,8 @@
   z-index: 6;
   background: var(--stg-bg);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
@@ -1079,6 +1105,7 @@
   padding: 40px 20px;
   background: var(--stg-card);
   border: 1px dashed var(--stg-border-mid);
+  border-radius: var(--radius-surface);
   color: var(--stg-text-secondary);
   font-size: 13px;
   cursor: pointer;
@@ -1093,6 +1120,7 @@
   padding: 10px 12px;
   background: var(--stg-card);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
 }
 
@@ -1108,7 +1136,7 @@
 
 .readHeadLabel { font-size: 12.5px; font-weight: 600; color: var(--stg-text); }
 
-.readTable { border: 1px solid var(--stg-border); }
+.readTable { border: 1px solid var(--stg-border); border-radius: var(--radius-surface); overflow: hidden; }
 
 .readRowHead,
 .readRow {
@@ -1168,6 +1196,7 @@
 .modalNote {
   margin-top: 12px;
   padding: 10px 12px;
+  border-radius: var(--radius-control);
   background: var(--stg-hint);
   font-size: 12px;
   line-height: 1.7;
@@ -1179,6 +1208,7 @@
   padding: 13px 15px;
   background: var(--stg-warn-bg);
   border-left: 2px solid var(--stg-border-warn);
+  border-radius: var(--radius-surface);
 }
 
 .warnTitle { font-size: 13px; font-weight: 600; color: var(--stg-text); }
@@ -1190,6 +1220,7 @@
   padding: 16px;
   background: var(--stg-warn-bg);
   border: 1px solid var(--stg-border-warn);
+  border-radius: var(--radius-surface);
 }
 
 .errorIcon { flex: none; color: var(--stg-accent); margin-top: 2px; }

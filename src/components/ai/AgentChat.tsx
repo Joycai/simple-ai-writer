@@ -1,7 +1,7 @@
 import { useActiveChatModel } from "./useActiveChatModel";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveModelSelection } from "../../lib/ai/modelGroups";
-import { SessionPermissionsBand } from "./SessionPermissionsMenu";
+import { SessionPermissionsBand, SessionPermissionsMenu } from "./SessionPermissionsMenu";
 import { isCliEnabled } from "../../lib/cli/flag";
 import { IS_TAURI } from "../../lib/platform";
 import { isSamePath } from "../../lib/paths";
@@ -29,9 +29,10 @@ import { OutputRecoveryPanel } from "./OutputRecoveryPanel";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
-import { ArrowUp, AudioLines, Check, ChevronDown, ChevronRight, ChevronsDown, Film, FolderOpen, Image as ImageIcon, X } from "lucide-react";
+import { ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDown, Film, FolderOpen, Image as ImageIcon, Plus, SlidersHorizontal, X } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ImageLightbox } from "../common/ImageLightbox";
+import { hasOpenModal } from "../common/ModalShell";
 import { SnippetPicker } from "./SnippetPicker";
 import { useSnippetSave, type SnippetSave } from "./SnippetSaveMenu";
 import {
@@ -82,7 +83,7 @@ import { TruncationCard } from "./TruncationCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskPanel } from "./TaskPanel";
 import { sumTokens, taskDocRevision } from "../../lib/agent/logModel";
-import { useImeGuard } from "../../lib/ime";
+import { imeOwnsKey, useImeGuard, type CompositionState } from "../../lib/ime";
 import type { AgentEvent } from "../../lib/agent/events";
 import type { TurnExport } from "../../lib/agent/chatSession";
 import { baseName, middleEllipsis, projectRelative as projectRel, toPosixPath } from "../../lib/paths";
@@ -104,7 +105,9 @@ import {
 import { markWriterIntroSeen, WriterIntro, WriterStrip, writerIntroSeen } from "./WriterStrip";
 import writer from "./WriterTurn.module.css";
 import { ContextRing } from "./ContextRing";
-import { isSkillStateEnabled } from "../../lib/agent/stateFlag";
+import { isSkillStateDefaultOn, isSkillStateEnabled } from "../../lib/agent/stateFlag";
+import { concreteScopeCollections, scopeHas, UNGROUPED } from "../../lib/lore";
+import { ModelSelector } from "./ModelSelector";
 import { ScopeBand, ScopeMenu, type ScopeMenuAnchor } from "../lore/collections/ScopePicker";
 import { PlanModeChip } from "./PlanModeChip";
 import { AutoApproveChip } from "./AutoApproveChip";
@@ -828,7 +831,85 @@ export function AgentChat() {
   const contextRing = <ContextRing key={activeKey} context={context} entryTerm={terms.entry}
     compacting={chatCompacting} busy={chatRunning || chatQueued}
     feedback={compactFeedback} contextVersion={chatContextVersion}
+    showPct
     onCompact={() => void compactChatNow(activeKey)} />;
+
+  // Composer toolbar popovers (`+` attach & `Tune` session controls)
+  const planMode = useActiveChat((c) => c.planMode);
+  const autoApproveGrant = useAgentStore((s) => s.autoApprove);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [tuneOpen, setTuneOpen] = useState(false);
+  const attachWrapRef = useRef<HTMLDivElement>(null);
+  const tuneWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!attachOpen && !tuneOpen && !scopeMenu) return;
+    const comp: CompositionState = { composing: false, endedAt: -Infinity };
+    const onCompStart = () => { comp.composing = true; };
+    const onCompEnd = () => {
+      comp.composing = false;
+      comp.endedAt = performance.now();
+    };
+    const onDown = (e: MouseEvent) => {
+      if (hasOpenModal()) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-context-menu]')) return;
+      if (attachOpen && !attachWrapRef.current?.contains(target)) setAttachOpen(false);
+      if (tuneOpen && !tuneWrapRef.current?.contains(target)) setTuneOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const app = useAppStore.getState();
+      if (hasOpenModal() || app.showCommandPalette || app.showSettings) return;
+      if (imeOwnsKey(e, comp, performance.now())) return;
+      if (scopeMenu) {
+        e.stopPropagation();
+        setScopeMenu(null);
+        return;
+      }
+      if (attachOpen) { e.stopPropagation(); setAttachOpen(false); }
+      if (tuneOpen) { e.stopPropagation(); setTuneOpen(false); }
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("compositionstart", onCompStart, true);
+    window.addEventListener("compositionend", onCompEnd, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("compositionstart", onCompStart, true);
+      window.removeEventListener("compositionend", onCompEnd, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [attachOpen, tuneOpen, scopeMenu]);
+
+  const autoOwner = chatAutoApproveKey(activeKey);
+  const hasAutoApprove = Boolean(
+    autoApproveGrant &&
+    autoApproveGrant.key === autoOwner &&
+    (autoApproveGrant.proposals || autoApproveGrant.plans || autoApproveGrant.appendPaths.length > 0 ||
+      autoApproveGrant.illustrateLeft > 0 || autoApproveGrant.commandLeft > 0 ||
+      (autoApproveGrant.mcpServers?.length ?? 0) > 0),
+  );
+  const thinkingNonDefault = Boolean(
+    (activeModel?.reasoningEffort && activeModel.reasoningEffort !== "default") ||
+    activeModel?.thinkingBudget != null,
+  );
+  const stateMemoryNonDefault = isSkillStateEnabled() && stateMemory !== isSkillStateDefaultOn();
+  const cliActive = Boolean(IS_TAURI && isCliEnabled() && projectPath && codeGrant && isSamePath(codeGrant.projectPath, projectPath));
+  const scopeActive = loreScope !== null;
+  const subagentStoppedCount = disabledSubAgents.length;
+  const activeTuneCount = [
+    thinkingNonDefault,
+    planMode,
+    hasAutoApprove,
+    subagentStoppedCount > 0,
+    stateMemoryNonDefault,
+    scopeActive,
+    cliActive,
+  ].filter(Boolean).length;
+  const scopeLabel = loreScope
+    ? [...concreteScopeCollections(loreScope), ...(scopeHas(loreScope, UNGROUPED) ? [t("lore.collections.ungrouped")] : [])].join(" · ")
+    : t("lore.collections.all", { defaultValue: "全部知识库" });
 
   return (
     <div className={styles.chat}>
@@ -1069,265 +1150,313 @@ export function AgentChat() {
         />
       </div>
 
-      <div className={styles.composer}>
-        {/* 「接下来谁写」——常驻，在芯片行之上，因为它不是一项能力而是一道工序。
-            设置里没开写手时整条不存在（角色扮演面板同理，它根本不渲染这个组件）。 */}
+      <div className={styles.writerBannerWrap}>
         {showWriterIntro && <WriterIntro onDismiss={dismissWriterIntro} />}
         <WriterStrip composingSince={composingSince} />
+      </div>
 
-        {/* Waiting: the session switches keep their words but stop responding —
-            flipping one mid-turn only affects the next one, and this row is not
-            where that promise should be made (屏 1g-4). */}
-        <div className={`${styles.attachRow} ${waiting ? styles.attachRowWaiting : ""}`}>
-          {attachedQuote ? (
-            <button
-              className={styles.attachChip}
-              onClick={() => setDetached(true)}
-              title={t("ai.chat.detachSelection", { defaultValue: "不附带选区" })}
-            >
-              {t("ai.chat.selectionChip", {
-                defaultValue: "选区 {{n}} 字",
-                n: attachedQuote.length,
-              })}
-              <X size={10} strokeWidth={2} />
-            </button>
-          ) : selection ? (
-            <button className={styles.attachChipGhost} onClick={() => setDetached(false)}>
-              + {t("ai.chat.selectionChip", {
-                defaultValue: "选区 {{n}} 字",
-                n: selection.length,
-              })}
-            </button>
-          ) : (
-            // The slot's default, not a notice (设计稿 02b 屏 1g): the chip stays
-            // where it will light up, disabled until there is something to attach.
-            <button
-              className={styles.attachChipGhost}
-              disabled
-              title={t("ai.chat.noSelectionHint", { defaultValue: "先在正文里选中一段，它会作为选区附上" })}
-            >
-              + {t("ai.chat.selectionChipEmpty", { defaultValue: "选区" })}
-            </button>
-          )}
-          {/* @ references, beside the selection chip: both are "material this
-              message carries", and splitting them across two rows would read
-              as two unrelated mechanisms. */}
-          {refs.map((r) => {
-            const key = attachedKey(r);
-            const label = r.kind === "lore" ? r.entity.name : r.file.name;
-            // Silently sending a shrunken picture is how an author ends up
-            // unable to explain why the model can't read the fine print in
-            // their screenshot. The chip is the only place they'd look.
-            const shrunk = r.kind === "image" && r.downscaled
-              ? t("ai.chat.imageDownscaled", {
-                  defaultValue: "已缩小以适应发送上限（{{detail}}）",
-                  detail: downscaleNote(r.downscaled),
-                })
-              : null;
-            // A clip's cost is the one thing about it the author cannot guess
-            // (600 tokens or 36k), so the chip says it — as an estimate, at
-            // the fps this model will send. Size only when the header gave no
-            // duration (WebM): a guessed number would read as a measurement.
-            const videoTokens = r.kind === "video"
-              ? estimateVideoTokens({ ...r, fps: activeVideoFps })
-              : null;
-            const videoCost = r.kind === "video"
-              ? videoTokens !== null
-                ? t("ai.chat.videoEstimate", { defaultValue: "≈ {{tokens}} token", tokens: videoTokens.toLocaleString() })
-                : t("ai.chat.videoEstimateUnknown", {
-                    defaultValue: "{{size}}MB · 时长未知，估不出 token",
-                    size: (r.sizeBytes / 1_000_000).toFixed(1),
+      <div className={`${styles.composerCard} ${waiting ? styles.composerCardWaiting : ""} ${chatRunning && !waiting ? styles.composerCardRunning : ""}`}>
+        {(attachedQuote || refs.length > 0 || scopeActive || planMode || hasAutoApprove || subagentStoppedCount > 0 || stateMemoryNonDefault || cliActive) && (
+          <div className={`${styles.composerPills} ${waiting ? styles.composerPillsWaiting : ""}`}>
+            {attachedQuote && (
+              <span className={styles.ctxPill}>
+                <span>
+                  {t("ai.chat.selectionChip", {
+                    defaultValue: "选区 {{n}} 字",
+                    n: attachedQuote.length,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("ai.chat.detachSelection", { defaultValue: "不附带选区" })}
+                  title={t("ai.chat.detachSelection", { defaultValue: "不附带选区" })}
+                  onClick={() => setDetached(true)}
+                >
+                  <X size={10} strokeWidth={2} />
+                </button>
+              </span>
+            )}
+            {refs.map((r) => {
+              const key = attachedKey(r);
+              const label = r.kind === "lore" ? r.entity.name : r.file.name;
+              const shrunk = r.kind === "image" && r.downscaled
+                ? t("ai.chat.imageDownscaled", {
+                    defaultValue: "已缩小以适应发送上限（{{detail}}）",
+                    detail: downscaleNote(r.downscaled),
                   })
-              : null;
-            const videoNote = r.kind === "video" && videoTokens !== null
-              ? t("ai.chat.videoEstimateTitle", {
-                  defaultValue: "估算（按抽帧频率 {{fps}} 帧/秒）；每一轮工具调用都会重新计费，对话里只保留最新的一段",
-                  fps: activeVideoFps ?? 2,
-                })
-              : null;
-            return (
-              <button
-                key={key}
-                className={styles.attachChip}
-                onClick={() => setRefs((prev) => prev.filter((x) => attachedKey(x) !== key))}
-                // The full name always reaches the author somewhere: the chip
-                // may cut its middle (屏 1g-3), the tooltip never does.
-                title={[label, shrunk, videoCost, videoNote, t("ai.chat.removeRef")].filter(Boolean).join(" · ")}
-              >
-                {/* A picture is the one attachment whose cost the author can't
-                    read off its name — mark it as what it is: its own pixels
-                    once they are read, the icon until then (same slot, so
-                    the chip doesn't jump). */}
-                {r.kind === "image" && (refThumbs[r.file.path]
-                  ? <img className={styles.attachThumb} src={refThumbs[r.file.path]} alt="" />
-                  : <ImageIcon size={10} strokeWidth={2} />)}
-                {/* A recording travels as a path, not content — the mark says so. */}
-                {r.kind === "media" && <AudioLines size={10} strokeWidth={2} />}
-                {r.kind === "video" && <Film size={10} strokeWidth={2} />}
-                @{middleEllipsis(label)}
-                {videoCost && <span>{videoCost}</span>}
-                <X size={10} strokeWidth={2} />
-              </button>
-            );
-          })}
-          {/* One standing affordance, not three (设计稿 02g 屏 1c). `@` is the
-              whole mechanism and is faster once known; this exists so the
-              author finds out that it does, and splitting it per kind bought
-              three slots' worth of row for a filter the picker already has. */}
-          <button
-            className={styles.attachChipGhost}
-            onClick={() => openMentionFor()}
-            disabled={candidates.length === 0}
-            title={t("ai.chat.addRefHint", { defaultValue: "插入引用（等同于输入 @）" })}
-          >
-            + {t("ai.chat.addRef", { defaultValue: "引用" })}
-          </button>
-
-          {/* The row's grammar (屏 1c · 1z §3): everything left of this spacer
-              is material *this message* carries and wears a frame; everything
-              right of it changes *this conversation* and wears none. The two
-              never mix, and at narrow widths the right group wraps as one unit
-              (see .attachSession in the stylesheet). */}
-          <span className={styles.attachSpacer} />
-          <div className={styles.attachSession}>
-            {/* Outside 能力 on purpose: the one the author flips most. */}
-            <PlanModeChip />
-            <span className={styles.attachDivider} aria-hidden />
-            {/* The six subagent switches and 状态记忆, collapsed into one word
-                that names anything not in its default state. */}
-            <CapabilityMenu stateMemory />
+                : null;
+              const videoTokens = r.kind === "video"
+                ? estimateVideoTokens({ ...r, fps: activeVideoFps })
+                : null;
+              const videoCost = r.kind === "video"
+                ? videoTokens !== null
+                  ? t("ai.chat.videoEstimate", { defaultValue: "≈ {{tokens}} token", tokens: videoTokens.toLocaleString() })
+                  : t("ai.chat.videoEstimateUnknown", {
+                      defaultValue: "{{size}}MB · 时长未知，估不出 token",
+                      size: (r.sizeBytes / 1_000_000).toFixed(1),
+                    })
+                : null;
+              const videoNote = r.kind === "video" && videoTokens !== null
+                ? t("ai.chat.videoEstimateTitle", {
+                    defaultValue: "估算（按抽帧频率 {{fps}} 帧/秒）；每一轮工具调用都会重新计费，对话里只保留最新的一段",
+                    fps: activeVideoFps ?? 2,
+                  })
+                : null;
+              return (
+                <span
+                  key={key}
+                  className={styles.ctxPill}
+                  title={[label, shrunk, videoCost, videoNote].filter(Boolean).join(" · ")}
+                >
+                  {r.kind === "image" && (refThumbs[r.file.path]
+                    ? <img className={styles.attachThumb} src={refThumbs[r.file.path]} alt="" />
+                    : <ImageIcon size={10} strokeWidth={2} />)}
+                  {r.kind === "media" && <AudioLines size={10} strokeWidth={2} />}
+                  {r.kind === "video" && <Film size={10} strokeWidth={2} />}
+                  <span>@{middleEllipsis(label)}{videoCost ? ` · ${videoCost}` : ""}</span>
+                  <button
+                    type="button"
+                    aria-label={t("ai.chat.removeRef")}
+                    title={t("ai.chat.removeRef")}
+                    onClick={() => setRefs((prev) => prev.filter((x) => attachedKey(x) !== key))}
+                  >
+                    <X size={10} strokeWidth={2} />
+                  </button>
+                </span>
+              );
+            })}
+            {scopeActive && (
+              <span className={`${styles.ctxPill} ${styles.ctxPillAccent}`}>
+                {t("lore.collections.scope.label")}：{scopeLabel}
+              </span>
+            )}
+            {planMode && (
+              <span className={styles.ctxPill}>{t("ai.chat.planMode", { defaultValue: "计划模式" })}</span>
+            )}
+            {hasAutoApprove && (
+              <span className={styles.ctxPill}>{t("ai.autoApprove.pill", { defaultValue: "自动批准" })}</span>
+            )}
+            {subagentStoppedCount > 0 && (
+              <span className={styles.ctxPill}>
+                {t("ai.chat.subagentsStoppedPill", { n: subagentStoppedCount, defaultValue: `${subagentStoppedCount} 项子代理已停` })}
+              </span>
+            )}
+            {stateMemoryNonDefault && (
+              <span className={styles.ctxPill}>
+                {stateMemory
+                  ? t("ai.chat.stateMemoryPill", { defaultValue: "状态记忆" })
+                  : t("ai.chat.stateMemoryOffPill", { defaultValue: "关闭状态记忆" })}
+              </span>
+            )}
+            {cliActive && (
+              <span className={styles.ctxPill}>{t("sessionPermissions.active")}</span>
+            )}
           </div>
-        </div>
+        )}
 
         {refError && <div className={styles.refError}>{refError}</div>}
 
         {waiting ? (
-          // 设计稿 02g 屏 1g-4. The frame stays, one shade down — not struck
-          // out, not replaced by a bare line: the footer is where 自动批准 lives
-          // now, and this is the state where its placeholder earns its keep,
-          // because the card offering 本次都批准 is directly above and pressing
-          // it lights this word up. The stop stamp stays live too: the turn can
-          // still be called off wholesale.
-          <div className={`${styles.inputRow} ${styles.inputRowWaiting}`}>
+          <>
             <div className={styles.waitingLine}>
               <ChatMark state="waiting" />
               <span className={styles.waitingText}>
                 {t("ai.chat.waitingLine", { defaultValue: "这段停在上面那张卡。批准或拒绝之后才能继续说话。" })}
               </span>
             </div>
-            <div className={styles.inputFooter}>
-              {/* Inert, not gone: 片段 inserts into an input nobody can type in,
-                  and 思考 would look like it changed *this* turn (屏 1z §6). */}
-              <div className={styles.footerLeading}>
-              <span className={styles.footerInert} aria-hidden>
-                <SnippetPicker value={draft} onInsert={setDraft} />
-              </span>
-              {contextRing}
+            <div className={styles.composerBar}>
+              <div className={styles.composerBarLeft}>
+                <ModelSelector openUp compactPill disabled />
+                {contextRing}
               </div>
-              <span className={styles.footerSpacer} />
-              <AutoApproveChip owner={chatAutoApproveKey(activeKey)} absent variant="footer" />
-              <span className={styles.footerInert} aria-hidden>
-                <ReasoningControls variant="footer" />
-              </span>
-              <span className={styles.inputHint}>
-                {t("ai.chat.waitingClock", { defaultValue: "已停 {{clock}}", clock: runClock })}
-              </span>
-              <button className={`${styles.sendBtn} ${styles.stopBtn}`} onClick={handleStop} title={t("ai.chat.stop")}>
-                <span className={styles.sendGlyph} aria-hidden />
-              </button>
-            </div>
-          </div>
-        ) : (
-        <div className={`${styles.inputRow} ${chatRunning ? styles.inputRowRunning : ""}`}>
-          <textarea
-            ref={inputRef}
-            className={styles.input}
-            rows={3}
-            value={draft}
-            onChange={handleDraftChange}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            onContextMenu={snippetSave.onTextareaContextMenu}
-            {...ime.imeProps}
-            {...slash.inputProps}
-            placeholder={`${activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
-          />
-          {slash.panel}
-          {search.open && (
-            // Anchored to the textarea itself rather than a wrapper: the
-            // composer is a flex column, and an extra box in it would change
-            // how the input sizes.
-            <MentionPicker
-              anchorRef={inputRef}
-              mention={mention}
-              search={search}
-              projectPath={projectPath}
-              usedKeys={refKeys}
-              preferAbove
-              onPick={(item) => void handlePickMention(item)}
-            />
-          )}
-          {chatRunning && retrievalProgress && <div className={`${styles.runningNote} ${styles.retrievalNote}`}>
-            <RetrievalProgressText progress={retrievalProgress} /> · {runClock}
-          </div>}
-          <div className={styles.inputFooter}>
-            {/* Insert (not send): a snippet is a starting point the author
-                completes before sending. */}
-            <div className={styles.footerLeading}>
-            <SnippetPicker
-              value={draft}
-              onInsert={setDraft}
-              onAfterInsert={focusEndOfInput}
-            />
-            {contextRing}
-            </div>
-            {chatRunning && !retrievalProgress && (
-              <span className={styles.runningNote}>
-                <span className={styles.runningDots} aria-hidden>
-                  <span /><span /><span />
+              <div className={styles.composerBarRight}>
+                <AutoApproveChip owner={autoOwner} absent variant="footer" />
+                <span className={styles.inputHint}>
+                  {t("ai.chat.waitingClock", { defaultValue: "已停 {{clock}}", clock: runClock })}
                 </span>
-                {t("ai.chat.generating", { defaultValue: "正在生成" })} · {runClock}
-              </span>
+                <button type="button" className={`${styles.sendBtn} ${styles.stopBtn}`} onClick={handleStop} title={t("ai.chat.stop")}>
+                  <span className={styles.sendGlyph} aria-hidden />
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className={styles.composerInputWrap}>
+            <textarea
+              ref={inputRef}
+              className={styles.input}
+              rows={2}
+              value={draft}
+              onChange={handleDraftChange}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              onContextMenu={snippetSave.onTextareaContextMenu}
+              {...ime.imeProps}
+              {...slash.inputProps}
+              placeholder={`${activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
+            />
+            {slash.panel}
+            {search.open && (
+              <MentionPicker
+                anchorRef={inputRef}
+                mention={mention}
+                search={search}
+                projectPath={projectPath}
+                usedKeys={refKeys}
+                preferAbove
+                onPick={(item) => void handlePickMention(item)}
+              />
             )}
-            {/* 设计稿 02g 屏 1c: the footer is where "how this message gets
-                sent" is read — who nods for the writes, how hard the model
-                thinks, which key sends. Both of these used to sit in the chip
-                row above, where they wore the shape of session switches and
-                were neither. */}
-            <span className={styles.footerSpacer} />
-            <AutoApproveChip owner={chatAutoApproveKey(activeKey)} absent variant="footer" />
-            <ReasoningControls variant="footer" />
-            <span className={styles.inputHint}>
-              {chatRunning ? (
-                queued
-                  ? t("ai.chat.queuedHint", { defaultValue: "已排队 · 本轮结束后发送" })
-                  : t("ai.chat.stopHint", { defaultValue: "Esc 停止" })
-              ) : (
-                <>
-                  {/* 屏 1e: the only thing in this footer allowed to abbreviate
-                      when the drawer is squeezed — the others are state. */}
-                  <span className={styles.hintLong}>
-                    {t("ai.chat.sendHint", { defaultValue: "Enter 发送 · Shift+Enter 换行" })}
-                  </span>
-                  <span className={styles.hintShort}>
-                    {t("ai.chat.sendHintShort", { defaultValue: "Enter ↵" })}
-                  </span>
-                </>
-              )}
-            </span>
-            {chatRunning ? (
-              // 2d: the ink square is the *stop* mark — same slot, the raised
-              // block framed in the run accent.
-              <button className={`${styles.sendBtn} ${styles.stopBtn}`} onClick={handleStop} title={t("ai.chat.stop")}>
-                <span className={styles.sendGlyph} aria-hidden />
-              </button>
-            ) : (
-              <button className={styles.sendBtn} onClick={handleSend} disabled={!canSend} title={t("ai.chat.send")}>
-                <ArrowUp size={14} strokeWidth={2.2} />
-              </button>
+            {chatRunning && retrievalProgress && (
+              <div className={`${styles.runningNote} ${styles.retrievalNote}`}>
+                <RetrievalProgressText progress={retrievalProgress} /> · {runClock}
+              </div>
             )}
+            <div className={styles.composerBar}>
+              <div className={styles.composerBarLeft}>
+                <ModelSelector openUp compactPill />
+                {contextRing}
+              </div>
+              <div className={styles.composerBarRight}>
+                {chatRunning && !retrievalProgress && (
+                  <span className={styles.runningNote}>
+                    <span className={styles.runningDots} aria-hidden>
+                      <span /><span /><span />
+                    </span>
+                    {queued
+                      ? t("ai.chat.queuedHint", { defaultValue: "已排队" })
+                      : t("ai.chat.generating", { defaultValue: "正在生成" })} · {runClock}
+                  </span>
+                )}
+                <div className={styles.popoverWrap} ref={attachWrapRef}>
+                  <button
+                    type="button"
+                    className={`${styles.barIconBtn} ${attachOpen ? styles.barIconBtnOpen : ""}`}
+                    aria-haspopup="menu"
+                    aria-expanded={attachOpen}
+                    aria-label={t("ai.chat.attachMenuTitle", { defaultValue: "引用条目、文件或命令" })}
+                    title={t("ai.chat.attachMenuTitle", { defaultValue: "引用条目、文件或命令" })}
+                    onClick={() => { setAttachOpen((v) => !v); setTuneOpen(false); setScopeMenu(null); }}
+                  >
+                    <Plus size={15} strokeWidth={1.9} />
+                  </button>
+                  {attachOpen && (
+                    <div className={styles.attachPopover} role="menu" aria-label={t("ai.chat.attachMenuTitle", { defaultValue: "快捷插入" })}>
+                      <div className={styles.popoverTitle}>{t("ai.chat.attachMenuTitle", { defaultValue: "快捷插入" })}</div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={styles.popoverItem}
+                        disabled={candidates.length === 0}
+                        onClick={() => { setAttachOpen(false); openMentionFor(); }}
+                      >
+                        <span>{t("ai.chat.addRef", { defaultValue: "引用条目或文件 (@)" })}</span>
+                      </button>
+                      {selection && detached && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={styles.popoverItem}
+                          onClick={() => { setDetached(false); setAttachOpen(false); }}
+                        >
+                          <span>
+                            + {t("ai.chat.selectionChip", {
+                              defaultValue: "选区 {{n}} 字",
+                              n: selection.length,
+                            })}
+                          </span>
+                        </button>
+                      )}
+                      {!draft.trim() && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={styles.popoverItem}
+                          onClick={() => {
+                            setAttachOpen(false);
+                            setDraft("/");
+                            focusEndOfInput();
+                          }}
+                        >
+                          <span>{t("ai.chat.insertSlashCmd", { defaultValue: "输入 / 斜杠命令" })}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <SnippetPicker
+                  value={draft}
+                  onInsert={setDraft}
+                  onAfterInsert={focusEndOfInput}
+                  compact
+                  alignEnd
+                />
+
+                <div className={styles.popoverWrap} ref={tuneWrapRef}>
+                  <button
+                    type="button"
+                    className={`${styles.miniPillBtn} ${tuneOpen ? styles.miniPillBtnOpen : ""}`}
+                    aria-label={t("ai.chat.tuneTitle", { defaultValue: "调谐" })}
+                    title={t("ai.chat.tuneMenuHint", { defaultValue: "会话调谐（思考深度、计划门控、能力、取材范围）" })}
+                    aria-haspopup="dialog"
+                    aria-expanded={tuneOpen}
+                    onClick={() => { setTuneOpen((v) => !v); setAttachOpen(false); setScopeMenu(null); }}
+                  >
+                    <SlidersHorizontal size={14} strokeWidth={1.85} />
+                    {activeTuneCount > 0 && <span className={styles.tuneBadge}>{activeTuneCount}</span>}
+                  </button>
+                  {tuneOpen && (
+                    <div className={styles.tunePopover} role="dialog" aria-label={t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}>
+                      <div className={styles.popoverTitle}>{t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}</div>
+                      <div className={styles.tuneSection}>
+                        <ReasoningControls variant="row" />
+                      </div>
+                      <div className={styles.tuneRow}>
+                        <PlanModeChip />
+                        <AutoApproveChip owner={autoOwner} absent variant="chip" />
+                      </div>
+                      <CapabilityMenu stateMemory variant="panel" />
+                      {projectPath && (
+                        <button
+                          type="button"
+                          data-lore-menu-trigger="true"
+                          className={styles.tuneScopeBtn}
+                          onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setScopeMenu((cur) => (cur ? null : { x: rect.left, y: rect.top - 6, above: true }));
+                          }}
+                        >
+                          <BookOpen size={13} strokeWidth={1.8} />
+                          <span className={styles.tuneScopeName}>{t("lore.collections.scope.label")}</span>
+                          <span className={styles.tuneScopeVal}>{scopeLabel}</span>
+                          <ChevronDown size={11} />
+                        </button>
+                      )}
+                      {IS_TAURI && isCliEnabled() && projectPath && (
+                        <div className={styles.tuneCliWrap}>
+                          <SessionPermissionsMenu
+                            enabled={cliActive}
+                            onChange={(on) => setCodeDevelopment(on, projectPath, activeKey)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {chatRunning ? (
+                  <button type="button" className={`${styles.sendBtn} ${styles.stopBtn}`} onClick={handleStop} title={t("ai.chat.stop")}>
+                    <span className={styles.sendGlyph} aria-hidden />
+                  </button>
+                ) : (
+                  <button type="button" className={styles.sendBtn} onClick={handleSend} disabled={!canSend} title={t("ai.chat.send")}>
+                    <ArrowUp size={14} strokeWidth={2.2} />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
         )}
       </div>
       {/* The right-click menu / naming popover for every surface in this panel. */}
@@ -1503,6 +1632,7 @@ const UserTurn = memo(function UserTurn({ turn, onCtx, onRewind, confirm, doomed
             {t("ai.chat.rewindHere", { defaultValue: "回到这里重说" })}
           </button>
         )}
+        <span className={styles.turnAuthor}>{t("ai.chat.authorMe", { defaultValue: "我" })}</span>
         <span className={styles.turnTime}>{formatTime(turn.at)}</span>
       </div>
       {confirm}
@@ -1556,22 +1686,21 @@ const AssistantTurn = memo(function AssistantTurn({
     [handoffOpen, handoffDone],
   );
   const failed = handoff ? handoffFailed(handoff) : false;
+  const runStart = log.find((e): e is Extract<AgentEvent, { kind: "run-start" }> => e.kind === "run-start");
+  const modelLabel = runStart?.modelName ?? "";
+  const startedAt = runStart?.at ?? log[0]?.at;
 
   return (
-    // Marker gutter + one content column: the execution log, the prose and any
-    // cards are siblings in the same grid track, so they cannot drift out of
-    // alignment with each other no matter what each one contains.
-    //
-    // A writer turn adds a SECOND row to the same two-column grid rather than
-    // nesting inside the first: its rule has to live in the very same gutter as
-    // the dot above it, and its prose has to start at the very same left edge.
-    // Nested, one of those two would be indented — and the rule's whole claim is
-    // that it measures the writer's text exactly.
     <div
       className={`${styles.assistantTurn} ${handoff ? writer.turn : ""} ${doomed ? styles.turnDoomed : ""}`}
       onContextMenu={(e) => onCtx(e, text)}
     >
-      <span className={`${styles.turnMarker} ${isLive ? styles.turnMarkerLive : ""}`} />
+      {(modelLabel || startedAt != null) && (
+        <div className={styles.assistantHead}>
+          {modelLabel && <span className={styles.turnAuthor}>{modelLabel}</span>}
+          {startedAt != null && <span className={styles.turnTime}>{formatTime(startedAt)}</span>}
+        </div>
+      )}
       <div className={styles.turnContent}>
         {log.length > 0 && (
           <AgentLog
@@ -1616,7 +1745,7 @@ const AssistantTurn = memo(function AssistantTurn({
       </div>
 
       {handoff && !failed && (
-        <>
+        <div className={styles.writerSplit}>
           <WriterGutter degraded={handoff.open.degraded} />
           <div className={writer.body}>
             <WorkOrder
@@ -1627,7 +1756,7 @@ const AssistantTurn = memo(function AssistantTurn({
             />
             {text && <AssistantBody text={text} className={writer.prose} />}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

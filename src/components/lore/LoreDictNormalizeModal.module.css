@@ -12,8 +12,9 @@
 
 /* ── 头 ──────────────────────────────────────────────────────────────── */
 .header {
-  padding: 18px 28px 16px;
-  border-bottom: 1px solid var(--color-border-soft);
+  padding: 18px 26px 16px;
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 .headRow { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -21,6 +22,7 @@
 .avatar {
   width: 30px;
   height: 30px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -40,7 +42,8 @@
 .code { font: 400 11px/1 var(--font-mono); font-style: normal; color: var(--color-text-secondary); }
 .tag {
   padding: 3px 8px;
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
   font: 400 10px/1 var(--font-mono);
   color: var(--color-text-dim);
   flex-shrink: 0;
@@ -90,8 +93,9 @@
 .bodyPre {
   margin: 0;
   padding: 16px 18px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   font: 400 12px/1.95 var(--font-mono);
   color: var(--color-text-secondary);
   white-space: pre-wrap;
@@ -105,8 +109,9 @@
 .livePre {
   margin: 0;
   padding: 12px 14px;
-  background: var(--lore-bg-input);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   font: 400 12px/1.9 var(--font-mono);
   color: var(--color-text-secondary);
   white-space: pre-wrap;
@@ -116,7 +121,7 @@
 }
 
 /* ── 结果态 ──────────────────────────────────────────────────────────── */
-.seg { display: flex; border: 1px solid var(--color-border); flex-shrink: 0; }
+.seg { display: flex; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); overflow: hidden; flex-shrink: 0; }
 .segBtn {
   padding: 6px 12px;
   background: var(--color-card);
@@ -133,6 +138,7 @@
   padding: 11px 14px;
   background: var(--lore-check-bg);
   border-left: 2px solid var(--lore-check-line);
+  border-radius: var(--radius-control);
   display: flex;
   align-items: flex-start;
   gap: 11px;
@@ -201,6 +207,7 @@
   margin-left: auto;
   padding: 2px 7px;
   border: 1px solid var(--lore-check-line);
+  border-radius: var(--radius-micro);
   font: 500 9.5px/1.4 var(--font-sans);
   color: var(--lore-check-text);
   flex-shrink: 0;
@@ -231,8 +238,10 @@
 .srcWrap {
   position: relative;
   height: 360px;
-  border: 1px solid var(--color-border);
-  background: var(--lore-bg-input);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  background: var(--color-bg-base);
   transition: border-color var(--transition-fast);
 }
 .srcWrap:focus-within { border-color: var(--color-sienna); }

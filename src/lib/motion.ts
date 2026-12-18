@@ -106,30 +106,4 @@ export const fillLayer: CSSProperties = {
   minWidth: 0,
 };
 
-/* ── Overlay surfaces (modals, drawers) — enter *and* exit ────────
-   These pair with <AnimatePresence> so a dismissed surface animates out
-   instead of snapping. Replaces the mount-only CSS `animation:` on the
-   corresponding .backdrop/.overlay/.drawer/.modal classes. */
-
-/** Backdrop / scrim fade. */
-export const overlayFade: Variants = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1 },
-  exit: { opacity: 0, transition: { duration: 0.16, ease: EASE_OUT } },
-};
 export const overlayFadeTransition: Transition = { duration: 0.2, ease: EASE_OUT };
-
-/** Right-side drawer slide-over (AI assistant panel). Enters on `springDrawer`;
- *  leaves on a 200ms tween — a dismissal should not trail a spring's tail across
- *  a 1180px panel (plan 046). */
-export const drawerSlide: Variants = {
-  initial: { transform: "translateX(100%)" },
-  animate: { transform: "translateX(0%)" },
-  exit: { transform: "translateX(100%)", transition: { duration: 0.2, ease: EASE_OUT } },
-};
-export const springDrawer: Transition = {
-  type: "spring",
-  stiffness: 360,
-  damping: 40,
-  mass: 0.9,
-};

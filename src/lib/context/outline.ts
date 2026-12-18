@@ -46,7 +46,7 @@ export interface Chapter {
  * Purely a display-layer concept for the library view: resources never enter
  * the spine, bookContext, or any AI context assembly.
  */
-export interface ResourceFile {
+interface ResourceFile {
   /** File basename (display). */
   name: string;
   /** Absolute path — matches fileTree nodes and activeFilePath. */

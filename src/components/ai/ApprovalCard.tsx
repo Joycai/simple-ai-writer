@@ -13,7 +13,10 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { ArrowRight, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import {
+  ArrowRight, ChevronDown, ChevronRight, ExternalLink, FilePenLine, FilePlus2,
+  FileText, FolderInput, MapPin, Mic, Presentation, Sparkles, Table2, Terminal, Trash2, Wrench,
+} from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { renderMarkdown } from "../../lib/fs/markdown";
 import { isHtmlPath } from "../../lib/fs/images";
@@ -58,10 +61,13 @@ import { Select } from "../common/Select";
 import { modifiedLabel } from "../../lib/fs/modified";
 import { ChangeWindows, WindowRows } from "./ChangeWindows";
 import { useAgentStore, type PendingApproval } from "../../stores/agentStore";
+import { useAppStore } from "../../stores/appStore";
+import { useEditorStore } from "../../stores/editorStore";
+import { whenFocusSettles } from "../../stores/openDocument";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import type { ResolvedTerms } from "../../lib/profile";
 import styles from "./ApprovalCard.module.css";
-import { baseName, dirName, projectRelative as projectRel, toPosixPath } from "../../lib/paths";
+import { baseName, dirName, isSamePath, projectRelative as projectRel, toPosixPath } from "../../lib/paths";
 
 /** Above this, a new chapter's preview is clipped behind a toggle. */
 const CLIP_CHARS = 600;
@@ -1760,6 +1766,39 @@ function TranscribeBody({ proposal }: { proposal: TranscribeProposal }) {
   );
 }
 
+function ProposalIcon({ kind, className }: { kind: Proposal["kind"]; className: string }) {
+  switch (kind) {
+    case "create":
+    case "loreStep":
+      return <FilePlus2 size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "delete":
+      return <Trash2 size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "move":
+    case "copy":
+      return <FolderInput size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "command":
+      return <Terminal size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "transcribe":
+      return <Mic size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "illustrate":
+      return <Sparkles size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "docx":
+    case "convert":
+      return <FileText size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "xlsx":
+      return <Table2 size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "pptx":
+    case "googleSlidesCreate":
+    case "googleSlidesEdit":
+      return <Presentation size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    case "mcp":
+    case "mcpSettings":
+      return <Wrench size={13} strokeWidth={1.8} className={className} aria-hidden />;
+    default:
+      return <FilePenLine size={13} strokeWidth={1.8} className={className} aria-hidden />;
+  }
+}
+
 export function ApprovalCard({ item }: { item: PendingApproval }) {
   const { t } = useTranslation();
   const terms = useTerms();
@@ -1811,10 +1850,40 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
   // A card with nothing to authorise does not offer a standing grant either:
   // "approve everything like this" means nothing when this one is a no-op.
   const canGrant = autoApproveKey !== undefined && isAutoApprovable(proposal.kind) && !nothingToDo;
+  const canLocate = proposal.kind === "edit" || proposal.kind === "rewrite" || proposal.kind === "append"
+    || proposal.kind === "insert";
+  const handleLocate = async () => {
+    if (!canLocate) return;
+    const line = proposal.kind === "edit"
+      ? (editAnchors(proposal)[0]?.line ?? 1)
+      : proposal.kind === "insert"
+        ? (proposal.insertions[0]?.line ?? 1)
+        : 1;
+    const app = useAppStore.getState();
+    const leavingWide = app.aiCompanionMode === "wide";
+    if (leavingWide) app.setAiCompanionMode("docked");
+    app.setMainView("editor");
+    const editor = useEditorStore.getState();
+    if (editor.viewMode === "preview") editor.setViewMode("editor");
+    const project = useProjectStore.getState();
+    const switching = !isSamePath(editor.filePath, proposal.path);
+    project.setActiveFilePath(proposal.path);
+    if (switching) {
+      const settled = await whenFocusSettles(proposal.path);
+      if (!settled) return;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (!isSamePath(useEditorStore.getState().filePath, proposal.path)) return;
+    } else if (leavingWide) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (!isSamePath(useEditorStore.getState().filePath, proposal.path)) return;
+    }
+    useEditorStore.getState().jumpToLine(line);
+  };
 
   return (
     <div ref={cardRef} className={nothingToDo ? `${styles.card} ${styles.cardQuiet}` : styles.card}>
       <div className={styles.header}>
+        <ProposalIcon kind={proposal.kind} className={styles.headerIcon} />
         <span className={styles.headerTitle}>{headerTitle(proposal, t, terms)}</span>
         <span className={styles.headerFile} title={proposal.path}>
           {fileName}
@@ -1831,6 +1900,11 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
         ) : (
           <span className={styles.headerDelta}>{headerMeta(proposal, t)}</span>
         )}
+        <span className={styles.statusTag}>
+          {nothingToDo
+            ? t("ai.approval.statusSkip", { defaultValue: "无改动" })
+            : t("ai.approval.statusPending", { defaultValue: "待确认" })}
+        </span>
       </div>
 
       <div className={styles.body}>
@@ -1839,20 +1913,31 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
       </div>
 
       <div className={styles.footer}>
-        {/* 信任靠的是几何上的连续，不是一句承诺：对话里那道署名线一路穿过正文
-            走到这张卡旁边，而这一行小字说的是同一件事——这段字没有经过任何模型
-            转手。**如果哪天它被转写了，这一行必须消失**（ProposalBase.fromWriter
-            就是那个开关）。放在按钮行开头、等宽小字，不抢焦点。 */}
-        {proposal.fromWriter && (
-          <span className={styles.verbatim}>{t("ai.approval.verbatimFromWriter")}</span>
-        )}
-        <input
-          className={styles.rejectInput}
-          value={rejectReason}
-          onChange={(e) => setRejectReason(e.target.value)}
-          placeholder={t("ai.approval.rejectPlaceholder")}
-          disabled={deciding}
-        />
+        <div className={styles.footerTop}>
+          {canLocate && (
+            <button
+              type="button"
+              className={styles.btnLocate}
+              onClick={handleLocate}
+              disabled={deciding}
+              title={proposal.path}
+            >
+              <MapPin size={12} strokeWidth={1.8} />
+              <span>{t("ai.approval.locateParagraph", { defaultValue: "定位段落" })}</span>
+            </button>
+          )}
+          {proposal.fromWriter && (
+            <span className={styles.verbatim}>{t("ai.approval.verbatimFromWriter")}</span>
+          )}
+          <input
+            className={styles.rejectInput}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder={t("ai.approval.rejectPlaceholder")}
+            disabled={deciding}
+          />
+        </div>
+        <div className={styles.footerBtns}>
         <button
           className={styles.btnReject}
           onClick={() => { setDeciding(true); reject(proposal.id, rejectReason.trim() || undefined); }}
@@ -2019,6 +2104,7 @@ export function ApprovalCard({ item }: { item: PendingApproval }) {
                       )
                     : t("ai.approval.approve")}
         </button>
+        </div>
       </div>
     </div>
   );

@@ -15,7 +15,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Layers, Search, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown, Cpu, Layers, Search, ShieldAlert } from "lucide-react";
 import { chatModels, conversationalModels, type Model, type Provider } from "../../lib/ai/configDb";
 import { useAiStore } from "../../stores/aiStore";
 import { useAppStore } from "../../stores/appStore";
@@ -96,6 +96,8 @@ interface ModelSelectorProps {
    * an unset binding actually runs. The menu grows a 跟随全局设置 action so the
    * binding is undoable from where it was made.
    */
+  /** Compact pill trigger for composer / secondary header bars. */
+  compactPill?: boolean;
   onFollowGlobal?: () => void;
 }
 
@@ -107,6 +109,7 @@ export function ModelSelector({
   disabled,
   openUp,
   paper,
+  compactPill,
   prefix,
   onFollowGlobal,
 }: ModelSelectorProps = {}) {
@@ -143,6 +146,7 @@ export function ModelSelector({
   const [filter, setFilter] = useState<FilterId>("all");
   const [activeIndex, setActiveIndex] = useState(0);
   const [popoverPosition, setPopoverPosition] = useState<CSSProperties>();
+  const [placedUp, setPlacedUp] = useState(Boolean(openUp));
 
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -151,25 +155,44 @@ export function ModelSelector({
   const inputRef = useRef<HTMLInputElement>(null);
   const composition = useRef<CompositionState>({ composing: false, endedAt: -Infinity });
 
-  // Footer menus escape the modal panel's overflow clipping via a portal.
+  // Portal menus to document.body with viewport-clamped fixed geometry so
+  // compact drawer pills and overflow-hidden composers never clip them.
   useLayoutEffect(() => {
     const trigger = triggerRef.current;
-    if (!open || !openUp || !trigger) return;
+    if (!open || !trigger) return;
     const place = () => {
-      const { left, top } = trigger.getBoundingClientRect();
+      const rect = trigger.getBoundingClientRect();
       const gap = 6;
       const margin = 8;
       const width = Math.min(560, window.innerWidth - 2 * margin);
-      setPopoverPosition({
-        left: Math.max(margin, Math.min(left, window.innerWidth - width - margin)),
-        bottom: window.innerHeight - top + gap,
-        maxHeight: top - gap - margin,
-        width,
-      });
+      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+      const above = Math.max(160, rect.top - gap - margin);
+      const below = Math.max(160, window.innerHeight - rect.bottom - gap - margin);
+      const goUp = Boolean(openUp) || (window.innerHeight - rect.bottom - gap - margin < 240 && above > below);
+      setPlacedUp(goUp);
+      setPopoverPosition(
+        goUp
+          ? {
+              left,
+              bottom: Math.max(margin, window.innerHeight - rect.top + gap),
+              maxHeight: above,
+              width,
+            }
+          : {
+              left,
+              top: Math.max(margin, rect.bottom + gap),
+              maxHeight: below,
+              width,
+            },
+      );
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open, openUp]);
 
   // Read once per opening: both are preference-backed and must not change
@@ -186,6 +209,11 @@ export function ModelSelector({
     inputRef.current?.focus({ preventScroll: true });
   }, [open]);
 
+  // Close if disabled changes while open.
+  useEffect(() => {
+    if (disabled && open) setOpen(false);
+  }, [disabled, open]);
+
   // Someone elsewhere in the assistant asked for the picker — e.g. the failed
   // run's 换模型重试. Skips the initial render, whose nonce is the seed value.
   // Controlled instances ignore it: the nonce addresses the header picker.
@@ -194,8 +222,8 @@ export function ModelSelector({
     if (controlled) return;
     if (modelPickerNonce === seenNonce.current) return;
     seenNonce.current = modelPickerNonce;
-    setOpen(true);
-  }, [modelPickerNonce, controlled]);
+    if (!disabled) setOpen(true);
+  }, [modelPickerNonce, controlled, disabled]);
 
   const activeModel = models.find((m) => m.id === selectedId);
   const activeProvider = activeModel
@@ -298,11 +326,13 @@ export function ModelSelector({
   // drawer, whose handler sits on window in the bubble phase (see App.tsx).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const app = useAppStore.getState();
+      if (app.showCommandPalette || app.showSettings) return;
       // A modal may cover the drawer without unmounting its global picker.
       if (!controlled && hasOpenModal()) return;
       // ⌘M belongs to the assistant header's global picker alone — a modal's
       // controlled instance answering it too would toggle both at once.
-      if (!controlled && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "m") {
+      if (!controlled && !disabled && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "m") {
         e.preventDefault();
         setOpen((v) => !v);
         return;
@@ -318,7 +348,7 @@ export function ModelSelector({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, controlled]);
+  }, [open, controlled, disabled]);
 
   // A footer menu and its trigger live on opposite sides of the portal.
   useEffect(() => {
@@ -333,7 +363,7 @@ export function ModelSelector({
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
     if (imeOwnsKey(e.nativeEvent, composition.current, performance.now())) return;
-    if (openUp && e.key === "Tab") {
+    if (e.key === "Tab") {
       // The portal sits at the end of body. Continue tabbing from the trigger.
       const stops = popoverRef.current?.querySelectorAll("input, button:not(:disabled)");
       const edge = stops?.[e.shiftKey ? 0 : stops.length - 1];
@@ -362,13 +392,13 @@ export function ModelSelector({
   const triggerContext = contextLabel(allRows.find((r) => r.model === activeModel)?.contextSize);
   const modKeyM = MOD_KEY === "⌘" ? "⌘M" : "Ctrl M";
 
-  const mountPopover = (popover: ReactElement) => openUp ? createPortal(popover, document.body) : popover;
+  const mountPopover = (popover: ReactElement) => createPortal(popover, document.body);
 
   return (
     <div className={styles.root} ref={rootRef}>
       <button
         ref={triggerRef}
-        className={`${styles.trigger} ${paper ? styles.triggerPaper : ""}`}
+        className={`${styles.trigger} ${paper ? styles.triggerPaper : ""} ${compactPill ? styles.triggerCompactPill : ""}`}
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
         aria-haspopup="listbox"
@@ -376,16 +406,25 @@ export function ModelSelector({
         title={activeGroup?.name ?? (activeModel ? `${activeProvider?.name ?? ""} / ${activeModel.name}` : undefined)}
       >
         {prefix && <span className={styles.triggerPrefix}>{prefix}</span>}
-        {isGroupSelection(selectedId) ? <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
-          : <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />}
+        {compactPill ? (
+          isGroupSelection(selectedId) ? (
+            <Layers size={12} className={styles.groupIcon} aria-hidden="true" />
+          ) : (
+            <Cpu size={12} className={styles.pillCpu} aria-hidden="true" />
+          )
+        ) : isGroupSelection(selectedId) ? (
+          <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
+        ) : (
+          <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />
+        )}
         {activeGroup ? (
           <>
             <span className={styles.triggerModel}>{activeGroup.name}</span>
-            {activeGroupRow ? (
+            {!compactPill && (activeGroupRow ? (
               <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupCount", { count: activeGroupRow.members.length })}</span>
             ) : (
               <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupNoMembers")}</span>
-            )}
+            ))}
           </>
         ) : isGroupSelection(selectedId) ? (
           <span className={styles.triggerEmpty}>{t("ai.modelPicker.modelGroupUnavailable")}</span>
@@ -393,14 +432,14 @@ export function ModelSelector({
           <>
             {/* Qualifiers stay out of the trigger — it is deliberately quiet;
                 the full raw name lives in the button's title tooltip. */}
-            {activeProvider && (
+            {!compactPill && activeProvider && (
               <span className={styles.triggerProvider}>
                 {parseProviderLabel(activeProvider.name).title}
               </span>
             )}
-            <span className={styles.triggerSep}>/</span>
+            {!compactPill && <span className={styles.triggerSep}>/</span>}
             <span className={styles.triggerModel}>{triggerLabel?.title}</span>
-            {triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
+            {!compactPill && triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
           </>
         ) : (
           <span className={styles.triggerEmpty}>{t("ai.panel.selectModel")}</span>
@@ -410,17 +449,17 @@ export function ModelSelector({
             {t("ai.modelPicker.following", { defaultValue: "跟随全局" })}
           </span>
         )}
-        <span className={styles.triggerRight}>
-          {!controlled && <span className={styles.shortcut}>{modKeyM}</span>}
-          <ChevronDown size={13} strokeWidth={1.6} />
+        <span className={`${styles.triggerRight} ${compactPill ? styles.triggerRightCompact : ""}`}>
+          {!controlled && !compactPill && <span className={styles.shortcut}>{modKeyM}</span>}
+          <ChevronDown size={compactPill ? 11 : 13} strokeWidth={1.6} />
         </span>
       </button>
 
       {open && mountPopover(
         <div
           ref={popoverRef}
-          style={openUp ? popoverPosition : undefined}
-          className={`${styles.popover} ${openUp ? styles.popoverUp : ""}`}
+          style={popoverPosition}
+          className={`${styles.popover} ${placedUp ? styles.popoverUp : ""}`}
           role="listbox"
           onKeyDown={onListKeyDown}
         >

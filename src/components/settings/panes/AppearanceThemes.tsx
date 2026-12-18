@@ -233,47 +233,49 @@ export function NowSpecimen({ fontName, onJump }: { fontName: string; onJump: (a
 
   return (
     <figure className={s.now} aria-label={t("systemSettings.appearance.nowTitle")}>
-      <div className={s.nowWin} {...{ [THEME_ATTR]: appearance.id, [SCHEME_ATTR]: appearance.scheme }} aria-hidden>
-        <div className={s.nowSide}>
-          <div className={s.nowSideHead}>
-            <span className={s.swatchAccent} />
-            <span className={s.nowSideTitle} />
+      <div className={s.nowGrid}>
+        <div className={s.nowWin} {...{ [THEME_ATTR]: appearance.id, [SCHEME_ATTR]: appearance.scheme }} aria-hidden>
+          <div className={s.nowSide}>
+            <div className={s.nowSideHead}>
+              <span className={s.swatchAccent} />
+              <span className={s.nowSideTitle} />
+            </div>
+            <div className={s.swatchBar} />
+            <div className={s.swatchBar} />
+            <div className={s.swatchBar} />
+            <div className={s.swatchBar} />
           </div>
-          <div className={s.swatchBar} />
-          <div className={s.swatchBar} />
-          <div className={s.swatchBar} />
-          <div className={s.swatchBar} />
+          <MdSample
+            entry={md}
+            appearance={appearance}
+            scheme={scheme}
+            fontScheme={fontScheme}
+            isZh={isZh}
+            sizing={NOW_SAMPLE}
+            className={s.nowPage}
+          />
+          <div className={s.nowRail}>
+            <span className={s.nowSideTitle} />
+            <div className={s.nowBubble}><div className={s.swatchBar} /><div className={s.swatchBar} /></div>
+            <div className={s.nowBubble}><div className={s.swatchBar} /><div className={s.swatchBar} /></div>
+          </div>
         </div>
-        <MdSample
-          entry={md}
-          appearance={appearance}
-          scheme={scheme}
-          fontScheme={fontScheme}
-          isZh={isZh}
-          sizing={NOW_SAMPLE}
-          className={s.nowPage}
-        />
-        <div className={s.nowRail}>
-          <span className={s.nowSideTitle} />
-          <div className={s.nowBubble}><div className={s.swatchBar} /><div className={s.swatchBar} /></div>
-          <div className={s.nowBubble}><div className={s.swatchBar} /><div className={s.swatchBar} /></div>
-        </div>
+        <figcaption className={s.nowCaption}>
+          {parts.map((p) => (
+            <button
+              key={p.axis}
+              type="button"
+              className={s.nowPart}
+              title={t("systemSettings.appearance.nowJump")}
+              onClick={() => onJump(p.axis)}
+            >
+              <span className={s.nowPartLabel}>{p.label}</span>
+              <span className={s.nowPartName}>{p.name}</span>
+            </button>
+          ))}
+          <span className={s.nowMode}>{modeNote}</span>
+        </figcaption>
       </div>
-      <figcaption className={s.nowCaption}>
-        {parts.map((p) => (
-          <button
-            key={p.axis}
-            type="button"
-            className={s.nowPart}
-            title={t("systemSettings.appearance.nowJump")}
-            onClick={() => onJump(p.axis)}
-          >
-            <span className={s.nowPartLabel}>{p.label}</span>
-            <span className={s.nowPartName}>{p.name}</span>
-          </button>
-        ))}
-        <span className={s.nowMode}>{modeNote}</span>
-      </figcaption>
     </figure>
   );
 }

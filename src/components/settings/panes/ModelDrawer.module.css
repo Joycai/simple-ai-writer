@@ -92,6 +92,7 @@
   width: 8px;
   height: 8px;
   margin-right: 7px;
+  border-radius: var(--radius-pill);
 }
 
 /* 节目录 (屏 2d ⑤): one short name per section this type has; the square says
@@ -120,6 +121,7 @@
   height: 7px;
   box-sizing: border-box;
   border: 1px dashed var(--stg-border-menu);
+  border-radius: var(--radius-pill);
 }
 .indexMarkSet {
   border: 1px solid var(--color-text-secondary);
@@ -217,6 +219,7 @@
   height: 7px;
   box-sizing: border-box;
   border: 1px dashed var(--stg-border-menu);
+  border-radius: var(--radius-pill);
 }
 
 .chevron {
@@ -282,6 +285,7 @@
 .why {
   margin-top: var(--space-2);
   padding: 10px 12px;
+  border-radius: var(--radius-control);
   background: var(--stg-hint);
   font-size: var(--font-size-sm);
   line-height: 1.7;
@@ -305,6 +309,7 @@
   flex: none;
   width: 6px;
   height: 6px;
+  border-radius: var(--radius-pill);
   background: currentColor;
 }
 .noteDotFaint { color: var(--color-text-faint); }
@@ -312,6 +317,7 @@
 .warn {
   margin-top: var(--space-2);
   padding: 9px 12px;
+  border-radius: var(--radius-control);
   background: var(--stg-hint);
   display: flex;
   gap: 9px;
@@ -328,7 +334,7 @@
   box-sizing: border-box;
   padding: 9px 12px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
@@ -364,6 +370,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 3px 7px;
+  border-radius: var(--radius-micro);
   background: var(--stg-hint);
   color: var(--color-text-secondary);
 }
@@ -466,6 +473,7 @@
 .wireLabel { margin-right: 4px; }
 .wireItem {
   padding: 1px 6px;
+  border-radius: var(--radius-micro);
   background: var(--stg-hint);
   color: var(--color-text-primary);
 }
@@ -492,7 +500,7 @@
   line-height: 1;
   padding: 2px 5px;
   margin-left: 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-micro);
   border: 1px solid var(--color-border);
   color: var(--color-text-faint);
   white-space: nowrap;

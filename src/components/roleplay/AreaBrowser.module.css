@@ -7,6 +7,8 @@
   inset: 0;
   z-index: calc(var(--z-panel) + 20);
   background: var(--color-bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .surface {
@@ -16,14 +18,17 @@
   bottom: 0;
   width: 1180px;
   max-width: 96vw;
-  border-left: 1px solid var(--color-border-panel);
+  border-left: 1px solid var(--color-border-subtle);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
 }
 
 .surface, .inline {
   display: flex;
   flex-direction: column;
-  background: var(--rp-canvas);
+  background: var(--color-bg-base);
 }
 
 .inline {
@@ -53,8 +58,8 @@
   align-items: flex-end;
   gap: 14px;
   padding: 20px 28px 16px;
-  border-bottom: 1px solid var(--color-border-panel);
-  background: var(--rp-rail);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
 }
 
 .headMain { min-width: 0; }
@@ -111,8 +116,9 @@
   width: 230px;
   flex-shrink: 0;
   padding: 7px 11px;
-  background: var(--rp-input);
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-label);
 }
 
@@ -132,6 +138,7 @@
   display: flex;
   align-self: center;
   border: none;
+  border-radius: var(--radius-control);
   background: none;
   padding: 4px;
   color: var(--color-text-dim);
@@ -140,7 +147,7 @@
 .iconBtn:hover { color: var(--color-text-primary); }
 
 /* ── 区隔标记 ────────────────────────────────────────────────────────────
-   斜纹是这一屏唯一张扬的东西，它要说的就是「这里不是知识库」。 */
+   轻底 + 强调边线标记「记忆区独立于知识库」。 */
 .marker {
   flex-shrink: 0;
   display: flex;
@@ -149,13 +156,8 @@
   margin: 16px 28px 0;
   padding: 8px 12px;
   border: 1px solid var(--color-border-accent);
-  background: repeating-linear-gradient(
-    135deg,
-    var(--rp-row-selected),
-    var(--rp-row-selected) 6px,
-    var(--rp-rail) 6px,
-    var(--rp-rail) 12px
-  );
+  border-radius: var(--radius-surface);
+  background: var(--color-accent-tint);
 }
 
 .markerTag {
@@ -185,7 +187,9 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   overflow-y: auto;
 }
 
@@ -211,8 +215,8 @@
   text-align: left;
   cursor: pointer;
 }
-.row:hover { background: var(--rp-row-hover); }
-.rowOn { border-left-color: var(--color-accent); background: var(--rp-row-selected); }
+.row:hover { background: var(--color-bg-hover); }
+.rowOn { border-left-color: var(--color-accent); background: var(--color-accent-tint); }
 
 .rowHead { display: flex; align-items: baseline; gap: 10px; }
 
@@ -241,7 +245,8 @@
 
 .key {
   padding: 2px 6px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-micro);
   font-family: var(--font-sans);
   font-size: 10px;
   line-height: 1.4;
@@ -254,8 +259,8 @@
   gap: 10px;
   margin-top: auto;
   padding: 10px 14px;
-  border-top: 1px solid var(--color-border-panel);
-  background: var(--rp-rail);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
   position: sticky;
   bottom: 0;
 }
@@ -283,7 +288,7 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  background: var(--rp-input);
+  background: var(--color-bg-surface);
   background-image: repeating-linear-gradient(
     to bottom,
     transparent,
@@ -291,7 +296,8 @@
     var(--color-hairline) 27px,
     var(--color-hairline) 28px
   );
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
 }
 
 .detailEmpty {
@@ -382,8 +388,9 @@
   align-items: center;
   gap: 5px;
   padding: 4px 8px;
-  border: 1px solid var(--color-border-panel);
-  background: var(--rp-canvas);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-base);
   font-family: var(--font-sans);
   font-size: 11px;
   line-height: 1.4;
@@ -397,7 +404,8 @@
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  border: 1px dashed var(--color-border-panel);
+  border: 1px dashed var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
 }
 

@@ -119,18 +119,18 @@ The UI vocabulary is **app-level and uniform** (`appTerms`/`useTerms`: 文档/�
 宽度，`editorStore.canSplit` 仅缓存可分屏与否；`lib/editor/layout.ts` 派生实际模式，
 编辑区和 `DocActions` 共用，`viewMode` 保留用户选择以便窗口恢复后重新分屏。
 
-Main layout structure (TitleBar, IconRail, Sidebar, ProjectRow (项目名那一行 + 它的菜单 + 搜索), FileTree (设计稿 01b：行的三个通道、容器查询分档、脚线；口径在 `docs/reference/design-system.md` → 文件面板设计语言), RecentProjects — the sidebar's no-project panel: 已固定 / 最近打开 两节，固定＝换节住而不是行上的标记，见 `docs/feature/file-panel-pin-ui-brief.md` — EditorArea, EditorBottomStrip, AiRail)
+Main layout structure (`TitleBar` 46px 顶栏 · `ProjectCapsule` 项目胶囊与菜单 · `ProjectLauncher` 无项目启动台 · `ProjectCover` · `Sidebar` 文档/大纲切换 · `FileTree` · `GroupToolsModal` 分组工具与书脊排序 · `WriteBookmarksDock` 写作书签抽屉 · `DocHeader` + `DocActions` + `ExportMenu` · `EditorArea` · `EditorBottomStrip`). 已移除旧 `IconRail`、`AiRail`、`ProjectRow` 与顶层 `LibraryView`。
 
-`ThemeMenu.tsx` 提供主界面的两级主题快捷选择，复用 appStore 与 themeStore；窄窗口子菜单原位显示，键盘分级返回。AI 入口在 AiRail，理由与交互契约见 design-system.md → 主界面主题菜单。
+`ThemeMenu.tsx` 提供顶栏的两级四轴外观快捷选择（外观主题、字体方案含可下载字体包状态与重试、Markdown 配色、Markdown 排版），复用 `appStore` 与 `themeStore`；窄窗口子菜单原位显示，键盘分级返回。理由与交互契约见 design-system.md → 主界面主题菜单。
 
-**顶栏右半段分两截，各有各的规矩（设计稿 `01e`，`TitleBar.tsx` + `DocActions.tsx`）。** 文档段跟着当前文档来去，全局段（主题 / 语言）右锚不动。三条：
+**文档段（`DocHeader.tsx` + `DocActions.tsx` + `ExportMenu.tsx`）已随 Editorial Studio Phase 1 从顶栏下沉到写作区文档头。** 文档段跟着当前文档来去，遵守以下三条：
 
 - **谁在场由扩展名决定，不在场就不渲染**——一张名单一类文件，`lib/fs/docKind.ts` 的 `DocKind` 六个值就是设计稿表 B 的五行（`markdown` / `html` / `slides` / `image` / `convertible` / `opaque`）。`.html` 的导出只剩「打印 · PDF」（三条导出都先 `renderMarkdown`，把页面源码再渲染一遍不是导出，见 `printHtmlDocument`）；图片与读不出来的没有视图切换、没有字数，空位换成「用默认应用打开」/「转换文档」。
 - **跟着文档走的读数认的是缓冲区，不是 `activeFilePath`。** 打开图片或可转换的 `docx / xlsx / pdf / pptx`（`isViewOnlyKind`——按扩展名就知道，`EditorArea` 根本不去读）时缓冲区**故意**停在上一篇文档——AI 那一侧靠 `WritingFocus.settled` 判断"还没就绪"（`stores/openDocument`），所以缓冲区不能清。代价是顶栏自己认路：`ExportMenu` 用 `useWritingFocus()` + `isExportableDocument`，字数 / 保存点 / 面包屑的「已修改」用 `isTextKind(docKindOf(...))`。用 `activeFilePath` 当条件的写法都错，而且错得很安静（图片打开时导出的是上一篇的正文、文件名却取自图片名）。同一条的反面：**一个手势里既打开文件又发一轮对话**（文件树的「新建目录说明并交给助手」）要先 `whenFocusSettles(path)` 等缓冲区追上，否则那一轮取到的焦点是点击前的那一篇——对话输入框没有 `settled` 门，作者在那里打字时本来就看着编辑器。
 - **让位靠容器查询，量的是 `.flow` 的宽度**（顶栏减去平台让位：mac 56px 红绿灯位、无边框 Windows 138px 三键）——按窗口宽判会让两种边框形态在不同窗口宽度上跳档。三档 ≥1160 / 900–1159 / <900，让位顺序在 `TitleBar.module.css` 末尾那一段注释里（＝设计稿表 A，实现逐行照抄）。右侧每一件 `nowrap` + `flex-shrink:0`，整条里唯一让宽的是面包屑：中文标签被压到字宽以下会逐字折行成「编 辑」。两种档位的成色都渲染出来、由 CSS 藏掉一种——查询能换布局，换不了词。
 - **没进编辑器的文件在编辑区有一页，三种原因三种说法**（`FileNotice.tsx`，由 `docKind.ts` 的 `fileNoticeReason` 判）：`convertible` 不作文本读取、给「转换文档」（PDF 另有只读预览）；`notText` 是读了才知道的二进制，只给「用默认应用打开」；只有 `error`（权限、I/O）才叫「失败」并带「重试」。前两种不是故障，不许用故障的措辞——理由与那张表在 `docs/feature/topbar-doc-actions-brief.md` 出入 5。
 
-**关闭文档只有一处实现**：`stores/openDocument.ts` 的 `closeDocument()`（面包屑末尾的 ×、⌘W、文件树右键三个入口共用）。**「关闭」是三层，三平台同一套**（`lib/shortcuts.ts` 的 `CLOSE_DOC_COMBOS` 顶上有那张表）：文档 ⌘W · 项目 ⇧⌘W（`ProjectRow`，项目开着时才挂）· 窗口 ⌥⌘W（仅 mac，`windowmenu.rs` 的菜单项）。窗口那一层**不能**用 `PredefinedMenuItem::close_window`：预置项在 macOS 上固定带 ⌘W，而原生菜单先于 webview 收键——一个窗口就是一个工作区，于是「关文档」的 ⌘W 实际关掉的是整个项目窗口。先 flush 再置空，**写盘失败就不关**（缓冲区是那几行字唯一的副本），痕迹是面包屑尾巴两秒的一行；关的是图片时不碰缓冲区里那篇待写的文档。四条都钉在 `src/stores/__tests__/openDocumentClose.test.ts`。设计稿的两张表与出入表在 `docs/feature/topbar-doc-actions-brief.md`。
+**关闭文档只有一处实现**：`stores/openDocument.ts` 的 `closeDocument()`（`DocHeader` 末尾的 ×、⌘W、文件树右键三个入口共用）。**「关闭」是三层，三平台同一套**（`lib/shortcuts.ts` 的 `CLOSE_DOC_COMBOS` 顶上有那张表）：文档 ⌘W · 项目 ⇧⌘W（`ProjectCapsule`，项目开着时才挂）· 窗口 ⌥⌘W（仅 mac，`windowmenu.rs` 的菜单项）。窗口那一层**不能**用 `PredefinedMenuItem::close_window`：预置项在 macOS 上固定带 ⌘W，而原生菜单先于 webview 收键——一个窗口就是一个工作区，于是「关文档」的 ⌘W 实际关掉的是整个项目窗口。先 flush 再置空，**写盘失败就不关**（缓冲区是那几行字唯一的副本），痕迹是面包屑尾巴两秒的一行；关的是图片时不碰缓冲区里那篇待写的文档。四条都钉在 `src/stores/__tests__/openDocumentClose.test.ts`。设计稿的两张表与出入表在 `docs/feature/topbar-doc-actions-brief.md`。
 
 底栏的 AI 标记按钮和格式工具栏一样，在鼠标按下时阻止默认聚焦：标记只更新范围，保留编辑器焦点与原选区，避免滚动到远处后再次点击正文时多一次离焦/回焦。键盘 Tab / 激活仍保留。
 
@@ -179,7 +179,7 @@ Generate 的活动任务保存在 `composerStore.panelTask`，关闭 / 重开面
 
 Generate 的请求选项通过 `prefs` 持久化：`composerStore.panelSettings` 保存输出长度、上下文范围和 Agent 模式；`panelDocuments` 按文档路径保存续写位置、独立开篇 / 承接模式及手选的承接文档。`app:generateSettings` 保存任务与通用选项，`app:generateDocuments` 保存按路径分开的文档选项。关闭、重启、切项目均保留，`resetAll()` 只清未发送文字。两个键都属 window-local，避免窗口聚焦时别的窗口改动当前选择；文档路径键还属 machine-local，不进配置备份。文档写入经 `writePrefMerged` 只合并当前文档，防止两个窗口互相覆盖其他文档的选择。配置导入通过 `reloadFromPrefs()` 恢复通用选项，解析时验证数值与枚举，坏值退回默认。文档选项分开存，避免关着面板换文件后把上一份文档的续写位置套到新文件上；未选择时仍按正文 / 选区推导默认位置。承接候选重新加载只验证手选路径，不覆盖它；候选移除或顺序变化使其失效时，回退到当前最近的前文。
 
-AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPicker` 取用 + `SnippetSaveMenu` 右键存入 + `snippetTrace` 的确认痕迹)，以及执行日志与审批卡的这几件：
+AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPicker` 取用 + `SnippetSaveMenu` 右键存入 + `snippetTrace` 的确认痕迹)，以及三态 AI 伴侣面板（`AiDrawer` 支持收起 `collapsed` / 右侧停靠可拖拽宽度 `docked` / 宽浮层 `wide`）和执行日志、审批卡的这几件：
 
 - `PlanLedger.tsx`——执行日志里的方案账本。它在轮次**上方**单独一段，不塞进批准它的那一轮：结束的轮是折叠的，要从手风琴里挖出来的账没人读。
 - `TurnWrites.tsx`——执行日志末尾的「本轮写入」带子（设计稿 02h 1j）。「本次都批准」之后审批卡根本不出现，这里就是那张没出现的卡：每次写入一行（动词 · 文件 · +a −b · 自动批准），展开是同一套窗口加「在编辑器里打开」，末行汇总「N 个文档 · M 条条目 · +a −b 字 · 删 k 段」——删掉的段数是任何折叠都不许藏的那个数。运行结束后才出现；方案步骤的写入不重复列行。
@@ -196,7 +196,7 @@ Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**
 #### 设置页结构
 
 - SettingsPage: the full-window settings surface (shell + left nav) with one file per pane under `panes/`.
-- SettingsPage 由 `App.tsx` 以 `React.lazy` 懒加载，单独成 chunk（约 350 kB）：多数会话不开设置，而它原先占了启动包约三分之一，把 App chunk 顶过了 `chunkSizeWarningLimit`。这条路成立的前提是**除 `App.tsx` 外没人静态 import `components/settings/`**——别处一旦直接引用，它就被拉回主包，拆分悄悄失效（`src/lib/__tests__/layering.test.ts` 守着这一条）。
+- SettingsPage 与 `ProjectConfigModal`（项目配置弹窗：工作台与能力包、语义检索、知识库同步）均由 `App.tsx` 以 `React.lazy` 懒加载，各自独立成 chunk：多数会话不开设置，而它原先占了启动包约三分之一，把 App chunk 顶过了 `chunkSizeWarningLimit`。这条路成立的前提是**除 `App.tsx` 外没人静态 import `components/settings/`**——别处一旦直接引用，它就被拉回主包，拆分悄悄失效（`src/lib/__tests__/layering.test.ts` 守着这一条）。`ProjectConfigModal` 放在 `components/settings/` 下直接复用 `WorkspacePane`、`SemanticRetrieval`、`SyncPane` 与设置页 `--stg-*` 色板，保持零静态外漏。
 - Panes are built from the shared row/section/card/chip vocabulary in `settingsUi.module.css` + `panes/bits.tsx`; `settingsCommon.module.css` holds the form controls used inside the edit drawers.
 - Shared settings badges use `inline-block` so their padding and background form one unbroken box even outside flex rows (such as the About version badge).
 - 渠道与模型 is a single merged pane (grouped list + right-hand drawer), and Prompt has a drawer of its own.
@@ -279,9 +279,9 @@ shared primitives, including `Slider` (设计稿 02e: the app's one slider — s
 - **搜索与键盘**：匹配、排序、可用档全在 `lib/search/mentionSearch`，宿主经同文件的 `useMentionSearch(candidates, mention, projectPath)` 跑它（选择器不在屏上时什么都不算——候选每次条目写入、文件树刷新都在变）。键盘协议只有 `mentionKeyDown` 这一份（Esc 关、组字期间交还输入法、Tab 切档、↑↓、Enter 选中或在空档吞掉），三个宿主各调一次、只在「选中之后做什么」上不同——三处手抄的版本一个 PR 里就漂过一次（弹窗漏了 IME 守卫）。
 - **门**：`search.open` = `mention.open && candidates.length > 0`。空档仍渲染（chip 行 + 一行事实），但一个候选都没有时没什么可分档，选择器照旧不出来、键照旧放过。命中高亮用 `common/Highlighted`，与 ⌘K 同一个组件。
 
-### `src/components/command/`, `onboarding/`, `library/`
+### `src/components/command/`, `onboarding/`
 
-CommandPalette, onboarding flow, library view (文库: only what the author picked — `LibraryPicker` edits the members table, whole folders or single docs; book-spine ordering + per-collection resources; after its own moves it re-reads the spine from disk because `moveEntry` already rewrote it, and reloads on `spineRev`; see `docs/feature/library-plan.md` → 第四期)
+CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃移除，底层书脊与分组摘要数据模型保留在 `lib/context/outline.ts`、`digestStore`、`memoryStore`)
 
 ### `src/components/roleplay/`
 
@@ -955,6 +955,7 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 
 - **`appStore`** — 主题、语言（i18n）、侧栏 / 面板折叠、活动标签页。持久化的字段经 `lib/prefs` 的 `prefBackedState()` 拿初值；配置导入之后由 `reloadFromPrefs()` 重新派生，因为那些字段只在启动时读过一次偏好。
 - **`projectStore`** — 当前项目路径、文件树、活动文件，以及解析好的 `workspace`（启用了哪些能力包）。**组件订阅的是这里的 `workspace`**，不是 `lib/profile/active` 那个单例——单例不是响应式的。
+- **`bookmarkStore`** — Editorial Studio 写作书签（`write:bookmarks:` 按项目持久化），独立于知识库墙的钉选状态，供编辑器侧边书签抽屉与知识库条目卡片快速双向钉选。
 - **`editorStore`** — 编辑器内容、脏标记、视图模式（editor / split / preview）、保存调度、字数 / 字符数（从内容算出，所以跟内容住一起）。**不 import `projectStore`**——要同时看两边的东西放在 `openDocument.ts`。写盘与切换的时序规矩（`saveNow` 只「清」自己写出去的那份、同一路径的写盘排成一条链、`loadFile` 先读后 flush 再同一拍切换）写在 `docs/feature/html-artifact-plan.md` D5。
 - **`loreStore`** — 已索引的知识库条目、别名映射、条目摘要；项目打开时自动扫 `.ai-writer/lore/`（`scanLore`）。另带 `categoryNotes`：墙筛到某分类时读一次的分类说明摘要（`loadCategoryNote`，`null` 也缓存），换项目随索引清空、同项目重扫保留，`describe` 写盘经 `ToolAppState.categoryNoteWritten` 逐出一条——它**不在** `LoreIndex` 上，重扫读不到它（`docs/feature/lore/folder-note-plan.md` §5.2）。
 - **`aiStore`** — 供应商、模型、提示词。**API 密钥不在这里**：它们经 Rust 的 `secret_*` 命令住在 OS 钥匙串里（`src/lib/keyStore.ts`），这个 store 只存「有哪些 provider」，而那几行也是「钥匙串里有哪些账户」的唯一记录（见 `appReset` 的顺序规矩）。

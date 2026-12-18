@@ -107,6 +107,7 @@
 .example {
   margin-top: 14px;
   padding: 13px 16px;
+  border-radius: var(--radius-surface);
   background: var(--color-bg-hover);
 }
 .exampleEyebrow {

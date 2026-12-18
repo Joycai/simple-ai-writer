@@ -1,0 +1,223 @@
+.wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--control-h-md);
+  max-width: 220px;
+  min-width: 0;
+  padding: 0 8px 0 6px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-semibold);
+  transition: background var(--transition-fast);
+}
+
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  background: var(--color-bg-hover);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caret {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.errorChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-control);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  max-width: 260px;
+}
+
+.errorText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.errorClose {
+  flex-shrink: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-danger-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: min(328px, calc(100vw - 16px));
+  max-height: calc(100dvh - 56px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: var(--radius-overlay);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  color: var(--color-text-primary);
+  scroll-padding-block: 8px;
+  transform-origin: top left;
+  animation: dropIn 150ms var(--ease-out);
+}
+
+.menu:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-lg);
+}
+
+.menuBtn {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-h-lg);
+  padding: 6px 10px;
+  text-align: left;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.menuBtn:hover,
+.menuBtn:focus-visible {
+  background: var(--color-bg-hover);
+  outline: none;
+}
+
+.menuBtn[aria-checked="true"] {
+  background: var(--color-accent-tint);
+}
+
+.menuIcon {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.menuTextCol {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.menuTitle {
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuSub {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-snug);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuKbd {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.menuTime {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.checkIcon {
+  flex-shrink: 0;
+  color: var(--color-sienna);
+}
+
+.currentCard {
+  padding: 10px;
+}
+
+.currentCard .menuTitle {
+  font-size: var(--font-size-base);
+}
+
+.configLink {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-sienna);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-medium);
+}
+
+.groupLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 10px 4px;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+}
+
+.divider {
+  height: 1px;
+  background: var(--color-border-subtle);
+  margin: 5px 8px;
+}
+
+@container topbar (max-width: 759px) {
+  .trigger {
+    max-width: 132px;
+  }
+  .errorChip {
+    display: none;
+  }
+}

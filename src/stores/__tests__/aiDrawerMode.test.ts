@@ -43,7 +43,13 @@ const storedMode = () => localStorage.getItem(MODE_KEY);
 
 beforeEach(() => {
   localStorage.removeItem(MODE_KEY);
-  useAppStore.setState({ showAiDrawer: false, aiDrawerMode: "generate" });
+  localStorage.removeItem("app:aiCompanionMode");
+  useAppStore.setState({
+    showAiDrawer: false,
+    aiDrawerMode: "generate",
+    aiCompanionMode: "collapsed",
+    aiCompanionPreferredOpenMode: "docked",
+  });
 });
 
 describe("setShowAiDrawer", () => {
@@ -62,12 +68,12 @@ describe("setShowAiDrawer", () => {
   });
 
   it("survives a chain of mode-less opens rather than drifting back to the first tab", () => {
-    open("roleplay");
+    open("consistency");
     for (let i = 0; i < 3; i++) {
       close();
       open();
     }
-    expect(state().aiDrawerMode).toBe("roleplay");
+    expect(state().aiDrawerMode).toBe("consistency");
   });
 
   it("does not re-record the pref when the mode did not change", () => {
@@ -81,5 +87,17 @@ describe("setShowAiDrawer", () => {
     open("consistency");
     close();
     expect(state().aiDrawerMode).toBe("consistency");
+  });
+
+  it("syncs 3-state companion mode across docked, wide and collapsed", () => {
+    open("chat");
+    expect(state().aiCompanionMode).toBe("docked");
+    state().setAiCompanionMode("wide");
+    expect(state().aiCompanionMode).toBe("wide");
+    expect(localStorage.getItem("app:aiCompanionMode")).toBe("wide");
+    close();
+    expect(state().aiCompanionMode).toBe("collapsed");
+    open();
+    expect(state().aiCompanionMode).toBe("wide");
   });
 });

@@ -22,6 +22,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
+  border-radius: var(--radius-micro);
   background: var(--color-accent-tint);
   color: var(--color-accent);
   font-size: 12px;

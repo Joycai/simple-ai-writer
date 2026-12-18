@@ -1,0 +1,223 @@
+/* Project configuration modal — Editorial Studio single scrollable sheet
+   with project cover identity header, quick section jump pills, and stacked
+   Workspace / Semantic / Sync sections sharing warm-paper --stg-* tokens. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--color-bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: fadeIn 180ms var(--ease-out);
+}
+
+.panel {
+  width: min(920px, calc(100vw - 48px));
+  height: min(86vh, 780px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-overlay);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-xl);
+  animation: scaleIn 200ms var(--ease-out);
+
+  /* Map --stg-* onto the workspace 4-tier tokens to match all 6 themes uniformly. */
+  --stg-bg:               var(--color-bg-surface);
+  --stg-bg-input:         var(--color-bg-base);
+  --stg-card:             var(--color-bg-surface);
+  --stg-card-head:        var(--color-bg-chrome);
+  --stg-stat:             var(--color-bg-elevated);
+  --stg-hint:             var(--color-bg-elevated);
+  --stg-overlay:          var(--color-bg-overlay);
+  --stg-accent:           var(--color-accent);
+  --stg-accent-hover:     var(--color-accent-hover);
+  --stg-focus-ring:       var(--color-accent-ring);
+  --stg-text:             var(--color-text-primary);
+  --stg-text-secondary:   var(--color-text-secondary);
+  --stg-text-warm:        var(--color-text-secondary);
+  --stg-text-desc:        var(--color-text-muted);
+  --stg-text-faint:       var(--color-text-muted);
+  --stg-text-placeholder: var(--color-text-faint);
+  --stg-border:           var(--color-border-subtle);
+  --stg-border-mid:       var(--color-border-strong);
+  --stg-border-menu:      var(--color-border-strong);
+  --stg-border-soft:      var(--color-border-hairline);
+  --stg-line-row:         var(--color-border-hairline);
+  --stg-line-section:     var(--color-border-subtle);
+  --stg-badge-bg:         var(--color-tag-bg);
+  --stg-badge-text:       var(--color-tag-text);
+  --stg-kbd-border:       var(--color-border-strong);
+  --stg-knob:             var(--color-text-muted);
+
+  background: var(--color-bg-base);
+}
+
+.header {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-4) 10px var(--space-5);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
+  flex-shrink: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+}
+
+.titleGroup {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleSep {
+  color: var(--color-text-faint);
+  font-weight: 400;
+}
+
+.subtitle {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.jumpBar {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-track);
+  border: 1px solid var(--color-border-hairline);
+  flex-shrink: 0;
+}
+
+.jumpBtn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-micro);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.jumpBtn:hover {
+  color: var(--color-text-primary);
+}
+
+.jumpBtnActive {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-lift);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.globalBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: 28px;
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+.globalBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.closeBtn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  transition: background var(--transition-fast), color var(--transition-fast),
+    transform var(--transition-fast);
+}
+.closeBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.closeBtn:active { transform: scale(0.95); }
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--space-6);
+}
+
+.sheetSection {
+  transition: background 400ms var(--ease-out);
+}
+.sheetSection + .sheetSection {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.sheetSectionFlash {
+  background: var(--color-accent-tint);
+  transition: none;
+}
+
+@media (max-width: 780px) {
+  .header {
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+  }
+  .jumpBar {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

@@ -7,6 +7,7 @@ import { syncVerdict, type SyncVerdict } from "../../../lib/sync/status";
 import { ConfigBackupSection } from "./ConfigBackupSection";
 import { KbPicker } from "./KbPicker";
 import { useConfigSyncStore, slotHeader } from "../../../stores/configSyncStore";
+import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { Pane, PaneHeader, Row } from "./bits";
 import ui from "../settingsUi.module.css";
 import common from "../settingsCommon.module.css";
@@ -33,7 +34,11 @@ import { cleanLocalBackups, readBackupLimit, readBackupLimitConfirmed, writeBack
  * **推拉只有一个家。** 两个按钮长在锚点卡里,都带省略号,都先出预览
  * (`startPreview` → `SyncPreviewModal`,与墙上的状态件共用同一条路)。
  */
-export function SyncPane() {
+export function SyncPane({
+  onEscapeInterceptChange,
+}: {
+  onEscapeInterceptChange?: (handler: (() => void) | null) => void;
+} = {}) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((p) => p.projectPath);
   const sync = useSyncStore();
@@ -42,6 +47,14 @@ export function SyncPane() {
   const [machineOpen, setMachineOpen] = useState(() => !projectPath);
   const [editConn, setEditConn] = useState(false);
   const [showAllRecords, setShowAllRecords] = useState(false);
+  const [unbindConfirm, setUnbindConfirm] = useState<{ path: string; kbName: string } | null>(null);
+  const [unbindError, setUnbindError] = useState<string | null>(null);
+  const [backupDialogOpen, setBackupDialogOpen] = useState(false);
+
+  useEffect(() => {
+    onEscapeInterceptChange?.(unbindConfirm || backupDialogOpen ? () => {} : null);
+    return () => onEscapeInterceptChange?.(null);
+  }, [unbindConfirm, backupDialogOpen, onEscapeInterceptChange]);
 
   useEffect(() => {
     // Without a project this still has to run: it is what loads the saved
@@ -337,20 +350,13 @@ export function SyncPane() {
             <div className={`${sp.paperRow} ${sp.paperRowLast}`}>
               <div className={sp.paperRowMain}>
                 <div className={sp.paperRowDesc}>{t("sync.unbindHint")}</div>
+                {unbindError && <div className={ui.rowWarn} role="alert">{unbindError}</div>}
               </div>
               <button
                 className={ui.rowBtn}
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      t("sync.aUnbindConfirm", {
-                        project: baseName(projectPath),
-                        kb: bound.kbName,
-                      }),
-                    )
-                  ) {
-                    void sync.unbind(projectPath);
-                  }
+                  setUnbindError(null);
+                  setUnbindConfirm({ path: projectPath, kbName: bound.kbName });
                 }}
               >
                 {t("sync.aUnbindBtn")}
@@ -397,8 +403,25 @@ export function SyncPane() {
       {/* Hidden, not unmounted: the section refreshes the slot list the summary
           line reads, and keeps a half-typed slot name across a fold. */}
       <div id="sync-machine-body" hidden={!machineOpen}>
-        <ConfigBackupSection connected={connected} />
+        <ConfigBackupSection connected={connected} onDialogOpenChange={setBackupDialogOpen} />
       </div>
+
+      {unbindConfirm && (
+        <ConfirmDialog
+          title={t("sync.aUnbindBtn")}
+          message={t("sync.aUnbindConfirm", {
+            project: baseName(unbindConfirm.path),
+            kb: unbindConfirm.kbName,
+          })}
+          confirmLabel={t("sync.aUnbindBtn")}
+          danger
+          onConfirm={() => {
+            setUnbindError(null);
+            void sync.unbind(unbindConfirm.path).catch((e) => setUnbindError(String(e)));
+          }}
+          onClose={() => setUnbindConfirm(null)}
+        />
+      )}
     </Pane>
   );
 }

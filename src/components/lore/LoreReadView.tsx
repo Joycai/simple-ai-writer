@@ -52,12 +52,44 @@ interface Props {
    * 由 LoreDetail 在保存回调里点名，超时自清。
    */
   flashId?: string | null;
+  /** Toggle right margin / floating TOC from header button. */
+  showToc?: boolean;
+  /** Float TOC over narrow container with overlay panel styling. */
+  floatingToc?: boolean;
+  onCloseToc?: () => void;
 }
 
 /** TOC anchor ids: fixed tops + one per 面 + one per facet (sub-items). */
 type Anchor = { id: string; label: string; subs: { id: string; label: string }[] };
 
 const SCROLL_MARGIN = 120;
+
+/** Count sidebar anchors rendered by {@link LoreReadView} for TOC availability. */
+export function readViewAnchorCount(
+  entity: LoreEntity,
+  indexBody: string,
+  indexLoadFailed = false,
+  indexLoaded = true,
+): number {
+  const isEmpty =
+    indexLoaded &&
+    !indexLoadFailed &&
+    !indexBody.trim() &&
+    entity.facets.length === 0 &&
+    entity.images.length === 0;
+  if (isEmpty) return 0;
+  const sections = facetSections(entity);
+  const flatFacets = sections.length === 0 && entity.facets.length > 0;
+  let count = 0;
+  if (entity.summary) count += 1;
+  if (indexBody.trim() || indexLoadFailed) count += 1;
+  if (flatFacets) count += 1;
+  else {
+    for (const sec of sections) if (sec.facets.length > 0) count += 1;
+  }
+  if (entity.images.length > 0) count += 1;
+  return count;
+}
 
 /**
  * 阅读模式（设计稿 03c）：格纸墙上摊开的一张纸——主条目 + 特征全文 + 配图一次
@@ -83,6 +115,9 @@ export function LoreReadView({
   position,
   degraded,
   flashId = null,
+  showToc = true,
+  floatingToc = false,
+  onCloseToc,
 }: Props) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
@@ -200,6 +235,7 @@ export function LoreReadView({
   }, [anchors]);
 
   const scrollToAnchor = (id: string, faceId?: string) => {
+    if (floatingToc) onCloseToc?.();
     const wall = wallRef.current;
     const el = anchorEls.current.get(id);
     if (!wall || !el) return;
@@ -389,10 +425,34 @@ export function LoreReadView({
 
   const imagesFlat = imgSections.length === 0;
 
+  const tocNav = showToc && anchors.length > 1 ? (
+    <nav className={`${s.toc} ${floatingToc ? s.tocFloating : ""}`} aria-label={t("lore.read.toc", { defaultValue: "目录 Contents" })}>
+      <div className={s.tocHead}>{t("lore.read.toc", { defaultValue: "目录 Contents" })}</div>
+      {anchors.map((a) => (
+        <div key={a.id}>
+          <button
+            className={`${s.tocItem} ${activeAnchor === a.id ? s.tocItemActive : ""}`}
+            onClick={() => scrollToAnchor(a.id)}
+          >
+            <span className={activeAnchor === a.id ? s.tocTickActive : s.tocTick} />
+            {a.label}
+          </button>
+          {activeAnchor === a.id &&
+            a.subs.map((sub) => (
+              <button key={sub.id} className={s.tocSub} onClick={() => scrollToAnchor(sub.id, a.id)}>
+                {sub.label}
+              </button>
+            ))}
+        </div>
+      ))}
+    </nav>
+  ) : null;
+
   return (
-    <div className={s.wall} ref={wallRef} onScroll={onScroll}>
-      <div className={s.stage}>
-        <article className={s.paper}>
+    <div className={s.host}>
+      <div className={s.wall} ref={wallRef} onScroll={onScroll} inert={floatingToc}>
+        <div className={s.stage}>
+          <article className={s.paper}>
           {/* 装订边：卡片的 22px 放大成纸的左沿。未归集不写字——空着的边就是答案 */}
           <div className={s.bindEdge} aria-hidden>
             {cols.map((name, i) => (
@@ -670,30 +730,10 @@ export function LoreReadView({
           </div>
         </article>
 
-        {/* ===== 页边目录（≥1300 容器宽才显示，见 module.css） ===== */}
-        {anchors.length > 1 && (
-          <nav className={s.toc}>
-            <div className={s.tocHead}>{t("lore.read.toc", { defaultValue: "目录 Contents" })}</div>
-            {anchors.map((a) => (
-              <div key={a.id}>
-                <button
-                  className={`${s.tocItem} ${activeAnchor === a.id ? s.tocItemActive : ""}`}
-                  onClick={() => scrollToAnchor(a.id)}
-                >
-                  <span className={activeAnchor === a.id ? s.tocTickActive : s.tocTick} />
-                  {a.label}
-                </button>
-                {activeAnchor === a.id &&
-                  a.subs.map((sub) => (
-                    <button key={sub.id} className={s.tocSub} onClick={() => scrollToAnchor(sub.id, a.id)}>
-                      {sub.label}
-                    </button>
-                  ))}
-              </div>
-            ))}
-          </nav>
-        )}
+        {!floatingToc && tocNav}
       </div>
+      </div>
+      {floatingToc && tocNav}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 .strip {
   height: var(--status-bar-height);
-  border-top: 1px solid var(--color-border-soft);
+  border-top: 1px solid var(--color-border-hairline);
   padding: 0 26px;
   display: flex;
   align-items: center;
@@ -8,7 +8,7 @@
   font: 400 11px/1 var(--font-sans);
   color: var(--color-text-muted);
   flex-shrink: 0;
-  background: var(--color-bg-surface);
+  background: var(--color-bg-chrome);
   gap: 12px;
   white-space: nowrap;
 }
@@ -31,6 +31,26 @@
   cursor: pointer;
 }
 
+.refs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.refs:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.readTime {
+  color: var(--color-text-muted);
+}
+
 /* ── AI target markers ───────────────────────────────────────────── */
 .markGroup {
   display: flex;
@@ -46,7 +66,8 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xs);
   font: 400 11px/1 var(--font-sans);
   color: var(--color-text-dim);
   flex-shrink: 0;
@@ -85,6 +106,7 @@
 }
 @container (max-width: 800px) {
   .refs { display: none; }
+  .readTime { display: none; }
   .right { gap: 10px; }
   .strip { padding-inline: 12px; }
 }
