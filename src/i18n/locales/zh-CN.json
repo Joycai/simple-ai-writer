@@ -730,7 +730,15 @@
       "dataGroup": "数据",
       "sync": "同步与备份",
       "docxFormat": "排版格式",
-      "fees": "计费组"
+      "fees": "计费组",
+      "prefGroup": "偏好设置",
+      "aiUsageGroup": "AI 与用量",
+      "dataSupportGroup": "数据与支持",
+      "modelsRouting": "模型与路由",
+      "billingUsage": "计费与用量",
+      "promptsContext": "提示词与上下文",
+      "extensionsCenter": "扩展与实验",
+      "shortcutsAbout": "快捷键与关于"
     },
     "workspace": {
       "profileSection": "能力包",
@@ -4259,6 +4267,7 @@
       "entryMoved": "此条目已移动或删除，请重新打开。",
       "noContent": "无内容",
       "moreActions": "更多操作",
+      "toggleInspector": "折叠或展开右侧栏",
       "colIndex": "主条目 · index.md",
       "colImages": "配图 · images.md",
       "summaryHead": "概要 · 命中即注入",

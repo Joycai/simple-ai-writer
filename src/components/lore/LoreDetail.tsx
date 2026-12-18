@@ -1,7 +1,7 @@
 import { usePresentationExport } from "./usePresentationExport";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Bookmark, Sparkles, FolderOpen, ExternalLink, FileText, Plus, Pencil, Trash2, Check, X, Camera, ChevronLeft, ChevronRight, Layers, MoreHorizontal, ImageOff, EyeOff } from "lucide-react";
+import { ArrowLeft, Bookmark, Sparkles, FolderOpen, ExternalLink, FileText, Plus, Pencil, Trash2, Check, X, Camera, ChevronLeft, ChevronRight, Layers, MoreHorizontal, ImageOff, EyeOff, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -171,6 +171,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   const [editBodyView, setEditBodyView] = useState<"editor" | "preview">("editor");
   const [editInspectorTab, setEditInspectorTab] = useState<"props" | "gallery">("props");
   const [editNarrowPane, setEditNarrowPane] = useState<"prose" | "inspector">("prose");
+  const [inspectorOpen, setInspectorOpen] = useState(true);
 
   // Gallery edit state
   const [editingFile, setEditingFile] = useState<string | null>(null);
@@ -1069,6 +1070,16 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
         <span className={styles.spacer} />
         {editing ? (
           <>
+            <button
+              type="button"
+              className={`${styles.actionBtn} ${!inspectorOpen ? styles.actionBtnPrimary : ""}`}
+              onClick={() => setInspectorOpen((v) => !v)}
+              aria-pressed={!inspectorOpen}
+              title={t("lore.detail.toggleInspector")}
+              aria-label={t("lore.detail.toggleInspector")}
+            >
+              {inspectorOpen ? <PanelRightClose size={12} strokeWidth={1.8} /> : <PanelRightOpen size={12} strokeWidth={1.8} />}
+            </button>
             <button className={styles.actionBtn} onClick={() => setEditing(false)} disabled={busy}>
               <X size={11} /> {t("lore.detail.cancelEdit", { defaultValue: "取消" })}
             </button>
@@ -1126,6 +1137,18 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
               <Pencil size={11} strokeWidth={1.8} />
               {t("lore.detail.edit", { defaultValue: "编辑" })}
             </button>
+            {detailMode === "manage" && (
+              <button
+                type="button"
+                className={`${styles.actionBtn} ${!inspectorOpen ? styles.actionBtnPrimary : ""}`}
+                onClick={() => setInspectorOpen((v) => !v)}
+                aria-pressed={!inspectorOpen}
+                title={t("lore.detail.toggleInspector")}
+                aria-label={t("lore.detail.toggleInspector")}
+              >
+                {inspectorOpen ? <PanelRightClose size={12} strokeWidth={1.8} /> : <PanelRightOpen size={12} strokeWidth={1.8} />}
+              </button>
+            )}
             <button
               className={styles.actionBtn}
               onClick={(ev) => {
@@ -1170,7 +1193,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             </button>
           </div>
 
-          <div className={styles.editDual}>
+          <div className={`${styles.editDual} ${!inspectorOpen ? styles.editDualNoInspector : ""}`}>
             {/* ── Left: Writing-first prose canvas ── */}
             <div className={`${styles.editProsePane} ${editNarrowPane !== "prose" ? styles.editNarrowHide : ""}`}>
               <div className={styles.editNameRow}>
@@ -1239,6 +1262,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             </div>
 
             {/* ── Right: Identity + 2-tab inspector (属性与特征 | 参考图库) ── */}
+            {inspectorOpen && (
             <aside className={`${styles.editInspector} ${editNarrowPane !== "inspector" ? styles.editNarrowHide : ""}`}>
               <div className={styles.editIdentityStrip}>
                 <div className={styles.editAvatarBox}>
@@ -1487,6 +1511,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                 )}
               </div>
             </aside>
+            )}
           </div>
         </div>
       ) : detailMode === "read" ? (
@@ -1886,6 +1911,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
         </div>
 
         {/* ── 配图 · images.md ──────────────────────────────────────────── */}
+        {inspectorOpen && (
         <div className={styles.colImages}>
           <div className={styles.sectionHeader}>
             <span className={styles.colHead}>
@@ -1972,6 +1998,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
             )}
           </div>
         </div>
+        )}
       </div>
       </>)}
 

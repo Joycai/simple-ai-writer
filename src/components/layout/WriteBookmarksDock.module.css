@@ -118,6 +118,15 @@
   overflow: hidden;
 }
 
+:global(html[data-pointer]) .dock {
+  animation: bookmarksDockEnter var(--transition-base) var(--ease-out);
+}
+
+@keyframes bookmarksDockEnter {
+  from { opacity: 0; transform: translateX(calc(12px * var(--motion-shift))); }
+  to { opacity: 1; transform: none; }
+}
+
 .dockStatic {
   height: calc(100% - var(--space-3));
   margin: var(--space-1-5) var(--space-1-5) var(--space-1-5) 0;

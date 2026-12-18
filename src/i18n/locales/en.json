@@ -733,7 +733,15 @@
       "dataGroup": "Data",
       "sync": "Sync & Backup",
       "docxFormat": "Word format",
-      "fees": "Fee groups"
+      "fees": "Fee groups",
+      "prefGroup": "Preferences",
+      "aiUsageGroup": "AI & Usage",
+      "dataSupportGroup": "Data & Support",
+      "modelsRouting": "Models & Routing",
+      "billingUsage": "Billing & Usage",
+      "promptsContext": "Prompts & Context",
+      "extensionsCenter": "Extensions & Lab",
+      "shortcutsAbout": "Shortcuts & About"
     },
     "workspace": {
       "profileSection": "Capability packs",
@@ -4273,6 +4281,7 @@
       "entryMoved": "This entry was moved or deleted. Reopen it and try again.",
       "noContent": "No content",
       "moreActions": "More actions",
+      "toggleInspector": "Toggle right inspector",
       "colIndex": "Headword · index.md",
       "colImages": "Images · images.md",
       "summaryHead": "Summary · injected on match",

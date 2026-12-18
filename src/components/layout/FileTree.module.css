@@ -49,15 +49,6 @@
 
 .toolbarSpacer { flex: 1; }
 
-/* 一条竖细线把「新建组｜导入组｜视图组」分开，只在 ≥360px 的宽档出现。 */
-.toolbarDivider {
-  width: 1px;
-  height: 12px;
-  margin: 0 3px;
-  background: var(--color-border-soft);
-  flex-shrink: 0;
-}
-
 .toolbarBtn {
   display: flex;
   align-items: center;
@@ -86,21 +77,6 @@
   background: transparent;
 }
 .container:hover .toolbarBtn:disabled { color: var(--color-text-faint); }
-
-/* 「已全部折叠」＝下一次点是展开：实底赭石 + 图标翻转。这个态持续存在，
-   于是反向动作在同一个位置、同一个手指（设计稿 01b §2c）。 */
-.toolbarBtn.armed,
-.container:hover .toolbarBtn.armed {
-  color: var(--color-on-accent);
-  background: var(--color-sienna);
-}
-
-/* 「定位当前文档」按下时实底赭石一闪，松手即回（设计稿 01d §2b）：它没有反向动作，
-   所以不像「全部折叠」那样留住。 */
-.toolbarBtn.revealBtn:active:not(:disabled) {
-  color: var(--color-on-accent);
-  background: var(--color-sienna);
-}
 
 /* ── 就地确认条（折叠 / 传输失败）───────────────────────────────────── */
 
@@ -523,11 +499,6 @@
 /* <180px：名字与行内间距各让一步，到此为止 —— 再窄该拖宽面板。 */
 @container (max-width: 178px) {
   .container { --row-gap: 5px; --row-name: 12.5px; }
-}
-/* <360px：导入与刷新退回 ⋯ 菜单里（那个菜单在打开时自己量一次宽度，见 FileTree
-   的 overflowItems —— 一次测量，不是每行一次）。 */
-@container (max-width: 358px) {
-  .wide { display: none; }
 }
 /* ≥400px：缩进放大，层级更好读。 */
 @container (min-width: 399px) {

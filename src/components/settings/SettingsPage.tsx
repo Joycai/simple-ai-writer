@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { X, SlidersHorizontal, Layers, MessageSquare, Info, BookOpen, Keyboard, BarChart3, Tags, Users,
-  RefreshCw, FileType, FlaskConical, Scroll, Palette, Search, ListOrdered,
+import { X, SlidersHorizontal, Layers, MessageSquare, Info, BarChart3,
+  RefreshCw, FileType, FlaskConical, Palette, Search,
 } from "lucide-react";
 import { type SettingsTab } from "../../stores/appStore";
 import { ModalErrorBoundary } from "../common/ErrorBoundary";
@@ -47,54 +47,155 @@ interface Props {
  * `MainView`, so `navStore.navigationBlocked()` keeps settings out of the
  * back/forward history exactly as before.
  */
-interface NavItemMeta {
+type NavGroupId =
+  | "general"
+  | "appearance"
+  | "docx-format"
+  | "models"
+  | "billing"
+  | "prompts"
+  | "extensions"
+  | "sync"
+  | "about";
+
+interface SubTabMeta {
   id: SettingsTab;
-  icon: React.ReactNode;
   labelKey: string;
   keywords: string;
 }
 
-const TOP_ITEMS: NavItemMeta[] = [
-  { id: "general", icon: <SlidersHorizontal size={15} />, labelKey: "systemSettings.tabs.general", keywords: "language 语言 通用 general 界面 备份" },
-  { id: "appearance", icon: <Palette size={15} />, labelKey: "systemSettings.tabs.appearance", keywords: "theme font markdown colour color 主题 字体 排版 配色 明暗" },
-  { id: "workspace", icon: <BookOpen size={15} />, labelKey: "systemSettings.tabs.workspace", keywords: "pack profile category 能力包 分类 工作台" },
+interface NavGroupMeta {
+  id: NavGroupId;
+  section: "pref" | "ai" | "data";
+  icon: React.ReactNode;
+  labelKey: string;
+  keywords: string;
+  defaultTab: SettingsTab;
+  subTabs: SubTabMeta[];
+  conditionalDocx?: boolean;
+}
+
+const NAV_GROUPS: NavGroupMeta[] = [
+  {
+    id: "general",
+    section: "pref",
+    icon: <SlidersHorizontal size={15} />,
+    labelKey: "systemSettings.tabs.general",
+    keywords: "language 语言 通用 general 界面 备份",
+    defaultTab: "general",
+    subTabs: [
+      { id: "general", labelKey: "systemSettings.tabs.general", keywords: "language 语言 通用 general 界面 备份" },
+    ],
+  },
+  {
+    id: "appearance",
+    section: "pref",
+    icon: <Palette size={15} />,
+    labelKey: "systemSettings.tabs.appearance",
+    keywords: "theme font markdown colour color 主题 字体 排版 配色 明暗",
+    defaultTab: "appearance",
+    subTabs: [
+      { id: "appearance", labelKey: "systemSettings.tabs.appearance", keywords: "theme font markdown colour color 主题 字体 排版 配色 明暗" },
+    ],
+  },
+  {
+    id: "docx-format",
+    section: "pref",
+    icon: <FileType size={15} />,
+    labelKey: "systemSettings.tabs.docxFormat",
+    keywords: "word docx format export 排版 格式 导出",
+    defaultTab: "docx-format",
+    conditionalDocx: true,
+    subTabs: [
+      { id: "docx-format", labelKey: "systemSettings.tabs.docxFormat", keywords: "word docx format export 排版 格式 导出" },
+    ],
+  },
+  {
+    id: "models",
+    section: "ai",
+    icon: <Layers size={15} />,
+    labelKey: "systemSettings.tabs.modelsRouting",
+    keywords: "provider api key model group fallback route subagent 渠道 模型 密钥 模型组 回退 路由 子代理",
+    defaultTab: "providers-models",
+    subTabs: [
+      { id: "providers-models", labelKey: "systemSettings.tabs.providersModels", keywords: "provider api key model 渠道 模型 密钥" },
+      { id: "model-groups", labelKey: "settings.modelGroups.title", keywords: "group fallback route 模型组 回退 路由" },
+      { id: "subagents", labelKey: "systemSettings.tabs.subagents", keywords: "subagent image translate asr 子代理 翻译 转写 出图" },
+    ],
+  },
+  {
+    id: "billing",
+    section: "ai",
+    icon: <BarChart3 size={15} />,
+    labelKey: "systemSettings.tabs.billingUsage",
+    keywords: "usage token cost spend fee billing price 用量 统计 花费 计费 价格 费用",
+    defaultTab: "usage",
+    subTabs: [
+      { id: "usage", labelKey: "systemSettings.tabs.usage", keywords: "usage token cost spend 用量 统计 花费" },
+      { id: "fees", labelKey: "systemSettings.tabs.fees", keywords: "fee billing price cost 计费 价格 费用" },
+    ],
+  },
+  {
+    id: "prompts",
+    section: "ai",
+    icon: <MessageSquare size={15} />,
+    labelKey: "systemSettings.tabs.promptsContext",
+    keywords: "prompt snippet context compact image memory semantic embedding rag 提示词 片段 上下文 归纳 压缩 图片 语义 检索 向量",
+    defaultTab: "context-memory",
+    subTabs: [
+      { id: "context-memory", labelKey: "systemSettings.tabs.contextMemory", keywords: "context compact image memory 上下文 归纳 压缩 图片" },
+      { id: "prompts", labelKey: "systemSettings.tabs.prompts", keywords: "prompt snippet 提示词 片段" },
+      { id: "semantic-retrieval", labelKey: "semantic.title", keywords: "semantic embedding index rag 语义 检索 向量" },
+    ],
+  },
+  {
+    id: "extensions",
+    section: "ai",
+    icon: <FlaskConical size={15} />,
+    labelKey: "systemSettings.tabs.extensionsCenter",
+    keywords: "lab beta experimental mcp server tool 实验室 测试 功能开关 服务器 工具",
+    defaultTab: "lab",
+    subTabs: [
+      { id: "lab", labelKey: "systemSettings.tabs.lab", keywords: "lab beta experimental 实验室 测试 功能开关" },
+      { id: "mcp", labelKey: "mcp.title", keywords: "mcp server tool 服务器 工具" },
+    ],
+  },
+  {
+    id: "sync",
+    section: "data",
+    icon: <RefreshCw size={15} />,
+    labelKey: "systemSettings.tabs.sync",
+    keywords: "sync backup config pack profile category 同步 备份 能力包 分类 工作台",
+    defaultTab: "sync",
+    subTabs: [
+      { id: "sync", labelKey: "systemSettings.tabs.sync", keywords: "sync backup config 同步 备份" },
+      { id: "workspace", labelKey: "systemSettings.tabs.workspace", keywords: "pack profile category 能力包 分类 工作台" },
+    ],
+  },
+  {
+    id: "about",
+    section: "data",
+    icon: <Info size={15} />,
+    labelKey: "systemSettings.tabs.shortcutsAbout",
+    keywords: "shortcut keybinding about version license 快捷键 按键 关于 版本 许可",
+    defaultTab: "shortcuts",
+    subTabs: [
+      { id: "shortcuts", labelKey: "systemSettings.tabs.shortcuts", keywords: "shortcut keybinding 快捷键 按键" },
+      { id: "about", labelKey: "systemSettings.tabs.about", keywords: "about version license 关于 版本 许可" },
+    ],
+  },
 ];
 
-const DOCX_ITEM: NavItemMeta = {
-  id: "docx-format",
-  icon: <FileType size={15} />,
-  labelKey: "systemSettings.tabs.docxFormat",
-  keywords: "word docx format export 排版 格式 导出",
-};
-
-const AI_MODELS_ITEMS: NavItemMeta[] = [
-  { id: "providers-models", icon: <Layers size={15} />, labelKey: "systemSettings.tabs.providersModels", keywords: "provider api key model 渠道 模型 密钥" },
-  { id: "fees", icon: <Tags size={15} />, labelKey: "systemSettings.tabs.fees", keywords: "fee billing price cost 计费 价格 费用" },
-  { id: "model-groups", icon: <ListOrdered size={15} />, labelKey: "settings.modelGroups.title", keywords: "group fallback route 模型组 回退 路由" },
-  { id: "usage", icon: <BarChart3 size={15} />, labelKey: "systemSettings.tabs.usage", keywords: "usage token cost spend 用量 统计 花费" },
-];
-
-const AI_CAPABILITIES_ITEMS: NavItemMeta[] = [
-  { id: "subagents", icon: <Users size={15} />, labelKey: "systemSettings.tabs.subagents", keywords: "subagent image translate asr 子代理 翻译 转写 出图" },
-  { id: "mcp", icon: <Layers size={15} />, labelKey: "mcp.title", keywords: "mcp server tool 服务器 工具" },
-  { id: "prompts", icon: <MessageSquare size={15} />, labelKey: "systemSettings.tabs.prompts", keywords: "prompt snippet 提示词 片段" },
-  { id: "context-memory", icon: <Scroll size={15} />, labelKey: "systemSettings.tabs.contextMemory", keywords: "context compact image memory 上下文 归纳 压缩 图片" },
-  { id: "semantic-retrieval", icon: <Search size={15} />, labelKey: "semantic.title", keywords: "semantic embedding index rag 语义 检索 向量" },
-  { id: "lab", icon: <FlaskConical size={15} />, labelKey: "systemSettings.tabs.lab", keywords: "lab beta experimental 实验室 测试 功能开关" },
-];
-
-const DATA_ITEMS: NavItemMeta[] = [
-  { id: "sync", icon: <RefreshCw size={15} />, labelKey: "systemSettings.tabs.sync", keywords: "sync backup config 同步 备份" },
-];
-
-const FOOTER_ITEMS: NavItemMeta[] = [
-  { id: "shortcuts", icon: <Keyboard size={15} />, labelKey: "systemSettings.tabs.shortcuts", keywords: "shortcut keybinding 快捷键 按键" },
-  { id: "about", icon: <Info size={15} />, labelKey: "systemSettings.tabs.about", keywords: "about version license 关于 版本 许可" },
-];
+function groupForTab(tab: SettingsTab): NavGroupMeta {
+  return NAV_GROUPS.find((g) => g.subTabs.some((s) => s.id === tab)) ?? NAV_GROUPS[0];
+}
 
 export function SettingsPage({ onClose, initialTab = "general" }: Props) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [lastSubTabByGroup, setLastSubTabByGroup] = useState<Partial<Record<NavGroupId, SettingsTab>>>(() => ({
+    [groupForTab(initialTab).id]: initialTab,
+  }));
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const ime = useImeGuard();
@@ -156,27 +257,58 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
 
   const pageVariants = useMotionPreset(panelFade);
 
+  const selectTab = useCallback((tab: SettingsTab) => {
+    setActiveTab(tab);
+    const gid = groupForTab(tab).id;
+    setLastSubTabByGroup((prev) => ({ ...prev, [gid]: tab }));
+  }, []);
+
   const normalizedQuery = query.trim().toLowerCase();
-  const matches = useCallback((item: NavItemMeta) => {
+  const subTabMatches = useCallback((sub: SubTabMeta) => {
     if (!normalizedQuery) return true;
-    const hay = `${t(item.labelKey)} ${item.keywords}`.toLowerCase();
+    const hay = `${t(sub.labelKey)} ${sub.keywords}`.toLowerCase();
     return hay.includes(normalizedQuery);
   }, [normalizedQuery, t]);
 
-  const filteredTop = useMemo(() => TOP_ITEMS.filter(matches), [matches]);
-  const filteredDocx = useMemo(() => (docxOn && matches(DOCX_ITEM) ? DOCX_ITEM : null), [docxOn, matches]);
-  const filteredAiModels = useMemo(() => AI_MODELS_ITEMS.filter(matches), [matches]);
-  const filteredAiCaps = useMemo(() => AI_CAPABILITIES_ITEMS.filter(matches), [matches]);
-  const filteredData = useMemo(() => DATA_ITEMS.filter(matches), [matches]);
-  const filteredFooter = useMemo(() => FOOTER_ITEMS.filter(matches), [matches]);
+  const groupMatchedTab = useCallback((group: NavGroupMeta): SettingsTab | null => {
+    if (!normalizedQuery) return lastSubTabByGroup[group.id] ?? group.defaultTab;
+    const matchedSub = group.subTabs.find(subTabMatches);
+    if (matchedSub) return matchedSub.id;
+    const groupHay = `${t(group.labelKey)} ${group.keywords}`.toLowerCase();
+    return groupHay.includes(normalizedQuery) ? (lastSubTabByGroup[group.id] ?? group.defaultTab) : null;
+  }, [lastSubTabByGroup, normalizedQuery, subTabMatches, t]);
+
+  const filteredPref = useMemo(
+    () => NAV_GROUPS.filter((g) => g.section === "pref" && !g.conditionalDocx && groupMatchedTab(g) !== null),
+    [groupMatchedTab],
+  );
+  const docxGroup = useMemo(() => NAV_GROUPS.find((g) => g.conditionalDocx)!, []);
+  const filteredDocx = useMemo(
+    () => (docxOn && groupMatchedTab(docxGroup) !== null ? docxGroup : null),
+    [docxGroup, docxOn, groupMatchedTab],
+  );
+  const filteredAi = useMemo(
+    () => NAV_GROUPS.filter((g) => g.section === "ai" && groupMatchedTab(g) !== null),
+    [groupMatchedTab],
+  );
+  const filteredData = useMemo(
+    () => NAV_GROUPS.filter((g) => g.section === "data" && groupMatchedTab(g) !== null),
+    [groupMatchedTab],
+  );
 
   const firstMatchedId = useMemo<SettingsTab | null>(() => {
-    const first = filteredTop[0] ?? filteredDocx ?? filteredAiModels[0] ?? filteredAiCaps[0] ?? filteredData[0] ?? filteredFooter[0];
-    return first?.id ?? null;
-  }, [filteredTop, filteredDocx, filteredAiModels, filteredAiCaps, filteredData, filteredFooter]);
+    for (const group of [filteredPref[0], filteredDocx, filteredAi[0], filteredData[0]]) {
+      if (!group) continue;
+      const tab = groupMatchedTab(group);
+      if (tab) return tab;
+    }
+    return null;
+  }, [filteredPref, filteredDocx, filteredAi, filteredData, groupMatchedTab]);
+
+  const activeGroup = useMemo(() => groupForTab(activeTab), [activeTab]);
 
   const navBtn = (
-    item: NavItemMeta,
+    group: NavGroupMeta,
     extra = "",
     // 行尾的成色小标。排版格式挂着 BETA（设计稿 05e 屏 1a / 05f 屏 1n）——
     // 那一项本身就是一个开关开出来的，导航里不说，作者只能在页内标题上才看见；
@@ -184,12 +316,16 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
     badge?: string,
   ) => (
     <button
-      key={item.id}
-      className={`${styles.navItem} ${activeTab === item.id ? styles.navItemActive : ""} ${extra}`}
-      onClick={() => setActiveTab(item.id)}
+      key={group.id}
+      className={`${styles.navItem} ${activeGroup.id === group.id ? styles.navItemActive : ""} ${extra}`}
+      onClick={() => {
+        if (!normalizedQuery && activeGroup.id === group.id) return;
+        const target = groupMatchedTab(group) ?? group.defaultTab;
+        selectTab(target);
+      }}
     >
-      <span className={styles.navIcon}>{item.icon}</span>
-      {t(item.labelKey)}
+      <span className={styles.navIcon}>{group.icon}</span>
+      {t(group.labelKey)}
       {badge && <Badge tone="neutral" className={styles.navBadge}>{badge}</Badge>}
     </button>
   );
@@ -246,7 +382,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
                   setQuery("");
                 } else if (e.key === "Enter" && firstMatchedId) {
                   e.preventDefault();
-                  setActiveTab(firstMatchedId);
+                  selectTab(firstMatchedId);
                 }
               }}
             />
@@ -265,15 +401,18 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
             )}
           </div>
 
-          {filteredTop.map((item) =>
+          {(filteredPref.length > 0 || filteredDocx || !normalizedQuery) && (
+            <div className={styles.navGroupLabel}>{t("systemSettings.tabs.prefGroup")}</div>
+          )}
+          {filteredPref.map((group) =>
             navBtn(
-              item,
+              group,
               "",
-              item.id === "appearance" && !appearanceSeen ? t("systemSettings.appearance.newBadge") : undefined,
+              group.id === "appearance" && !appearanceSeen ? t("systemSettings.appearance.newBadge") : undefined,
             ),
           )}
           {normalizedQuery ? (
-            filteredDocx && navBtn(DOCX_ITEM, docxFlash ? styles.navItemFlash : "", "BETA")
+            filteredDocx && navBtn(filteredDocx, docxFlash ? styles.navItemFlash : "", "BETA")
           ) : (
             /* Always mounted so it can animate in and out; `inert` keeps the
                collapsed button out of the tab order. */
@@ -281,32 +420,20 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
               className={`${styles.navCollapse} ${docxOn ? styles.navCollapseOpen : ""}`}
               inert={!docxOn}
             >
-              {navBtn(DOCX_ITEM, docxFlash ? styles.navItemFlash : "", "BETA")}
+              {navBtn(docxGroup, docxFlash ? styles.navItemFlash : "", "BETA")}
             </div>
           )}
 
-          {filteredAiModels.length > 0 && (
+          {filteredAi.length > 0 && (
             <>
-              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.aiModelsGroup")}</div>
-              {filteredAiModels.map((item) => navBtn(item))}
-            </>
-          )}
-          {filteredAiCaps.length > 0 && (
-            <>
-              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.aiCapabilitiesGroup")}</div>
-              {filteredAiCaps.map((item) => navBtn(item))}
+              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.aiUsageGroup")}</div>
+              {filteredAi.map((group) => navBtn(group))}
             </>
           )}
           {filteredData.length > 0 && (
             <>
-              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.dataGroup")}</div>
-              {filteredData.map((item) => navBtn(item))}
-            </>
-          )}
-          {filteredFooter.length > 0 && (
-            <>
-              <div className={styles.navDivider} />
-              {filteredFooter.map((item) => navBtn(item))}
+              <div className={styles.navGroupLabel}>{t("systemSettings.tabs.dataSupportGroup")}</div>
+              {filteredData.map((group) => navBtn(group))}
             </>
           )}
           {normalizedQuery && !firstMatchedId && (
@@ -318,29 +445,47 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
             nav and the close button alive so the author can get out. */}
         <ModalErrorBoundary onClose={onClose}>
           <div className={styles.paneHost}>
-            {activeTab === "general" && (
-              <GeneralPane
-                onEscapeInterceptChange={setEscIntercept}
-                showMovedHint={!appearanceSeen}
-                onOpenAppearance={() => setActiveTab("appearance")}
-              />
+            {activeGroup.subTabs.length > 1 && (
+              <div className={styles.subTabBar} role="tablist" aria-label={t(activeGroup.labelKey)}>
+                {activeGroup.subTabs.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    className={`${styles.subTabBtn} ${activeTab === sub.id ? styles.subTabBtnActive : ""}`}
+                    onClick={() => selectTab(sub.id)}
+                  >
+                    {t(sub.labelKey)}
+                  </button>
+                ))}
+              </div>
             )}
-            {activeTab === "appearance" && <AppearancePane />}
-            {activeTab === "workspace" && <WorkspacePane />}
-            {activeTab === "docx-format" && docxOn && <DocFormatPane onEscapeInterceptChange={setEscIntercept} />}
-            {activeTab === "providers-models" && <ProvidersModelsPane onEscapeInterceptChange={setEscIntercept} />}
-            {activeTab === "subagents" && <SubAgentsPane />}
-            {activeTab === "prompts" && <PromptsPane onEscapeInterceptChange={setEscIntercept} />}
-            {activeTab === "fees" && <FeeGroupsPane />}
-            {activeTab === "model-groups" && <ModelGroupsPane onEscapeInterceptChange={setEscIntercept} />}
-            {activeTab === "usage" && <UsagePane onOpenFees={() => setActiveTab("fees")} />}
-            {activeTab === "context-memory" && <ContextMemoryPane />}
-            {activeTab === "semantic-retrieval" && <SemanticRetrieval />}
-            {activeTab === "mcp" && <McpServers onLab={() => setActiveTab("lab")} onEscapeInterceptChange={setEscIntercept} />}
-            {activeTab === "lab" && <LabPane onDocxToggled={handleDocxToggled} onNavigate={setActiveTab} />}
-            {activeTab === "sync" && <SyncPane />}
-            {activeTab === "shortcuts" && <ShortcutsPane />}
-            {activeTab === "about" && <AboutPane />}
+            <div className={styles.paneBody}>
+              {activeTab === "general" && (
+                <GeneralPane
+                  onEscapeInterceptChange={setEscIntercept}
+                  showMovedHint={!appearanceSeen}
+                  onOpenAppearance={() => selectTab("appearance")}
+                />
+              )}
+              {activeTab === "appearance" && <AppearancePane />}
+              {activeTab === "workspace" && <WorkspacePane />}
+              {activeTab === "docx-format" && docxOn && <DocFormatPane onEscapeInterceptChange={setEscIntercept} />}
+              {activeTab === "providers-models" && <ProvidersModelsPane onEscapeInterceptChange={setEscIntercept} />}
+              {activeTab === "subagents" && <SubAgentsPane />}
+              {activeTab === "prompts" && <PromptsPane onEscapeInterceptChange={setEscIntercept} />}
+              {activeTab === "fees" && <FeeGroupsPane />}
+              {activeTab === "model-groups" && <ModelGroupsPane onEscapeInterceptChange={setEscIntercept} />}
+              {activeTab === "usage" && <UsagePane onOpenFees={() => selectTab("fees")} />}
+              {activeTab === "context-memory" && <ContextMemoryPane />}
+              {activeTab === "semantic-retrieval" && <SemanticRetrieval />}
+              {activeTab === "mcp" && <McpServers onLab={() => selectTab("lab")} onEscapeInterceptChange={setEscIntercept} />}
+              {activeTab === "lab" && <LabPane onDocxToggled={handleDocxToggled} onNavigate={selectTab} />}
+              {activeTab === "sync" && <SyncPane />}
+              {activeTab === "shortcuts" && <ShortcutsPane />}
+              {activeTab === "about" && <AboutPane />}
+            </div>
           </div>
         </ModalErrorBoundary>
       </div>

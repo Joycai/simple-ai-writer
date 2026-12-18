@@ -773,7 +773,6 @@ export function FileTree() {
   // so the validity check has to consult something synchronous.
   const dragRef = useRef<TransferSource[] | null>(null);
   const springTimer = useRef<{ path: string; id: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
   // Every row of the tree, and the subset currently on screen. The first
@@ -1961,29 +1960,30 @@ export function FileTree() {
     return items;
   };
 
-  /**
-   * ⋯ 的内容随宽度变：≥360px 时「导入文件 / 刷新」已经升到工具栏上，菜单里就只剩
-   * 「全部展开」一项——「定位当前文档」已经是工具栏的常驻按钮（设计稿 01d §2a），菜单里再放一份是两个入口指同一个按钮。档位是容器查询，JS 看不见它——所以在**打开菜单的这一刻**量一次容器，
-   * 一次测量，不是每行一次。
-   */
-  const overflowItems = (): ContextMenuEntry[] => {
-    const wide = (containerRef.current?.clientWidth ?? 240) >= 359;
-    const items: ContextMenuEntry[] = [
-      { kind: "item", icon: <ChevronsUpDown size={13} />, label: t("fileTree.expandAll"),
-        disabled: !hasAnyFolder,
-        action: () => { useProjectStore.getState().expandAllDirs(); setNotice(null); } },
-    ];
-    if (!wide) {
-      items.push(
-        { kind: "divider" },
-        { kind: "item", icon: <FileInput size={13} />, label: t("fileTree.importDoc"),
-          action: () => { const d = createTarget(); if (d) void handleImport(d); } },
-        { kind: "item", icon: <RotateCw size={13} />, label: t("fileTree.refresh"),
-          action: () => void refreshFileTree() },
-      );
-    }
-    return items;
-  };
+  /* ⋯ 菜单收纳全部次要动作，工具栏只保留节标题、新建文档与更多按钮。 */
+  const overflowItems = (): ContextMenuEntry[] => [
+    { kind: "item", icon: <FolderPlus size={13} />, label: t("fileTree.newFolder"),
+      action: () => startCreateHere("folder") },
+    { kind: "item", icon: <FileInput size={13} />, label: t("fileTree.importDoc"),
+      disabled: importing,
+      action: () => { const d = createTarget(); if (d) void handleImport(d); } },
+    { kind: "divider" },
+    { kind: "item", icon: <Crosshair size={13} />, label: t("fileTree.revealCurrent"),
+      disabled: !activeFilePath,
+      shortcut: comboLabel(COMBO_REVEAL_DOC),
+      action: revealCurrent },
+    {
+      kind: "item",
+      icon: anyOpenDir ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />,
+      label: t(anyOpenDir ? "fileTree.collapseAll" : "fileTree.expandAll"),
+      disabled: !hasAnyFolder,
+      shortcut: comboLabel(COMBO_COLLAPSE_ALL),
+      action: toggleCollapseAll,
+    },
+    { kind: "divider" },
+    { kind: "item", icon: <RotateCw size={13} />, label: t("fileTree.refresh"),
+      action: () => void refreshFileTree() },
+  ];
 
   // ── Keyboard (scoped to the tree, which takes focus on click) ────────────────
 
@@ -2171,7 +2171,7 @@ export function FileTree() {
 
   return (
     <TreeCtx.Provider value={ctx}>
-      <div className={styles.container} ref={containerRef}>
+      <div className={styles.container}>
         {/* 节标题与工具栏本来就是同一行的左右两半（设计稿 01b §1f）。 */}
         <div className={styles.toolbar}>
           <span className={styles.toolbarLabel}>{t("sidebar.files")}</span>
@@ -2182,56 +2182,6 @@ export function FileTree() {
             onClick={() => startCreateHere("file")}
           >
             <FilePlus size={14} strokeWidth={1.6} />
-          </button>
-          <button
-            className={styles.toolbarBtn}
-            title={t("fileTree.newFolder")}
-            onClick={() => startCreateHere("folder")}
-          >
-            <FolderPlus size={14} strokeWidth={1.6} />
-          </button>
-          {/* 导入组 —— 只在 ≥360px 的宽档从 ⋯ 里升上来。 */}
-          <span className={`${styles.toolbarDivider} ${styles.wide}`} />
-          <button
-            className={`${styles.toolbarBtn} ${styles.wide}`}
-            title={t("fileTree.importDoc")}
-            disabled={importing}
-            onClick={() => { const d = createTarget(); if (d) void handleImport(d); }}
-          >
-            <FileInput size={14} strokeWidth={1.6} />
-          </button>
-          <button
-            className={`${styles.toolbarBtn} ${styles.wide}`}
-            title={t("fileTree.refresh")}
-            onClick={() => void refreshFileTree()}
-          >
-            <RotateCw size={13} strokeWidth={1.6} />
-          </button>
-          {/* 视图组 */}
-          <span className={`${styles.toolbarDivider} ${styles.wide}`} />
-          {/* 定位当前文档：视图组第一枚（设计稿 01d §2a）。它作用于一个点、比「全部折叠」
-              更常按，且两者是一对反义动作——折叠完想回到当前文档时手不用动。禁用语法沿用
-              「全部折叠」（opacity .4、无 hover、无 tooltip）：唯一的禁用条件是没有打开的
-              文档。按钮是动词、脚线是状态，两个都留（§2c）。 */}
-          <button
-            className={`${styles.toolbarBtn} ${styles.revealBtn}`}
-            title={activeFilePath ? `${t("fileTree.revealCurrent")} ${comboLabel(COMBO_REVEAL_DOC)}` : undefined}
-            disabled={!activeFilePath}
-            onClick={revealCurrent}
-          >
-            <Crosshair size={14} strokeWidth={1.7} />
-          </button>
-          <button
-            className={`${styles.toolbarBtn} ${!anyOpenDir && hasAnyFolder ? styles.armed : ""}`}
-            title={hasAnyFolder
-              ? `${t(anyOpenDir ? "fileTree.collapseAll" : "fileTree.expandAll")} · ${comboLabel(COMBO_COLLAPSE_ALL)}`
-              : undefined}
-            disabled={!hasAnyFolder}
-            onClick={toggleCollapseAll}
-          >
-            {anyOpenDir
-              ? <ChevronsDownUp size={14} strokeWidth={1.7} />
-              : <ChevronsUpDown size={14} strokeWidth={1.8} />}
           </button>
           <button
             className={styles.toolbarBtn}

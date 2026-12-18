@@ -171,11 +171,8 @@
   padding: var(--space-2) var(--space-3) var(--space-1);
   margin-top: var(--space-4);
 }
-
-.navDivider {
-  height: 1px;
-  background: var(--color-border);
-  margin: var(--space-3) var(--space-2);
+.navGroupLabel:first-of-type {
+  margin-top: var(--space-1);
 }
 
 .navItem {
@@ -268,6 +265,59 @@
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.subTabBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-6) 0;
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-base);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.subTabBtn {
+  position: relative;
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+.subTabBtn:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+.subTabBtnActive {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.subTabBtnActive::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -6px;
+  height: 2px;
+  background: var(--color-accent);
+  border-radius: 999px;
+}
+
+.paneBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
   overflow: hidden;
   position: relative;
 }
@@ -287,10 +337,11 @@
     gap: var(--space-1);
   }
 
-  .navGroupLabel,
-  .navDivider { display: none; }
+  .navGroupLabel { display: none; }
 
   .navSearch { flex: 1 0 100%; margin-bottom: var(--space-1); }
 
   .navItem { flex: 0 0 auto; width: auto; }
+
+  .subTabBar { padding: var(--space-2) var(--space-3) 0; }
 }

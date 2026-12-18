@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--color-bg-surface);
+  background: var(--color-bg-base);
 }
 
 /* Breadcrumb bar (设计稿 03a · 实体详情): 42px paper strip — 设定库 / ●分类 / 名称,
@@ -98,7 +98,7 @@
 .colIndex {
   width: 320px;
   flex-shrink: 0;
-  border-right: 1px solid var(--color-border-soft);
+  border-right: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -140,7 +140,7 @@
 .colImages {
   width: 300px;
   flex-shrink: 0;
-  border-left: 1px solid var(--color-border-soft);
+  border-left: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -733,6 +733,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 348px;
   overflow: hidden;
+}
+.editDualNoInspector {
+  grid-template-columns: minmax(0, 1fr);
 }
 .editProsePane {
   min-width: 0;

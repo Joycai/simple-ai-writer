@@ -3,6 +3,7 @@
 /* 稿面 + 可收起的记事本。稿面固定 640px 是这个面板不肯让步的一条，所以记事本
    是拉开的第三栏，不是常驻的。 */
 .pane {
+  position: relative;
   flex: 1;
   display: flex;
   min-width: 0;
@@ -388,8 +389,10 @@
 
 /* 作者的回合：一条 2px 赭石左规 + 一个小号名标。没有气泡。 */
 .authorTurn {
+  margin-left: auto;
+  max-width: 84%;
   background: var(--color-accent-tint);
-  border-left: 2px solid var(--color-border-accent);
+  border: 1px solid var(--color-border-accent);
   border-radius: var(--radius-surface);
   padding: 12px 16px;
   margin-bottom: 26px;
@@ -398,6 +401,7 @@
 .authorLabel {
   display: flex;
   align-items: baseline;
+  justify-content: flex-end;
   gap: 8px;
   font-family: var(--font-sans);
   font-weight: 500;
