@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: fadeIn 200ms var(--ease-out);
+  animation: fadeIn 180ms var(--ease-out);
 }
 
 .modal {
@@ -15,11 +15,13 @@
   height: 640px;
   max-height: 90vh;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
-  animation: scaleIn 220ms var(--ease-out);
+  animation: scaleIn 200ms var(--ease-out);
 }
 
 .brandBand {

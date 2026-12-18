@@ -2,15 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { createPortal } from "react-dom";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Palette } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useAppStore, type ThemeMode } from "../../stores/appStore";
+import { useAppStore, type FontScheme, type ThemeMode } from "../../stores/appStore";
 import { useThemeStore } from "../../stores/themeStore";
 import { displayThemeName, type ThemeEntry } from "../../lib/theme/registry";
+import { FONT_PACK_IDS, isFontPackId } from "../../lib/theme/fontPacks";
 import { resolveContentTheme } from "../../lib/theme/contentColors";
 import { useScheme } from "../../lib/theme/scheme";
 import { themeMenuPosition } from "./themeMenuPosition";
 import styles from "./ThemeMenu.module.css";
 
-type Page = "ui" | "markdown" | "content";
+type Page = "ui" | "font" | "content" | "markdown";
+const FONT_OPTIONS: { id: FontScheme; labelKey: string }[] = [
+  { id: "manuscript", labelKey: "systemSettings.appearance.fontManuscript" },
+  { id: "song", labelKey: "systemSettings.appearance.fontSong" },
+  { id: "hei", labelKey: "systemSettings.appearance.fontHei" },
+  { id: "kai", labelKey: "systemSettings.appearance.fontKai" },
+  ...FONT_PACK_IDS.map((id) => ({
+    id,
+    labelKey: id === "harmonyos" ? "systemSettings.appearance.fontHarmonyos" : "systemSettings.appearance.fontMisans",
+  })),
+];
 const modes: ThemeMode[] = ["light", "dark", "system"];
 const focusable = (el: HTMLElement | null) => Array.from(el?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
 
@@ -20,6 +31,8 @@ export function ThemeMenu() {
   const mode = useAppStore((s) => s.theme);
   const light = useAppStore((s) => s.themeLight);
   const dark = useAppStore((s) => s.themeDark);
+  const fontScheme = useAppStore((s) => s.fontScheme);
+  const fontPacks = useAppStore((s) => s.fontPacks);
   const markdown = useAppStore((s) => s.markdownTheme);
   const scheme = useScheme();
   const contentMode = useAppStore((s) => s.contentMode);
@@ -50,8 +63,13 @@ export function ThemeMenu() {
   const contentSub = contentMode === "follow"
     ? t("systemSettings.appearance.contentColors.followShort")
     : name(resolveContentTheme(contentEntries, contentScheme === "dark" ? contentDark : contentLight, contentScheme));
-  const labelForPage = (p: Page) =>
-    t(p === "ui" ? "themeMenu.appearance" : p === "content" ? "themeMenu.content" : "themeMenu.markdown");
+  const labelForPage = (p: Page) => t(
+    p === "ui" ? "themeMenu.appearance"
+      : p === "font" ? "themeMenu.font"
+      : p === "content" ? "themeMenu.content"
+      : "themeMenu.markdown",
+  );
+  const currentFontLabel = t((FONT_OPTIONS.find((f) => f.id === fontScheme) ?? FONT_OPTIONS[0]).labelKey);
   const CONTENT_MODE_KEYS = {
     follow: "systemSettings.appearance.contentColors.modeFollow",
     auto: "systemSettings.appearance.contentColors.modeAuto",
@@ -76,6 +94,7 @@ export function ThemeMenu() {
   useEffect(() => {
     if (!open) return;
     setError(false);
+    useAppStore.getState().refreshFontPacks();
     void useThemeStore.getState().load().catch(() => setError(true));
   }, [open]);
 
@@ -165,13 +184,13 @@ export function ThemeMenu() {
             className={styles.mode} onFocus={() => setPage(null)} onMouseEnter={(e) => leaveChild(e.currentTarget)}
             onClick={() => select(() => useAppStore.getState().setTheme(value))}>{t(`settings.${value}`)}</button>)}
         </div>
-        {(["ui", "content", "markdown"] as Page[]).map((value) => <button key={value} ref={(el) => { branches.current[value] = el; }}
+        {(["ui", "font", "content", "markdown"] as Page[]).map((value) => <button key={value} ref={(el) => { branches.current[value] = el; }}
           role="menuitem" aria-haspopup="menu" aria-expanded={page === value} className={styles.item}
           onMouseEnter={() => { if (!position.stacked) enter(value); }} onClick={() => enter(value, true)}
           onFocus={() => { if (page && page !== value) setPage(null); }}
           onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); enter(value, true); } }}>
           <span className={styles.label}>{labelForPage(value)}
-            <small>{value === "ui" ? selectedName(ui, scheme === "dark" ? dark : light) : value === "content" ? contentSub : selectedName(md, markdown)}</small></span>
+            <small>{value === "ui" ? selectedName(ui, scheme === "dark" ? dark : light) : value === "font" ? currentFontLabel : value === "content" ? contentSub : selectedName(md, markdown)}</small></span>
           <ChevronRight size={14} />
         </button>)}
         {(loading || error) && <p className={styles.note} role="status">{t(error ? "themeMenu.loadFailed" : "themeMenu.loading")}</p>}
@@ -183,7 +202,27 @@ export function ThemeMenu() {
         className={styles.menu} style={{ left: position.childLeft, top: position.childTop }}
         onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => keys(e, true)}>
         {position.stacked && <button role="menuitem" className={styles.item} onClick={back}><ArrowLeft size={14} />{t("themeMenu.back")}</button>}
-        {page === "content" ? <>
+        {page === "font" ? FONT_OPTIONS.map((font) => {
+          const pack = isFontPackId(font.id) ? fontPacks[font.id] : null;
+          const packNote = pack
+            ? pack.status === "ready" ? t("themeMenu.fontPackReady")
+              : pack.status === "downloading"
+                ? t("themeMenu.fontPackDownloading", { pct: pack.total > 0 ? Math.round((pack.done / pack.total) * 100) : 0 })
+              : pack.status === "error" ? t("themeMenu.fontPackError")
+              : t("systemSettings.appearance.fontPackAbsent")
+            : null;
+          return <button key={font.id} role="menuitemradio" aria-checked={fontScheme === font.id} className={styles.item}
+            onClick={() => select(() => {
+              const app = useAppStore.getState();
+              app.setFontScheme(font.id);
+              if (isFontPackId(font.id) && app.fontPacks[font.id].status === "error") {
+                void app.downloadFontPack(font.id);
+              }
+            })}>
+            <span className={styles.label}>{t(font.labelKey)}{packNote && <small>{packNote}</small>}</span>
+            {fontScheme === font.id && <Check size={14} aria-hidden="true" />}
+          </button>;
+        }) : page === "content" ? <>
           {(["follow", "auto", "light", "dark"] as const).map((value) => <button key={value} role="menuitemradio" aria-checked={contentMode === value} className={styles.item}
             onClick={() => select(() => useAppStore.getState().setContentColors(value))}>
             {t(CONTENT_MODE_KEYS[value])}

@@ -46,8 +46,12 @@
   },
   "themeMenu": {
     "appearance": "外观主题",
+    "font": "字体方案",
     "content": "Markdown 配色",
     "markdown": "Markdown 排版",
+    "fontPackReady": "已下载",
+    "fontPackDownloading": "下载中 {{pct}}%",
+    "fontPackError": "下载失败，点此重试",
     "settings": "外观设置…",
     "chooseContentPalettes": "选择内容色板…",
     "back": "返回",

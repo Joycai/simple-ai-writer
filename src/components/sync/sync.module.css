@@ -18,7 +18,7 @@
   background: var(--stg-overlay);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: fadeIn 200ms var(--ease-out);
+  animation: fadeIn 180ms var(--ease-out);
 }
 
 .panel {
@@ -47,8 +47,11 @@
   max-height: min(920px, 92vh);
   background: var(--stg-bg);
   color: var(--color-text-primary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
-  animation: scaleIn 240ms var(--ease-out);
+  animation: scaleIn 200ms var(--ease-out);
 }
 .wide { width: 960px; }
 .mid { width: 880px; }
@@ -66,6 +69,7 @@
 .spacer { flex: 1; }
 .close {
   border: none;
+  border-radius: var(--radius-control);
   background: none;
   font-size: 19px;
   line-height: 1;

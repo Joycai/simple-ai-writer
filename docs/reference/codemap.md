@@ -119,9 +119,9 @@ The UI vocabulary is **app-level and uniform** (`appTerms`/`useTerms`: 文档/�
 宽度，`editorStore.canSplit` 仅缓存可分屏与否；`lib/editor/layout.ts` 派生实际模式，
 编辑区和 `DocActions` 共用，`viewMode` 保留用户选择以便窗口恢复后重新分屏。
 
-Main layout structure (`TitleBar` 46px 顶栏 · `ProjectCapsule` 项目胶囊与菜单 · `ProjectLauncher` 无项目启动台 · `ProjectCover` · `Sidebar` 文档/大纲切换 · `FileTree` · `DocHeader` + `DocActions` + `ExportMenu` · `EditorArea` · `EditorBottomStrip`). 已移除旧 `IconRail`、`AiRail`、`ProjectRow` 与顶层 `LibraryView`。
+Main layout structure (`TitleBar` 46px 顶栏 · `ProjectCapsule` 项目胶囊与菜单 · `ProjectLauncher` 无项目启动台 · `ProjectCover` · `Sidebar` 文档/大纲切换 · `FileTree` · `GroupToolsModal` 分组工具与书脊排序 · `WriteBookmarksDock` 写作书签抽屉 · `DocHeader` + `DocActions` + `ExportMenu` · `EditorArea` · `EditorBottomStrip`). 已移除旧 `IconRail`、`AiRail`、`ProjectRow` 与顶层 `LibraryView`。
 
-`ThemeMenu.tsx` 提供顶栏的两级主题快捷选择，复用 appStore 与 themeStore；窄窗口子菜单原位显示，键盘分级返回。理由与交互契约见 design-system.md → 主界面主题菜单。
+`ThemeMenu.tsx` 提供顶栏的两级四轴外观快捷选择（外观主题、字体方案含可下载字体包状态与重试、Markdown 配色、Markdown 排版），复用 `appStore` 与 `themeStore`；窄窗口子菜单原位显示，键盘分级返回。理由与交互契约见 design-system.md → 主界面主题菜单。
 
 **文档段（`DocHeader.tsx` + `DocActions.tsx` + `ExportMenu.tsx`）已随 Editorial Studio Phase 1 从顶栏下沉到写作区文档头。** 文档段跟着当前文档来去，遵守以下三条：
 
@@ -179,7 +179,7 @@ Generate 的活动任务保存在 `composerStore.panelTask`，关闭 / 重开面
 
 Generate 的请求选项通过 `prefs` 持久化：`composerStore.panelSettings` 保存输出长度、上下文范围和 Agent 模式；`panelDocuments` 按文档路径保存续写位置、独立开篇 / 承接模式及手选的承接文档。`app:generateSettings` 保存任务与通用选项，`app:generateDocuments` 保存按路径分开的文档选项。关闭、重启、切项目均保留，`resetAll()` 只清未发送文字。两个键都属 window-local，避免窗口聚焦时别的窗口改动当前选择；文档路径键还属 machine-local，不进配置备份。文档写入经 `writePrefMerged` 只合并当前文档，防止两个窗口互相覆盖其他文档的选择。配置导入通过 `reloadFromPrefs()` 恢复通用选项，解析时验证数值与枚举，坏值退回默认。文档选项分开存，避免关着面板换文件后把上一份文档的续写位置套到新文件上；未选择时仍按正文 / 选区推导默认位置。承接候选重新加载只验证手选路径，不覆盖它；候选移除或顺序变化使其失效时，回退到当前最近的前文。
 
-AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPicker` 取用 + `SnippetSaveMenu` 右键存入 + `snippetTrace` 的确认痕迹)，以及执行日志与审批卡的这几件：
+AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPicker` 取用 + `SnippetSaveMenu` 右键存入 + `snippetTrace` 的确认痕迹)，以及三态 AI 伴侣面板（`AiDrawer` 支持收起 `collapsed` / 右侧停靠可拖拽宽度 `docked` / 宽浮层 `wide`）和执行日志、审批卡的这几件：
 
 - `PlanLedger.tsx`——执行日志里的方案账本。它在轮次**上方**单独一段，不塞进批准它的那一轮：结束的轮是折叠的，要从手风琴里挖出来的账没人读。
 - `TurnWrites.tsx`——执行日志末尾的「本轮写入」带子（设计稿 02h 1j）。「本次都批准」之后审批卡根本不出现，这里就是那张没出现的卡：每次写入一行（动词 · 文件 · +a −b · 自动批准），展开是同一套窗口加「在编辑器里打开」，末行汇总「N 个文档 · M 条条目 · +a −b 字 · 删 k 段」——删掉的段数是任何折叠都不许藏的那个数。运行结束后才出现；方案步骤的写入不重复列行。
@@ -196,7 +196,7 @@ Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**
 #### 设置页结构
 
 - SettingsPage: the full-window settings surface (shell + left nav) with one file per pane under `panes/`.
-- SettingsPage 由 `App.tsx` 以 `React.lazy` 懒加载，单独成 chunk（约 350 kB）：多数会话不开设置，而它原先占了启动包约三分之一，把 App chunk 顶过了 `chunkSizeWarningLimit`。这条路成立的前提是**除 `App.tsx` 外没人静态 import `components/settings/`**——别处一旦直接引用，它就被拉回主包，拆分悄悄失效（`src/lib/__tests__/layering.test.ts` 守着这一条）。
+- SettingsPage 与 `ProjectConfigModal`（项目配置弹窗：工作台与能力包、语义检索、知识库同步）均由 `App.tsx` 以 `React.lazy` 懒加载，各自独立成 chunk：多数会话不开设置，而它原先占了启动包约三分之一，把 App chunk 顶过了 `chunkSizeWarningLimit`。这条路成立的前提是**除 `App.tsx` 外没人静态 import `components/settings/`**——别处一旦直接引用，它就被拉回主包，拆分悄悄失效（`src/lib/__tests__/layering.test.ts` 守着这一条）。`ProjectConfigModal` 放在 `components/settings/` 下直接复用 `WorkspacePane`、`SemanticRetrieval`、`SyncPane` 与设置页 `--stg-*` 色板，保持零静态外漏。
 - Panes are built from the shared row/section/card/chip vocabulary in `settingsUi.module.css` + `panes/bits.tsx`; `settingsCommon.module.css` holds the form controls used inside the edit drawers.
 - Shared settings badges use `inline-block` so their padding and background form one unbroken box even outside flex rows (such as the About version badge).
 - 渠道与模型 is a single merged pane (grouped list + right-hand drawer), and Prompt has a drawer of its own.
@@ -955,6 +955,7 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 
 - **`appStore`** — 主题、语言（i18n）、侧栏 / 面板折叠、活动标签页。持久化的字段经 `lib/prefs` 的 `prefBackedState()` 拿初值；配置导入之后由 `reloadFromPrefs()` 重新派生，因为那些字段只在启动时读过一次偏好。
 - **`projectStore`** — 当前项目路径、文件树、活动文件，以及解析好的 `workspace`（启用了哪些能力包）。**组件订阅的是这里的 `workspace`**，不是 `lib/profile/active` 那个单例——单例不是响应式的。
+- **`bookmarkStore`** — Editorial Studio 写作书签（`write:bookmarks:` 按项目持久化），独立于知识库墙的钉选状态，供编辑器侧边书签抽屉与知识库条目卡片快速双向钉选。
 - **`editorStore`** — 编辑器内容、脏标记、视图模式（editor / split / preview）、保存调度、字数 / 字符数（从内容算出，所以跟内容住一起）。**不 import `projectStore`**——要同时看两边的东西放在 `openDocument.ts`。写盘与切换的时序规矩（`saveNow` 只「清」自己写出去的那份、同一路径的写盘排成一条链、`loadFile` 先读后 flush 再同一拍切换）写在 `docs/feature/html-artifact-plan.md` D5。
 - **`loreStore`** — 已索引的知识库条目、别名映射、条目摘要；项目打开时自动扫 `.ai-writer/lore/`（`scanLore`）。另带 `categoryNotes`：墙筛到某分类时读一次的分类说明摘要（`loadCategoryNote`，`null` 也缓存），换项目随索引清空、同项目重扫保留，`describe` 写盘经 `ToolAppState.categoryNoteWritten` 逐出一条——它**不在** `LoreIndex` 上，重扫读不到它（`docs/feature/lore/folder-note-plan.md` §5.2）。
 - **`aiStore`** — 供应商、模型、提示词。**API 密钥不在这里**：它们经 Rust 的 `secret_*` 命令住在 OS 钥匙串里（`src/lib/keyStore.ts`），这个 store 只存「有哪些 provider」，而那几行也是「钥匙串里有哪些账户」的唯一记录（见 `appReset` 的顺序规矩）。

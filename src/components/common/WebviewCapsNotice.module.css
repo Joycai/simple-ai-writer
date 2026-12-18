@@ -28,7 +28,7 @@
   color: var(--color-warning-text);
   background: none;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .action:hover { text-decoration: underline; }

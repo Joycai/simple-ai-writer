@@ -46,8 +46,12 @@
   },
   "themeMenu": {
     "appearance": "Appearance theme",
+    "font": "Font scheme",
     "content": "Markdown colours",
     "markdown": "Markdown typography",
+    "fontPackReady": "Downloaded",
+    "fontPackDownloading": "Downloading {{pct}}%",
+    "fontPackError": "Download failed — click to retry",
     "settings": "Appearance settings…",
     "chooseContentPalettes": "Choose content palettes…",
     "back": "Back",

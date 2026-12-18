@@ -18,7 +18,9 @@
   max-width: 92vw;
   max-height: 72vh;
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
@@ -60,8 +62,10 @@
   color: var(--color-text-dim);
   background: transparent;
   border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-control);
   cursor: pointer;
   white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 .chip:hover { background: var(--color-bg-elevated); }
 .chipOn,
@@ -117,6 +121,7 @@
   gap: 10px;
   padding: 8px 18px;
   cursor: pointer;
+  transition: background var(--transition-fast);
 }
 .row:hover, .rowActive { background: var(--color-bg-elevated); }
 .rowLore { padding: 7px 18px; }
