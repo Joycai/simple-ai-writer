@@ -23,7 +23,7 @@ import { useLoreStore } from "../../../stores/loreStore";
 import { resolveConn } from "../../../lib/ai/conn";
 import type { LoreEntity } from "../../../lib/lore";
 import {
-  collectAttachmentContext, buildUserContent, stripCodeFence,
+  collectAttachmentContext, entityGalleryListing, buildUserContent, stripCodeFence,
   type AttachedItem,
 } from "../../../lib/lore/aiTask";
 import { runLoreAgentTask } from "../../../lib/agent/run";
@@ -164,22 +164,28 @@ export function FacetAiAssistantModal({
             ? "Compress this facet body without losing any fact."
             : "Suggest trigger keywords for this facet.";
 
+      const galleryListing = entityGalleryListing(entity);
       const textContent = [
         `ENTITY: ${entity.name}`,
         entity.summary ? `ENTITY SUMMARY: ${entity.summary}` : "",
         `FACET: ${facetTitle.trim() || "(untitled)"}`,
         `CURRENT TRIGGER KEYWORDS: ${facetKeys.length ? facetKeys.join(", ") : "(none)"}`,
         `CURRENT FACET BODY:\n${facetBody.trim() || "(empty)"}`,
+        galleryListing,
         loreRefs.length > 0 ? "\nREFERENCED LORE ENTRIES:\n" + loreRefs.join("\n\n") : "",
         textRefs.length > 0 ? "\nREFERENCED FILES:\n" + textRefs.join("\n\n") : "",
         `\nUSER INSTRUCTION:\n${instruction.trim() || defaultInstruction}`,
       ].filter(Boolean).join("\n");
 
+      const systemPrompt = supportsImages && (kind === "append" || kind === "keys")
+        ? `${SYSTEM_PROMPTS[kind]}\nYou may also call read_lore_image(entity, file) to visually inspect any listed gallery image.`
+        : SYSTEM_PROMPTS[kind];
+
       await runLoreAgentTask({
         ...resolved,
         apiKey,
         preset: FACET_ASSIST_PRESET,
-        systemPrompt: SYSTEM_PROMPTS[kind],
+        systemPrompt,
         userContent: buildUserContent(textContent, images),
         projectPath: projectPath ?? "",
         loreIndex: index,

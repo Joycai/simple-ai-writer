@@ -17,7 +17,7 @@ type FacetMode = FacetMeta["mode"];
 import { parseFrontmatter } from "../../lib/fs/markdown";
 import { categoryLabel, findCategory, findFacetSlot } from "../../lib/profile";
 import {
-  collectAttachmentContext, buildUserContent, stripCodeFence,
+  collectAttachmentContext, collectEntityImagesForModel, entityGalleryListing, buildUserContent, stripCodeFence,
   type AttachedItem,
 } from "../../lib/lore/aiTask";
 import { runLoreAgentTask } from "../../lib/agent/run";
@@ -169,14 +169,20 @@ export function LoreImproveModal({ entity, onClose }: Props) {
       const apiKey = (await loadApiKey(provider.id)) ?? "";
       const supportsImages = canSeeImages(model);
       const { loreRefs, textRefs, images } = await collectAttachmentContext(attached, supportsImages);
+      const galleryListing = entityGalleryListing(entity);
 
       // 新特征 (设计稿 03a 屏 17): one structured pass drafting title + trigger keys +
       // injection mode + body. Structured output can't browse (see structured.ts),
-      // so the index body and facet inventory ride in as context instead.
+      // so the index body, facet inventory, and gallery images ride in as context instead.
       if (isNewFacet) {
         const idxBody = await readEntityFile(entity.dirPath, "index.md")
           .then((raw) => parseFrontmatter(raw).content)
           .catch(() => "");
+        const entityGallery = await collectEntityImagesForModel(entity, supportsImages, {
+          projectPath: projectPath ?? undefined,
+          existingImages: images,
+        });
+        const allImages = [...images, ...entityGallery.images];
         const facetTool: ToolDefinition = {
           type: "function",
           function: {
@@ -220,6 +226,10 @@ export function LoreImproveModal({ entity, onClose }: Props) {
           // The category's slots, with what already covers each — this is what
           // turns "draft the most useful missing facet" into a grounded ask.
           slotChecklistText(entity),
+          galleryListing,
+          entityGallery.images.length > 0
+            ? `ATTACHED ENTITY IMAGES (in order): ${entityGallery.images.map((img, i) => `${i + 1}. ${img.file}`).join(", ")}${entityGallery.skipped > 0 ? ` (${entityGallery.skipped} more omitted due to size/count limit)` : ""}`
+            : "",
           loreRefs.length > 0 ? "\nREFERENCED LORE ENTRIES:\n" + loreRefs.join("\n\n") : "",
           textRefs.length > 0 ? "\nREFERENCED FILES:\n" + textRefs.join("\n\n") : "",
           `\nUSER INSTRUCTION:\n${instruction.trim() || "Draft the most useful missing facet for this entity."}`,
@@ -232,13 +242,14 @@ export function LoreImproveModal({ entity, onClose }: Props) {
             "A facet is an independently-injectable aspect of the entity (an outfit, a pricing policy, a backstory arc…).",
             "Prefer 'auto' mode unless the material is relevant to almost every mention of the entity.",
             "When the FACET SLOTS list is present, prefer a slot that is expected and not yet covered, and pass its id as `slot`.",
+            "When entity gallery images or attached images are provided, inspect them directly for visual details (appearance, outfit, props, colors) instead of guessing or deferring.",
             "Write the body in the same language as the entity's own text.",
           ].join("\n"),
           toolInstruction: "Call the draft_lore_facet tool exactly once with the drafted facet.",
           jsonInstruction:
             'Respond with ONLY a JSON object — no markdown fences, no prose — with exactly these keys: {"title": string, "keys": string[], "mode": "auto"|"always"|"manual", "body": string}.',
           outputTool: facetTool,
-          userContent: buildUserContent(userText, images),
+          userContent: buildUserContent(userText, allImages),
           signal: ctrl.signal,
           onReasoning: setStructReasoning,
         });
@@ -260,8 +271,9 @@ export function LoreImproveModal({ entity, onClose }: Props) {
         return;
       }
 
-      const toolHint =
-        "You may call list_lore_entities / read_lore_entity first to consult related lore for consistency.";
+      const toolHint = supportsImages
+        ? "You may call list_lore_entities / read_lore_entity to consult related lore, and call read_lore_image(entity, file) to visually inspect any listed gallery image."
+        : "You may call list_lore_entities / read_lore_entity first to consult related lore for consistency.";
       const systemPrompt = isFacet
         ? [
             "You are a knowledge-base writing assistant improving ONE facet of a knowledge-base entry.",
@@ -282,6 +294,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
           ? `CURRENT FACET (${facetTitle}) of entity ${entity.name}:`
           : `CURRENT ENTITY (${entity.name}/index.md):`,
         currentContent || "(empty)",
+        galleryListing,
         loreRefs.length > 0 ? "\nREFERENCED LORE ENTRIES:\n" + loreRefs.join("\n\n") : "",
         textRefs.length > 0 ? "\nREFERENCED FILES:\n" + textRefs.join("\n\n") : "",
         `\nUSER INSTRUCTION:\n${instruction.trim() || "Improve and expand this lore entry with more detail."}`,
