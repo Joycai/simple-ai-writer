@@ -9,9 +9,11 @@
   min-width: 0;
   background: var(--color-bg-base);
   container: rp-pane / inline-size;
+  --rp-column-width: clamp(720px, 82%, 1160px);
 }
 
 .main {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -248,7 +250,7 @@
 /* ── 稿面 ── 740px 居中流 ── */
 .scroll { flex: 1; overflow-y: auto; min-height: 0; padding: 24px 0 12px; }
 
-.column { width: 720px; max-width: calc(100% - 48px); margin: 0 auto; }
+.column { width: var(--rp-column-width); max-width: calc(100% - 48px); margin: 0 auto; }
 
 /* 「更早的 N 轮」折叠条。 */
 .foldBar {
@@ -446,7 +448,7 @@
 .authorTurn {
   margin-left: auto;
   width: fit-content;
-  max-width: 86%;
+  max-width: min(86%, 760px);
   background: var(--color-accent-tint);
   border: 1px solid color-mix(in srgb, var(--color-accent) 26%, transparent);
   border-radius: var(--radius-overlay);
@@ -583,7 +585,7 @@
   line-height: 1.8;
   color: var(--color-text-dim);
   margin-top: 8px;
-  max-width: 440px;
+  max-width: 640px;
 }
 
 .starters { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
@@ -710,7 +712,8 @@
    不该比那段话更宽。 */
 .approvals {
   flex-shrink: 0;
-  width: min(92%, 760px);
+  width: var(--rp-column-width);
+  max-width: calc(100% - 48px);
   margin: 0 auto;
   padding-bottom: 10px;
   display: flex;
@@ -725,10 +728,11 @@
   transform-origin: top left;
 }
 
-/* ── 悬浮输入卡片：760px 圆角纸卡 ── */
+/* ── 悬浮输入卡片：自适应流宽圆角纸卡 ── */
 .composer {
   flex: none;
-  width: min(92%, 760px);
+  width: var(--rp-column-width);
+  max-width: calc(100% - 48px);
   margin: 0 auto 14px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-overlay);
@@ -1161,6 +1165,15 @@
 }
 .attachChip:hover { background: var(--rp-row-hover); }
 
+.attachThumb {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  object-fit: cover;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-micro);
+}
+
 /* `+ 设定 / + 文档 / + 图片`：虚线，因为它们是邀请，不是已经带上的东西。 */
 .attachGhost {
   flex-shrink: 0;
@@ -1242,4 +1255,41 @@
   }
   .streamDot { animation: none; }
   .mirrorAction, .mirrorSpeech, .mirrorScene, .mirrorMeta { transition: none; }
+}
+
+.dropOverlay {
+  position: absolute;
+  inset: var(--space-3);
+  z-index: var(--z-panel);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--color-sienna);
+  border-radius: var(--radius-overlay);
+  background: color-mix(in srgb, var(--color-bg-surface) 88%, transparent);
+}
+
+.dropBadge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 24px;
+  text-align: center;
+  color: var(--color-sienna);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-lg);
+}
+
+.dropTitle {
+  font: 600 var(--font-size-md)/1.4 var(--font-sans);
+  color: var(--color-text-primary);
+}
+
+.dropHint {
+  font: 400 var(--font-size-xs)/1.5 var(--font-sans);
+  color: var(--color-text-muted);
 }

@@ -1210,4 +1210,23 @@ describe("buildChatMessage", () => {
     expect(out.text).not.toMatch(/读不了图/);
     expect(out.text).toContain(`${MAX_MESSAGE_IMAGES + 1}.png`);
   });
+
+  it("marks dropped tmp .txt and roleplay tmp image attachments with session stash notes", async () => {
+    const tmpTxt = {
+      kind: "text" as const,
+      file: { name: "notes.txt", path: "/p/.ai-writer/tmp/chat/s1/abc123def456.txt", kind: "text" as const },
+      content: "临时补充内容",
+    };
+    const rpImg = {
+      kind: "image" as const,
+      file: { name: "pic.png", path: "/p/.ai-writer/tmp/roleplay/rp-1/deadbeef0000.png", kind: "image" as const },
+      dataUrl: "data:image/png;base64,pic",
+    };
+    const out = await buildChatMessage("请参考", undefined, [tmpTxt, rpImg], {
+      allowImages: true,
+      projectPath: "/p",
+    });
+    expect(out.text).toContain("--- notes.txt — .ai-writer/tmp/chat/s1/abc123def456.txt（会话暂存，随会话删除） ---");
+    expect(out.text).toContain("1. pic.png — .ai-writer/tmp/roleplay/rp-1/deadbeef0000.png（会话暂存，随会话删除）");
+  });
 });

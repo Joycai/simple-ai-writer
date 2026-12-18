@@ -2,7 +2,7 @@
    不该发明第二套。 */
 
 .panel {
-  width: 300px;
+  width: clamp(300px, 22cqw, 380px);
   flex-shrink: 0;
   background: var(--color-bg-chrome);
   border-left: 1px solid var(--color-border-hairline);

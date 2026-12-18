@@ -56,6 +56,14 @@ export function isChatStashPath(path: string): boolean {
 }
 
 /**
+ * True for a path inside any composer temporary attachment area
+ * (`.ai-writer/tmp/chat/`, `.ai-writer/tmp/roleplay/`, or `.ai-writer/tmp/drop/`).
+ */
+export function isTmpAttachmentPath(path: string): boolean {
+  return /[\\/]\.ai-writer[\\/]tmp[\\/](?:chat|roleplay|drop)[\\/]/.test(path);
+}
+
+/**
  * Whether a string can be a chat's scratch id: one path segment in nanoid's
  * alphabet, nothing that could climb out of the scratch root. The id comes
  * back from a saved session and a database column, both hand-editable — and

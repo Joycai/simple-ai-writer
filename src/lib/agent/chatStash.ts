@@ -15,13 +15,15 @@
  */
 
 import { nanoid } from "nanoid";
-import { fileExists, readDir, removeDir, statPath, writeBinaryFile } from "../fs/fileio";
+import { fileExists, readDir, removeDir, removeFile, statPath, writeBinaryFile } from "../fs/fileio";
 import { sha256Hex } from "../import/cache";
 import { isStrictDescendant, joinPath } from "../paths";
 import { isStashId } from "./pasteImages";
 
 /** Under the project root. `.ai-writer/tmp/` is outside backups and sync. */
 const CHAT_STASH_DIR = ".ai-writer/tmp/chat";
+const ROLEPLAY_STASH_DIR = ".ai-writer/tmp/roleplay";
+const DROP_SCRATCH_DIR = ".ai-writer/tmp/drop";
 
 /**
  * How long an unclaimed directory survives the sweep.
@@ -49,14 +51,26 @@ export function chatStashDir(projectPath: string, stashId: string): string {
   return joinPath(stashRoot(projectPath), stashId);
 }
 
+function roleplayStashRoot(projectPath: string): string {
+  return joinPath(projectPath, ROLEPLAY_STASH_DIR);
+}
+
+export function roleplayStashDir(projectPath: string, agentId: string): string {
+  return joinPath(roleplayStashRoot(projectPath), agentId);
+}
+
+function dropScratchRoot(projectPath: string): string {
+  return joinPath(projectPath, DROP_SCRATCH_DIR);
+}
+
 /**
- * Where a pasted picture lives: named by content (the first 12 hex digits of
- * its SHA-256), so the same picture pasted twice is the same file and the same
- * `attachedKey` — the chip row dedupes it without a second mechanism. Known
- * before anything is written, so a picture that is already a chip is
- * recognised as one before it is counted against the cap.
+ * Where a pasted or dropped chat attachment lives: named by content (the
+ * first 12 hex digits of its SHA-256), so the same file added twice is the
+ * same path and the same `attachedKey` — the chip row dedupes it without a
+ * second mechanism. Known before anything is written, so a picture that is
+ * already a chip is recognised as one before it is counted against the cap.
  */
-export async function pastedImagePath(
+export async function stashedFilePath(
   projectPath: string,
   stashId: string,
   bytes: Uint8Array,
@@ -69,9 +83,49 @@ export async function pastedImagePath(
   return joinPath(chatStashDir(projectPath, stashId), `${hash}.${ext}`);
 }
 
+export async function pastedImagePath(
+  projectPath: string,
+  stashId: string,
+  bytes: Uint8Array,
+  ext: string,
+): Promise<string> {
+  return stashedFilePath(projectPath, stashId, bytes, ext);
+}
+
+/** Content-addressed stash path for a roleplay agent's dropped attachments. */
+export async function roleplayStashedFilePath(
+  projectPath: string,
+  agentId: string,
+  bytes: Uint8Array,
+  ext: string,
+): Promise<string> {
+  if (!isStashId(agentId)) throw new Error(`invalid roleplay agent id: ${agentId}`);
+  const dir = roleplayStashDir(projectPath, agentId);
+  if (!isStrictDescendant(roleplayStashRoot(projectPath), dir)) {
+    throw new Error(`invalid roleplay scratch dir: ${agentId}`);
+  }
+  const hash = (await sha256Hex(bytes)).slice(0, 12);
+  return joinPath(dir, `${hash}.${ext}`);
+}
+
+/** Content-addressed scratch path for non-chat dropped attachments (e.g. lore modals). */
+export async function dropScratchFilePath(
+  projectPath: string,
+  bytes: Uint8Array,
+  ext: string,
+): Promise<string> {
+  const hash = (await sha256Hex(bytes)).slice(0, 12);
+  return joinPath(dropScratchRoot(projectPath), `${hash}.${ext}`);
+}
+
+/** Write a stashed file at a content-addressed path, unless it is already there. */
+export async function writeStashedFile(path: string, bytes: Uint8Array): Promise<void> {
+  if (!(await fileExists(path))) await writeBinaryFile(path, bytes);
+}
+
 /** Write a pasted picture at {@link pastedImagePath}'s answer, unless it is already there. */
 export async function writePastedImage(path: string, bytes: Uint8Array): Promise<void> {
-  if (!(await fileExists(path))) await writeBinaryFile(path, bytes);
+  return writeStashedFile(path, bytes);
 }
 
 /**
@@ -124,12 +178,30 @@ export async function removeChatStash(projectPath: string, stashId: string | nul
  */
 const pasting = new Map<string, number>();
 const pastingListeners = new Set<() => void>();
+const chatAttachmentQueues = new Map<string, Promise<void>>();
 
 export function markPasting(chatKey: string, on: boolean): void {
   const n = (pasting.get(chatKey) ?? 0) + (on ? 1 : -1);
   if (n > 0) pasting.set(chatKey, n);
   else pasting.delete(chatKey);
   for (const l of pastingListeners) l();
+}
+
+/**
+ * Serialize paste and file-drop attachment work on the same chat tab so
+ * simultaneous actions count against `MAX_MESSAGE_IMAGES` sequentially and the
+ * tab stays protected by `markPasting` until all chips have landed.
+ */
+export function enqueueChatAttachment(chatKey: string, job: () => Promise<void>): void {
+  markPasting(chatKey, true);
+  const next = (chatAttachmentQueues.get(chatKey) ?? Promise.resolve())
+    .then(job)
+    .catch(() => {})
+    .finally(() => {
+      markPasting(chatKey, false);
+      if (chatAttachmentQueues.get(chatKey) === next) chatAttachmentQueues.delete(chatKey);
+    });
+  chatAttachmentQueues.set(chatKey, next);
 }
 
 export function isPasting(chatKey: string): boolean {
@@ -146,8 +218,40 @@ export function subscribePasting(listener: () => void): () => void {
   return () => { pastingListeners.delete(listener); };
 }
 
+/**
+ * Remove one roleplay agent's scratch directory immediately on deletion.
+ * Best-effort: a failure leaves the directory to the next sweep.
+ */
+export async function removeRoleplayStash(projectPath: string, agentId: string | null | undefined): Promise<void> {
+  if (!agentId || !isStashId(agentId)) return;
+  try {
+    const dir = roleplayStashDir(projectPath, agentId);
+    if (!isStrictDescendant(roleplayStashRoot(projectPath), dir)) return;
+    if (await fileExists(dir)) await removeDir(dir);
+  } catch {
+    // The sweep gets it.
+  }
+}
+
 /** Projects swept this launch. Module state on purpose: one sweep per launch is the contract. */
 const swept = new Set<string>();
+const sweptRoleplay = new Set<string>();
+
+async function sweepDropScratch(projectPath: string, now: number): Promise<void> {
+  try {
+    const root = dropScratchRoot(projectPath);
+    if (!(await fileExists(root))) return;
+    for (const entry of await readDir(root)) {
+      if (entry.isDirectory || !isStrictDescendant(root, entry.path)) continue;
+      const stat = await statPath(entry.path).catch(() => null);
+      if (stat && stat.modifiedMs !== null && now - stat.modifiedMs > STASH_GRACE_MS) {
+        await removeFile(entry.path).catch(() => {});
+      }
+    }
+  } catch {
+    // Best-effort cleanup only.
+  }
+}
 
 /**
  * Reconcile the scratch area against the sessions that exist.
@@ -167,6 +271,37 @@ export async function sweepChatStash(
   swept.add(projectPath);
   try {
     const root = stashRoot(projectPath);
+    if (await fileExists(root)) {
+      const dirs: { id: string; mtimeMs: number | null }[] = [];
+      for (const entry of await readDir(root)) {
+        if (!entry.isDirectory) continue;
+        const stat = await statPath(entry.path).catch(() => null);
+        dirs.push({ id: entry.name, mtimeMs: stat?.modifiedMs ?? null });
+      }
+      for (const id of stashSweepPlan(dirs, live, now)) {
+        try {
+          await removeStashDir(projectPath, id);
+        } catch {
+          // Next launch's sweep gets it.
+        }
+      }
+    }
+  } catch {
+    // See above: never fatal.
+  }
+  await sweepDropScratch(projectPath, now);
+}
+
+/** Reconcile `.ai-writer/tmp/roleplay/` against live roleplay agent IDs once per launch. */
+export async function sweepRoleplayStash(
+  projectPath: string,
+  liveAgentIds: ReadonlySet<string>,
+  now = Date.now(),
+): Promise<void> {
+  if (sweptRoleplay.has(projectPath)) return;
+  sweptRoleplay.add(projectPath);
+  try {
+    const root = roleplayStashRoot(projectPath);
     if (!(await fileExists(root))) return;
     const dirs: { id: string; mtimeMs: number | null }[] = [];
     for (const entry of await readDir(root)) {
@@ -174,19 +309,19 @@ export async function sweepChatStash(
       const stat = await statPath(entry.path).catch(() => null);
       dirs.push({ id: entry.name, mtimeMs: stat?.modifiedMs ?? null });
     }
-    for (const id of stashSweepPlan(dirs, live, now)) {
-      try {
-        await removeStashDir(projectPath, id);
-      } catch {
-        // Next launch's sweep gets it.
-      }
+    for (const id of stashSweepPlan(dirs, liveAgentIds, now)) {
+      if (!isStashId(id)) continue;
+      const dir = roleplayStashDir(projectPath, id);
+      if (!isStrictDescendant(root, dir)) continue;
+      await removeDir(dir).catch(() => {});
     }
   } catch {
-    // See above: never fatal.
+    // Best-effort cleanup only.
   }
 }
 
 /** Test seam: forget which projects were swept. */
 export function resetChatStashSweepForTests(): void {
   swept.clear();
+  sweptRoleplay.clear();
 }

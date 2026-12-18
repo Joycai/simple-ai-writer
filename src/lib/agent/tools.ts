@@ -25,6 +25,8 @@ import {
   decodeLinkSegments,
   isPathWithin,
   isSamePath,
+  isStrictDescendant,
+  joinPath,
   resolveRelativePath,
   resolveWorkspacePath,
 } from "../paths";
@@ -1686,6 +1688,20 @@ function htmlIndex(raw: string, canReadSlides: boolean): string {
 }
 
 /**
+ * Allow `read_file` to open `.txt` files dropped into a chat or roleplay scratch area
+ * when a large dropped `.txt` was truncated in `buildChatMessage`. Keeps
+ * `.ai-writer/` (lore, memory, profile.json, DBs, and non-txt files) fenced out.
+ */
+function resolveTmpAttachmentTextPath(projectPath: string, raw: string): string | null {
+  if (!projectPath) return null;
+  const abs = resolveRelativePath(projectPath, raw);
+  if (!/\.txt$/i.test(abs)) return null;
+  const chatTmp = joinPath(projectPath, ".ai-writer/tmp/chat");
+  const roleplayTmp = joinPath(projectPath, ".ai-writer/tmp/roleplay");
+  return isStrictDescendant(chatTmp, abs) || isStrictDescendant(roleplayTmp, abs) ? abs : null;
+}
+
+/**
  * Read a manuscript file, optionally starting partway in.
  *
  * Paging is by *line*, not character offset, because that is the coordinate the
@@ -1707,7 +1723,7 @@ export async function readWritingFile(
   // component boundaries. Scoped to the project root minus `.ai-writer/` —
   // lore, memory, and profile.json have their own tools with their own
   // approval protocols, so a prompt-injected model can't read them here.
-  const path = resolveWorkspacePath(projectPath, rawPath);
+  const path = resolveWorkspacePath(projectPath, rawPath) ?? resolveTmpAttachmentTextPath(projectPath, rawPath);
   if (!path) {
     return { toolCallId, content: "Error: Path is outside the project (the app's .ai-writer data is off-limits)." };
   }

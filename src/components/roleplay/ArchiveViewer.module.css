@@ -16,8 +16,7 @@
   right: 0;
   bottom: 0;
   z-index: calc(var(--z-modal) + 1);
-  width: 760px;
-  max-width: 96vw;
+  width: min(980px, 92vw);
   background: var(--color-bg-base);
   border-left: 1px solid var(--color-border-subtle);
   border-top-left-radius: var(--radius-overlay);
@@ -96,7 +95,7 @@
 
 .scroll { flex: 1; overflow-y: auto; min-height: 0; padding: 26px 0 40px; }
 
-.column { width: 560px; max-width: calc(100% - 52px); margin: 0 auto; }
+.column { width: min(760px, calc(100% - 52px)); margin: 0 auto; }
 
 /* 与对话区对齐：作者右侧着色回合卡片，角色直接落在纸上。 */
 .authorTurn {

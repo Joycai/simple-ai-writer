@@ -19,7 +19,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_MESSAGE_IMAGES, refsAhead } from "../../lib/agent/chatRefs";
 import {
-  isPasting, markPasting, pastedImagePath, subscribePasting, writePastedImage,
+  enqueueChatAttachment, isPasting, pastedImagePath, subscribePasting, writePastedImage,
 } from "../../lib/agent/chatStash";
 import { classifyPaste, isChatStashPath, PASTE_IMAGE_EXT, pasteNumber } from "../../lib/agent/pasteImages";
 import { baseName } from "../../lib/paths";
@@ -54,33 +54,6 @@ function numbersFor(stashId: string): Map<string, number> {
   let m = assignedNumbers.get(stashId);
   if (!m) { m = new Map(); assignedNumbers.set(stashId, m); }
   return m;
-}
-
-/**
- * One paste at a time per tab: two quick ⌘Vs would otherwise both count the
- * chips before either added its own, walk past the cap together and draw the
- * same number. Module state for the same reason as `assignedNumbers` — a
- * per-instance queue would be a fresh, empty one after switching away and
- * back mid-paste. A rewind's pictures coming back take the same queue.
- */
-const queues = new Map<string, Promise<void>>();
-
-/**
- * Run `job` after whatever this tab is already turning into chips. Marked
- * from the call on, not from when the queue reaches it: the tab is spoken for
- * as soon as the author acted — the send button waits, and the store does not
- * hand the tab to another conversation.
- */
-function enqueue(chatKey: string, job: () => Promise<void>): void {
-  markPasting(chatKey, true);
-  const next = (queues.get(chatKey) ?? Promise.resolve())
-    .then(job)
-    .catch(() => {})
-    .finally(() => {
-      markPasting(chatKey, false);
-      if (queues.get(chatKey) === next) queues.delete(chatKey);
-    });
-  queues.set(chatKey, next);
 }
 
 export function usePasteImages(
@@ -214,7 +187,7 @@ export function usePasteImages(
       return;
     }
     e.preventDefault();
-    enqueue(chatKey, () => take(files));
+    enqueueChatAttachment(chatKey, () => take(files));
   }, [take, setError, t, chatKey]);
 
   /**
@@ -229,7 +202,7 @@ export function usePasteImages(
    */
   const restore = useCallback((paths: readonly string[], known: readonly string[]) => {
     if (paths.length === 0) return;
-    enqueue(chatKey, async () => {
+    enqueueChatAttachment(chatKey, async () => {
       const chat = useAgentStore.getState().chats[chatKey];
       if (!chat) return;
       const stashId = chat.stashId;

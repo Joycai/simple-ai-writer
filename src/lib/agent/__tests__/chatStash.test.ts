@@ -7,7 +7,7 @@ const fs = vi.hoisted(() => ({
 }));
 vi.mock("../../fs/fileio", () => ({
   fileExists: vi.fn(async (p: string) =>
-    fs.files.has(p) || p.endsWith("/tmp/chat") || fs.dirs.some((d) => d.path === p)),
+    fs.files.has(p) || p.endsWith("/tmp/chat") || p.endsWith("/tmp/roleplay") || fs.dirs.some((d) => d.path === p)),
   writeBinaryFile: vi.fn(async (p: string, data: Uint8Array) => { fs.files.set(p, data); }),
   readDir: vi.fn(async () => fs.dirs.map(({ name, path, isDirectory }) => ({ name, path, isDirectory }))),
   statPath: vi.fn(async (p: string) => {
@@ -15,12 +15,14 @@ vi.mock("../../fs/fileio", () => ({
     return d ? { isDir: true, size: 0, modifiedMs: d.mtimeMs } : null;
   }),
   removeDir: vi.fn(async (p: string) => { fs.removed.push(p); }),
+  removeFile: vi.fn(async (p: string) => { fs.removed.push(p); }),
 }));
 
 import {
-  chatStashDir, isPasting, markPasting, pastedImagePath, removeChatStash, resetChatStashSweepForTests, STASH_GRACE_MS,
-  subscribePasting,
-  stashSweepPlan, sweepChatStash, writePastedImage,
+  chatStashDir, isPasting, markPasting, pastedImagePath, removeChatStash, removeRoleplayStash,
+  resetChatStashSweepForTests, roleplayStashDir, roleplayStashedFilePath, STASH_GRACE_MS,
+  stashedFilePath, subscribePasting, stashSweepPlan, sweepChatStash, sweepRoleplayStash,
+  writePastedImage, writeStashedFile,
 } from "../chatStash";
 import { writeBinaryFile } from "../../fs/fileio";
 
@@ -133,5 +135,33 @@ describe("removeChatStash", () => {
     fs.dirs = [dir("..", 1000)];
     await removeChatStash("/p", "..");
     expect(fs.removed).toEqual([]);
+  });
+});
+
+describe("dropped txt and roleplay stash helpers", () => {
+  it("builds content-addressed txt paths for chat and roleplay stashes", async () => {
+    const bytes = new TextEncoder().encode("hello txt");
+    const chatTxt = await stashedFilePath("/p", "s1", bytes, "txt");
+    expect(chatTxt).toMatch(/^\/p\/\.ai-writer\/tmp\/chat\/s1\/[0-9a-f]{12}\.txt$/);
+    await writeStashedFile(chatTxt, bytes);
+    await writeStashedFile(chatTxt, bytes);
+    expect(writeBinaryFile).toHaveBeenCalledTimes(1);
+
+    const rpTxt = await roleplayStashedFilePath("/p", "agent-1", bytes, "txt");
+    expect(rpTxt).toMatch(/^\/p\/\.ai-writer\/tmp\/roleplay\/agent-1\/[0-9a-f]{12}\.txt$/);
+    await expect(roleplayStashedFilePath("/p", "../escape", bytes, "txt")).rejects.toThrow();
+  });
+
+  it("removes deleted roleplay agent stashes and sweeps orphaned roleplay stashes", async () => {
+    const rpRoot = "/p/.ai-writer/tmp/roleplay";
+    fs.dirs = [
+      { name: "live-agent", path: `${rpRoot}/live-agent`, isDirectory: true, mtimeMs: NOW - STASH_GRACE_MS * 3 },
+      { name: "dead-agent", path: `${rpRoot}/dead-agent`, isDirectory: true, mtimeMs: NOW - STASH_GRACE_MS * 3 },
+    ];
+    await sweepRoleplayStash("/p", new Set(["live-agent"]), NOW);
+    expect(fs.removed).toEqual([`${rpRoot}/dead-agent`]);
+
+    await removeRoleplayStash("/p", "live-agent");
+    expect(fs.removed).toContain(roleplayStashDir("/p", "live-agent"));
   });
 });

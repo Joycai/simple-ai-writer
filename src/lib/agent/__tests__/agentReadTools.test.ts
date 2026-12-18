@@ -791,8 +791,36 @@ describe("read_file", () => {
     // Reading profile.json or lore text here would hand it to whoever planted
     // a prompt injection — those files have their own tools.
     fs.set(`${PROJECT}/.ai-writer/profile.json`, "{}");
+    fs.set(`${PROJECT}/.ai-writer/tmp/chat/s1/a.json`, "{}");
 
     expect(await read({ path: `${PROJECT}/.ai-writer/profile.json` })).toContain(
+      "Error: Path is outside the project",
+    );
+    expect(await read({ path: `${PROJECT}/.ai-writer/tmp/chat/s1/a.json` })).toContain(
+      "Error: Path is outside the project",
+    );
+    expect(await read({ path: `${PROJECT}/.ai-writer/tmp/chat/../../profile.json` })).toContain(
+      "Error: Path is outside the project",
+    );
+  });
+
+  it("allows reading dropped .txt files inside .ai-writer/tmp/chat/ and .ai-writer/tmp/roleplay/", async () => {
+    fs.set(`${PROJECT}/.ai-writer/tmp/chat/s1/abc123def456.txt`, "第一行\n第二行");
+    fs.set(`${PROJECT}/.ai-writer/tmp/roleplay/rp-1/notes.txt`, "剧场补充说明");
+    fs.set(`${PROJECT}/.ai-writer/tmp/roleplay/rp-1/pic.png`, "png");
+    fs.set(`${PROJECT}/.ai-writer/roleplay/agents.json`, "{}");
+
+    const chatOut = await read({ path: ".ai-writer/tmp/chat/s1/abc123def456.txt" });
+    expect(chatOut).toContain("1\t第一行");
+    expect(chatOut).toContain("2\t第二行");
+
+    const rpOut = await read({ path: ".ai-writer/tmp/roleplay/rp-1/notes.txt" });
+    expect(rpOut).toContain("1\t剧场补充说明");
+
+    expect(await read({ path: ".ai-writer/tmp/roleplay/rp-1/pic.png" })).toContain(
+      "Error: Path is outside the project",
+    );
+    expect(await read({ path: ".ai-writer/roleplay/agents.json" })).toContain(
       "Error: Path is outside the project",
     );
   });

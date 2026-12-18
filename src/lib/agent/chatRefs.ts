@@ -23,7 +23,7 @@ import { noteVideoCost } from "../ai/tokenEstimate";
 import { estimateVideoTokens, videoPart } from "../ai/videoInput";
 import { readEntityFile } from "../lore/entity";
 import { projectRelative } from "../paths";
-import { isChatStashPath } from "./pasteImages";
+import { isChatStashPath, isTmpAttachmentPath } from "./pasteImages";
 import {
   attachedKey,
   type AttachedImage, type AttachedItem, type AttachedLore, type AttachedMedia, type AttachedText,
@@ -96,7 +96,11 @@ export const MAX_MESSAGE_IMAGES = 5;
 const MAX_MESSAGE_VIDEOS = 1;
 
 /** One reference, rendered for the prompt. `budget` is what is left for it. */
-async function renderRef(item: AttachedLore | AttachedText, budget: number): Promise<string> {
+async function renderRef(
+  item: AttachedLore | AttachedText,
+  budget: number,
+  projectPath?: string,
+): Promise<string> {
   if (item.kind === "lore") {
     try {
       const body = await readEntityFile(item.entity.dirPath, "index.md");
@@ -105,7 +109,14 @@ async function renderRef(item: AttachedLore | AttachedText, budget: number): Pro
       return `## ${item.entity.name}\n(读取失败 / unavailable)`;
     }
   }
-  return clip(`--- ${item.file.name} ---`, item.content.trim(), budget, item.file.path);
+  const where = (projectPath && projectRelative(projectPath, item.file.path)) || item.file.path;
+  const stashNote = isTmpAttachmentPath(item.file.path)
+    ? i18n.t("ai.chat.fileStashNote", { defaultValue: "（会话暂存，随会话删除）" })
+    : "";
+  const header = isTmpAttachmentPath(item.file.path)
+    ? `--- ${item.file.name} — ${where}${stashNote} ---`
+    : `--- ${item.file.name} ---`;
+  return clip(header, item.content.trim(), budget, where);
 }
 
 /** Inline what fits under both caps; say where the rest is rather than truncating silently. */
@@ -244,7 +255,7 @@ export async function buildChatMessage(
     let spent = 0;
     const rendered: string[] = [];
     for (const item of referable) {
-      const text = await renderRef(item, REF_TOTAL_CHAR_BUDGET - spent);
+      const text = await renderRef(item, REF_TOTAL_CHAR_BUDGET - spent, opts.projectPath);
       spent += text.length;
       rendered.push(text);
     }
@@ -267,7 +278,7 @@ export async function buildChatMessage(
   // the path in it, "read it again" has something to read. A pasted picture
   // is marked as scratch so the model never links it into the manuscript:
   // the file goes when the session does.
-  const stashNote = (a: AttachedImage) => isChatStashPath(a.file.path)
+  const stashNote = (a: AttachedImage) => isTmpAttachmentPath(a.file.path)
     ? i18n.t("ai.chat.imageStashNote", { defaultValue: "（会话暂存，随会话删除）" })
     : "";
   // A pasted picture's name is made up by the app (「粘贴的图片 N」, "Pasted

@@ -29,7 +29,7 @@ import { OutputRecoveryPanel } from "./OutputRecoveryPanel";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
-import { ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDown, Film, FolderOpen, Image as ImageIcon, Plus, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDown, FileText, Film, FolderOpen, Image as ImageIcon, Plus, SlidersHorizontal, Upload, X } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ImageLightbox } from "../common/ImageLightbox";
 import { hasOpenModal } from "../common/ModalShell";
@@ -59,6 +59,7 @@ import { isAsrEnabled } from "../../lib/asr/flag";
 import { canReadVideo, estimateVideoTokens, sentVideoFps } from "../../lib/ai/videoInput";
 import { videoMimeOf } from "../../lib/fs/video";
 import { useImageThumbnails } from "../lore/useImageDataUrl";
+import { useDropAttachments } from "./useDropAttachments";
 import { usePasteImages } from "./usePasteImages";
 import { usePlannedLimits } from "./usePlannedLimits";
 import { useLoreStore } from "../../stores/loreStore";
@@ -314,6 +315,14 @@ export function AgentChat() {
   const [refError, setRefError] = useState<string | null>(null);
   // ⌘V a picture: it lands as a chip like an `@` one, refusals on refError.
   const { onPaste: handlePaste, restore: restoreImages, pasting } = usePasteImages(activeKey, setRefs, setRefError);
+  const { dragging, dropProps } = useDropAttachments({
+    enabled: !waiting && !!projectPath,
+    target: { kind: "chat", chatKey: activeKey },
+    getCurrentRefs: () => chatComposerOf(useComposerStore.getState(), activeKey).refs,
+    setRefs,
+    setError: setRefError,
+    onAttached: () => inputRef.current?.focus(),
+  });
   // An `@` pick's file still reading into this draft — possibly started by the
   // instance before a switch away and back — and a read of it that failed,
   // likewise (handled with the queue, below).
@@ -912,7 +921,7 @@ export function AgentChat() {
     : t("lore.collections.all", { defaultValue: "全部知识库" });
 
   return (
-    <div className={styles.chat}>
+    <div className={styles.chat} {...dropProps}>
       {IS_TAURI && isCliEnabled() && projectPath && codeGrant && isSamePath(codeGrant.projectPath, projectPath) && (
         <SessionPermissionsBand onDisable={() => setCodeDevelopment(false, projectPath, activeKey)} />
       )}
@@ -1211,6 +1220,7 @@ export function AgentChat() {
                   {r.kind === "image" && (refThumbs[r.file.path]
                     ? <img className={styles.attachThumb} src={refThumbs[r.file.path]} alt="" />
                     : <ImageIcon size={10} strokeWidth={2} />)}
+                  {r.kind === "text" && <FileText size={10} strokeWidth={2} />}
                   {r.kind === "media" && <AudioLines size={10} strokeWidth={2} />}
                   {r.kind === "video" && <Film size={10} strokeWidth={2} />}
                   <span>@{middleEllipsis(label)}{videoCost ? ` · ${videoCost}` : ""}</span>
@@ -1459,6 +1469,19 @@ export function AgentChat() {
           </div>
         )}
       </div>
+      {dragging && (
+        <div className={styles.dropOverlay} aria-hidden>
+          <div className={styles.dropBadge}>
+            <Upload size={18} strokeWidth={1.8} />
+            <div className={styles.dropTitle}>
+              {t("ai.chat.dropOverlayTitle", { defaultValue: "松开以附加文件" })}
+            </div>
+            <div className={styles.dropHint}>
+              {t("ai.chat.dropOverlayHint", { defaultValue: "支持 PNG、JPEG、WebP、GIF 图片与 TXT 文本文件" })}
+            </div>
+          </div>
+        </div>
+      )}
       {/* The right-click menu / naming popover for every surface in this panel. */}
       {snippetSave.node}
     </div>

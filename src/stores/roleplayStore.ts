@@ -115,6 +115,7 @@ import { readEntityFile } from "../lib/lore/entity";
 import type { AttachedItem } from "../lib/lore/aiTask";
 import type { LoreEntity, LoreIndex } from "../lib/lore/model";
 import { baseName } from "../lib/paths";
+import { removeRoleplayStash, sweepRoleplayStash } from "../lib/agent/chatStash";
 import { useLoreStore } from "./loreStore";
 import { useAgentStore } from "./agentStore";
 import { useAiStore } from "./aiStore";
@@ -1210,6 +1211,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             : null,
         });
         await get().refreshAreas();
+        void sweepRoleplayStash(projectPath, new Set(roster.agents.map((a) => a.id)));
       } catch (e) {
         // 这条会直接显示给作者，所以先说人话再附上原因——一串裸 TypeError
         // 只会让人以为应用坏了，而实际上多半只是目录读不出来。
@@ -1567,6 +1569,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }));
       if (get().projectPath === projectPath) {
         useComposerStore.getState().clearRoleplayComposer(id);
+        void removeRoleplayStash(projectPath, id);
         await get().refreshAreas();
       }
     },

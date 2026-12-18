@@ -250,7 +250,7 @@ function fileLabel(path: string): string {
  */
 function hasPastedChips(key: string): boolean {
   return isPasting(key) || chatComposerOf(useComposerStore.getState(), key).refs
-    .some((r) => r.kind === "image" && isChatStashPath(r.file.path));
+    .some((r) => (r.kind === "image" || r.kind === "text") && isChatStashPath(r.file.path));
 }
 
 export const useAgentStore = create<AgentState>((set, get) => ({

@@ -1,10 +1,12 @@
 /* Conversational unified assistant (对话助手). */
 
 .chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  --chat-wide-width: clamp(740px, 82%, 1240px);
 }
 
 /* Positioning box for the transcript + its jump button. The scroller itself
@@ -37,7 +39,7 @@
 }
 
 :global([data-wide="1"]) .messages {
-  padding-inline: max(20px, calc((100% - 740px) / 2));
+  padding-inline: max(24px, calc((100% - var(--chat-wide-width)) / 2));
 }
 
 /* Default browser blue would read as foreign against the paper surface, so the
@@ -117,7 +119,7 @@
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-1-5);
-  max-width: 90%;
+  max-width: min(86%, 780px);
   margin-left: 6%;
 }
 
@@ -295,7 +297,7 @@
 
 :global([data-wide="1"]) .approvals,
 :global([data-wide="1"]) .taskBand {
-  padding-inline: max(16px, calc((100% - 740px) / 2));
+  padding-inline: max(20px, calc((100% - var(--chat-wide-width)) / 2));
 }
 
 .approvals > * {
@@ -318,7 +320,7 @@
   display: none;
 }
 :global([data-wide="1"]) .writerBannerWrap {
-  padding-inline: max(12px, calc((100% - 740px) / 2));
+  padding-inline: max(16px, calc((100% - var(--chat-wide-width)) / 2));
 }
 
 .composerCard {
@@ -348,7 +350,7 @@
   border-color: var(--color-border-subtle);
 }
 :global([data-wide="1"]) .composerCard {
-  margin-inline: max(12px, calc((100% - 740px) / 2));
+  margin-inline: max(16px, calc((100% - var(--chat-wide-width)) / 2));
 }
 
 .composerInputWrap {
@@ -1188,6 +1190,10 @@
   max-width: 46ch;
   text-align: center;
 }
+:global([data-wide="1"]) .emptyState,
+:global([data-wide="1"]) .emptyHint {
+  max-width: 58ch;
+}
 .emptyTitle {
   font: 300 22px/1.3 var(--font-serif);
   color: var(--color-text-soft);
@@ -1214,7 +1220,7 @@
   animation: dropIn 200ms var(--ease-out);
 }
 :global([data-wide="1"]) .queueCard {
-  margin-inline: max(16px, calc((100% - 740px) / 2));
+  margin-inline: max(20px, calc((100% - var(--chat-wide-width)) / 2));
 }
 .queueGutter {
   width: 24px;
@@ -1296,4 +1302,41 @@
   min-width: 0;
   font: 400 13px/1.6 var(--font-sans);
   color: var(--color-text-soft);
+}
+
+.dropOverlay {
+  position: absolute;
+  inset: var(--space-3);
+  z-index: var(--z-panel);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--color-sienna);
+  border-radius: var(--radius-overlay);
+  background: color-mix(in srgb, var(--color-bg-surface) 88%, transparent);
+}
+
+.dropBadge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 24px;
+  text-align: center;
+  color: var(--color-sienna);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-lg);
+}
+
+.dropTitle {
+  font: 600 var(--font-size-md)/1.4 var(--font-sans);
+  color: var(--color-text-primary);
+}
+
+.dropHint {
+  font: 400 var(--font-size-xs)/1.5 var(--font-sans);
+  color: var(--color-text-muted);
 }
