@@ -16,6 +16,7 @@
   padding: 3px 8px 3px 6px;
   background: transparent;
   border: 1px solid transparent;
+  border-radius: var(--radius-control);
   cursor: pointer;
   text-align: left;
   /* 被挤窄时裁掉，而不是让不可收缩的徽标（上下文窗口 / 跟随全局）顶出去压在
@@ -32,7 +33,7 @@
    内容语汇（点/供应商/模型/上下文徽标/菜单）与助手头部完全一致。 */
 .triggerPaper {
   border-color: var(--color-border);
-  background: var(--color-card);
+  background: var(--color-bg-surface);
   /* 期望宽 240，但在窄 footer 里可以让到 168 —— 让位的顺序是「先收窄选择器，
      再压缩说明文案，按钮永不动」。 */
   width: 240px;
@@ -90,6 +91,7 @@
   flex-shrink: 0;
   padding: 1px 6px;
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-micro);
   color: var(--color-accent-deep);
   font: 500 10px/1.6 var(--font-mono);
 }
@@ -110,6 +112,7 @@
   flex-shrink: 0;
   padding: 1px 5px;
   border: 1px dashed var(--color-border-panel);
+  border-radius: var(--radius-micro);
   color: var(--color-text-hint);
   font: 400 10px/1.6 var(--font-sans);
   white-space: nowrap;
@@ -139,8 +142,10 @@
   max-width: min(560px, calc(100vw - 64px));
   display: flex;
   flex-direction: column;
-  background: var(--color-bg-inset);
-  border: 1px solid var(--color-border-input);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   animation: dropIn 140ms var(--ease-out);
   transform-origin: top left;
@@ -161,7 +166,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: 11px var(--space-4);
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 .searchIcon { color: var(--color-text-label); flex-shrink: 0; }
 .searchInput {
@@ -186,12 +191,13 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 .filterChip {
   padding: 5px 11px;
   background: transparent;
   border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-control);
   color: var(--color-text-dim);
   font: 400 11px/1.5 var(--font-sans);
   cursor: pointer;
@@ -246,6 +252,7 @@
   flex-shrink: 0;
   padding: 1px 5px;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-micro);
   color: var(--color-text-dim);
   font: 400 9px/1.4 var(--font-sans);
   white-space: nowrap;
@@ -310,6 +317,7 @@
   flex-shrink: 0;
   padding: 3px 6px;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-micro);
   color: var(--color-text-dim);
   font: 400 10px/1.4 var(--font-sans);
   white-space: nowrap;
@@ -320,6 +328,7 @@
   flex-shrink: 0;
   padding: 3px 5px;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-micro);
   color: var(--color-text-hint);
   font: 400 9.5px/1.4 var(--font-mono);
   white-space: nowrap;
@@ -363,8 +372,8 @@
   align-items: center;
   gap: var(--space-4);
   padding: 11px var(--space-4);
-  border-top: 1px solid var(--color-border-soft);
-  background: var(--color-bg-stream);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
 }
 .hint {
   font: 400 10px/1.5 var(--font-mono);

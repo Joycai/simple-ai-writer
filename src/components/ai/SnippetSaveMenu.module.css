@@ -14,8 +14,10 @@
   position: fixed;
   display: flex;
   flex-direction: column;
-  background: var(--color-bg-stream);
-  border: 1px solid var(--color-border-input);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--snip-menu-shadow);
   animation: fadeIn 160ms var(--ease-out);
 }
@@ -39,8 +41,9 @@
 .nameInput {
   margin: 10px 13px 0;
   padding: 7px 9px;
-  background: var(--color-bg-inset);
-  border: 1px solid var(--color-border-input);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
   color: var(--color-text-primary);
   font: 400 13px/1.4 var(--font-sans);
@@ -60,8 +63,8 @@
   gap: var(--space-3);
   margin-top: 11px;
   padding: 9px 13px;
-  border-top: 1px solid var(--color-hairline);
-  background: var(--color-bg-inset);
+  border-top: 1px solid var(--color-border-hairline);
+  background: var(--color-bg-chrome);
 }
 .nameCancel {
   background: transparent;
@@ -78,6 +81,7 @@
   padding: 5px 12px;
   background: var(--color-bg-accent-wash);
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
   color: var(--color-accent-text);
   font: 400 11px/1.4 var(--font-sans);
   cursor: pointer;
@@ -94,8 +98,9 @@
 .warnPreview {
   margin: 8px 13px 0;
   padding: 8px 9px;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-elevated);
   border-left: 2px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   font: 400 11.5px/1.5 var(--font-serif);
   color: var(--color-text-dim);
   overflow: hidden;
@@ -107,6 +112,7 @@
   padding: 5px 12px;
   background: transparent;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 11px/1.4 var(--font-sans);
   cursor: pointer;

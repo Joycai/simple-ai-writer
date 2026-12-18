@@ -85,7 +85,7 @@
 .litAdd {
   background: color-mix(in oklab, var(--color-diff-del-bg), var(--color-diff-del-text) 22%);
   color: inherit;
-  border-radius: 0;
+  border-radius: var(--radius-micro);
 }
 
 .litAdd {

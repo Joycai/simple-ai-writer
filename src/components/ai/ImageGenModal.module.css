@@ -19,8 +19,9 @@
 }
 
 .panel {
-  background: var(--color-bg-base);
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   width: 100%;
   max-width: 680px;
   max-height: 90vh;
@@ -36,8 +37,8 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--space-4) var(--space-5);
-  background: var(--color-bg-inset);
-  border-bottom: 1px solid var(--color-border-panel);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 
@@ -52,6 +53,7 @@
   height: 34px;
   background: transparent;
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -60,7 +62,7 @@
 }
 
 .headerName {
-  font: 400 18px/1.2 var(--font-serif);
+  font: 600 16px/1.25 var(--font-sans);
   color: var(--color-text-primary);
 }
 
@@ -76,6 +78,7 @@
   padding: 5px 8px;
   background: var(--color-bg-base);
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 11px/1.5 var(--font-mono);
   max-width: 200px;
@@ -84,6 +87,7 @@
 .closeBtn {
   width: 30px;
   height: 30px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -118,8 +122,9 @@
 .textarea {
   width: 100%;
   padding: 12px 14px;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-base);
   border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-control);
   color: var(--color-text-prose);
   font: 400 13.5px/1.7 var(--font-serif);
   resize: vertical;
@@ -137,6 +142,7 @@
   padding: var(--space-2) var(--space-3);
   background: var(--color-error-surface);
   border-left: 2px solid var(--color-error-node);
+  border-radius: var(--radius-control);
   color: var(--color-error-body);
   font-size: var(--font-size-xs);
   line-height: 1.6;
@@ -147,9 +153,9 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--color-border-panel);
+  border-top: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-chrome);
 }
 
 .footerRight {
@@ -181,6 +187,7 @@
   align-items: center;
   gap: 5px;
   padding: 10px 18px;
+  border-radius: var(--radius-control);
   background: var(--color-sienna);
   color: var(--color-on-accent);
   font: 500 var(--font-size-sm)/1.4 var(--font-sans);
@@ -197,6 +204,7 @@
   padding: 10px 14px;
   background: transparent;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 var(--font-size-sm)/1.4 var(--font-sans);
   transition: color var(--transition-fast), border-color var(--transition-fast);
@@ -210,6 +218,7 @@
   color: var(--color-error-text-strong);
   font: 500 var(--font-size-sm)/1.4 var(--font-sans);
   border: 1px solid var(--color-error-node);
+  border-radius: var(--radius-control);
   transition: opacity var(--transition-fast);
 }
 .btnAbort:hover { opacity: 0.85; }
@@ -230,6 +239,7 @@
   padding: 4px var(--space-2);
   background: transparent;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font-size: var(--font-size-xs);
   font-family: inherit;
@@ -283,6 +293,7 @@
   padding: 5px var(--space-3);
   background: transparent;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font-size: var(--font-size-xs);
   font-family: inherit;
@@ -325,8 +336,9 @@
 .input {
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-bg-inset);
+  background: var(--color-bg-base);
   border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 var(--font-size-xs)/1.6 var(--font-mono);
   outline: none;
@@ -341,8 +353,9 @@
 .selectInput.selectInput {
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-bg-inset);
+  background: var(--color-bg-base);
   border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font: 400 var(--font-size-xs)/1.6 var(--font-mono);
 }
@@ -369,8 +382,9 @@
   width: 132px;
   height: 132px;
   padding: 0;
-  background: var(--color-bg-inset);
+  background: var(--color-bg-chrome);
   border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-surface);
   overflow: hidden;
   cursor: pointer;
   transition: border-color var(--transition-fast), transform var(--transition-fast);
@@ -415,6 +429,7 @@
   white-space: nowrap;
   background: transparent;
   border: 1px dashed var(--color-border-muted);
+  border-radius: var(--radius-control);
   color: var(--color-text-hint);
   font-size: 11px;
   font-family: inherit;
@@ -436,6 +451,7 @@
   padding: var(--space-2) var(--space-3);
   background: var(--color-warning-bg);
   border-left: 2px solid var(--color-warning);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font-size: var(--font-size-xs);
   line-height: 1.6;
@@ -446,7 +462,8 @@
   color: var(--color-text-dim);
   line-height: 1.6;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-bg-inset);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-elevated);
 }
 
 .revisedLabel {
@@ -462,10 +479,11 @@
 .genPlaceholder {
   height: 160px;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-surface);
   background: repeating-linear-gradient(
     45deg,
-    var(--color-bg-inset),
-    var(--color-bg-inset) 8px,
+    var(--color-bg-chrome),
+    var(--color-bg-chrome) 8px,
     var(--color-bg-base) 8px,
     var(--color-bg-base) 16px
   );
