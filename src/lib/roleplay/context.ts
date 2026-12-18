@@ -36,13 +36,13 @@ import { facetImageCandidates, type FacetImageCandidate } from "../context/facet
 import type { MessageContent, StreamMessage } from "../ai/types";
 import { selectWithNarrativeState, type TaskExtras } from "../context/rag";
 import { resolveLorePins } from "../lore/resolvePins";
-import { facetKey, type LoreActivationReport } from "../context/loreSelect";
+import { type LoreActivationReport } from "../context/loreSelect";
 import { readEntityFile } from "../lore/entity";
-import { formatHiddenFacetHeading, type HiddenFacetAccess } from "../lore/hidden";
+import { formatHiddenFacetHeading, isHiddenFacetIsolated, type HiddenFacetAccess } from "../lore/hidden";
 import type { LoreEntity, LoreIndex } from "../lore/model";
-import { pathKey } from "../paths";
 import type { LoreScope } from "../lore/collections";
 import { renderMemoryBlock } from "./memory";
+import { residentPathsForAgent, resolveCharacterKnowledge } from "./knowledge";
 import {
   RESTORE_REPLAY_CHAR_CAP,
   type AuthorPersona, type MemoryRecord, type RoleplayAgent, type SceneTurn,
@@ -101,20 +101,15 @@ export interface BoundContent {
 
 /**
  * Structural isolation policy for roleplay character runs: a character sees its
- * own entry's hidden facets plus any foreign hidden facets explicitly bound to
- * it, while all other hidden facets stay invisible. Narrators see everything.
+ * own entry's hidden facets plus any foreign hidden facets explicitly marked
+ * resident, while all facets marked hidden for this character stay invisible.
+ * Narrators see everything.
  */
 export function roleplayHiddenAccess(
-  agent: Pick<RoleplayAgent, "kind" | "primaryDirPath" | "boundPaths">,
+  agent: Pick<RoleplayAgent, "kind" | "primaryDirPath" | "boundPaths" | "knowledge">,
   loreIndex: LoreIndex,
 ): HiddenFacetAccess | undefined {
-  if (agent.kind !== "character") return undefined;
-  const allowedFacets = new Set<string>();
-  const entries = Object.values(loreIndex).flat();
-  for (const { entity, facetFile } of resolveLorePins(agent.boundPaths, entries).values()) {
-    if (facetFile) allowedFacets.add(pathKey(facetKey(entity.dirPath, facetFile)));
-  }
-  return { primaryDirPath: agent.primaryDirPath, allowedFacets };
+  return resolveCharacterKnowledge(agent, loreIndex, null).hiddenAccess;
 }
 
 /** 绑定块里的一项，按它在块里的真实形状描述。 */
@@ -305,7 +300,7 @@ export function residentCoreDirs(
   const byDir = indexByDir(loreIndex);
   const out = new Set<string>();
   if (agent.primaryDirPath && byDir.has(agent.primaryDirPath)) out.add(agent.primaryDirPath);
-  for (const { entity, facetFile } of resolveLorePins(agent.boundPaths, byDir.values()).values()) {
+  for (const { entity, facetFile } of resolveLorePins(residentPathsForAgent(agent, loreIndex), byDir.values()).values()) {
     if (!facetFile) out.add(entity.dirPath);
   }
   return out;
@@ -520,16 +515,22 @@ interface SeedResult {
   report: LoreActivationReport | null;
   facetImages?: FacetImageCandidate[];
   bound: BoundContent;
+  temporaryPersonaDir?: string | null;
 }
 
-/** Only explicitly bound facets whose bodies reached the binding prelude. */
-export function boundFacetImages(meta: RoleplaySessionMeta, loreIndex: LoreIndex): FacetImageCandidate[] {
+/** Only explicitly bound facets whose bodies reached the binding prelude and are not isolated. */
+export function boundFacetImages(
+  meta: RoleplaySessionMeta,
+  loreIndex: LoreIndex,
+  hiddenAccess?: HiddenFacetAccess,
+): FacetImageCandidate[] {
   if (!meta.boundBlock) return [];
   return Object.values(loreIndex).flatMap((entities) => entities.flatMap((entity) => {
     const carriers = meta.injected.get(entity.dirPath)?.facetCarriers;
     if (!carriers) return [];
-    return entity.facets.flatMap((facet) => carriers.get(facet.file) === meta.boundBlock
-      ? facetImageCandidates(entity, facet) : []);
+    return entity.facets.flatMap((facet) =>
+      carriers.get(facet.file) === meta.boundBlock && !isHiddenFacetIsolated(entity.dirPath, facet, hiddenAccess)
+        ? facetImageCandidates(entity, facet) : []);
   }));
 }
 
@@ -562,7 +563,8 @@ export async function seedRoleplayHistory(opts: {
   /** `summary.md` 里存着的滚动摘要，回放时一并接回来。 */
   priorSummary?: string;
 }): Promise<SeedResult> {
-  const bound = await buildBoundContent(opts.loreIndex, opts.agent.boundPaths);
+  const resolved = resolveCharacterKnowledge(opts.agent, opts.loreIndex, opts.persona, opts.loreScope);
+  const bound = await buildBoundContent(opts.loreIndex, resolved.residentPaths);
   const system: StreamMessage = {
     role: "system",
     content: buildSystemPrompt({
@@ -612,15 +614,15 @@ export async function seedRoleplayHistory(opts: {
   for (const dir of opts.refDirs ?? []) coreDone.add(dir);
   const { text: snippets, report, facetImages } = await selectWithNarrativeState(
     opts.matchText,
-    opts.loreIndex,
+    resolved.effectiveIndex,
     opts.agent.primaryDirPath ? [opts.agent.primaryDirPath] : [],
     opts.loreBudgetChars,
     {
       coreDone,
       excludeFacets: injectedFacetsFor(meta, opts.loreIndex),
       skipFacets: opts.hiddenFacets,
-      hiddenAccess: roleplayHiddenAccess(opts.agent, opts.loreIndex),
-      scope: opts.loreScope ?? null,
+      hiddenAccess: resolved.hiddenAccess,
+      scope: resolved.effectiveScope,
     },
     opts.stateGroups,
   );
@@ -662,7 +664,11 @@ export async function seedRoleplayHistory(opts: {
   noteTurnStart(meta, question);
   recordInlinedRefs(meta, opts.loreIndex, opts.refDirs, question);
 
-  return { messages, meta, report, bound, ...(facetImages?.length ? { facetImages } : {}) };
+  return {
+    messages, meta, report, bound,
+    ...(facetImages?.length ? { facetImages } : {}),
+    ...(resolved.temporaryPersonaDir ? { temporaryPersonaDir: resolved.temporaryPersonaDir } : {}),
+  };
 }
 
 /**
@@ -785,7 +791,7 @@ export async function refreshBoundBlock(
   agent: RoleplayAgent,
   meta: RoleplaySessionMeta,
 ): Promise<BoundContent> {
-  const bound = await buildBoundContent(loreIndex, agent.boundPaths);
+  const bound = await buildBoundContent(loreIndex, residentPathsForAgent(agent, loreIndex));
   if (meta.boundBlock) {
     meta.boundBlock.content = boundBlockContent(bound.text);
     // 先忘掉这块上一版带来的账目：作者刚取消勾选的那一段既不在新块里了，也不该

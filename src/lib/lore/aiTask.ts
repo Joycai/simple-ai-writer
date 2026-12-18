@@ -14,7 +14,8 @@ import { readEntityFile } from "./entity";
 import type { LoreEntity } from "./model";
 import { MAX_IMAGE_BYTES, readTextFileContent, type ProjectFile } from "../fs/images";
 import type { ContentPart } from "../ai/types";
-import { imagePart } from "../ai/imagePart";
+import { imagePart, imagesWithinBudget } from "../ai/imagePart";
+import { baseName, isSamePath } from "../paths";
 import { MAX_VIDEO_BYTES, MIN_VIDEO_SECONDS, readVideoForModel, videoMimeOf, type ModelVideo } from "../fs/video";
 
 // ── Attachments ──────────────────────────────────────────────────────────────
@@ -169,11 +170,80 @@ export async function collectAttachmentContext(
 }
 
 /**
+ * Text listing of an entity's gallery images + avatar so both single-shot and
+ * tool-capable flows know the filenames and descriptions that belong to it.
+ */
+export function entityGalleryListing(entity: Pick<LoreEntity, "avatarPath" | "images">): string {
+  const lines: string[] = [];
+  const gallery = entity.images ?? [];
+  if (entity.avatarPath && !gallery.some((img) => isSamePath(img.absPath, entity.avatarPath))) {
+    lines.push(`- ${baseName(entity.avatarPath)} (avatar)`);
+  }
+  for (const img of gallery) {
+    const slot = img.slot ? ` [slot: ${img.slot}]` : "";
+    const desc = img.desc ? `: ${img.desc}` : "";
+    lines.push(`- ${img.file}${slot}${desc}`);
+  }
+  return lines.length ? `ENTITY IMAGES:\n${lines.join("\n")}` : "";
+}
+
+/**
+ * Load an entity's gallery images (and distinct avatar) for single-shot
+ * multimodal requests that have no `read_lore_image` tool. Respects model
+ * capability, per-image size ceiling, `maxImages`, and total request image budget.
+ */
+export async function collectEntityImagesForModel(
+  entity: Pick<LoreEntity, "avatarPath" | "images">,
+  supportsImages: boolean,
+  opts: {
+    projectPath?: string;
+    existingImages?: readonly AttachedImage[];
+    maxImages?: number;
+  } = {},
+): Promise<{ images: { file: string; dataUrl: string }[]; skipped: number }> {
+  if (!supportsImages) return { images: [], skipped: 0 };
+
+  const gallery = entity.images ?? [];
+  const candidates: { file: string; absPath: string }[] = gallery.map((img) => ({
+    file: img.file,
+    absPath: img.absPath,
+  }));
+  if (entity.avatarPath && !gallery.some((img) => isSamePath(img.absPath, entity.avatarPath))) {
+    candidates.push({ file: baseName(entity.avatarPath), absPath: entity.avatarPath });
+  }
+
+  const existing = opts.existingImages ?? [];
+  const deduped = candidates.filter((c) => !existing.some((a) => isSamePath(a.file.path, c.absPath)));
+  const maxImages = opts.maxImages ?? 8;
+  let skipped = Math.max(0, deduped.length - maxImages);
+  const capped = deduped.slice(0, maxImages);
+
+  const loaded: { file: string; dataUrl: string }[] = [];
+  for (const c of capped) {
+    try {
+      const { dataUrl, bytes } = await imageForModel(c.absPath, opts.projectPath);
+      if (bytes.length > MAX_IMAGE_BYTES) {
+        skipped++;
+        continue;
+      }
+      loaded.push({ file: c.file, dataUrl });
+    } catch {
+      skipped++;
+    }
+  }
+
+  const spentChars = existing.reduce((n, a) => n + a.dataUrl.length, 0);
+  const keepCount = imagesWithinBudget(loaded.map((x) => x.dataUrl.length), spentChars);
+  skipped += loaded.length - keepCount;
+  return { images: loaded.slice(0, keepCount), skipped };
+}
+
+/**
  * Build the user message content. Returns a plain string unless there are image
  * parts — a spurious single-element parts array confuses some Gemini endpoints,
  * so text-only tasks stay as strings.
  */
-export function buildUserContent(textContent: string, images: AttachedImage[]): string | ContentPart[] {
+export function buildUserContent(textContent: string, images: readonly { dataUrl: string }[]): string | ContentPart[] {
   if (images.length === 0) return textContent;
   return [
     { type: "text", text: textContent },

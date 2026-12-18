@@ -51,6 +51,10 @@ import { plannedToolTokens } from "../../lib/agent/toolCost";
 import { effectiveInputCeiling, inputCeilingFor } from "../../lib/context/budget";
 import { presetFor, subAgentsFor } from "../../lib/roleplay/presets";
 import { residentCoreDirs } from "../../lib/roleplay/context";
+import {
+  countLiveFacetOverrides, effectiveKnowledge, grantConfidantInKnowledge, removeStalePathFromKnowledge,
+  residentPathsForAgent, resolveCharacterKnowledge,
+} from "../../lib/roleplay/knowledge";
 import { recalledNames, type TurnContextTrace } from "../../lib/roleplay/trace";
 import { TraceBody, TraceToggle } from "./TurnTrace";
 import trace_ from "./TurnTrace.module.css";
@@ -314,6 +318,7 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
   // 字段级订阅，且只订阅**自己**的会话：最多三个 agent 并发生成，整库订阅
   // 意味着别人的每个流式落库都在重渲染这个稿面。
   const session = useRoleplayStore((s) => s.sessions[agent.id]);
+  const globalAuthorPersona = useRoleplayStore((s) => s.authorPersona);
   const isRunning = useRoleplayStore((s) => s.running.includes(agent.id));
   const queuePos = useRoleplayStore((s) => s.queue.findIndex((j) => j.agentId === agent.id));
   const isStale = useRoleplayStore((s) => !!s.stale[agent.id]);
@@ -498,30 +503,42 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
     try {
       const instruction = await loadPersonaCard(projectPath, agent.id, { strict: true });
       if (useRoleplayStore.getState().projectPath !== projectPath) return;
-      await updateAgent(agent.id, {
-        kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
-        boundPaths: agent.boundPaths.filter(p => p !== path), modelId: agent.modelId, instruction,
-      });
+      if (agent.kind === "character") {
+        const nextKnowledge = removeStalePathFromKnowledge(agent, loreIndex, path);
+        const nextBound = residentPathsForAgent({ ...agent, knowledge: nextKnowledge }, loreIndex);
+        await updateAgent(agent.id, {
+          kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
+          boundPaths: nextBound, knowledge: nextKnowledge, modelId: agent.modelId, instruction,
+        });
+      } else {
+        await updateAgent(agent.id, {
+          kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
+          boundPaths: agent.boundPaths.filter(p => p !== path), modelId: agent.modelId, instruction,
+        });
+      }
     } catch (cause) {
       setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
     }
-  }, [projectPath, agent, updateAgent, t]);
+  }, [projectPath, agent, loreIndex, updateAgent, t]);
 
   const grantConfidant = useCallback(async (dirPath: string, facetFile: string) => {
     if (!projectPath) return;
     const pin = facetKey(dirPath, facetFile);
-    if (agent.boundPaths.some((p) => pathKey(p) === pathKey(pin))) return;
+    const activeBound = residentPathsForAgent(agent, loreIndex);
+    if (activeBound.some((p) => pathKey(p) === pathKey(pin))) return;
     try {
       const instruction = await loadPersonaCard(projectPath, agent.id, { strict: true });
       if (useRoleplayStore.getState().projectPath !== projectPath) return;
+      const nextKnowledge = grantConfidantInKnowledge(agent, loreIndex, dirPath, facetFile);
+      const nextBound = residentPathsForAgent({ ...agent, knowledge: nextKnowledge }, loreIndex);
       await updateAgent(agent.id, {
         kind: agent.kind, name: agent.name, primaryDirPath: agent.primaryDirPath,
-        boundPaths: [...agent.boundPaths, pin], modelId: agent.modelId, instruction,
+        boundPaths: nextBound, knowledge: nextKnowledge, modelId: agent.modelId, instruction,
       });
     } catch (cause) {
       setRefError(t("roleplay.editor.saveFailed", { error: String(cause) }));
     }
-  }, [projectPath, agent, updateAgent, t]);
+  }, [projectPath, agent, loreIndex, updateAgent, t]);
   // `@` 选中的文件还在读：按角色记，切走再切回的新实例也看得见旧实例在读。
   // 读失败了也按角色记：发起读取的实例可能已经不在，拒绝提示由屏上这一个（或
   // 下一个挂上这位角色的）显示，显示过就取走。抽屉收起的退场动画期间这个实例
@@ -703,7 +720,24 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
     return open.length ? open[open.length - 1] : null;
   }, [session?.memory]);
 
-  const boundCount = agent.boundPaths.length;
+  const charKnowledge = useMemo(
+    () => effectiveKnowledge(agent, loreIndex),
+    [agent, loreIndex],
+  );
+  const isRestrictedPool = charKnowledge?.mode === "restricted";
+  const effectiveBoundPaths = useMemo(
+    () => residentPathsForAgent(agent, loreIndex),
+    [agent, loreIndex],
+  );
+  const boundCount = effectiveBoundPaths.length;
+  const poolCount = charKnowledge?.pool.length ?? 0;
+  const tempPersonaEntity = useMemo(() => {
+    if (!isRestrictedPool) return null;
+    const persona = agent.authorPersona ?? globalAuthorPersona;
+    const resolved = resolveCharacterKnowledge(agent, loreIndex, persona);
+    if (!resolved.temporaryPersonaDir) return null;
+    return Object.values(loreIndex).flat().find((e) => e.dirPath === resolved.temporaryPersonaDir) ?? null;
+  }, [isRestrictedPool, agent, globalAuthorPersona, loreIndex]);
   const openMemoryCount = (session?.memory ?? []).filter((m) => m.status === "open").length;
   const memoriesByTurn = useMemo(() => {
     const map = new Map<number, MemoryRecord[]>();
@@ -938,8 +972,8 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
   };
 
   const boundEntries = useMemo(() => {
-    const pins = resolveLorePins(agent.boundPaths, Object.values(loreIndex).flat());
-    return agent.boundPaths.map((raw) => {
+    const pins = resolveLorePins(effectiveBoundPaths, Object.values(loreIndex).flat());
+    return effectiveBoundPaths.map((raw) => {
       const pin = pins.get(raw);
       const entity = pin?.entity;
       const facet = entity?.facets?.find((f) => f.file === pin?.facetFile);
@@ -952,7 +986,47 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
         gone,
       };
     });
-  }, [agent.boundPaths, loreIndex]);
+  }, [effectiveBoundPaths, loreIndex]);
+
+  const poolEntries = useMemo(() => {
+    if (!charKnowledge) return [];
+    const byKey = new Map(Object.values(loreIndex).flat().map((e) => [pathKey(e.dirPath), e] as const));
+    return charKnowledge.pool.map((item) => {
+      const entity = byKey.get(pathKey(item.dirPath));
+      const { resident: resCount, hidden: hidCount } = entity
+        ? countLiveFacetOverrides(entity.facets, item.facets)
+        : {
+            resident: Object.values(item.facets ?? {}).filter((v) => v === "resident").length,
+            hidden: Object.values(item.facets ?? {}).filter((v) => v === "hidden").length,
+          };
+      const tags: string[] = [];
+      if (item.core === "resident") tags.push(t("roleplay.knowledge.coreResidentShort", { defaultValue: "主条目常驻" }));
+      if (resCount > 0) tags.push(t("roleplay.knowledge.facetResidentCount", { n: resCount, defaultValue: `${resCount} 常驻` }));
+      if (hidCount > 0) tags.push(t("roleplay.knowledge.facetHiddenCount", { n: hidCount, defaultValue: `${hidCount} 隐藏` }));
+      return {
+        dirPath: item.dirPath,
+        label: entity
+          ? `${entity.name}${tags.length ? `（${tags.join(" · ")}）` : ""}`
+          : baseName(item.dirPath),
+        gone: !entity,
+      };
+    });
+  }, [charKnowledge, loreIndex, t]);
+
+  const primaryResidentEntries = useMemo(() => {
+    if (!charKnowledge?.primaryFacets || !agent.primaryDirPath) return [];
+    const primaryEntity = Object.values(loreIndex).flat().find((e) => isSamePath(e.dirPath, agent.primaryDirPath));
+    return Object.entries(charKnowledge.primaryFacets)
+      .filter(([, vis]) => vis === "resident")
+      .map(([file]) => {
+        const facet = primaryEntity?.facets.find((f) => f.file === file);
+        return {
+          key: `${agent.primaryDirPath}#${file}`,
+          label: `${primaryEntity?.name ?? agent.name} · ${facet?.title ?? file}`,
+          gone: !facet,
+        };
+      });
+  }, [charKnowledge, agent.primaryDirPath, agent.name, loreIndex]);
 
   return (
     <div ref={paneRef} className={styles.pane}>
@@ -977,7 +1051,17 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
             aria-expanded={showBindings}
           >
             <Layers size={12} strokeWidth={1.8} />
-            <span>{t("roleplay.band.bound", { n: boundCount, defaultValue: `绑定 ${boundCount} 项` })}</span>
+            <span>
+              {isRestrictedPool
+                ? boundCount > 0
+                  ? t("roleplay.band.poolAndResident", {
+                      n: poolCount, m: boundCount, defaultValue: `知识池 ${poolCount} · 常驻 ${boundCount}`,
+                    })
+                  : t("roleplay.band.poolOnly", {
+                      n: poolCount, defaultValue: `知识池 ${poolCount} 条`,
+                    })
+                : t("roleplay.band.bound", { n: boundCount, defaultValue: `绑定 ${boundCount} 项` })}
+            </span>
             <ChevronDown size={10} strokeWidth={2.2} />
           </button>
           <div className={styles.modelSlot}>
@@ -1032,19 +1116,67 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
 
       {showBindings && (
         <div ref={bindPopoverRef} className={styles.bindPopover}>
-          <div className={styles.bindHead}>
-            {t("roleplay.band.boundList", { n: boundCount, defaultValue: `本次对话注入的条目 · ${boundCount}` })}
-          </div>
-          {boundEntries.length === 0 && (
-            <div className={styles.bindEmpty}>{t("roleplay.band.boundNone", { defaultValue: "没有绑定任何条目" })}</div>
+          {isRestrictedPool ? (
+            <>
+              <div className={styles.bindHead}>
+                {t("roleplay.band.poolList", { n: poolCount, defaultValue: `知识池 · ${poolCount} 条` })}
+              </div>
+              {poolEntries.length === 0 && !tempPersonaEntity && (
+                <div className={styles.bindEmpty}>{t("roleplay.band.poolNone", { defaultValue: "知识池内暂无其他条目" })}</div>
+              )}
+              {tempPersonaEntity && (
+                <div className={styles.bindRow}>
+                  <span className={styles.bindDotTemp} />
+                  <span className={styles.bindLabel}>
+                    {t("roleplay.band.tempPersonaRow", {
+                      name: tempPersonaEntity.name,
+                      defaultValue: `临时入池：${tempPersonaEntity.name}（当前对话者）`,
+                    })}
+                  </span>
+                </div>
+              )}
+              {poolEntries.map((p) => (
+                <div key={p.dirPath} className={`${styles.bindRow} ${p.gone ? styles.bindRowGone : ""}`}>
+                  <span className={p.gone ? styles.bindDotGone : styles.bindDot} />
+                  <span className={styles.bindLabel}>{p.label}</span>
+                  {p.gone && <span className={styles.bindGoneTag}>{t("roleplay.band.deleted", { defaultValue: "已删除" })}</span>}
+                </div>
+              ))}
+              {primaryResidentEntries.length > 0 && (
+                <>
+                  <div className={styles.bindSubHead}>
+                    {t("roleplay.band.primaryResidentList", {
+                      n: primaryResidentEntries.length,
+                      defaultValue: `主角常驻特征 · ${primaryResidentEntries.length}`,
+                    })}
+                  </div>
+                  {primaryResidentEntries.map((r) => (
+                    <div key={r.key} className={`${styles.bindRow} ${r.gone ? styles.bindRowGone : ""}`}>
+                      <span className={r.gone ? styles.bindDotGone : styles.bindDot} />
+                      <span className={styles.bindLabel}>{r.label}</span>
+                      {r.gone && <span className={styles.bindGoneTag}>{t("roleplay.band.deleted", { defaultValue: "已删除" })}</span>}
+                    </div>
+                  ))}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <div className={styles.bindHead}>
+                {t("roleplay.band.boundList", { n: boundCount, defaultValue: `本次对话注入的条目 · ${boundCount}` })}
+              </div>
+              {boundEntries.length === 0 && (
+                <div className={styles.bindEmpty}>{t("roleplay.band.boundNone", { defaultValue: "没有绑定任何条目" })}</div>
+              )}
+              {boundEntries.map((b) => (
+                <div key={b.raw} className={`${styles.bindRow} ${b.gone ? styles.bindRowGone : ""}`}>
+                  <span className={b.gone ? styles.bindDotGone : styles.bindDot} />
+                  <span className={styles.bindLabel}>{b.label}</span>
+                  {b.gone && <span className={styles.bindGoneTag}>{t("roleplay.band.deleted", { defaultValue: "已删除" })}</span>}
+                </div>
+              ))}
+            </>
           )}
-          {boundEntries.map((b) => (
-            <div key={b.raw} className={`${styles.bindRow} ${b.gone ? styles.bindRowGone : ""}`}>
-              <span className={b.gone ? styles.bindDotGone : styles.bindDot} />
-              <span className={styles.bindLabel}>{b.label}</span>
-              {b.gone && <span className={styles.bindGoneTag}>{t("roleplay.band.deleted", { defaultValue: "已删除" })}</span>}
-            </div>
-          ))}
         </div>
       )}
 
@@ -1169,10 +1301,15 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
                 {t("roleplay.chatEmpty.title", { name: agent.name, defaultValue: `${agent.name}在这里，还没有人开口。` })}
               </div>
               <div className={styles.chatEmptyBody}>
-                {t("roleplay.chatEmpty.body", {
-                  n: boundCount,
-                  defaultValue: `用一个动作或一句台词起头。TA 只知道你绑给 TA 的 ${boundCount} 项条目，不知道别的角色说过什么。`,
-                })}
+                {isRestrictedPool
+                  ? t("roleplay.chatEmpty.bodyPool", {
+                      n: poolCount,
+                      defaultValue: `用一个动作或一句台词起头。TA 只能接触知识池里的 ${poolCount} 条条目（加上当前对话者），不知道别的角色说过什么。`,
+                    })
+                  : t("roleplay.chatEmpty.body", {
+                      n: boundCount,
+                      defaultValue: `用一个动作或一句台词起头。TA 只知道你绑给 TA 的 ${boundCount} 项条目，不知道别的角色说过什么。`,
+                    })}
               </div>
               <div className={styles.starters}>
                 {["*我推开门。*", "「你还在等？」", "[从头开始]"].map((s) => (
@@ -1217,7 +1354,7 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
                 <TurnLedger
                   trace={session.contextTrace[turn.index]}
                   log={session.log[turn.index]}
-                  boundPaths={agent.boundPaths}
+                  boundPaths={effectiveBoundPaths}
                   traceOpen={openTrace === turn.index}
                   onToggleTrace={() => setOpenTrace(openTrace === turn.index ? null : turn.index)}
                   onRaiseBudget={raiseLoreBudget}

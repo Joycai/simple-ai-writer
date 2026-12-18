@@ -8,6 +8,28 @@
 /** 扮演（演一个人物）/ 旁白（不演人，看得见全场）。 */
 export type AgentKind = "character" | "narrator";
 
+/** 特征对当前角色的可见度：跟随条目自身 / 始终常驻 / 始终隐藏。 */
+export type FacetVisibility = "default" | "resident" | "hidden";
+
+/** 知识池中非主角条目的主条目（index.md）可见度：按需自动触发 / 始终常驻。 */
+export type CoreVisibility = "default" | "resident";
+
+export interface KnowledgePoolEntry {
+  dirPath: string;
+  core: CoreVisibility;
+  /** 仅存非 "default" 的覆写项，键为 facet.file。 */
+  facets?: Record<string, FacetVisibility>;
+}
+
+export interface RoleKnowledgeConfig {
+  /** "restricted" = 仅限知识池（白名单）；"all" = 不限范围（跟随项目取材范围）。 */
+  mode: "restricted" | "all";
+  /** 主角条目自身的特征可见度覆写（仅存非 "default" 项）。 */
+  primaryFacets?: Record<string, FacetVisibility>;
+  /** 知识范围池条目（不含 primaryDirPath）。 */
+  pool: KnowledgePoolEntry[];
+}
+
 /**
  * 作者此刻是谁。
  *
@@ -44,6 +66,11 @@ export interface RoleplayAgent {
    * `selectedLorePaths` 是同一个概念，只是作用域从一次任务变成一个 agent 的一生。
    */
   boundPaths: string[];
+  /**
+   * 角色知识范围与特征可见度配置（仅 `character` 有效；`narrator` 为 `undefined`）。
+   * 缺席代表旧数据，读取侧通过 `effectiveKnowledge()` 无损迁移为 `mode: "all"`。
+   */
+  knowledge?: RoleKnowledgeConfig;
   /** null = 跟随全局 activeModelId。 */
   modelId: string | null;
   /**

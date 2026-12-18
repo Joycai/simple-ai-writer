@@ -29,8 +29,9 @@ import type { LoreScope } from "../lore/collections";
 import { areaEntities, scanArea } from "./area";
 import {
   blockSizes, buildBoundContent, contextSignature, recordInlinedRefs, refreshMemoryBlock,
-  roleplayHiddenAccess, seedRoleplayHistory, type BoundContent, type RoleplaySessionMeta,
+  seedRoleplayHistory, type BoundContent, type RoleplaySessionMeta,
 } from "./context";
+import { residentPathsForAgent, resolveCharacterKnowledge } from "./knowledge";
 import type { ConversationReader } from "./conversationTools";
 import { loadMemoryDoc } from "./memory";
 import type { AuthorPersona, MemoryRecord, RoleplayAgent, SceneTurn } from "./model";
@@ -110,7 +111,7 @@ export async function inspectAgent(opts: {
 }): Promise<{ signature: string; preflight: PreflightEstimate }> {
   const { projectPath, agent, persona, loreIndex } = opts;
   const [bound, statics, memoryDoc] = await Promise.all([
-    buildBoundContent(loreIndex, agent.boundPaths),
+    buildBoundContent(loreIndex, residentPathsForAgent(agent, loreIndex)),
     loadStaticContext(projectPath, agent),
     loadMemoryDoc(memoryPath(projectPath, agent.id)),
   ]);
@@ -276,6 +277,7 @@ export interface SeedOutcome {
    * 复制成两份。
    */
   resident: ResidentPiece[];
+  temporaryPersonaDir?: string | null;
 }
 
 /**
@@ -354,6 +356,7 @@ export async function prepareSeededHistory(opts: {
       primaryPiece(loreIndex, agent.primaryDirPath, primaryText),
       seeded.bound.pieces,
     ),
+    ...(seeded.temporaryPersonaDir ? { temporaryPersonaDir: seeded.temporaryPersonaDir } : {}),
   };
 }
 
@@ -380,6 +383,7 @@ export interface ContinueOutcome {
   loreReport: LoreActivationReport | null;
   facetImages?: FacetImageCandidate[];
   recall: LoreActivationReport | null;
+  temporaryPersonaDir?: string | null;
 }
 
 /**
@@ -466,6 +470,7 @@ export async function prepareContinuedHistory(opts: {
   loreIndex: LoreIndex;
   /** 取材范围（见 lib/lore/collections）；绑定条目不受它限制。 */
   loreScope?: LoreScope;
+  persona?: AuthorPersona | null;
   history: StreamMessage[];
   meta: RoleplaySessionMeta;
   wire: MessageContent;
@@ -514,18 +519,19 @@ export async function prepareContinuedHistory(opts: {
   //
   // 主角条目当 pin：作者对着角色说话，一整场戏都未必写出它的名字，而自动匹配要先
   // 命中条目名才轮得到特征（`coreDone` 挡着它的正文不重发）。
+  const resolved = resolveCharacterKnowledge(agent, loreIndex, opts.persona ?? null, opts.loreScope);
   const coreDone = coreDoneFor(meta, loreIndex);
   for (const dir of opts.refDirs ?? []) coreDone.add(dir);
   const inj = await assembleTurnInjection({
-    loreIndex,
+    loreIndex: resolved.effectiveIndex,
     matchTarget: opts.matchText,
     pinPaths: agent.primaryDirPath ? [agent.primaryDirPath] : [],
     coreDone,
     excludeFacets: injectedFacetsFor(meta, loreIndex),
     skipFacets: opts.hiddenFacets,
-    hiddenAccess: roleplayHiddenAccess(agent, loreIndex),
+    hiddenAccess: resolved.hiddenAccess,
     stateGroups: opts.stateGroups,
-    scope: opts.loreScope,
+    scope: resolved.effectiveScope,
     loreBudgetChars: opts.loreBudgetChars,
     doc: null,
   });
@@ -555,6 +561,7 @@ export async function prepareContinuedHistory(opts: {
     // 「没跑过检索」在界面上是两句话，而只有这里分得清。
     loreReport: inj.loreReport,
     ...(inj.facetImages?.length ? { facetImages: inj.facetImages } : {}),
+    ...(resolved.temporaryPersonaDir ? { temporaryPersonaDir: resolved.temporaryPersonaDir } : {}),
     recall,
   };
 }

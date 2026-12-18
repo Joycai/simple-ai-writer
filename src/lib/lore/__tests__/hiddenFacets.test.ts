@@ -147,6 +147,13 @@ describe("hidden facet & image isolation predicates", () => {
     expect(isHiddenFacetIsolated(A_DIR, { file: "secret.md", hidden: true }, accessBob)).toBe(true);
     // Foreign hidden facet explicitly bound as confidant: visible
     expect(isHiddenFacetIsolated(A_DIR, { file: "confidant.md", hidden: true }, accessBob)).toBe(false);
+    // Explicitly denied facets override both public and own-entry visibility
+    const deniedAccess: HiddenFacetAccess = {
+      ...accessBob,
+      deniedFacets: new Set([`${A_DIR}#public.md`.toLowerCase(), `${B_DIR}#my-secret.md`.toLowerCase()]),
+    };
+    expect(isHiddenFacetIsolated(A_DIR, { file: "public.md", hidden: false }, deniedAccess)).toBe(true);
+    expect(isHiddenFacetIsolated(B_DIR, { file: "my-secret.md", hidden: true }, deniedAccess)).toBe(true);
   });
 
   it("isHiddenFacetImageIsolated isolates only images exclusively linked to isolated hidden facets", () => {

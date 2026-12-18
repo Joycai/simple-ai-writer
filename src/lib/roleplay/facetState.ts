@@ -8,7 +8,8 @@ import { isSamePath } from "../paths";
 import { isHiddenFacetIsolated } from "../lore/hidden";
 import type { LoreIndex } from "../lore/model";
 import { roleplayHiddenAccess } from "./context";
-import type { FacetStateChange, RoleplayAgent, SceneTurn } from "./model";
+import { residentPathsForAgent, resolveCharacterKnowledge } from "./knowledge";
+import type { AuthorPersona, FacetStateChange, RoleplayAgent, SceneTurn } from "./model";
 import { listArchives } from "./store";
 import { parseTranscript } from "./transcript";
 
@@ -75,7 +76,7 @@ export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, 
   const entries = Object.values(index).flat();
   const access = roleplayHiddenAccess(agent, index);
   const primaryDir = entries.find((entry) => isSamePath(entry.dirPath, agent.primaryDirPath))?.dirPath;
-  const bindings = [...resolveLorePins(agent.boundPaths, entries).values()];
+  const bindings = [...resolveLorePins(residentPathsForAgent(agent, index), entries).values()];
   const boundDirs = new Set(bindings.map(({ entity }) => entity.dirPath));
   const boundCores = new Set(bindings.filter(({ facetFile }) => facetFile === null).map(({ entity }) => entity.dirPath));
   const boundFacets = new Set(bindings.flatMap(({ entity, facetFile }) =>
@@ -84,7 +85,15 @@ export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, 
   const mentionedName = (word: string) => !!word.trim() && lower.includes(word.toLowerCase());
   for (const [category, entries] of Object.entries(index)) {
     visible[category] = await Promise.all(entries.map(async (entry) => {
-      if (entry.dirPath === primaryDir) return entry;
+      if (entry.dirPath === primaryDir) {
+        if (!entry.facets.some((facet) => isHiddenFacetIsolated(entry.dirPath, facet, access))) return entry;
+        const kept = entry.facets.filter((facet) => {
+          if (!isHiddenFacetIsolated(entry.dirPath, facet, access)) return true;
+          hidden.add(facetKey(entry.dirPath, facet.file));
+          return false;
+        });
+        return { ...entry, facets: kept };
+      }
       if (!entry.stateGroups?.length) {
         if (!entry.facets.some((facet) => isHiddenFacetIsolated(entry.dirPath, facet, access))) return entry;
         const kept = entry.facets.filter((facet) => {
@@ -139,11 +148,12 @@ export async function visibleStateIndex(agent: RoleplayAgent, index: LoreIndex, 
 export async function roleplayStateContext(opts: {
   projectPath: string; agent: RoleplayAgent; sceneNo: number; prior: readonly SceneTurn[];
   initial?: readonly FacetStateChange[]; turnText: string; matchText: string; refDirs: readonly string[];
-  loreIndex: LoreIndex; scope: StateGroupRequest["scope"]; conn: StateGroupRequest["conn"];
+  loreIndex: LoreIndex; scope: StateGroupRequest["scope"]; persona?: AuthorPersona | null; conn: StateGroupRequest["conn"];
   signal: AbortSignal; maxChars: number; isCurrent: () => boolean;
 }) {
   const { agent, loreIndex, projectPath, sceneNo } = opts;
-  if (agent.kind !== "character" || !Object.values(loreIndex).flat().some((e) => e.stateGroups?.length)) return {};
+  const resolved = resolveCharacterKnowledge(agent, loreIndex, opts.persona ?? null, opts.scope);
+  if (agent.kind !== "character" || !Object.values(resolved.effectiveIndex).flat().some((e) => e.stateGroups?.length)) return {};
   const scenes = [narrative(opts.prior, opts.initial ?? [], agent, loreIndex)];
   let incomplete = false;
   if (sceneNo > 1) {
@@ -161,13 +171,13 @@ export async function roleplayStateContext(opts: {
     }
   }
   const acceptedText = scenes.reverse().filter(Boolean).join("\n\n");
-  const { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir } = await visibleStateIndex(agent, loreIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
+  const { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir } = await visibleStateIndex(agent, resolved.effectiveIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
   for (const dir of opts.refDirs) unidentifiedDirs.delete(dir);
   const state = await prepareStateGroups({
     projectPath, timeline: `roleplay:${agent.id}:${sceneNo}`, acceptedText, turnText: opts.turnText,
     // Quoted/referenced material can select details but cannot enact a change.
     rewriteText: opts.matchText !== opts.turnText ? opts.matchText : undefined,
-    loreIndex: visible, scope: opts.scope, explicitDirs: [
+    loreIndex: visible, scope: resolved.effectiveScope, explicitDirs: [
       ...opts.refDirs, ...boundDirs,
       ...(primaryDir ? [primaryDir] : []),
     ],

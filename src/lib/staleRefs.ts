@@ -186,6 +186,16 @@ async function sweepRoster(projectPath: string, into: StaleSweep): Promise<void>
       }
       a.boundPaths = live;
     }
+    const knowledge = a.knowledge as Record<string, unknown> | undefined;
+    if (knowledge && Array.isArray(knowledge.pool)) {
+      const livePool: unknown[] = [];
+      for (const item of knowledge.pool) {
+        const dirPath = item && typeof item === "object" ? (item as Record<string, unknown>).dirPath : null;
+        if (typeof dirPath === "string" && await isGone(dirPath)) into.rosterRefs++;
+        else livePool.push(item);
+      }
+      knowledge.pool = livePool;
+    }
     const ap = a.authorPersona as Record<string, unknown> | undefined;
     if (ap && typeof ap.dirPath === "string" && (await gone(ap.dirPath))) {
       ap.dirPath = null;

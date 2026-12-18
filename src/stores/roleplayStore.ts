@@ -59,10 +59,14 @@ import { notify } from "../lib/notify";
 import {
   boundFacetImages, buildBoundContent, buildSystemPrompt, contextSignature, ensureBlocks,
   recordPrimaryCore, refreshBoundBlock, residentCoreDirs,
-  refreshMemoryBlock, refreshSystemPrompt, roleplayHiddenAccess,
+  refreshMemoryBlock, refreshSystemPrompt,
   type BoundContent, type RoleplaySessionMeta,
 } from "../lib/roleplay/context";
 import { roleplayStateContext, roleplayTurnWindow } from "../lib/roleplay/facetState";
+import {
+  defaultCharacterKnowledge, effectiveKnowledge, residentPathsForAgent,
+  resolveCharacterKnowledge, sanitizeKnowledge,
+} from "../lib/roleplay/knowledge";
 import {
   addRecord, dropRecordsFrom, dropSceneRecords, loadMemoryDoc, reviseRecord, saveMemoryDoc,
   takeSinkable,
@@ -73,7 +77,7 @@ import {
   AREA_BUDGET_TOKENS, ARCHIVE_DETAIL_LIMIT, MAX_CONCURRENT_RUNS, NO_PERSONA,
   ROSTER_PREVIEW_CHARS, generateAgentId,
   type AgentKind, type AuthorPersona, type FacetStateChange, type MemoryRecord,
-  type RoleplayAgent, type SceneTurn,
+  type RoleKnowledgeConfig, type RoleplayAgent, type SceneTurn,
 } from "../lib/roleplay/model";
 import { scriptPreview } from "../lib/roleplay/markup";
 
@@ -380,6 +384,7 @@ export interface AgentDraft {
   name: string;
   primaryDirPath: string | null;
   boundPaths: string[];
+  knowledge?: RoleKnowledgeConfig;
   modelId: string | null;
   instruction: string;
   /** Initial persisted area id for direct creation callers. The editor passes its explicit area choice separately. */
@@ -738,10 +743,11 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
 
       const { prior, question } = roleplayTurnWindow(session.turns, job.authorIndex);
       const charsPerToken = measureCharsPerToken(job.match);
+      const resolvedKnowledge = resolveCharacterKnowledge(agent, loreIndex, persona, useLoreStore.getState().scope);
       const stateContext = job.committed && history && meta ? {} : await roleplayStateContext({
         projectPath, agent, loreIndex, sceneNo: session.sceneNo, prior, initial: session.initialFacetStates,
         turnText: question?.text ?? job.match, matchText: job.match, refDirs: job.refDirs,
-        scope: useLoreStore.getState().scope, conn: { ...resolved, apiKey },
+        scope: useLoreStore.getState().scope, persona, conn: { ...resolved, apiKey },
         signal: controller.signal, maxChars: loreBudgetTokens * charsPerToken,
         isCurrent: () => get().projectPath === projectPath && get().aborts[job.agentId] === controller
           && get().sessions[job.agentId]?.sceneNo === session.sceneNo,
@@ -757,7 +763,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           questionMessage.content = wire;
         }
         facetImages = job.facetImages?.length
-          ? refreshRoleplayFacetImages(job.facetImages, loreIndex, roleplayHiddenAccess(agent, loreIndex))
+          ? refreshRoleplayFacetImages(job.facetImages, loreIndex, resolvedKnowledge.hiddenAccess)
           : undefined;
         contextTrace = job.contextTrace;
       } else if (!history || !meta) {
@@ -812,6 +818,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           lore: seeded.report,
           area: seeded.recall,
           refs: namedRefs(loreIndex, job.refDirs),
+          ...(seeded.temporaryPersonaDir ? { temporaryPersonaDir: seeded.temporaryPersonaDir } : {}),
           charsPerToken,
         };
       } else {
@@ -821,6 +828,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const cont = await prepareContinuedHistory({
           projectPath, agent, loreIndex,
           loreScope: useLoreStore.getState().scope,
+          persona,
           history, meta,
           wire,
           matchText: job.match,
@@ -870,12 +878,16 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
           lore: cont.loreReport,
           area: cont.recall,
           refs: namedRefs(loreIndex, job.refDirs),
+          ...(cont.temporaryPersonaDir ? { temporaryPersonaDir: cont.temporaryPersonaDir } : {}),
           charsPerToken,
         };
       }
 
       const turnContextCarrier = meta.turnStarts[meta.turnStarts.length - 1];
-      const imageCandidates = [...boundFacetImages(meta, loreIndex), ...(facetImages ?? [])];
+      const imageCandidates = [
+        ...boundFacetImages(meta, loreIndex, resolvedKnowledge.hiddenAccess),
+        ...(facetImages ?? []),
+      ];
       if (contextTrace?.lore) {
         // On retry the author may have removed the links that supplied the
         // previous attempt. Publish only the reports from the new request.
@@ -943,9 +955,9 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         workspaceInstructions,
         toolContext: {
           projectPath,
-          loreIndex,
-          loreScope: useLoreStore.getState().scope,
-          hiddenFacetAccess: roleplayHiddenAccess(agent, loreIndex),
+          loreIndex: resolvedKnowledge.effectiveIndex,
+          loreScope: resolvedKnowledge.effectiveScope,
+          hiddenFacetAccess: resolvedKnowledge.hiddenAccess,
           multimodal: canSeeImages(model),
           appState: toolAppState,
           visionDelegate: routed.visionDelegate,
@@ -1240,9 +1252,17 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         const areaId = draft.kind === "character"
           ? await applyAreaChoice(projectPath, {id, name, areaId: null}, choice, undo)
           : null;
+        const primaryDirPath = draft.kind === "narrator" ? null : draft.primaryDirPath;
+        const knowledge = draft.kind === "character"
+          ? sanitizeKnowledge(draft.knowledge ?? defaultCharacterKnowledge(), primaryDirPath)
+          : undefined;
+        const loreIndex = useLoreStore.getState().index;
+        const boundPaths = draft.kind === "character"
+          ? residentPathsForAgent({ kind: "character", primaryDirPath, boundPaths: draft.boundPaths, knowledge }, loreIndex)
+          : draft.boundPaths;
         const agent: RoleplayAgent = {
-          id, kind: draft.kind, name, primaryDirPath: draft.kind === "narrator" ? null : draft.primaryDirPath,
-          boundPaths: draft.boundPaths, modelId: draft.modelId, areaId, authorPersona: null,
+          id, kind: draft.kind, name, primaryDirPath,
+          boundPaths, ...(knowledge ? { knowledge } : {}), modelId: draft.modelId, areaId, authorPersona: null,
           createdAt: now, updatedAt: now, turnCount: 0, contextHash: null,
         };
         undo.push(async () => { if (await fileExists(dir)) await removeDir(dir); });
@@ -1268,9 +1288,17 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       await queueFileChange(memoryPath(projectPath, id), () => commitRoster(projectPath, async (undo) => {
         const prev = get().agents[id];
         if (!prev) throw new Error("Role no longer exists");
+        const primaryDirPath = prev.kind === "narrator" ? null : draft.primaryDirPath;
+        const loreIndex = useLoreStore.getState().index;
+        const knowledge = prev.kind === "character"
+          ? sanitizeKnowledge(draft.knowledge ?? effectiveKnowledge(prev, loreIndex) ?? defaultCharacterKnowledge(), primaryDirPath)
+          : undefined;
+        const boundPaths = prev.kind === "character"
+          ? residentPathsForAgent({ kind: "character", primaryDirPath, boundPaths: draft.boundPaths, knowledge }, loreIndex)
+          : draft.boundPaths;
         const fields = {
-          name: draft.name.trim() || prev.name, primaryDirPath: prev.kind === "narrator" ? null : draft.primaryDirPath,
-          boundPaths: draft.boundPaths, modelId: draft.modelId, updatedAt: Math.floor(Date.now() / 1000),
+          name: draft.name.trim() || prev.name, primaryDirPath,
+          boundPaths, ...(knowledge ? { knowledge } : {}), modelId: draft.modelId, updatedAt: Math.floor(Date.now() / 1000),
         };
         const original = await readPersonaSource(projectPath, id, true);
         const path = personaPath(projectPath, id);
@@ -2022,7 +2050,7 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
         ensureBlocks(session.history, session.meta);
         bound = await refreshBoundBlock(loreIndex, agent, session.meta);
       } else {
-        bound = await buildBoundContent(loreIndex, agent.boundPaths);
+        bound = await buildBoundContent(loreIndex, residentPathsForAgent(agent, loreIndex));
       }
 
       // 绑定块之外，system 层也要一起刷：主角条目、扮演指令、作者此刻的身份
