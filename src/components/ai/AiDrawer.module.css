@@ -8,7 +8,7 @@
 .docked {
   position: relative;
   flex-shrink: 0;
-  width: min(var(--ai-companion-width, 400px), 56vw);
+  width: min(var(--ai-companion-width, 380px), 56vw);
   min-width: 320px;
   height: 100%;
   min-height: 0;
@@ -37,58 +37,115 @@
   overflow: hidden;
 }
 
-/* ── Header ──────────────────────────────────────────────────────────────── */
-.header {
-  padding: 14px 18px 0;
+/* ── Slim 2-strip companion header ───────────────────────────────────────── */
+.topStrip {
+  height: 42px;
+  padding: 0 12px;
   background: var(--color-bg-chrome);
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-control);
-  background: var(--color-accent-tint);
-  border: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-hairline);
   display: flex;
   align-items: center;
-  justify-content: center;
-  color: var(--color-sienna);
+  justify-content: space-between;
+  gap: 8px;
   flex-shrink: 0;
 }
 
-.titleBlock { flex: 1; min-width: 0; }
+.modeSeg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-surface);
+  background: var(--color-track);
+}
 
-.title {
-  font: 500 16px/1.2 var(--font-serif);
+.modeSegBtn {
+  height: var(--control-h-2xs);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: 500 12px/1 var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.modeSegBtn:hover:not(.modeSegBtnActive) {
   color: var(--color-text-primary);
 }
 
-.subtitle {
-  display: flex;
-  align-items: center;
-  margin: 2px 0 0 -6px;
-  min-width: 0;
+.modeSegBtnActive {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-lift);
 }
 
-.headerActions {
+.modeTabMark {
+  display: inline-flex;
+  margin-left: 5px;
+}
+
+.topActions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: 66%;
   align-items: center;
-  gap: var(--space-2);
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.shortcutHint {
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.04em;
-  color: var(--color-text-dim);
-  white-space: nowrap;
+.iconBtn {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+.iconBtn:hover {
+  color: var(--color-sienna);
+  background: var(--color-bg-hover);
+}
+
+.subStrip {
+  min-height: 34px;
+  padding: 4px 12px;
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.subLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.titleCompact {
+  min-width: 0;
+  max-width: 150px;
+}
+
+.subRight {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  flex-shrink: 0;
 }
 
 .headerBtn {
@@ -120,62 +177,6 @@
   color: var(--color-border-accent);
 }
 
-.closeBtn {
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-.closeBtn:hover {
-  color: var(--color-sienna);
-  background: var(--color-bg-hover);
-}
-
-/* ── Mode tabs ───────────────────────────────────────────────────────────── */
-.modeTabs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 18px 8px;
-  background: var(--color-bg-chrome);
-  border-bottom: 1px solid var(--color-border-hairline);
-  flex-shrink: 0;
-}
-
-.modeTab {
-  position: relative;
-  height: var(--control-h-sm);
-  padding: 0 var(--space-2-5);
-  border-radius: var(--radius-control);
-  font: 400 12.5px/1 var(--font-sans);
-  color: var(--color-text-dim);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-.modeTab:hover {
-  color: var(--color-text-primary);
-  background: var(--color-bg-hover);
-}
-
-.modeTabMark { display: inline-flex; margin-left: 6px; }
-
-.modeTabActive {
-  color: var(--color-text-primary);
-  font-weight: var(--weight-medium);
-  background: var(--color-track);
-}
-
 .body {
   flex: 1;
   min-height: 0;
@@ -185,17 +186,11 @@
 }
 
 @container ai-companion (max-width: 520px) {
-  .header {
-    padding: 10px 12px 0;
-    gap: 8px;
+  .topStrip,
+  .subStrip {
+    padding-inline: 10px;
   }
-  .avatar {
+  .newChatKey {
     display: none;
-  }
-  .shortcutHint {
-    display: none;
-  }
-  .modeTabs {
-    padding: 8px 12px;
   }
 }

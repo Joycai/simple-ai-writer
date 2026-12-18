@@ -179,7 +179,7 @@ const RIGHT_PANEL_MIN = 160;
 const RIGHT_PANEL_MAX = 500;
 const AI_COMPANION_MIN = 340;
 const AI_COMPANION_MAX = 640;
-const AI_COMPANION_DEFAULT = 400;
+const AI_COMPANION_DEFAULT = 380;
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
@@ -434,6 +434,7 @@ interface AppState {
    */
   paletteScopeRequest: { scope: SearchScope; seq: number } | null;
   showAiDrawer: boolean;
+  aiOpenBySpace: Record<MainView, boolean>;
   aiDrawerMode: AiDrawerMode;
   aiCompanionMode: AiCompanionMode;
   aiCompanionPreferredOpenMode: "docked" | "wide";
@@ -661,6 +662,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   showCommandPalette: false,
   paletteScopeRequest: null,
   showAiDrawer: false,
+  aiOpenBySpace: { editor: false, "lore-wall": false, roleplay: false },
   aiCompanionMode: "collapsed",
   modelPickerNonce: 0,
   showOnboarding: false,
@@ -1086,7 +1088,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
 
-  setMainView: (v) => set({ mainView: v }),
+  setMainView: (v) =>
+    set((s) => {
+      const nextOpen = !!s.aiOpenBySpace[v];
+      return {
+        mainView: v,
+        showAiDrawer: nextOpen,
+        aiCompanionMode: nextOpen ? s.aiCompanionPreferredOpenMode : "collapsed",
+      };
+    }),
 
   showScreen: (screen) => {
     const s = get();
@@ -1128,7 +1138,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       const aiCompanionMode: AiCompanionMode = v
         ? (s.aiCompanionMode === "collapsed" ? s.aiCompanionPreferredOpenMode : s.aiCompanionMode)
         : "collapsed";
-      return { showAiDrawer: v, aiDrawerMode: mode ?? s.aiDrawerMode, aiCompanionMode };
+      return {
+        showAiDrawer: v,
+        aiOpenBySpace: { ...s.aiOpenBySpace, [s.mainView]: v },
+        aiDrawerMode: mode ?? s.aiDrawerMode,
+        aiCompanionMode,
+      };
     });
   },
   setAiCompanionMode: (mode) => {
@@ -1137,11 +1152,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     writePref(AI_COMPANION_MODE_KEY, mode);
-    set({
+    set((s) => ({
       showAiDrawer: true,
+      aiOpenBySpace: { ...s.aiOpenBySpace, [s.mainView]: true },
       aiCompanionMode: mode,
       aiCompanionPreferredOpenMode: mode,
-    });
+    }));
   },
   setAiCompanionWidth: (wOrFn) => {
     set((state) => {

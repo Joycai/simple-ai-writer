@@ -115,29 +115,63 @@
 }
 
 .switcher {
-  display: inline-flex;
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   align-items: center;
   padding: 3px;
   gap: 2px;
-  border-radius: var(--radius-surface);
+  border-radius: var(--radius-pill);
   background: var(--color-track);
-  border: 1px solid var(--color-border-hairline);
+  border: 0;
+}
+
+.switcher::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 10px) / 3);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-lift);
+  pointer-events: none;
+  transition: transform var(--transition-menu), opacity var(--transition-fast);
+}
+
+.switcher:has(> :nth-child(2):last-child)::before {
+  width: calc((100% - 8px) / 2);
+}
+
+.switcher:has(> :nth-child(2)[aria-current])::before {
+  transform: translateX(calc(100% + 2px));
+}
+
+.switcher:has(> :nth-child(3)[aria-current])::before {
+  transform: translateX(calc(200% + 4px));
+}
+
+.switcher:not(:has([aria-current]))::before {
+  opacity: 0;
 }
 
 .switchBtn {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: var(--control-h-xs);
-  padding: 0 11px;
-  border-radius: var(--radius-control);
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
   font-family: var(--font-sans);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   font-weight: var(--weight-medium);
   color: var(--color-text-secondary);
   white-space: nowrap;
-  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+  background: transparent;
+  transition: color var(--transition-fast);
 }
 
 .switchBtn:hover:not(.switchBtnActive) {
@@ -145,18 +179,16 @@
 }
 
 .switchBtnActive {
-  background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-lift);
+  font-weight: var(--weight-semibold);
 }
 
-.badge {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-2xs);
+.centerBrand {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  letter-spacing: 0.04em;
   color: var(--color-text-muted);
-  padding: 1px 5px;
-  border-radius: var(--radius-pill);
-  background: var(--color-bg-elevated);
+  white-space: nowrap;
 }
 
 .dot {
@@ -180,26 +212,71 @@
   align-items: center;
   gap: 7px;
   height: var(--control-h-md);
-  padding: 0 9px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-border-hairline);
-  background: var(--color-bg-surface);
+  padding: 0 10px;
+  border-radius: var(--radius-surface);
+  border: 0;
+  background: var(--color-track);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   white-space: nowrap;
-  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
 
 .cmdBtn:hover {
-  border-color: var(--color-border-strong);
   color: var(--color-text-primary);
-  background: var(--color-bg-elevated);
+  background: var(--color-bg-hover);
+}
+
+.cmdText {
+  white-space: nowrap;
 }
 
 .cmdKbd {
   font-family: var(--font-mono);
   font-size: var(--font-size-2xs);
-  color: var(--color-text-faint);
+  padding: 1px 6px;
+  border-radius: var(--radius-micro);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-muted);
+}
+
+.aiBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h-md);
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  background: transparent;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.aiBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.aiBtnActive {
+  background: var(--color-track);
+  color: var(--color-text-primary);
+}
+
+.badgeCount {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
 }
 
 .rightLabel {
@@ -246,9 +323,9 @@
 }
 
 @container topbar (max-width: 979px) {
+  .cmdText,
   .cmdKbd,
-  .rightLabel,
-  .badge {
+  .rightLabel {
     display: none;
   }
 }

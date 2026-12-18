@@ -11,13 +11,12 @@ import {
   Theater,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
-import { useMainView, useProjectStore, useTerms } from "../../stores/projectStore";
-import { useLoreStore } from "../../stores/loreStore";
+import { useProjectStore, useTerms } from "../../stores/projectStore";
+import { useMainView } from "../../stores/projectStore";
 import { useSyncStore } from "../../stores/syncStore";
 import { useRoleplayStore } from "../../stores/roleplayStore";
 import { mostUrgentChatState, useAgentStore } from "../../stores/agentStore";
 import { navBack, navForward, useNavStore } from "../../stores/navStore";
-import { loreEntityCount } from "../../lib/lore";
 import { IS_TAURI, MOD_K } from "../../lib/platform";
 import { comboLabel } from "../../lib/shortcuts";
 import { ProjectCapsule } from "./ProjectCapsule";
@@ -43,10 +42,17 @@ export function TitleBar() {
 
   const canGoBack = useNavStore((s) => s.past.length > 0);
   const canGoForward = useNavStore((s) => s.future.length > 0);
-  const loreCount = useLoreStore((s) => loreEntityCount(s.index));
   const syncAttention = useSyncStore((s) => s.freshness?.verdict === "diverged");
   const roleplayAttention = useRoleplayStore(
     (s) => s.order.some((id) => s.unread[id]) || s.running.length > 0,
+  );
+  const pendingCount = useAgentStore(
+    (s) =>
+      s.pending.length +
+      s.pendingPlans.length +
+      s.pendingRoundLimits.length +
+      s.pendingTruncations.length +
+      s.pendingQuestions.length,
   );
   const chatUrgent = useAgentStore((s) => (showAiDrawer ? null : mostUrgentChatState(s)));
 
@@ -119,7 +125,7 @@ export function TitleBar() {
         </div>
 
         <div className={styles.center}>
-          {projectPath && (
+          {projectPath ? (
             <nav className={styles.switcher} aria-label={t("topBar.navLabel")}>
               <button
                 type="button"
@@ -140,7 +146,6 @@ export function TitleBar() {
               >
                 <BookMarked size={13} strokeWidth={1.7} />
                 <span>{terms.kb}</span>
-                {loreCount > 0 && <span className={styles.badge}>{loreCount}</span>}
                 {syncAttention && <span className={styles.dot} />}
               </button>
               {roleplayEnabled && (
@@ -157,6 +162,10 @@ export function TitleBar() {
                 </button>
               )}
             </nav>
+          ) : (
+            <div className={styles.centerBrand} data-tauri-drag-region>
+              {t("topBar.launcherBrand")}
+            </div>
           )}
         </div>
 
@@ -169,23 +178,30 @@ export function TitleBar() {
             onClick={() => setShowCommandPalette(true)}
           >
             <Search size={13} strokeWidth={1.7} />
-            <span className={styles.cmdKbd}>{MOD_K}</span>
+            <span className={styles.cmdText}>{t("topBar.commandShort")}</span>
+            <kbd className={styles.cmdKbd}>{MOD_K}</kbd>
           </button>
 
           <ThemeMenu />
 
-          <button
-            type="button"
-            className={`${styles.iconBtn} ${showAiDrawer ? styles.iconBtnActive : ""}`}
-            aria-pressed={showAiDrawer}
-            aria-label={t("topBar.aiCompanion")}
-            title={`${t("topBar.aiCompanion")} · ${comboLabel({ mod: true, key: "j" })}`}
-            onClick={() => setShowAiDrawer(!showAiDrawer)}
-          >
-            <Sparkles size={14} strokeWidth={1.7} />
-            <span className={styles.rightLabel}>{t("topBar.aiCompanion")}</span>
-            {chatUrgent && <span className={styles.markDot} />}
-          </button>
+          {projectPath && (
+            <button
+              type="button"
+              className={`${styles.aiBtn} ${showAiDrawer ? styles.aiBtnActive : ""}`}
+              aria-pressed={showAiDrawer}
+              aria-label={t("topBar.aiCompanion")}
+              title={`${t("topBar.aiCompanion")} · ${comboLabel({ mod: true, key: "j" })}`}
+              onClick={() => setShowAiDrawer(!showAiDrawer)}
+            >
+              <Sparkles size={14} strokeWidth={1.7} />
+              <span className={styles.rightLabel}>{t("topBar.aiCompanion")}</span>
+              {pendingCount > 0 ? (
+                <span className={styles.badgeCount}>{pendingCount}</span>
+              ) : chatUrgent ? (
+                <span className={styles.markDot} />
+              ) : null}
+            </button>
+          )}
 
           <button
             type="button"

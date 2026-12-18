@@ -12,20 +12,19 @@
   height: var(--control-h-md);
   max-width: 220px;
   min-width: 0;
-  padding: 0 9px 0 6px;
+  padding: 0 8px 0 6px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface);
+  border: 0;
+  background: transparent;
   color: var(--color-text-primary);
   font-family: var(--font-sans);
   font-size: var(--font-size-md);
-  font-weight: var(--weight-medium);
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  font-weight: var(--weight-semibold);
+  transition: background var(--transition-fast);
 }
 
 .trigger:hover {
-  background: var(--color-bg-elevated);
-  border-color: var(--color-border-strong);
+  background: var(--color-bg-hover);
 }
 
 .name {

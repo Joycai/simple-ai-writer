@@ -17,7 +17,7 @@
 .preview {
   flex: 1;
   overflow-y: auto;
-  padding: 64px 24px 32px;
+  padding: 36px clamp(20px, 5cqi, 48px) 48px;
   /* The pane is the roomiest markdown surface in the app — give the theme its
      full size here; compact surfaces scale it down with --md-size. */
   --md-size: 17px;
