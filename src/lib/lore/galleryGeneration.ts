@@ -136,7 +136,11 @@ export function subscribeLoreGalleryDraft(target: LoreAvatarTarget, listener: ()
 
 async function readDraft(address: AvatarAddress): Promise<LoreGalleryDraft> {
   const draft = await readAvatarDraft(address);
-  const settings = { ...defaultGallerySettings(), ...draft.settings };
+  const settings: GalleryDraftSettings = {
+    ...defaultGallerySettings(),
+    ...draft.settings,
+    facetFiles: draft.settings.facetFiles ?? [],
+  };
   const listed = draft.batches.some(batch => batch.candidates.length > 0)
     ? new Set((await readGeneratedGallery(address.entryDir, address.projectPath)).map(image => image.file))
     : new Set<string>();
