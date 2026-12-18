@@ -55,6 +55,7 @@ import {
 
 const openFile = (path: string | null) => useProjectStore.getState().setActiveFilePath(path);
 const openWall = () => useAppStore.getState().setMainView("lore-wall");
+const openRoleplay = () => useAppStore.getState().setMainView("roleplay");
 const openEditor = () => useAppStore.getState().setMainView("editor");
 const openEntity = (dir: string | null) => useLoreStore.getState().openDetail(dir);
 
@@ -114,6 +115,19 @@ describe("navigation history", () => {
     navForward();
     expect(mainView()).toBe("lore-wall");
     expect(detailPath()).toBe("/lore/characters/lin");
+  });
+
+  it("steps back and forward through roleplay space", () => {
+    openFile("a.md");
+    openRoleplay();
+    expect(mainView()).toBe("roleplay");
+
+    navBack();
+    expect(mainView()).toBe("editor");
+    expect(activeFile()).toBe("a.md");
+
+    navForward();
+    expect(mainView()).toBe("roleplay");
   });
 
   it("does not record the steps it replays", () => {

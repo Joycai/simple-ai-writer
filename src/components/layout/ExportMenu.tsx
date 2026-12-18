@@ -17,7 +17,7 @@ import { Check, ChevronDown, Download } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { exportHtml, exportMarkdown, exportPdf, isExportableDocument } from "../../lib/fs/export";
 import { getWritingFocus, useWritingFocus } from "../../stores/openDocument";
-import styles from "./TitleBar.module.css";
+import styles from "./DocHeader.module.css";
 import { baseName, dirName } from "../../lib/paths";
 
 /** How long the button shows what just happened before returning to normal. */

@@ -27,7 +27,7 @@ import { printHtmlDocument } from "../../lib/fs/export";
 import { baseName, dirName } from "../../lib/paths";
 import { clearConvertFailure } from "./convertJobs";
 import { useConvertDoc } from "./useConvertDoc";
-import styles from "./TitleBar.module.css";
+import styles from "./DocHeader.module.css";
 
 const VIEW_MODES: ViewMode[] = ["editor", "split", "preview"];
 

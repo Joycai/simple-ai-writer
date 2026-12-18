@@ -1,22 +1,13 @@
 .sidebar {
-  /* Reserve one useful document pane and the two rails + resize handle.
-     The preference remains intact when a smaller window temporarily caps it. */
-  width: min(var(--sidebar-width), max(160px, calc(100% - var(--icon-rail-width) - var(--ai-rail-width) - 4px - var(--editor-min-pane-width))));
-  /* 密度分档量的是这个面板，不是窗口 —— 拖动手柄时 appStore 里还是拖动前的值。 */
+  width: min(var(--sidebar-width), max(160px, calc(100% - 4px - var(--editor-min-pane-width))));
   container-type: inline-size;
   height: 100%;
-  background: var(--color-bg-surface);
-  border-right: 1px solid var(--color-border-soft);
+  background: var(--color-bg-chrome);
+  border-right: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   flex-shrink: 0;
-  /* 折叠/展开不过渡：width 是布局属性，而侧栏是布局行里从不卸载的 flex 子元素
-     （Sidebar.tsx 只换本文件的 .collapsed 类名），过渡期间每一帧都会让 flex:1 的内容列换宽度、
-     CodeMirror 重新测量折行并重渲视口——320ms 约 19 次全文档列回流。且触发器
-     是 IconRail 再点一次已激活标签（与 100+/天的切标签同一颗按钮），属 AUDIT
-     §1「永不动画」那一档。拖拽路径的 [data-resizing] 规则因此也不再是特例，
-     但保留它：它挡的是拖拽期间的 --sidebar-width 写入，与折叠是两回事。 */
 }
 
 .sidebar.collapsed {
@@ -28,123 +19,35 @@
   transition: none;
 }
 
-/* ── 项目行（设计稿 01b §1f）─────────────────────────────────────────────
-   原来的三层（眉标 PROJECT / 18px 项目名 / 三个计数）压成 32px 的一行：项目名
-   自带一个 ▾ 菜单（项目级动作的落点），右端一枚放大镜取代那个假搜索框。三个
-   计数下沉到文件面板的脚线。省下的 154px 换成 5 行文件。 */
-.projectRow {
+.tabs {
   display: flex;
   align-items: center;
+  padding: 6px 10px;
   gap: 4px;
-  height: 32px;
-  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
-  border-bottom: 1px solid var(--color-border-soft);
 }
-/* 项目菜单里一次失败的动作。与文件树的 .transferError 同一个写法——这一行在标签页
-   之上，树的那条横幅不一定在屏幕上，所以它自己挂一条，而不是另起一种样子。 */
-.projectError {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px 5px 12px;
-  flex-shrink: 0;
-  background: var(--color-danger-bg);
-  box-shadow: inset 2px 0 0 var(--color-danger-text);
-  font: 400 10.5px/1.45 var(--font-sans);
-  color: var(--color-danger-text);
-  word-break: break-word;
+
+.tab {
+  flex: 1;
+  height: var(--control-h-xs);
+  border-radius: var(--radius-control);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
-.projectErrorText { flex: 1; }
-.projectErrorAction {
-  flex-shrink: 0;
-  font: 400 10.5px/1 var(--font-sans);
-  color: var(--color-danger-text);
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-/* 整块可点，且**看得出来可点**：项目级动作（切换 / 新窗口 / 关闭）从工具栏的三枚
-   常驻图标搬进了这个菜单，位置是对的（它们作用于项目，不是对树的操作），但第一版
-   只有 11px 的 ▾ 提示它是个菜单——实测有人因此以为这两个功能被删掉了。所以整行给
-   hover 底色、caret 常态就到 muted。 */
-.projectName {
-  all: unset;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 22px;
-  padding: 0 5px;
-  margin-left: -5px;
-  box-sizing: border-box;
-  cursor: pointer;
+
+.tab:hover:not(.tabActive) {
   color: var(--color-text-primary);
-  transition: background var(--transition-fast);
-}
-.projectName:hover { background: var(--color-bg-elevated); }
-.projectName:active { transform: scale(0.98); }
-.projectNameText {
-  font: 500 14px/1.4 var(--font-serif);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.projectCaret {
-  flex-shrink: 0;
-  color: var(--color-text-muted);
-  transition: color var(--transition-fast);
-}
-.projectName:hover .projectCaret { color: var(--color-sienna); }
-.projectSpacer { flex: 1; }
-.projectSearch {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  color: var(--color-text-muted);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-.projectSearch:hover {
-  color: var(--color-sienna);
   background: var(--color-bg-elevated);
 }
-.projectSearch:active { transform: scale(0.94); }
-/* 宽档才显形：窄栏里它只是噪声，tooltip 里那一份始终都在。 */
-.searchKey {
-  display: none;
-  flex-shrink: 0;
-  font: 500 10px/1 var(--font-mono);
-  color: var(--color-text-faint);
-  padding-right: 4px;
-}
-@container (min-width: 399px) {
-  .searchKey { display: block; }
-}
 
-/* Generic section label */
-.sectionLabel {
-  font: 500 10px/1 var(--font-sans);
-  letter-spacing: 0.18em;
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-}
-
-.headerLabel {
-  padding: 18px 22px 10px;
-  font: 500 10px/1 var(--font-sans);
-  letter-spacing: var(--letter-label);
-  color: var(--color-sienna);
-  text-transform: uppercase;
-  flex-shrink: 0;
+.tabActive {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-lift);
 }
 
 .content {
@@ -152,6 +55,7 @@
   overflow-y: auto;
   padding: 0 0 12px;
 }
+
 .contentFlush {
   flex: 1;
   overflow: hidden;
@@ -159,20 +63,3 @@
   flex-direction: column;
   padding: 0;
 }
-
-/* Empty state */
-.emptyState {
-  padding: 24px 22px;
-  text-align: left;
-  color: var(--color-text-muted);
-  font: italic 400 13px/1.6 var(--font-serif);
-}
-.emptyState > div:first-child {
-  color: var(--color-text-primary);
-  font-style: normal;
-  font-weight: 400;
-  font-size: 14px;
-  margin-bottom: 4px;
-}
-
-

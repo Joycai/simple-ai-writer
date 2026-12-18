@@ -4,8 +4,7 @@ import { AnimatePresence, MotionConfig } from "motion/react";
 import "./styles/global.css";
 import { TitleBar } from "./components/layout/TitleBar";
 import { WebviewCapsNotice } from "./components/common/WebviewCapsNotice";
-import { IconRail } from "./components/layout/IconRail";
-import { AiRail } from "./components/layout/AiRail";
+import { ProjectLauncher } from "./components/layout/ProjectLauncher";
 import { Sidebar } from "./components/layout/Sidebar";
 import { EditorArea } from "./components/layout/EditorArea";
 import { ResizeHandle } from "./components/layout/ResizeHandle";
@@ -13,7 +12,7 @@ import { AiDrawer } from "./components/ai/AiDrawer";
 import { ChatSwitchGuard } from "./components/ai/ChatSwitchGuard";
 import { InlineAiBubble } from "./components/ai/InlineAiBubble";
 import { LoreWall } from "./components/lore/LoreWall";
-import { LibraryView } from "./components/library/LibraryView";
+import { RoleplayPanel } from "./components/roleplay/RoleplayPanel";
 import { CommandPalette } from "./components/command/CommandPalette";
 import { SyncPreviewModal } from "./components/sync/SyncPreviewModal";
 import { ConfigRestoreModal } from "./components/sync/ConfigRestoreModal";
@@ -60,7 +59,7 @@ export default function App() {
     sidebarWidth, setSidebarWidth,
     sidebarCollapsed,
     mainView: storedView, setMainView,
-    showSettings, settingsTab, openSettings, closeSettings,
+    showSettings, settingsTab, closeSettings,
   } = useAppStore();
 
   // Sidebar drag: the width is consumed only as a CSS variable, so the drag
@@ -118,9 +117,9 @@ export default function App() {
     dragBounds.current = null;
   };
   const { loadConfig } = useAiStore();
+  const projectPath = useProjectStore((s) => s.projectPath);
   // Not `mainView` from the store — see useMainView: a view whose precondition
-  // isn't met (no folder open, for the knowledge base and the library) falls
-  // back to the editor.
+  // isn't met (no folder open, or roleplay disabled) falls back to the editor.
   const view = useMainView();
 
   // ...and the store follows that fallback rather than keeping the view it was
@@ -224,25 +223,26 @@ export default function App() {
           ["--sidebar-width" as any]: `${sidebarWidth}px`,
         }}
       >
-        <IconRail onOpenSettings={() => openSettings()} />
-        {view === "editor" && <Sidebar />}
-        {!sidebarCollapsed && view === "editor" && (
-          <ResizeHandle onDelta={onResizeDelta} onStart={onResizeStart} onEnd={onResizeEnd} />
+        {!projectPath ? (
+          <ProjectLauncher />
+        ) : (
+          <>
+            {view === "editor" && <Sidebar />}
+            {!sidebarCollapsed && view === "editor" && (
+              <ResizeHandle onDelta={onResizeDelta} onStart={onResizeStart} onEnd={onResizeEnd} />
+            )}
+
+            <div data-editor-room style={{ flex: 1, position: "relative", minWidth: 0, overflow: "hidden" }}>
+              {/* 主视图切换不做转场（方案 044）：⌘1‥⌘3（lib/shortcuts.ts SCREEN_COMBOS）
+                  直达，属键盘高频动作。key 保留：换空间仍是整棵重挂。 */}
+              <div key={view} style={fillLayer}>
+                {view === "editor" && <EditorArea />}
+                {view === "lore-wall" && <LoreWall />}
+                {view === "roleplay" && <RoleplayPanel />}
+              </div>
+            </div>
+          </>
         )}
-
-        <div data-editor-room style={{ flex: 1, position: "relative", minWidth: 0, overflow: "hidden" }}>
-          {/* 主视图切换不做转场（方案 044）：⌘1‥⌘5（lib/shortcuts.ts SCREEN_COMBOS）
-              直达，属键盘高频动作，AUDIT §1「永不动画」。原先的 AnimatePresence +
-              viewSlide 让退场层在弹簧落定（约 0.3s）前与新视图同时挂载——编辑器与
-              知识库两棵重树叠在一起。key 保留：换视图仍是整棵重挂。 */}
-          <div key={view} style={fillLayer}>
-            {view === "editor" && <EditorArea />}
-            {view === "lore-wall" && <LoreWall />}
-            {view === "library" && <LibraryView />}
-          </div>
-        </div>
-
-        <AiRail />
 
         <AnimatePresence>
           {showSettings && (

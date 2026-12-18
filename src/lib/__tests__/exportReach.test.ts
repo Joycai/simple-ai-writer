@@ -54,7 +54,28 @@ interface Allowed {
  * 空的。三轮清理之后 `src/` 里一条都不需要——这正是它现在该有的样子。
  * 第一条进来的时候，请连同 `why` 一起写清楚。
  */
-const ALLOW: Allowed[] = [];
+const ALLOW: Allowed[] = [
+  {
+    file: "collectionDigest.ts",
+    name: "DigestStatus",
+    why: "Phase 1 移除顶层 LibraryView 后保留，Phase 2 下沉分组摘要入口到文件树分组菜单时接回",
+  },
+  {
+    file: "collectionDigest.ts",
+    name: "loadDigest",
+    why: "Phase 1 移除顶层 LibraryView 后保留，Phase 2 下沉分组摘要入口到文件树分组菜单时接回",
+  },
+  {
+    file: "outline.ts",
+    name: "saveSpine",
+    why: "Phase 1 移除顶层 LibraryView 后保留，Phase 2 下沉书脊排序与成员编辑入口时接回",
+  },
+  {
+    file: "memory.ts",
+    name: "moveMemory",
+    why: "Phase 1 移除顶层 LibraryView 后保留，Phase 2 文件树跨分组移动/重命名同步迁移故事记忆时接回",
+  },
+];
 
 const ROOT = "src";
 

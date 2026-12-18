@@ -12,6 +12,7 @@ import { Preview } from "../editor/Preview";
 import { ImagePreview } from "../editor/ImagePreview";
 import { HtmlPreview } from "../editor/HtmlPreview";
 import { EditorBottomStrip } from "./EditorBottomStrip";
+import { DocHeader } from "./DocHeader";
 import { FileNotice } from "./FileNotice";
 import { MOD_KEY } from "../../lib/platform";
 import { docKindOf, fileNoticeReason, isViewOnlyKind } from "../../lib/fs/docKind";
@@ -108,6 +109,7 @@ export function EditorArea() {
   if (!projectPath || !activeFilePath) {
     return (
       <div className={styles.area} ref={areaRef}>
+        <DocHeader />
         <div className={styles.empty}>
           <div className={styles.emptyInner}>
             <div className={styles.emptyEyebrow}>{terms.emptyEyebrow}</div>
@@ -152,6 +154,7 @@ export function EditorArea() {
 
   if (kind === "convertible" && /\.pdf$/i.test(activeFilePath)) {
     return <div className={styles.area} ref={areaRef}>
+      <DocHeader />
       <Suspense fallback={<div role="status">{t("pdf.loading")}</div>}>
         <PdfPreview key={`${projectPath}:${activeFilePath}`} path={activeFilePath} />
       </Suspense>
@@ -162,6 +165,7 @@ export function EditorArea() {
   if (isImage) {
     return (
       <div className={styles.area} ref={areaRef}>
+        <DocHeader />
         <div className={styles.panes}>
           <ImagePreview path={activeFilePath} />
         </div>
@@ -181,6 +185,7 @@ export function EditorArea() {
   if (notice) {
     return (
       <div className={styles.area} ref={areaRef}>
+        <DocHeader />
         <FileNotice key={activeFilePath} path={activeFilePath} reason={notice} message={failedRead ?? undefined} />
         <EditorBottomStrip />
       </div>
@@ -192,6 +197,7 @@ export function EditorArea() {
 
   return (
     <div className={styles.area} ref={areaRef}>
+      <DocHeader />
       <div className={styles.panes}>
         {showEditor && (
           <div className={styles.editorPane}>

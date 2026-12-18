@@ -455,6 +455,19 @@
     "projectSearch": "搜索文稿与{{entries}}",
     "searchTooltip": "搜索文档与条目 · {{key}}"
   },
+  "topBar": {
+    "navLabel": "主工作区导航",
+    "toggleSidebar": "收起或展开侧栏",
+    "spaceWrite": "写作",
+    "spaceKnowledge": "知识库",
+    "spaceRoleplay": "剧场",
+    "commandPalette": "命令面板",
+    "aiCompanion": "AI 助手",
+    "settings": "设置",
+    "projectMenu": "项目菜单",
+    "back": "后退",
+    "forward": "前进"
+  },
   "titleBar": {
     "modified": "已修改",
     "saved": "已保存",
@@ -738,10 +751,10 @@
         "aiPanel": "切换 AI 面板（回到上次的标签页）",
         "closeOverlays": "关闭命令面板 / AI 抽屉",
         "openSettings": "打开设置",
-        "viewFiles": "切换到文档树",
-        "viewOutline": "切换到大纲",
+        "viewWrite": "切换到写作",
         "viewKnowledge": "切换到知识库",
-        "viewLibrary": "切换到文库",
+        "viewRoleplay": "切换到剧场",
+        "toggleSidebar": "收起或展开侧栏",
         "navBack": "后退（上一个位置）",
         "navForward": "前进（下一个位置）",
         "saveFile": "保存当前文件",
@@ -1404,7 +1417,14 @@
     "lockOpenAnyway": "仍要打开",
     "lockCancel": "取消",
     "revealProject": "在访达中显示项目",
-    "menuTooltip": "项目菜单"
+    "menuTooltip": "项目菜单",
+    "configureProject": "项目配置…",
+    "launcherTitle": "开始创作",
+    "launcherSubtitle": "打开本地项目文件夹，或从固定与最近项目继续。",
+    "moreActions": "更多操作",
+    "newWindowEmpty": "新建窗口",
+    "switchToProject": "切换项目",
+    "currentProject": "当前项目"
   },
   "editor": {
     "untitled": "未命名",

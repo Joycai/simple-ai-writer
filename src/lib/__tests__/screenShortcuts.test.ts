@@ -62,6 +62,7 @@ beforeEach(() => {
     showSettings: false,
     showCommandPalette: false,
     paletteScopeRequest: null,
+    roleplayEnabled: true,
   });
 });
 
@@ -87,30 +88,26 @@ describe("command palette scope requests", () => {
 });
 
 describe("showScreen", () => {
-  it("brings the workbench back and unfolds the sidebar on the asked-for panel", () => {
-    useAppStore.setState({ mainView: "lore-wall", sidebarCollapsed: true });
-    go("outline");
+  it("switches between write, knowledge, and roleplay main views", () => {
+    useAppStore.setState({ mainView: "lore-wall" });
+    go("write");
     expect(state().mainView).toBe("editor");
-    expect(state().activeSideTab).toBe("outline");
-    expect(state().sidebarCollapsed).toBe(false);
-  });
 
-  it("does not toggle the panel shut when the author asks for it twice", () => {
-    go("files");
-    go("files");
-    expect(state().activeSideTab).toBe("files");
-    expect(state().sidebarCollapsed).toBe(false);
-  });
-
-  it("switches the main view for the knowledge base and the library", () => {
     go("knowledge");
     expect(state().mainView).toBe("lore-wall");
-    go("library");
-    expect(state().mainView).toBe("library");
+
+    go("roleplay");
+    expect(state().mainView).toBe("roleplay");
+  });
+
+  it("ignores roleplay when roleplayEnabled is false", () => {
+    useAppStore.setState({ mainView: "editor", roleplayEnabled: false });
+    go("roleplay");
+    expect(state().mainView).toBe("editor");
   });
 
   it("closes the settings overlay on the way to any other screen", () => {
-    for (const screen of ["files", "outline", "knowledge", "library"] as const) {
+    for (const screen of ["write", "knowledge", "roleplay"] as const) {
       useAppStore.setState({ showSettings: true });
       go(screen);
       expect(state().showSettings).toBe(false);
@@ -118,7 +115,7 @@ describe("showScreen", () => {
   });
 
   it("dismisses the command palette, whichever screen it lands on", () => {
-    for (const screen of ["files", "knowledge", "library", "settings"] as const) {
+    for (const screen of ["write", "knowledge", "roleplay", "settings"] as const) {
       useAppStore.setState({ showCommandPalette: true });
       go(screen);
       expect(state().showCommandPalette).toBe(false);
@@ -134,29 +131,23 @@ describe("showScreen", () => {
 });
 
 describe("the open-folder gate", () => {
-  // Applied by projectStore.useMainView (what renders), IconRail (the buttons)
-  // and useGlobalShortcuts (⌘3 / ⌘4) — none of which is reachable from a node
-  // test, so what is pinned here is the rule all three read.
-  it("covers the knowledge base and the library, and nothing else", () => {
-    const views: MainView[] = ["editor", "lore-wall", "library"];
-    expect(views.filter(viewNeedsProject)).toEqual(["lore-wall", "library"]);
+  it("covers knowledge and roleplay, and nothing else", () => {
+    const views: MainView[] = ["editor", "lore-wall", "roleplay"];
+    expect(views.filter(viewNeedsProject)).toEqual(["lore-wall", "roleplay"]);
   });
 
-  it("says the same thing in the rail's other vocabulary", () => {
-    // The two screens that *are* main views must answer the way their view
-    // does; the other three are a sidebar panel or an overlay, and neither can
-    // need what a view needs.
-    const screens: AppScreen[] = ["files", "outline", "knowledge", "library", "settings"];
-    expect(screens.filter(screenNeedsProject)).toEqual(["knowledge", "library"]);
+  it("says the same thing in the top switcher's vocabulary", () => {
+    const screens: AppScreen[] = ["write", "knowledge", "roleplay", "settings"];
+    expect(screens.filter(screenNeedsProject)).toEqual(["knowledge", "roleplay"]);
     expect(screenNeedsProject("knowledge")).toBe(viewNeedsProject("lore-wall"));
-    expect(screenNeedsProject("library")).toBe(viewNeedsProject("library"));
+    expect(screenNeedsProject("roleplay")).toBe(viewNeedsProject("roleplay"));
   });
 });
 
 describe("screen combos", () => {
   it("covers every screen exactly once", () => {
     expect(SCREEN_COMBOS.map((s) => s.screen)).toEqual([
-      "files", "outline", "knowledge", "library", "settings",
+      "write", "knowledge", "roleplay", "settings",
     ]);
   });
 

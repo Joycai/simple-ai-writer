@@ -455,6 +455,19 @@
     "projectSearch": "Search documents & {{entries}}",
     "searchTooltip": "Search documents and entries · {{key}}"
   },
+  "topBar": {
+    "navLabel": "Workspace navigation",
+    "toggleSidebar": "Toggle sidebar",
+    "spaceWrite": "Write",
+    "spaceKnowledge": "Knowledge",
+    "spaceRoleplay": "Theater",
+    "commandPalette": "Command palette",
+    "aiCompanion": "AI Assistant",
+    "settings": "Settings",
+    "projectMenu": "Project menu",
+    "back": "Back",
+    "forward": "Forward"
+  },
   "titleBar": {
     "modified": "modified",
     "saved": "saved",
@@ -741,10 +754,10 @@
         "aiPanel": "Toggle the AI panel (on the tab you left it on)",
         "closeOverlays": "Close the command palette / AI drawer",
         "openSettings": "Open Settings",
-        "viewFiles": "Go to Files",
-        "viewOutline": "Go to Outline",
+        "viewWrite": "Go to Write",
         "viewKnowledge": "Go to Knowledge Base",
-        "viewLibrary": "Go to Library",
+        "viewRoleplay": "Go to Theater",
+        "toggleSidebar": "Toggle sidebar",
         "navBack": "Back (previous location)",
         "navForward": "Forward (next location)",
         "saveFile": "Save the current file",
@@ -1410,7 +1423,14 @@
     "lockOpenAnyway": "Open Anyway",
     "lockCancel": "Cancel",
     "revealProject": "Reveal project in file browser",
-    "menuTooltip": "Project menu"
+    "menuTooltip": "Project menu",
+    "configureProject": "Project settings…",
+    "launcherTitle": "Editorial Studio",
+    "launcherSubtitle": "Open a local project folder, or continue from pinned and recent projects.",
+    "moreActions": "More actions",
+    "newWindowEmpty": "New window",
+    "switchToProject": "Switch project",
+    "currentProject": "Current project"
   },
   "editor": {
     "untitled": "Untitled",

@@ -130,17 +130,16 @@ export function combosLabel(combos: Combo[]): string {
  * sits in the manuscript, which is exactly when the author wants them.
  */
 export const SCREEN_COMBOS: { screen: AppScreen; combo: Combo }[] = [
-  { screen: "files", combo: { mod: true, key: "1" } },
-  { screen: "outline", combo: { mod: true, key: "2" } },
-  { screen: "knowledge", combo: { mod: true, key: "3" } },
-  { screen: "library", combo: { mod: true, key: "4" } },
-  { screen: "settings", combo: { mod: true, key: "5" } },
+  { screen: "write", combo: { mod: true, key: "1" } },
+  { screen: "knowledge", combo: { mod: true, key: "2" } },
+  { screen: "roleplay", combo: { mod: true, key: "3" } },
+  { screen: "settings", combo: { mod: true, key: "4" } },
 ];
 
 /** Settings answers to its own ⌘, as well as its screen digit. */
 const SETTINGS_COMBOS: Combo[] = [
   { mod: true, key: "," },
-  { mod: true, key: "5" },
+  { mod: true, key: "4" },
 ];
 
 /** "dispatch" = wired into useGlobalShortcuts; "info" = implemented locally
@@ -174,10 +173,10 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "navForward", category: "global", keysLabel: combosLabel(NAV_FORWARD_COMBOS), labelKey: "navForward", scope: "dispatch" },
 
   // ─── View (screen switching — see SCREEN_COMBOS) ──────────────────────
-  { id: "viewFiles", category: "view", combo: { mod: true, key: "1" }, labelKey: "viewFiles", scope: "dispatch" },
-  { id: "viewOutline", category: "view", combo: { mod: true, key: "2" }, labelKey: "viewOutline", scope: "dispatch" },
-  { id: "viewKnowledge", category: "view", combo: { mod: true, key: "3" }, labelKey: "viewKnowledge", scope: "dispatch" },
-  { id: "viewLibrary", category: "view", combo: { mod: true, key: "4" }, labelKey: "viewLibrary", scope: "dispatch" },
+  { id: "viewWrite", category: "view", combo: { mod: true, key: "1" }, labelKey: "viewWrite", scope: "dispatch" },
+  { id: "viewKnowledge", category: "view", combo: { mod: true, key: "2" }, labelKey: "viewKnowledge", scope: "dispatch" },
+  { id: "viewRoleplay", category: "view", combo: { mod: true, key: "3" }, labelKey: "viewRoleplay", scope: "dispatch" },
+  { id: "toggleSidebar", category: "view", combo: { mod: true, key: "\\" }, labelKey: "toggleSidebar", scope: "dispatch" },
   { id: "openSettings", category: "view", keysLabel: combosLabel(SETTINGS_COMBOS), labelKey: "openSettings", scope: "dispatch" },
 
   // ─── File ─────────────────────────────────────────────────────────────

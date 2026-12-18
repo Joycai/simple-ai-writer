@@ -27,7 +27,7 @@ import { isSamePath } from "../lib/paths";
 export type NavLocation =
   | { kind: "editor"; filePath: string | null }
   | { kind: "lore"; entityDir: string | null }
-  | { kind: "library" };
+  | { kind: "roleplay" };
 
 /** Deep enough to cover a session's wandering, bounded so it can't grow forever. */
 const MAX_HISTORY = 100;
@@ -46,7 +46,7 @@ function readLocation(): NavLocation {
   // records what the author did, and the fallback re-applies itself on render.
   const view = useAppStore.getState().mainView;
   if (view === "lore-wall") return { kind: "lore", entityDir: useLoreStore.getState().detailPath };
-  if (view === "library") return { kind: "library" };
+  if (view === "roleplay") return { kind: "roleplay" };
   return { kind: "editor", filePath: useProjectStore.getState().activeFilePath };
 }
 
@@ -72,7 +72,7 @@ function applyLocation(loc: NavLocation): void {
       // An entry deleted since it was visited simply resolves to the grid.
       useLoreStore.getState().openDetail(loc.entityDir);
     } else {
-      setMainView("library");
+      setMainView("roleplay");
     }
   } finally {
     applying = false;

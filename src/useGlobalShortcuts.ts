@@ -88,18 +88,19 @@ export function useGlobalShortcuts() {
         useAppStore.getState().openSettings();
         return;
       }
-      // ⌘1‥⌘5 — the icon rail from the keyboard. Ahead of the AI block and
-      // free of any caret guard: a modifier+digit is not text input, so these
-      // work with the cursor sitting in the manuscript.
       for (const { screen, combo } of SCREEN_COMBOS) {
         if (!matchesCombo(e, combo)) continue;
         e.preventDefault();
-        // 知识库 / 文库 are a folder's data — before one is open there is
-        // nothing behind ⌘3 and ⌘4, and the rail's own buttons are disabled
-        // for the same reason (appStore.screenNeedsProject). Swallowed rather
-        // than let through: the digit is still this listener's.
         if (screenNeedsProject(screen) && !useProjectStore.getState().projectPath) return;
+        if (screen === "roleplay" && !useAppStore.getState().roleplayEnabled) return;
         useAppStore.getState().showScreen(screen);
+        return;
+      }
+      if (matchesCombo(e, { mod: true, key: "\\" })) {
+        e.preventDefault();
+        if (useProjectStore.getState().projectPath && useAppStore.getState().mainView === "editor") {
+          useAppStore.getState().toggleSidebar();
+        }
         return;
       }
       if (matchesCombo(e, { mod: true, key: "s" })) {

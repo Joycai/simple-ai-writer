@@ -194,7 +194,7 @@ export function membersEqual(a: LibraryMembers, b: LibraryMembers): boolean {
 
 // ─── Picker tree ─────────────────────────────────────────────────────────────
 
-export interface PickerNode {
+interface PickerNode {
   vol: Volume;
   /** Direct chapter files, natural-sorted. */
   docs: Chapter[];

@@ -2,10 +2,10 @@ import { isMcpEnabled, setMcpEnabled } from "../../../lib/mcp/config";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SettingsTab } from "../../../stores/appStore";
+import { useAppStore } from "../../../stores/appStore";
 import { isPptxExportEnabled, setPptxExportEnabled } from "../../../lib/pptx/flag";
 import { isDocxExportEnabled, setDocxExportEnabled } from "../../../lib/docx/flag";
 import { isXlsxExportEnabled, setXlsxExportEnabled } from "../../../lib/xlsx/flag";
-import { isRoleplayEnabled, setRoleplayEnabled } from "../../../lib/roleplay/flag";
 import { isTranslateEnabled, setTranslateEnabled } from "../../../lib/translate/flag";
 import { isComfyUiEnabled, setComfyUiEnabled } from "../../../lib/comfy/flag";
 import { isAsrEnabled, setAsrEnabled } from "../../../lib/asr/flag";
@@ -62,7 +62,8 @@ export function LabPane({ onDocxToggled, onNavigate }: Props) {
   const setGoogleSlidesOn = useGoogleSlidesStore((s) => s.setEnabled);
   const [docxOn, setDocxOn] = useState(isDocxExportEnabled());
   const [xlsxOn, setXlsxOn] = useState(isXlsxExportEnabled());
-  const [roleplayOn, setRoleplayOn] = useState(isRoleplayEnabled());
+  const roleplayOn = useAppStore((s) => s.roleplayEnabled);
+  const setRoleplayEnabled = useAppStore((s) => s.setRoleplayEnabled);
   const [orchestratorOn, setOrchestratorOn] = useState(isOrchestratorEnabled());
   const [skillStateOn, setSkillStateOn] = useState(isSkillStateEnabled());
   const [stateDefaultOn, setStateDefaultOn] = useState(isSkillStateDefaultOn());
@@ -157,7 +158,7 @@ export function LabPane({ onDocxToggled, onNavigate }: Props) {
         {distributionAllows("roleplay") && <Row top title={t("systemSettings.lab.roleplayLabel")} desc={t("systemSettings.lab.roleplayHint")}>
           <Toggle
             on={roleplayOn}
-            onChange={(next) => { setRoleplayEnabled(next); setRoleplayOn(next); }}
+            onChange={(next) => setRoleplayEnabled(next)}
             label={t("systemSettings.lab.roleplayLabel")}
           />
         </Row>}

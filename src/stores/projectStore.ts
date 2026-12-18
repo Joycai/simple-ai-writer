@@ -999,8 +999,9 @@ export function useSectionLabel(id: SectionId): string {
  */
 export function useMainView(): MainView {
   const mainView = useAppStore((s) => s.mainView);
+  const roleplayEnabled = useAppStore((s) => s.roleplayEnabled);
   const projectPath = useProjectStore((s) => s.projectPath);
-  const { ordered } = useDocModel();
   if (!projectPath && viewNeedsProject(mainView)) return "editor";
-  return mainView === "library" && !ordered ? "editor" : mainView;
+  if (mainView === "roleplay" && !roleplayEnabled) return "editor";
+  return mainView;
 }

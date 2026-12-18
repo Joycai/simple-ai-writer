@@ -14,7 +14,7 @@ import {
   pruneOpenedAt,
 } from "../lib/recentProjects";
 import { MAX_DRAFTS } from "../lib/ai/drafts";
-import { isRoleplayEnabled } from "../lib/roleplay/flag";
+import { isRoleplayEnabled, setRoleplayEnabled as persistRoleplayEnabled } from "../lib/roleplay/flag";
 import { DEFAULT_MAX_OUTPUT_KEY, DEFAULT_MAX_OUTPUT_MAX } from "../lib/ai/modelLimits";
 import {
   DEFAULT_IMAGE_LONG_EDGE, IMAGE_LONG_EDGE_KEY, IMAGE_LONG_EDGE_MAX, IMAGE_LONG_EDGE_MIN,
@@ -22,7 +22,6 @@ import {
 import { IMAGE_DETAIL_KEY, imageDetail } from "../lib/ai/imagePart";
 import type { ImageDetail } from "../lib/ai/types";
 import { isSamePath, toPosixPath } from "../lib/paths";
-import { docModel } from "../lib/profile/active";
 import {
   CONTEXT_UTILIZATION_DEFAULT,
   CONTEXT_UTILIZATION_MAX,
@@ -290,10 +289,11 @@ function prefBackedState() {
     imageMaxLongEdge: storedImageMaxLongEdge(),
     imageDetail: imageDetail() ?? ("" as const),
     aiDrawerMode: storedAiDrawerMode(),
+    roleplayEnabled: isRoleplayEnabled(),
   };
 }
 
-export type MainView = "editor" | "lore-wall" | "library";
+export type MainView = "editor" | "lore-wall" | "roleplay";
 export type AiDrawerMode = "generate" | "chat" | "consistency" | "roleplay";
 /** Every pane the settings page renders — `openSettings(tab)` can reach all of
  *  them, so this union and SettingsPage's nav must stay in step. */
@@ -315,38 +315,27 @@ export type SettingsTab =
   | "shortcuts"
   | "about"
   | "sync";
-export type SideTab = "files" | "outline" | "search";
+type SideTab = "files" | "outline";
 
 /**
- * A *screen* — one destination of the icon rail, and what the ⌘1‥⌘5 shortcuts
- * switch between (see `showScreen`).
- *
- * Deliberately not `MainView`: two of the five are sidebar panels sharing the
- * editor view and one is the settings overlay, which is not a MainView at all.
- * The rail's own vocabulary is the one the author sees, so it is the one the
- * shortcuts speak.
+ * A *screen* — one destination of the top space switcher, and what the
+ * ⌘1‥⌘4 shortcuts switch between (see `showScreen`).
  */
-export type AppScreen = "files" | "outline" | "knowledge" | "library" | "settings";
+export type AppScreen = "write" | "knowledge" | "roleplay" | "settings";
 
 /**
  * Whether a view is one an open folder is a precondition for.
  *
- * The knowledge base and the library are both *project* data — the wall reads
- * `.ai-writer/lore/`, the library the book spine — so with no folder open they
- * have nothing to show and nowhere to write. The editor is the only view that
- * stands on its own: it is where the recents list is offered.
- *
- * The rule itself is applied in three places, all of which come back here:
- * `projectStore.useMainView` (what renders and what the rail lights),
- * `IconRail` (the buttons), and `useGlobalShortcuts` (⌘3 / ⌘4).
+ * The knowledge base and the theater are both *project* data — with no folder
+ * open there is nothing for either to show and the launcher is shown instead.
  */
 export function viewNeedsProject(view: MainView): boolean {
-  return view === "lore-wall" || view === "library";
+  return view === "lore-wall" || view === "roleplay";
 }
 
-/** The same gate in the rail's vocabulary — see AppScreen on why there are two. */
+/** The same gate in the top switcher's vocabulary — see AppScreen on why there are two. */
 export function screenNeedsProject(screen: AppScreen): boolean {
-  return screen === "knowledge" || screen === "library";
+  return screen === "knowledge" || screen === "roleplay";
 }
 
 interface AppState {
@@ -454,6 +443,8 @@ interface AppState {
    *  flag to keep settings out of the back/forward history. */
   showSettings: boolean;
   settingsTab: SettingsTab;
+  roleplayEnabled: boolean;
+  setRoleplayEnabled: (on: boolean) => void;
 
   setTheme: (theme: ThemeMode) => void;
   /** Pick the appearance theme for one polarity. */
@@ -1066,13 +1057,20 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveSideTab: (tab) => set({ activeSideTab: tab }),
 
+  setRoleplayEnabled: (on) => {
+    persistRoleplayEnabled(on);
+    const enabled = isRoleplayEnabled();
+    set((s) => ({
+      roleplayEnabled: enabled,
+      mainView: !enabled && s.mainView === "roleplay" ? "editor" : s.mainView,
+      aiDrawerMode: !enabled && s.aiDrawerMode === "roleplay" ? "generate" : s.aiDrawerMode,
+    }));
+  },
+
   setMainView: (v) => set({ mainView: v }),
 
   showScreen: (screen) => {
     const s = get();
-    // The palette is modal — whatever it was asked to find, the answer was
-    // "go here", and leaving it up would cover the screen it just reached.
-    // The AI drawer is a companion panel, not a modal: it stays.
     if (s.showCommandPalette) s.setShowCommandPalette(false);
     if (screen === "settings") {
       s.openSettings();
@@ -1083,19 +1081,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       s.setMainView("lore-wall");
       return;
     }
-    if (screen === "library") {
-      // Same gate the rail applies: without the ordered spine there is no
-      // library to show, and `useMainView` would bounce it back to the editor
-      // anyway — leaving a stored view no rail icon is lit for.
-      if (!docModel().ordered) return;
-      s.setMainView("library");
+    if (screen === "roleplay") {
+      if (!s.roleplayEnabled) return;
+      s.setMainView("roleplay");
       return;
     }
-    // files / outline: sidebar panels, so the workbench has to be showing and
-    // the sidebar unfolded for the switch to be visible at all.
     s.setMainView("editor");
-    s.setActiveSideTab(screen);
-    s.setSidebarCollapsed(false);
   },
   // A scoped request is one-shot. Every ordinary open/close path clears it so
   // a past Cmd+P cannot override the palette's remembered tab on a later Cmd+K.
