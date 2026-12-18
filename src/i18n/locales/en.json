@@ -5565,6 +5565,9 @@
       "noneWarn": "No memory area: this character will forget the previous scene at every transition, with no way back.",
       "bindExisting": "Bind an existing one",
       "bindExistingDesc": "Pick up what another character left behind.",
+      "noneAvailable": "No free memory areas available",
+      "bindNone": "No memory area",
+      "bindNoneDesc": "Keep context for this scene only.",
       "search": "Search {{n}} areas",
       "counts": "{{free}} free · {{taken}} taken",
       "none": "No memory areas yet. Pick \"start a new one\".",
@@ -5673,7 +5676,8 @@
       "queuedAt": "queued · #{{n}}",
       "stale": "binding updated",
       "primaryGone": "character entry deleted",
-      "remove": "Remove"
+      "remove": "Remove",
+      "configure": "Configure {{name}}"
     },
     "band": {
       "sceneNo": "Scene {{n}}",

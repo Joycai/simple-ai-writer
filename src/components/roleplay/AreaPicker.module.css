@@ -3,9 +3,9 @@
    长得不一样只会让作者以为是两种不同的东西。 */
 
 .section {
-  margin: 20px 26px 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--color-border-panel);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border-hairline);
 }
 
 .labelRow { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
@@ -37,7 +37,11 @@
   text-wrap: pretty;
 }
 
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+
+@container rp-editor (max-width: 620px) {
+  .modes { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* 「没有记忆区」的后果。左规一道竖线，不用图标也不用整块底色——它是一句提醒，
    不是一次报错，而这一节本身已经够满了。 */
@@ -64,7 +68,8 @@
   text-align: left;
   cursor: pointer;
 }
-.mode:hover { border-color: var(--color-border-strong); }
+.mode:hover:not(:disabled) { border-color: var(--color-border-strong); }
+.mode:disabled { opacity: 0.5; cursor: default; }
 .modeOn { border-color: var(--color-accent); background: var(--color-accent-tint); }
 
 .modeHead { display: flex; align-items: center; gap: 10px; }

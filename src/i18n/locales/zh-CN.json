@@ -5540,6 +5540,9 @@
       "noneWarn": "没有记忆区：转场时这个角色会忘掉上一场，而且找不回来。",
       "bindExisting": "绑定已存在的",
       "bindExistingDesc": "接上一个角色留下的记忆。",
+      "noneAvailable": "当前没有空闲的记忆区",
+      "bindNone": "不绑定记忆区",
+      "bindNoneDesc": "仅保留当前单场对话上下文。",
       "search": "搜索 {{n}} 个记忆区",
       "counts": "空闲 {{free}} · 已占用 {{taken}}",
       "none": "还没有记忆区。选「新建一个」开始攒。",
@@ -5648,7 +5651,8 @@
       "queuedAt": "队列 · 第 {{n}} 位",
       "stale": "绑定内容已更新",
       "primaryGone": "人物条目已删除",
-      "remove": "移除"
+      "remove": "移除",
+      "configure": "配置 {{name}}"
     },
     "band": {
       "sceneNo": "第 {{n}} 场",

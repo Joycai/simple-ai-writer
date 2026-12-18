@@ -101,12 +101,13 @@
 /* 与对话区对齐：作者右侧着色回合卡片，角色直接落在纸上。 */
 .authorTurn {
   margin-left: auto;
-  max-width: 84%;
+  width: fit-content;
+  max-width: 86%;
   background: var(--color-accent-tint);
-  border: 1px solid var(--color-border-accent);
-  border-radius: var(--radius-surface);
-  padding: 12px 16px;
-  margin-bottom: 26px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 26%, transparent);
+  border-radius: var(--radius-overlay);
+  padding: 10px 16px 14px;
+  margin-bottom: 22px;
 }
 
 .agentTurn { padding-left: 20px; margin-bottom: 10px; }

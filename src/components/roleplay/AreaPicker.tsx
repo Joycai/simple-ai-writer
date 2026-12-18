@@ -60,26 +60,49 @@ export function AreaPicker({ areas, value, agentId, nameOf, query, onQuery, onPi
           <span className={styles.modeHead}>
             <span className={styles.radio} />
             <span className={styles.modeName}>
-              {t("roleplay.area.makeNew", { defaultValue: "新建一个" })}
+              {t("roleplay.area.makeNew", { defaultValue: "新建一个记忆区" })}
             </span>
           </span>
           <span className={styles.modeDesc}>
-            {t("roleplay.area.makeNewDesc", { defaultValue: "空的。从第一场开始攒。" })}
+            {t("roleplay.area.makeNewDesc", { defaultValue: "空白起步，从第一场开始攒。" })}
           </span>
         </button>
         <button
           type="button"
           className={`${styles.mode} ${value !== "new" && value !== null ? styles.modeOn : ""}`}
-          onClick={() => onPick(visible.find((a) => a.boundTo === null)?.id ?? null)}
+          disabled={free === 0}
+          onClick={() => onPick(
+            areas.find((a) => a.id === value && (a.boundTo === null || a.boundTo === agentId))?.id
+            ?? visible.find((a) => a.boundTo === null || a.boundTo === agentId)?.id
+            ?? areas.find((a) => a.boundTo === null || a.boundTo === agentId)?.id
+            ?? null,
+          )}
         >
           <span className={styles.modeHead}>
             <span className={styles.radio} />
             <span className={styles.modeName}>
-              {t("roleplay.area.bindExisting", { defaultValue: "绑定已存在的" })}
+              {t("roleplay.area.bindExisting", { defaultValue: "使用已有记忆区" })}
             </span>
           </span>
           <span className={styles.modeDesc}>
-            {t("roleplay.area.bindExistingDesc", { defaultValue: "接上一个角色留下的记忆。" })}
+            {free > 0
+              ? t("roleplay.area.bindExistingDesc", { defaultValue: "接上一个角色留下的记忆。" })
+              : t("roleplay.area.noneAvailable", { defaultValue: "当前没有空闲的记忆区" })}
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mode} ${value === null ? styles.modeOn : ""}`}
+          onClick={() => onPick(null)}
+        >
+          <span className={styles.modeHead}>
+            <span className={styles.radio} />
+            <span className={styles.modeName}>
+              {t("roleplay.area.bindNone", { defaultValue: "不绑定记忆区" })}
+            </span>
+          </span>
+          <span className={styles.modeDesc}>
+            {t("roleplay.area.bindNoneDesc", { defaultValue: "仅保留当前单场对话上下文。" })}
           </span>
         </button>
       </div>
@@ -94,7 +117,7 @@ export function AreaPicker({ areas, value, agentId, nameOf, query, onQuery, onPi
         </div>
       )}
 
-      {value !== "new" && (
+      {value !== "new" && value !== null && (
         <div className={styles.list}>
           <div className={styles.listHead}>
             <Search size={12} strokeWidth={2} />

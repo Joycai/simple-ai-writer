@@ -41,7 +41,7 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const [createError, setCreateError] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [pageMotion, setPageMotion] = useState<"enter-editor" | "return-to-chat" | null>(null);
-  const [initialPage, setInitialPage] = useState<"bindings">();
+  const [initialPage, setInitialPage] = useState<"notebook" | "bindings" | "settings">();
   const editorTrigger = useRef<HTMLElement | null>(null);
   const canLeaveEditor = useRef<(() => boolean) | null>(null);
   const jumpFromNotebook = useRef<((turn: number) => void) | null>(null);
@@ -95,8 +95,20 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
     if ((composerOpen && !editing) || canLeaveEditor.current?.() === false) return;
     rememberEditorTrigger();
     setPageMotion(null);
-    setInitialPage(undefined);
+    setInitialPage("settings");
     setEditing(null);
+    setComposerOpen(true);
+  };
+  const openEdit = (
+    target: RoleplayAgent,
+    page: "notebook" | "bindings" | "settings" = "settings",
+    animateEntry = false,
+  ) => {
+    if (canLeaveEditor.current?.() === false) return;
+    rememberEditorTrigger();
+    setPageMotion(animateEntry ? "enter-editor" : null);
+    setInitialPage(page);
+    setEditing(target);
     setComposerOpen(true);
   };
   const selectRole = (id: string) => {
@@ -192,7 +204,12 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
       ) : (
         <div className={styles.split}>
           {order.length > 0 && <div className={composerOpen ? styles.editingRoster : styles.roster}>
-            <RoleplayRoster onNew={openNew} onSelect={selectRole} canRemove={!composerOpen} />
+            <RoleplayRoster
+              onNew={openNew}
+              onSelect={selectRole}
+              onEdit={(target) => openEdit(target, "settings", false)}
+              canRemove={!composerOpen}
+            />
           </div>}
           <div
             className={pageMotion ? `${styles.workspace} ${styles.workspaceAnimating}` : styles.workspace}
@@ -210,12 +227,8 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
                   key={active.id}
                   agent={active}
                   onEdit={(jump, page, animateEntry) => {
-                    rememberEditorTrigger();
                     jumpFromNotebook.current = jump;
-                    setPageMotion(animateEntry ? "enter-editor" : null);
-                    setInitialPage(page);
-                    setEditing(active);
-                    setComposerOpen(true);
+                    openEdit(active, page ?? "settings", animateEntry);
                   }}
                 />
               </div>

@@ -11,7 +11,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Search } from "lucide-react";
+import { Feather, Plus, Search, Settings2 } from "lucide-react";
 import { useRoleplayStore } from "../../stores/roleplayStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useImageDataUrl } from "../lore/useImageDataUrl";
@@ -34,8 +34,8 @@ function Avatar({ agent, active }: { agent: RoleplayAgent; active: boolean }) {
 
   if (agent.kind === "narrator") {
     return (
-      <div className={styles.narratorMark} aria-hidden>
-        <span />
+      <div className={`${styles.narratorMark} ${active ? styles.narratorMarkActive : ""}`} aria-hidden>
+        <Feather size={15} strokeWidth={1.8} />
       </div>
     );
   }
@@ -47,9 +47,10 @@ function Avatar({ agent, active }: { agent: RoleplayAgent; active: boolean }) {
   );
 }
 
-function Row({ agent, onSelect, canRemove }: {
+function Row({ agent, onSelect, onEdit, canRemove }: {
   agent: RoleplayAgent;
   onSelect: (id: string) => void;
+  onEdit?: (agent: RoleplayAgent) => void;
   canRemove: boolean;
 }) {
   const { t } = useTranslation();
@@ -102,49 +103,63 @@ function Row({ agent, onSelect, canRemove }: {
   }
 
   return (
-    <button
-      type="button"
-      className={`${styles.row} ${selected ? styles.rowSelected : ""}`}
-      onClick={() => onSelect(agent.id)}
-      // 窄面板收成头像轨时名字整个消失，只剩这一个悬停能认人的地方。
-      title={agent.name}
-    >
-      <Avatar agent={agent} active={selected} />
-      <div className={styles.rowBody}>
-        <div className={styles.rowHead}>
-          <span className={`${styles.name} ${primaryGone ? styles.nameGone : ""}`}>{agent.name}</span>
-          {agent.kind === "narrator"
-            ? <span className={styles.kindTag}>NARRATOR</span>
-            : agent.turnCount > 0 && (
-                <span className={styles.turns}>
-                  {t("roleplay.roster.turns", { n: agent.turnCount, defaultValue: `${agent.turnCount} 轮` })}
-                </span>
-              )}
+    <div className={`${styles.cardWrap} ${selected ? styles.cardWrapSelected : ""}`}>
+      <button
+        type="button"
+        className={`${styles.row} ${selected ? styles.rowSelected : ""}`}
+        onClick={() => onSelect(agent.id)}
+        // 窄面板收成头像轨时名字整个消失，只剩这一个悬停能认人的地方。
+        title={agent.name}
+      >
+        <Avatar agent={agent} active={selected} />
+        <div className={styles.rowBody}>
+          <div className={styles.rowHead}>
+            <span className={`${styles.name} ${primaryGone ? styles.nameGone : ""}`}>{agent.name}</span>
+            {agent.kind === "narrator"
+              ? <span className={styles.kindTag}>NARRATOR</span>
+              : agent.turnCount > 0 && (
+                  <span className={styles.turns}>
+                    {t("roleplay.roster.turns", { n: agent.turnCount, defaultValue: `${agent.turnCount} 轮` })}
+                  </span>
+                )}
+          </div>
+          {removeError && <div role="alert" className={styles.gone}>{removeError}</div>}
+          {statusRow}
         </div>
-        {removeError && <div role="alert" className={styles.gone}>{removeError}</div>}
-        {statusRow}
-      </div>
-      {unread[agent.id] && !selected && <span className={styles.unread} aria-hidden />}
-      {primaryGone && canRemove && (
-        <span
-          className={styles.removeBtn}
-          role="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.stopPropagation();
-            void removeAgent(agent.id).catch(cause => setRemoveError(t("roleplay.editor.deleteFailed", { error: String(cause) })));
-          }}
+        {unread[agent.id] && !selected && <span className={styles.unread} aria-hidden />}
+        {primaryGone && canRemove && (
+          <span
+            className={styles.removeBtn}
+            role="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.stopPropagation();
+              void removeAgent(agent.id).catch(cause => setRemoveError(t("roleplay.editor.deleteFailed", { error: String(cause) })));
+            }}
+          >
+            {t("roleplay.roster.remove", { defaultValue: "移除" })}
+          </span>
+        )}
+      </button>
+      {onEdit && (
+        <button
+          type="button"
+          className={styles.gearBtn}
+          onClick={() => onEdit(agent)}
+          title={t("roleplay.roster.configure", { name: agent.name, defaultValue: `配置 ${agent.name}` })}
+          aria-label={t("roleplay.roster.configure", { name: agent.name, defaultValue: `配置 ${agent.name}` })}
         >
-          {t("roleplay.roster.remove", { defaultValue: "移除" })}
-        </span>
+          <Settings2 size={13} strokeWidth={1.8} />
+        </button>
       )}
-    </button>
+    </div>
   );
 }
 
-export function RoleplayRoster({ onNew, onSelect, canRemove }: {
+export function RoleplayRoster({ onNew, onSelect, onEdit, canRemove }: {
   onNew: () => void;
   onSelect: (id: string) => void;
+  onEdit?: (agent: RoleplayAgent) => void;
   canRemove: boolean;
 }) {
   const { t } = useTranslation();
@@ -186,7 +201,7 @@ export function RoleplayRoster({ onNew, onSelect, canRemove }: {
         {narrators.length > 0 && (
           <>
             <div className={styles.groupLabel}>{t("roleplay.kind.narrator", { defaultValue: "旁白" })}</div>
-            {narrators.map((a) => <Row key={a.id} agent={a} onSelect={onSelect} canRemove={canRemove} />)}
+            {narrators.map((a) => <Row key={a.id} agent={a} onSelect={onSelect} onEdit={onEdit} canRemove={canRemove} />)}
           </>
         )}
         {characters.length > 0 && (
@@ -195,7 +210,7 @@ export function RoleplayRoster({ onNew, onSelect, canRemove }: {
               {t("roleplay.kind.character", { defaultValue: "角色" })}
               <span className={styles.groupCount}>{characters.length}</span>
             </div>
-            {characters.map((a) => <Row key={a.id} agent={a} onSelect={onSelect} canRemove={canRemove} />)}
+            {characters.map((a) => <Row key={a.id} agent={a} onSelect={onSelect} onEdit={onEdit} canRemove={canRemove} />)}
           </>
         )}
       </div>

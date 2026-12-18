@@ -48,19 +48,20 @@
   width: 30px;
   height: 30px;
   flex-shrink: 0;
-  border: 1px solid var(--color-border-accent);
-  background: none;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-accent);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
-.newBtn:hover { background: var(--color-accent-tint); }
+.newBtn:hover { background: var(--color-accent-tint); border-color: var(--color-border-accent); }
 
-.scroll { flex: 1; overflow-y: auto; min-height: 0; }
+.scroll { flex: 1; overflow-y: auto; min-height: 0; padding: 0 8px; }
 
 .groupLabel {
   padding: 14px 16px 8px;
@@ -83,28 +84,59 @@
   color: var(--color-text-kbd);
 }
 
+.cardWrap {
+  position: relative;
+  margin-bottom: 3px;
+}
+
 .row {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 11px 16px;
+  padding: 10px 32px 10px 10px;
   border: none;
-  border-left: 2px solid transparent;
+  border-radius: var(--radius-surface);
   background: none;
   text-align: left;
   cursor: pointer;
   transition: background var(--transition-fast);
 }
 
-/* 悬停＝中性灰，无左规。 */
-.row:hover { background: var(--rp-row-hover); }
+/* 悬停＝中性灰。 */
+.row:hover { background: var(--color-bg-hover); }
 
-/* 选中＝赭石淡染 + 赭石左规。两者永不混淆。 */
+/* 选中＝赭石淡染。 */
 .rowSelected,
 .rowSelected:hover {
-  background: var(--rp-row-selected);
-  border-left-color: var(--color-accent);
+  background: var(--color-accent-tint);
+}
+
+.gearBtn {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+.cardWrap:hover .gearBtn,
+.cardWrap:focus-within .gearBtn,
+.cardWrapSelected .gearBtn {
+  opacity: 1;
+}
+.gearBtn:hover {
+  background: var(--color-track);
+  color: var(--color-text-primary);
 }
 
 .avatar {
@@ -129,21 +161,22 @@
   color: var(--rp-avatar-fg-active);
 }
 
-/* 旁白：直角方框套一个小方块。形状承担分类，颜色不参与。 */
 .narratorMark {
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  border: 1px solid var(--color-border-emphasis);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
+  color: var(--color-text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.narratorMark span {
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--color-text-dim);
+.narratorMarkActive {
+  border-color: var(--color-border-accent);
+  color: var(--color-accent);
 }
 
 .rowBody { flex: 1; min-width: 0; }
@@ -249,6 +282,7 @@
 .unread {
   width: 7px;
   height: 7px;
+  border-radius: var(--radius-round);
   flex-shrink: 0;
   background: var(--color-accent);
 }
@@ -256,6 +290,7 @@
 .removeBtn {
   padding: 4px 9px;
   border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-control);
   font-family: var(--font-sans);
   font-size: 11px;
   line-height: 1;
@@ -287,7 +322,7 @@
 .slots { display: flex; gap: 3px; }
 
 .slotOn,
-.slotOff { width: 14px; height: 4px; }
+.slotOff { width: 14px; height: 4px; border-radius: var(--radius-pill); }
 
 .slotOn { background: var(--color-accent); }
 .slotOff { background: var(--rp-avatar-bg); }
