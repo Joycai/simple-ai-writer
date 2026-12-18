@@ -4202,7 +4202,19 @@
     "wall": {
       "changeAvatar": "Change avatar",
       "removeAvatar": "Remove avatar",
-      "cardCounts": "{{facets}} facets · {{images}} images"
+      "cardCounts": "{{facets}} facets · {{images}} images",
+      "viewGrid": "Cards",
+      "viewTable": "Table",
+      "categoriesTitle": "Categories",
+      "collectionsTitle": "Collections",
+      "allCollections": "All collections",
+      "manageCollections": "Filter or manage collections",
+      "colName": "Name",
+      "colCategory": "Category",
+      "colSummary": "Summary",
+      "colCollections": "Collections",
+      "colFacets": "Facets",
+      "colActions": "Actions"
     },
     "transfer": {
       "exportSelected": "Export selected…",

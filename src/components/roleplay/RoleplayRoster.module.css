@@ -3,7 +3,7 @@
 .rail {
   width: 272px;
   flex-shrink: 0;
-  background: var(--rp-rail);
+  background: var(--color-bg-chrome);
   border-right: 1px solid var(--color-border-hairline);
   display: flex;
   flex-direction: column;

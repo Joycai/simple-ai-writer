@@ -6,7 +6,7 @@
   flex: 1;
   display: flex;
   min-width: 0;
-  background: var(--rp-canvas);
+  background: var(--color-bg-base);
 }
 
 .main {
@@ -24,7 +24,8 @@
   gap: 14px;
   padding: 0 26px;
   height: 46px;
-  border-bottom: 1px solid var(--color-hairline);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 
 /* 这条带子**不能**裁剪溢出。模型选择器的弹层是它的绝对定位子元素，46px 高的
@@ -77,7 +78,8 @@
    配置，是作品的一部分，作者应当一眼看到「这个角色还欠着三件事」。 */
 .memoryCount {
   min-width: 15px;
-  padding: 2px 4px;
+  padding: 2px 5px;
+  border-radius: var(--radius-pill);
   background: var(--color-accent);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -244,8 +246,9 @@
   gap: 14px;
   margin: 11px 0 0;
   padding: 9px 12px;
-  background: var(--rp-rail);
-  border: 1px solid var(--color-border-accent);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 1.5;
@@ -281,10 +284,11 @@
    两者**是一件东西**：一条压在稿面顶端的带子，前情挂在它下面。它不是一轮对话，
    所以没有左规、没有名标、不占正文的行距——靠满栏底色和上下两道细线和对话分开。 */
 .sceneBand {
-  background: var(--rp-rail);
-  border-top: 1px solid var(--color-border-panel);
-  border-bottom: 1px solid var(--color-border-panel);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   margin-bottom: 24px;
+  overflow: hidden;
 }
 
 .bandTop {
@@ -384,8 +388,10 @@
 
 /* 作者的回合：一条 2px 赭石左规 + 一个小号名标。没有气泡。 */
 .authorTurn {
+  background: var(--color-accent-tint);
   border-left: 2px solid var(--color-border-accent);
-  padding-left: 18px;
+  border-radius: var(--radius-surface);
+  padding: 12px 16px;
   margin-bottom: 26px;
 }
 

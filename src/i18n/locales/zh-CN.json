@@ -4188,7 +4188,19 @@
     "wall": {
       "changeAvatar": "更换头像",
       "removeAvatar": "移除头像",
-      "cardCounts": "{{facets}} 特征 · {{images}} 配图"
+      "cardCounts": "{{facets}} 特征 · {{images}} 配图",
+      "viewGrid": "卡片",
+      "viewTable": "表格",
+      "categoriesTitle": "分类",
+      "collectionsTitle": "集合",
+      "allCollections": "全部集合",
+      "manageCollections": "管理或筛选集合",
+      "colName": "名称",
+      "colCategory": "分类",
+      "colSummary": "概要",
+      "colCollections": "集合",
+      "colFacets": "特征",
+      "colActions": "操作"
     },
     "transfer": {
       "exportSelected": "导出所选…",
