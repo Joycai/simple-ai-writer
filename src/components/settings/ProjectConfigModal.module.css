@@ -1,6 +1,6 @@
-/* Project configuration modal — Editorial Studio floating surface with warm-paper
-   --stg-* palette mapping so WorkspacePane, SemanticRetrieval, and SyncPane render
-   with identical visual tokens inside a focused project-scoped dialog. */
+/* Project configuration modal — Editorial Studio single scrollable sheet
+   with project cover identity header, quick section jump pills, and stacked
+   Workspace / Semantic / Sync sections sharing warm-paper --stg-* tokens. */
 
 .overlay {
   position: fixed;
@@ -18,7 +18,7 @@
 
 .panel {
   width: min(920px, calc(100vw - 48px));
-  height: min(86vh, 760px);
+  height: min(86vh, 780px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -55,30 +55,39 @@
   --stg-kbd-border:       var(--color-border-strong);
   --stg-knob:             var(--color-text-muted);
 
-  background: var(--color-bg-surface);
+  background: var(--color-bg-base);
 }
 
 .header {
-  height: var(--modal-head-height);
-  min-height: 52px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-height: 58px;
+  display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-4) 0 var(--space-5);
+  padding: 10px var(--space-4) 10px var(--space-5);
   background: var(--color-bg-chrome);
   border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
 }
 
 .titleGroup {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 
 .title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--color-text-primary);
@@ -87,17 +96,51 @@
   white-space: nowrap;
 }
 
+.titleSep {
+  color: var(--color-text-faint);
+  font-weight: 400;
+}
+
 .subtitle {
+  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
 }
 
-.tabsWrap {
-  display: flex;
-  justify-content: center;
+.jumpBar {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-track);
+  border: 1px solid var(--color-border-hairline);
+  flex-shrink: 0;
+}
+
+.jumpBtn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-micro);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.jumpBtn:hover {
+  color: var(--color-text-primary);
+}
+
+.jumpBtnActive {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-lift);
 }
 
 .actions {
@@ -105,6 +148,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  flex-shrink: 0;
 }
 
 .globalBtn {
@@ -149,20 +193,28 @@
 .body {
   flex: 1;
   min-height: 0;
-  display: flex;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--space-6);
 }
 
-@media (max-width: 760px) {
+.sheetSection + .sheetSection {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.sheetSectionFlash {
+  background: var(--color-accent-tint);
+  transition: background 400ms var(--ease-out);
+}
+
+@media (max-width: 780px) {
   .header {
-    height: auto;
+    flex-wrap: wrap;
     padding: var(--space-3) var(--space-4);
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--space-2);
   }
-  .tabsWrap {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .jumpBar {
+    order: 3;
+    width: 100%;
     justify-content: flex-start;
   }
 }

@@ -12,7 +12,6 @@ import { useImeGuard } from "../../lib/ime";
 import { panelFade, overlayFadeTransition, useMotionPreset } from "../../lib/motion";
 import { GeneralPane } from "./panes/GeneralPane";
 import { AppearancePane } from "./panes/AppearancePane";
-import { WorkspacePane } from "./panes/WorkspacePane";
 import { SyncPane } from "./panes/SyncPane";
 import { UsagePane } from "./panes/UsagePane";
 import { FeeGroupsPane } from "./panes/FeeGroupsPane";
@@ -165,11 +164,10 @@ const NAV_GROUPS: NavGroupMeta[] = [
     section: "data",
     icon: <RefreshCw size={15} />,
     labelKey: "systemSettings.tabs.sync",
-    keywords: "sync backup config pack profile category 同步 备份 能力包 分类 工作台",
+    keywords: "sync backup config 同步 备份 配置",
     defaultTab: "sync",
     subTabs: [
       { id: "sync", labelKey: "systemSettings.tabs.sync", keywords: "sync backup config 同步 备份" },
-      { id: "workspace", labelKey: "systemSettings.tabs.workspace", keywords: "pack profile category 能力包 分类 工作台" },
     ],
   },
   {
@@ -470,7 +468,6 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
                 />
               )}
               {activeTab === "appearance" && <AppearancePane />}
-              {activeTab === "workspace" && <WorkspacePane />}
               {activeTab === "docx-format" && docxOn && <DocFormatPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "providers-models" && <ProvidersModelsPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "subagents" && <SubAgentsPane />}

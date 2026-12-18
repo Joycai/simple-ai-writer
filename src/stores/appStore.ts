@@ -308,7 +308,6 @@ export type SettingsTab =
   | "mcp"
   | "general"
   | "appearance"
-  | "workspace"
   | "docx-format"
   | "providers-models"
   | "fees"

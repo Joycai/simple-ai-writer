@@ -22,6 +22,7 @@ import { baseName } from "../../lib/paths";
 import { EASE_OUT } from "../../lib/motion";
 import { IS_TAURI } from "../../lib/platform";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
+import { showToast } from "../common/Toast";
 import { ProjectCover } from "./ProjectCover";
 import styles from "./ProjectLauncher.module.css";
 
@@ -160,7 +161,11 @@ export function ProjectLauncher() {
         kind: "item",
         icon: <Copy size={13} />,
         label: t("project.copyPath"),
-        action: () => void navigator.clipboard?.writeText(path).catch(() => {}),
+        action: () => {
+          void navigator.clipboard?.writeText(path)
+            .then(() => showToast(t("project.pathCopied"), "success"))
+            .catch(() => showToast(t("project.pathCopyFailed"), "error"));
+        },
       },
       { kind: "divider" },
       {

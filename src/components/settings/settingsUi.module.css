@@ -14,9 +14,18 @@
   overflow: hidden;
 }
 
+.paneSheet {
+  flex: none;
+  overflow: visible;
+}
+
 .scroll {
   flex: 1;
   overflow-y: auto;
+}
+
+.scrollSheet {
+  overflow: visible;
 }
 
 /* Content column. A settings pane reads badly stretched across a wide desktop
@@ -26,6 +35,10 @@
   margin: 0 auto;
   box-sizing: border-box;
   max-width: 960px;
+}
+.innerSheet {
+  padding: var(--space-4) var(--space-6) var(--space-5);
+  max-width: none;
 }
 .innerNarrow { max-width: 560px; }
 .innerCompact { max-width: 860px; }
