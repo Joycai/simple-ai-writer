@@ -37,6 +37,7 @@ import {
   type ReviewScope,
 } from "../lib/consistency/scope";
 import { loreCategoryIds } from "../lib/profile";
+import { appTerms } from "../lib/profile/model";
 import { loadApiKey } from "../lib/keyStore";
 import { deletePref, readPref, writePref } from "../lib/prefs";
 import { baseName, isSamePath, projectRelative } from "../lib/paths";
@@ -257,7 +258,12 @@ export const useConsistencyStore = create<ConsistencyState>((set, get) => ({
     await useEditorStore.getState().saveNow().catch(() => {});
     const { content, filePath } = useEditorStore.getState();
     if (!content.trim()) {
-      set({ error: i18n.t("ai.consistency.errorEmptyDoc", { defaultValue: "当前文档没有正文可检查" }) });
+      set({
+        error: i18n.t("ai.consistency.errorEmptyDoc", {
+          doc: appTerms(i18n.language === "zh-CN").doc,
+          defaultValue: "当前文档没有正文可检查",
+        }),
+      });
       return;
     }
 
