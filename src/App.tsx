@@ -44,6 +44,7 @@ import { installExternalLinkNavigation } from "./lib/externalLinks";
 import { useProjectStore } from "./stores/projectStore";
 import { installNavigationHistory } from "./stores/navStore";
 import { fillLayer } from "./lib/motion";
+import { hasDraggedFiles } from "./lib/agent/dropFiles";
 
 // Settings is a full-window page that most sessions never open, and nothing
 // else imports it — so it rides in its own chunk instead of the main one.
@@ -63,6 +64,25 @@ export default function App() {
       useProjectStore.getState().setActiveFilePath(path);
     },
   }), []);
+  // Prevent WebView2 / WKWebView from navigating to `file://` if the author
+  // drops an OS file outside a composer or FileTree target.
+  useEffect(() => {
+    const onWindowDragOver = (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer) || e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    };
+    const onWindowDrop = (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer) || e.defaultPrevented) return;
+      e.preventDefault();
+    };
+    window.addEventListener("dragover", onWindowDragOver);
+    window.addEventListener("drop", onWindowDrop);
+    return () => {
+      window.removeEventListener("dragover", onWindowDragOver);
+      window.removeEventListener("drop", onWindowDrop);
+    };
+  }, []);
   const {
     sidebarWidth, setSidebarWidth,
     sidebarCollapsed, zenMode, setZenMode,

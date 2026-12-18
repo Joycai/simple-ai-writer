@@ -9,9 +9,11 @@
  * components/common/MentionPicker.
  */
 
-import { useEffect, useId, useMemo, useRef } from "react";
-import { Image, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { FileText, Image, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { MarkdownTextarea } from "../../common/MarkdownTextarea";
+import { useDropAttachments } from "../../ai/useDropAttachments";
 import {
   MentionPicker,
   mentionKey,
@@ -75,12 +77,7 @@ export function AttachmentTextarea({
   const placeSelection = useKeptSelection(textareaRef, instruction);
   const slot = useId();
   const { reading, track: trackRead } = useMentionReads(`lore:${slot}`);
-  useEffect(() => {
-    if (!onReadingChange) return;
-    onReadingChange(reading);
-    // Gone mid-read: the host must not stay held for a read nobody shows.
-    return () => { if (reading) onReadingChange(false); };
-  }, [reading, onReadingChange]);
+  const [dropError, setDropError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   // `attached` and `instruction` are props captured at render. Reading a large
   // image as base64 takes long enough for the author to keep typing, and for a
@@ -90,6 +87,27 @@ export function AttachmentTextarea({
 
   // For a document's group-path line and its share of the match.
   const projectPath = useProjectStore((s) => s.projectPath);
+  const { t } = useTranslation();
+  const handleDropRefs = useCallback((update: (prev: AttachedItem[]) => AttachedItem[]) => {
+    const next = update(latest.current.attached);
+    latest.current = { ...latest.current, attached: next };
+    onAttachedChange(next);
+  }, [onAttachedChange]);
+  const { dragging, dropping, dropProps } = useDropAttachments({
+    enabled: !disabled && !!projectPath,
+    target: { kind: "scratch" },
+    getCurrentRefs: () => latest.current.attached,
+    setRefs: handleDropRefs,
+    setError: setDropError,
+    onAttached: () => textareaRef.current?.focus(),
+  });
+  const anyReading = reading || dropping;
+  useEffect(() => {
+    if (!onReadingChange) return;
+    onReadingChange(anyReading);
+    // Gone mid-read: the host must not stay held for a read nobody shows.
+    return () => { if (anyReading) onReadingChange(false); };
+  }, [anyReading, onReadingChange]);
   const candidates: MentionItem[] = useMemo(() => [
     ...entities.map((entity): MentionItem => ({ type: "lore", entity })),
     // No recordings on a lore surface: nothing here can read or transcribe
@@ -107,12 +125,14 @@ export function AttachmentTextarea({
     // Typing is this field's only write besides a landing, so no `useOwnDraft`.
     // The selection's end places the edit (undo may leave restored text
     // selected); its start is where the author is typing.
+    setDropError(null);
     mention.edited(latest.current.instruction, e.target.value, e.target.selectionEnd ?? e.target.value.length);
     onInstructionChange(e.target.value);
     mention.sync(e.target.value, e.target.selectionStart ?? e.target.value.length);
   };
 
   const handlePick = async (item: MentionItem) => {
+    setDropError(null);
     if (attachedKeys.has(mentionKey(item))) { mention.close(); return; }
     // Before the await: the mention this pick came from.
     const claim = mention.claim(latest.current.instruction);
@@ -153,8 +173,8 @@ export function AttachmentTextarea({
     onAttachedChange(attached.filter((a) => attachedKey(a) !== key));
 
   return (
-    <div className={styles.root}>
-      <div ref={wrapRef}>
+    <div className={`${styles.root} ${dragging ? styles.rootDragging : ""}`} {...dropProps}>
+      <div ref={wrapRef} className={styles.inputWrap}>
         <MarkdownTextarea
           format={false}
           ref={textareaRef}
@@ -171,7 +191,14 @@ export function AttachmentTextarea({
           autoFocus={autoFocus}
           {...ime.imeProps}
         />
+        {dragging && (
+          <div className={styles.dropHintBanner} aria-hidden>
+            {t("ai.chat.dropOverlayTitle", { defaultValue: "松开以附加文件" })} · {t("ai.chat.dropOverlayHint", { defaultValue: "支持 PNG、JPEG、WebP、GIF 图片与 TXT 文本文件" })}
+          </div>
+        )}
       </div>
+
+      {dropError && <div className={styles.dropError}>{dropError}</div>}
 
       {attached.length > 0 && (
         <div className={styles.chips}>
@@ -181,6 +208,7 @@ export function AttachmentTextarea({
             return (
               <span key={key} className={`${styles.chip} ${a.kind === "image" ? styles.chipImage : ""}`}>
                 {a.kind === "image" && <Image size={10} />}
+                {a.kind === "text" && <FileText size={10} />}
                 @{label}
                 <button className={styles.chipRemove} onClick={() => removeAttached(key)}>
                   <X size={10} />

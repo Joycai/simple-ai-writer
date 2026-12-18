@@ -20,8 +20,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from "react-i18next";
 import { useIsPresent } from "motion/react";
 import {
-  ArrowUp, ChevronDown, ChevronRight, CornerUpLeft, Feather, History, Image as ImageIcon,
-  Layers, NotebookPen, PanelRightClose, PanelRightOpen, RotateCw, SlidersHorizontal, Undo2, UserRound, X,
+  ArrowUp, ChevronDown, ChevronRight, CornerUpLeft, Feather, FileText, History, Image as ImageIcon,
+  Layers, NotebookPen, PanelRightClose, PanelRightOpen, RotateCw, SlidersHorizontal, Undo2, Upload, UserRound, X,
 } from "lucide-react";
 import { useRoleplayStore } from "../../stores/roleplayStore";
 import { roleplayComposerOf, useComposerStore } from "../../stores/composerStore";
@@ -79,7 +79,8 @@ import {
 } from "../common/MentionPicker";
 import { useImeGuard, imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { hasOpenModal } from "../common/ModalShell";
-import { useImageDataUrl } from "../lore/useImageDataUrl";
+import { useImageDataUrl, useImageThumbnails } from "../lore/useImageDataUrl";
+import { useDropAttachments } from "../ai/useDropAttachments";
 import { useNarrow } from "../common/useNarrow";
 import { avatarGlyph } from "../../lib/roleplay/model";
 import { applyLineKind, classifySegment, type ScriptSegmentKind } from "../../lib/roleplay/markup";
@@ -484,6 +485,18 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
   const loreIndex = useLoreStore((s) => s.index);
   const fileTree = useProjectStore((s) => s.fileTree);
   const projectPath = useProjectStore((s) => s.projectPath);
+  const refThumbs = useImageThumbnails(
+    refs.flatMap((r) => (r.kind === "image" ? [r.file.path] : [])),
+    48,
+  );
+  const { dragging, dropping, dropProps } = useDropAttachments({
+    enabled: !!projectPath,
+    target: { kind: "roleplay", agentId: agent.id },
+    getCurrentRefs: () => roleplayComposerOf(useComposerStore.getState(), agent.id).refs,
+    setRefs,
+    setError: setRefError,
+    onAttached: () => taRef.current?.focus(),
+  });
   const paneRef = useRef<HTMLDivElement>(null);
   const compactInspector = useNarrow(paneRef, 880);
   const avatarPath = useMemo(() => {
@@ -814,7 +827,7 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
   });
   // 归纳中不发：store 会拒绝，这里让按钮先说清楚。`@` 选中的文件还在读也不发：
   // 发出去的是不带附件的 `@潮`，读完的附件落进清空的输入框。
-  const canSend = draft.trim().length > 0 && !compacting && !reading;
+  const canSend = draft.trim().length > 0 && !compacting && !reading && !dropping;
 
   const doSend = () => {
     if (!canSend) return;
@@ -1030,7 +1043,7 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
 
   return (
     <div ref={paneRef} className={styles.pane}>
-      <div className={styles.main} inert={compactInspector && showMemory}>
+      <div className={styles.main} inert={compactInspector && showMemory} {...dropProps}>
       {/* ── 舞台顶栏 · 46px ── */}
       <header className={`${styles.band} ${showMemory ? styles.bandNarrow : ""}`}>
         <div className={styles.bandLeft}>
@@ -1605,7 +1618,10 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
                 title={shrunk ? `${shrunk} · ${remove}` : remove}
               >
                 {/* 图片是唯一一种代价看不出名字的附件——标出它是什么。 */}
-                {r.kind === "image" && <ImageIcon size={10} strokeWidth={2} />}
+                {r.kind === "image" && (refThumbs[r.file.path]
+                  ? <img className={styles.attachThumb} src={refThumbs[r.file.path]} alt="" />
+                  : <ImageIcon size={10} strokeWidth={2} />)}
+                {r.kind === "text" && <FileText size={10} strokeWidth={2} />}
                 @{label}
                 <X size={10} strokeWidth={2} />
               </button>
@@ -1720,6 +1736,19 @@ export function RoleplayChat({ agent, jumpRef, onEdit }: {
           </div>
         </div>
       </div>
+      {dragging && (
+        <div className={styles.dropOverlay} aria-hidden>
+          <div className={styles.dropBadge}>
+            <Upload size={18} strokeWidth={1.8} />
+            <div className={styles.dropTitle}>
+              {t("ai.chat.dropOverlayTitle", { defaultValue: "松开以附加文件" })}
+            </div>
+            <div className={styles.dropHint}>
+              {t("ai.chat.dropOverlayHint", { defaultValue: "支持 PNG、JPEG、WebP、GIF 图片与 TXT 文本文件" })}
+            </div>
+          </div>
+        </div>
+      )}
       </div>
       {compactInspector && showMemory && (
         <button

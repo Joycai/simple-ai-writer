@@ -9,6 +9,38 @@
   gap: var(--space-2);
 }
 
+.inputWrap {
+  position: relative;
+}
+
+.rootDragging .inputWrap {
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 1.5px var(--color-sienna);
+}
+
+.dropHintBanner {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-panel);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-3);
+  border: 1.5px dashed var(--color-sienna);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-bg-surface) 90%, transparent);
+  color: var(--color-sienna);
+  font: 500 var(--font-size-xs)/1.4 var(--font-sans);
+  text-align: center;
+}
+
+.dropError {
+  font: 400 11px/1.5 var(--font-sans);
+  color: var(--color-error);
+  word-break: break-word;
+}
+
 /* ── Attached chips ── */
 
 .chips {

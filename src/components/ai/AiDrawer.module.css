@@ -224,8 +224,8 @@
 }
 
 .wideRail {
-  width: 248px;
-  flex: 0 0 248px;
+  width: clamp(248px, 17cqw, 320px);
+  flex: 0 0 clamp(248px, 17cqw, 320px);
   padding: var(--space-3-5);
   border-right: 1px solid var(--color-border-subtle);
   overflow-y: auto;

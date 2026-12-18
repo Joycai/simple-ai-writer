@@ -1,7 +1,7 @@
 /* 设计稿 04a 屏 1a / 1d。行高 56px，左侧 2px 状态规。 */
 
 .rail {
-  width: 272px;
+  width: clamp(256px, 17cqw, 320px);
   flex-shrink: 0;
   background: var(--color-bg-chrome);
   border-right: 1px solid var(--color-border-hairline);
