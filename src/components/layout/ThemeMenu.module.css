@@ -340,16 +340,16 @@
 }
 
 .previewBox {
+  --md-size: 13px;
   margin-top: var(--space-4);
   padding: var(--space-3-5) var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-surface);
-  background: var(--color-bg-base);
+  background: var(--color-bg-surface);
 }
 
 .previewTitle {
   display: block;
-  font-family: var(--font-serif);
   font-size: var(--font-size-base);
   font-weight: var(--weight-semibold);
   margin: 0 0 var(--space-1);
@@ -357,7 +357,6 @@
 
 .previewBody {
   margin: 0;
-  font-family: var(--font-serif);
   font-size: var(--font-size-md);
   line-height: var(--leading-normal);
 }

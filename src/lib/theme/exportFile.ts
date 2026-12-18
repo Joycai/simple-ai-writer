@@ -22,8 +22,8 @@ import { resolveTokenValue } from "./export";
 
 /** The six the design leads with, in its order, with the role each plays. */
 export const LEAD_TOKENS: readonly { name: string; zh: string; en: string }[] = [
-  { name: "--color-bg-base", zh: "编辑区底 · 也是排版样张的底", en: "editor ground · the sample's paper too" },
-  { name: "--color-bg-elevated", zh: "侧栏 / AI 栏 / 表头", en: "sidebar / AI rail / table heads" },
+  { name: "--color-bg-base", zh: "画布底 · 侧栏与留白底色", en: "canvas ground · sidebar and gutter" },
+  { name: "--color-bg-elevated", zh: "抬起区块 · 代码块 / 统计卡 / 表头", en: "elevated blocks · code, stat cards, table heads" },
   { name: "--color-border", zh: "分栏线、卡描边", en: "panel rules, card edges" },
   { name: "--color-text-primary", zh: "正文", en: "body text" },
   { name: "--color-text-muted", zh: "次级文字、路径、计数", en: "secondary text, paths, counts" },
@@ -32,7 +32,7 @@ export const LEAD_TOKENS: readonly { name: string; zh: string; en: string }[] = 
 
 /** Roles for the rest of the core, by family — one comment per line in the file. */
 const ROLES: Record<string, { zh: string; en: string }> = {
-  "--color-bg-surface": { zh: "卡片、输入框底", en: "cards, inputs" },
+  "--color-bg-surface": { zh: "纸面、卡片、输入框、浮层（明暗均亮于底色）", en: "paper, cards, inputs, overlays (lighter than base in both schemes)" },
   "--color-bg-hover": { zh: "行悬停", en: "row hover" },
   "--color-bg-tinted": { zh: "轻微着色的面", en: "faintly tinted surfaces" },
   "--color-bg-overlay": { zh: "模态遮罩", en: "modal scrim" },
@@ -43,7 +43,7 @@ const ROLES: Record<string, { zh: string; en: string }> = {
   "--color-amber": { zh: "暖色副强调", en: "warm secondary accent" },
   "--color-amber-soft": { zh: "暖色的淡底", en: "warm wash" },
   "--color-border-soft": { zh: "更轻的分隔线", en: "lighter rules" },
-  "--color-border-strong": { zh: "更重的描边、悬停边", en: "stronger edges, hover borders" },
+  "--color-border-strong": { zh: "中性强描边、控件与悬停边", en: "neutral strong border, controls, hover edges" },
   "--color-success": { zh: "成功", en: "success" },
   "--color-warning": { zh: "提醒", en: "warning" },
   "--color-error": { zh: "出错", en: "error" },

@@ -98,12 +98,12 @@ const RAMP = {
   light: {
     "bg-base": "#EEF0F2", "bg-surface": "#F6F7F8", "bg-elevated": "#E3E6EA", "bg-hover": "#D8DCE1",
     "text-primary": "#1E2327", "text-secondary": "#4E555C", "text-muted": "#7A828B", "text-faint": "#A6ADB5", "text-ghost": "#BFC6CD",
-    border: "#DCE0E5", "border-soft": "#E5E9ED",
+    border: "#DCE0E5", "border-soft": "#E5E9ED", "border-strong": "#AEB5BE",
   },
   dark: {
-    "bg-base": "#181B1F", "bg-surface": "#13161A", "bg-elevated": "#232730", "bg-hover": "#2C313A",
+    "bg-base": "#121519", "bg-surface": "#1B1F25", "bg-elevated": "#252A33", "bg-hover": "#2F3540",
     "text-primary": "#E3E7EB", "text-secondary": "#B4BCC5", "text-muted": "#8A939D", "text-faint": "#59616B", "text-ghost": "#39404A",
-    border: "#262B33", "border-soft": "#262B33",
+    border: "#323844", "border-soft": "#2A2F3A", "border-strong": "#5D6570",
   },
 }[scheme];
 const FIXED = {
@@ -143,7 +143,7 @@ function pushToContrast(c, ground, want) {
   for (let i = 0; i < 200 && contrast(hex(cur), ground) < want; i++) cur = { ...cur, L: cur.L + dir * 0.004 };
   return cur;
 }
-const accent = pushToContrast(accentIn, n["bg-base"], target);
+const accent = pushToContrast(pushToContrast(accentIn, n["bg-base"], target), n["bg-surface"], target);
 const accentHex = hex(accent);
 const hoverHex = hex({ ...accent, L: accent.L + (scheme === "light" ? -0.06 : 0.09) });
 const comp = args.companion
@@ -157,7 +157,7 @@ const ink = scheme === "light" ? rgb255(n["text-primary"]) : "0, 0, 0";
 const glass = rgb255(n["bg-surface"]);
 const sh = scheme === "light"
   ? { sm: `0 1px 3px rgba(${ink}, 0.07)`, md: `0 2px 16px rgba(${ink}, 0.11)`, lg: `0 4px 24px rgba(${ink}, 0.11)`, xl: `0 16px 56px rgba(${ink}, 0.24)`, drawer: `-28px 0 56px rgba(${ink}, 0.18)`, overlay: `rgba(${ink}, 0.3)`, g: [0.85, 0.72], gb: `1px solid rgba(${ink}, 0.09)` }
-  : { sm: `0 1px 3px rgba(0, 0, 0, 0.40)`, md: `0 4px 16px rgba(0, 0, 0, 0.36)`, lg: `0 8px 32px rgba(0, 0, 0, 0.50)`, xl: `0 16px 56px rgba(0, 0, 0, 0.60)`, drawer: `-28px 0 56px rgba(0, 0, 0, 0.55)`, overlay: `rgba(0, 0, 0, 0.55)`, g: [0.8, 0.62], gb: `1px solid rgba(${rgb255(n["text-primary"])}, 0.07)` };
+  : { sm: `0 1px 3px rgba(0, 0, 0, 0.40)`, md: `0 4px 16px rgba(0, 0, 0, 0.36)`, lg: `0 8px 32px rgba(0, 0, 0, 0.50)`, xl: `0 16px 56px rgba(0, 0, 0, 0.60)`, drawer: `-28px 0 56px rgba(0, 0, 0, 0.55)`, overlay: `rgba(0, 0, 0, 0.55)`, g: [0.84, 0.68], gb: `1px solid rgba(${rgb255(n["text-primary"])}, 0.07)` };
 
 // ── emit ─────────────────────────────────────────────────────────────────────
 const T = [];
@@ -177,7 +177,7 @@ put("--color-amber", compHex, "第二色 / the companion");
 put("--color-amber-soft", softValue);
 sec("线 / Rules");
 put("--color-border", n.border); put("--color-border-soft", n["border-soft"]);
-put("--color-border-strong", scheme === "light" ? compHex : n["text-faint"]);
+put("--color-border-strong", n["border-strong"]);
 sec("状态 / Status");
 put("--color-success", FIXED.status[0]); put("--color-warning", FIXED.status[1]); put("--color-error", FIXED.status[2]);
 sec("模型能力标签 / Model-type tags");
@@ -231,7 +231,7 @@ const css = `/* ═════════════════════�
 
 const report = [
   ...(groundSeed && !groundHasHue && args["ground-hue"] === undefined ? [`ground ${args.ground} is achromatic — neutrals take the accent's hue; pass --ground-hue / --tint to choose`] : []),
-  `accent ${args.accent.toUpperCase()} → ${accentHex}  (${contrast(accentHex, n["bg-base"]).toFixed(2)}:1 on base, target ${target})`,
+  `accent ${args.accent.toUpperCase()} → ${accentHex}  (${contrast(accentHex, n["bg-base"]).toFixed(2)}:1 on base, ${contrast(accentHex, n["bg-surface"]).toFixed(2)}:1 on surface, target ${target})`,
   `text-primary ${contrast(n["text-primary"], n["bg-base"]).toFixed(2)}:1 · secondary ${contrast(n["text-secondary"], n["bg-base"]).toFixed(2)}:1 · muted ${contrast(n["text-muted"], n["bg-base"]).toFixed(2)}:1`,
   `neutral hue ${(((hue % 360) + 360) % 360).toFixed(0)}°, chroma ${tint.toFixed(3)}`,
 ];

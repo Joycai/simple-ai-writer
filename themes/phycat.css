@@ -78,7 +78,7 @@
 
   --md-quote-style: normal;
   --md-quote-border: none;
-  --md-quote-bg: color-mix(in oklab, var(--md-color-accent) 7%, var(--color-bg-base));
+  --md-quote-bg: color-mix(in oklab, var(--md-color-accent) 7%, var(--color-bg-surface));
   --md-hr-line: 2px dashed var(--md-color-accent);
   --md-hr-mark: "";
 
@@ -250,7 +250,7 @@
 }
 .md-body tbody tr:last-child td { border-bottom: none; }
 .md-body tbody tr:nth-child(even) {
-  background: color-mix(in oklab, var(--md-color-accent) 3%, var(--color-bg-base));
+  background: color-mix(in oklab, var(--md-color-accent) 3%, var(--color-bg-surface));
 }
 .md-body th {
   background: var(--color-accent-tint);
@@ -288,21 +288,19 @@
 @media (prefers-reduced-motion: no-preference) {
   .md-body h1::after,
   .md-body h2,
-  .md-body h3,
   .md-body h3::before,
   .md-body hr,
   .md-body a,
   .md-body code,
   .md-body img {
-    transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+    transition: background-color 0.2s ease, background-position 0.3s ease, box-shadow 0.25s ease, opacity 0.2s ease, transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
   }
-  .md-body h1:hover::after { width: 100%; }
+  .md-body h1:hover::after { transform: translateX(-50%) scaleX(1.6); }
   .md-body h2:hover {
     background-position: 100% center;
     box-shadow: 0 6px 16px var(--color-accent-tint-strong);
   }
-  .md-body h3:hover { padding-left: 1em; }
-  .md-body h3:hover::before { width: 7px; }
+  .md-body h3:hover::before { transform: scaleY(1.08); }
   .md-body hr:hover { opacity: 1; transform: scaleX(1); }
   .md-body a:hover { background: var(--color-accent-tint); }
   .md-body :not(pre) > code:hover { background: var(--color-accent-tint-strong); }

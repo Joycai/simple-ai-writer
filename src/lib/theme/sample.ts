@@ -84,7 +84,7 @@ html, body { margin: 0; }
 body {
   --md-size: ${sizing.size}px;
   padding: ${sizing.padding};
-  background: var(--color-bg-base);
+  background: var(--color-bg-surface);
   color: var(--color-text-primary);
   overflow: hidden;
 }
