@@ -170,7 +170,7 @@
   flex: none;
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
@@ -201,6 +201,7 @@
   align-items: center;
   height: 24px;
   border: 1px solid transparent;
+  border-radius: var(--radius-control);
   background: transparent;
   transition: border-color 180ms var(--ease-out), background 180ms var(--ease-out);
 }
@@ -282,6 +283,8 @@
   padding: var(--space-1) 0;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-lg);
   animation: dropIn 160ms var(--ease-out);
   transform-origin: top right;
@@ -325,7 +328,7 @@
   flex: none;
   display: flex;
   padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   color: var(--color-text-muted);
   transition: color var(--transition-fast), background var(--transition-fast),
     transform var(--transition-fast);
@@ -383,6 +386,7 @@
   flex: none;
   width: 5px;
   height: 5px;
+  border-radius: var(--radius-pill);
   background: var(--stg-ok);
 }
 
@@ -400,6 +404,7 @@
   line-height: 1;
   padding: 3px 6px;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-micro);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -488,6 +493,9 @@
   flex-direction: column;
   background: var(--stg-bg);
   border-left: 1px solid var(--color-border);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   animation: slideInRight 200ms var(--ease-out);
 }
@@ -563,7 +571,7 @@
   gap: var(--space-2);
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--color-border);
-  background: var(--stg-stat);
+  background: var(--color-bg-chrome);
   flex-shrink: 0;
 }
 

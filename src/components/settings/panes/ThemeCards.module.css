@@ -77,6 +77,7 @@
   display: flex;
   overflow: hidden;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   background: var(--color-bg-base);
   pointer-events: none;
 }
@@ -86,7 +87,7 @@
   border-right: 1px solid var(--color-border);
   padding: 8px 7px;
 }
-.swatchAccent { width: 9px; height: 9px; background: var(--color-sienna); }
+.swatchAccent { width: 9px; height: 9px; border-radius: var(--radius-micro); background: var(--color-sienna); }
 .swatchBar {
   height: 3px;
   margin-top: 7px;
@@ -124,6 +125,7 @@
   width: 100%;
   height: 88px;
   border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-control);
   background: var(--color-bg-base);
   pointer-events: none;
 }
@@ -149,6 +151,7 @@
   padding: 0 4px;
   margin-right: 4px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-micro);
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -159,6 +162,7 @@
   display: flex;
   align-items: center;
   padding: var(--space-3);
+  border-radius: var(--radius-control);
   font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--color-text-muted);
@@ -266,6 +270,7 @@
   white-space: nowrap;
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--color-accent);
+  border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-accent);
   font-size: var(--font-size-sm);
@@ -289,6 +294,7 @@
   display: flex;
   overflow: hidden;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-surface);
   background: var(--color-bg-base);
   pointer-events: none;
   user-select: none;
@@ -333,6 +339,7 @@
   margin-top: 10px;
   padding: 8px;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-micro);
   background: var(--color-bg-base);
 }
 .nowBubble .swatchBar:first-child { margin-top: 0; width: 90%; }

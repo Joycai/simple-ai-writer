@@ -8,6 +8,8 @@
   container-type: inline-size;
   margin-top: var(--space-6);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--stg-card);
 }
 
@@ -70,6 +72,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
+  border-radius: var(--radius-control);
   color: var(--stg-accent);
   background: var(--color-accent-tint);
 }
@@ -113,6 +116,7 @@
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--stg-border-soft);
+  border-radius: var(--radius-micro);
   background: var(--stg-bg-input);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
@@ -149,16 +153,36 @@
   justify-content: flex-end;
   background: var(--stg-overlay);
   animation: fadeIn 180ms var(--ease-out);
-  font-family: var(--font-serif-settings);
+  font-family: var(--font-sans);
   color: var(--stg-text);
 
-  /* ModalShell portals to body, outside SettingsPage's settings palette. */
-  --color-bg-base: var(--stg-bg);
-  --color-bg-elevated: var(--stg-card-head);
-  --color-text-primary: var(--stg-text);
-  --color-text-secondary: var(--stg-text-secondary);
-  --color-text-muted: var(--stg-text-desc);
-  --color-border: var(--stg-border);
+  /* ModalShell portals to body, outside SettingsPage's --stg-* workspace remap. */
+  --stg-bg:               var(--color-bg-surface);
+  --stg-bg-input:         var(--color-bg-base);
+  --stg-card:             var(--color-bg-surface);
+  --stg-card-head:        var(--color-bg-chrome);
+  --stg-stat:             var(--color-bg-elevated);
+  --stg-hint:             var(--color-bg-elevated);
+  --stg-overlay:          var(--color-bg-overlay);
+  --stg-accent:           var(--color-accent);
+  --stg-accent-hover:     var(--color-accent-hover);
+  --stg-focus-ring:       var(--color-accent-ring);
+  --stg-text:             var(--color-text-primary);
+  --stg-text-secondary:   var(--color-text-secondary);
+  --stg-text-warm:        var(--color-text-secondary);
+  --stg-text-desc:        var(--color-text-muted);
+  --stg-text-faint:       var(--color-text-muted);
+  --stg-text-placeholder: var(--color-text-faint);
+  --stg-border:           var(--color-border-subtle);
+  --stg-border-mid:       var(--color-border-strong);
+  --stg-border-menu:      var(--color-border-strong);
+  --stg-border-soft:      var(--color-border-hairline);
+  --stg-line-row:         var(--color-border-hairline);
+  --stg-line-section:     var(--color-border-subtle);
+  --stg-badge-bg:         var(--color-tag-bg);
+  --stg-badge-text:       var(--color-tag-text);
+  --stg-kbd-border:       var(--color-border-strong);
+  --stg-knob:             var(--color-text-muted);
 }
 
 .drawer {
@@ -168,6 +192,9 @@
   min-width: 0;
   height: 100%;
   border-inline-start: 1px solid var(--stg-border);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
+  overflow: hidden;
   background: var(--stg-bg);
   box-shadow: var(--shadow-drawer);
   animation: slideInRight 220ms var(--ease-out);
@@ -220,6 +247,7 @@
   min-width: 25px;
   min-height: 25px;
   padding-inline: var(--space-1);
+  border-radius: var(--radius-micro);
   background: var(--stg-stat);
 }
 
@@ -241,6 +269,7 @@
   flex: none;
   width: 30px;
   height: 30px;
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   transition: background var(--transition-fast), color var(--transition-fast);
 }
@@ -287,6 +316,7 @@
 .candidates {
   padding: var(--space-2);
   border: 1px solid var(--stg-border);
+  border-radius: var(--radius-surface);
   background: var(--stg-card);
 }
 
@@ -320,6 +350,7 @@
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2);
+  border-radius: var(--radius-control);
   color: var(--color-error);
   font-size: var(--font-size-sm);
 }

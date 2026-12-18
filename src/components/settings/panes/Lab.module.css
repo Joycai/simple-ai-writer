@@ -115,6 +115,7 @@
   height: 28px;
   box-sizing: border-box;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
 }
 
@@ -144,6 +145,7 @@
 .allowEmpty {
   padding: 8px 10px;
   border: 1px dashed var(--stg-border-mid);
+  border-radius: var(--radius-surface);
   font-size: var(--font-size-xs);
   line-height: 1.7;
   color: var(--stg-text-faint);
@@ -159,6 +161,7 @@
   box-sizing: border-box;
   padding: 0 10px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   color: var(--stg-text);
   font: 400 12px/1 var(--font-mono);
@@ -175,6 +178,7 @@
   height: 30px;
   padding: 0 14px;
   border: 1px solid var(--stg-accent);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--stg-accent);
   font-size: var(--font-size-sm);
@@ -204,6 +208,7 @@
   height: 24px;
   padding: 0 8px;
   border: 1px dashed var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--stg-text-desc);
   font: 400 11.5px/1 var(--font-mono);
@@ -286,6 +291,7 @@
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--stg-text-desc);
   font-size: var(--font-size-sm);
@@ -301,6 +307,7 @@
 .googleClientForm {
   padding: 10px 12px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-surface);
   background: var(--stg-bg-input);
   display: flex;
   flex-direction: column;
@@ -325,6 +332,7 @@
   box-sizing: border-box;
   padding: 0 10px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   color: var(--stg-text);
   font: 400 12px/1 var(--font-mono);

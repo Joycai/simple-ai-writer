@@ -17,6 +17,7 @@
   padding: 8px 11px;
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   outline: none;
   color: var(--stg-text);
   font: 400 13px/1.4 var(--font-sans);
@@ -35,6 +36,7 @@
   padding: 5px 11px;
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   font: 400 11px/1.4 var(--font-mono);
   cursor: pointer;
@@ -70,6 +72,8 @@
 
 .list {
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--stg-card);
 }
 
@@ -89,6 +93,7 @@
   height: 14px;
   flex: none;
   border: 1px solid var(--stg-border-menu);
+  border-radius: var(--radius-micro);
   background: var(--stg-bg-input);
   cursor: pointer;
   display: flex;
@@ -126,6 +131,7 @@
 .groupChip {
   display: inline-block;
   padding: 4px 8px;
+  border-radius: var(--radius-micro);
   background: var(--stg-badge-bg);
   color: var(--stg-badge-text);
   font: 400 11px/1 var(--font-mono);
@@ -137,6 +143,7 @@
   padding: 5px 7px;
   background: var(--stg-bg-input);
   border: 1px solid var(--stg-accent);
+  border-radius: var(--radius-control);
   color: var(--stg-text);
   font: 400 12px/1.2 var(--font-sans);
   outline: none;
@@ -192,6 +199,7 @@
   padding: 10px 16px;
   background: var(--stg-card-head);
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-surface);
 }
 .batchCount { font: 400 12px/1 var(--font-sans); color: var(--stg-text); }
 .batchSpacer { flex: 1; }
@@ -199,6 +207,7 @@
 .batchBtn {
   background: transparent;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   padding: 5px 11px;
   font: 400 11.5px/1.4 var(--font-sans);
   color: var(--stg-text-secondary);
@@ -216,6 +225,8 @@
 .ovRegion {
   margin: 40px 0 12px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   background: var(--stg-card);
 }
 .ovHead {
@@ -284,6 +295,7 @@
 .ovBadge {
   flex: none;
   padding: 3px 7px;
+  border-radius: var(--radius-micro);
   background: var(--stg-badge-bg);
   color: var(--stg-badge-text);
   font: 400 10.5px/1 var(--font-mono);
@@ -342,6 +354,7 @@
   padding: 6px 13px;
   background: transparent;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   font: 400 12px/1.4 var(--font-sans);
   color: var(--stg-text-secondary);
   cursor: pointer;
@@ -352,6 +365,7 @@
   padding: 34px 20px;
   text-align: center;
   border: 1px dashed var(--stg-border-mid);
+  border-radius: var(--radius-surface);
   font: 400 12.5px/1.9 var(--font-sans);
   color: var(--stg-text-desc);
 }
