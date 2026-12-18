@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { X, SlidersHorizontal, Layers, MessageSquare, Info, BarChart3,
+import { ArrowLeft, X, SlidersHorizontal, Layers, MessageSquare, Info, BarChart3,
   RefreshCw, FileType, FlaskConical, Palette, Search,
 } from "lucide-react";
 import { type SettingsTab } from "../../stores/appStore";
@@ -27,7 +27,6 @@ import { McpServers } from "./panes/McpServers";
 import { LabPane } from "./panes/LabPane";
 import { ContextMemoryPane } from "./panes/ContextMemoryPane";
 import { isDocxExportEnabled } from "../../lib/docx/flag";
-import { readPref, writePref } from "../../lib/prefs";
 import styles from "./SettingsPage.module.css";
 
 interface Props {
@@ -191,6 +190,7 @@ function groupForTab(tab: SettingsTab): NavGroupMeta {
 export function SettingsPage({ onClose, initialTab = "general" }: Props) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [mobileView, setMobileView] = useState<"nav" | "pane">("pane");
   const [lastSubTabByGroup, setLastSubTabByGroup] = useState<Partial<Record<NavGroupId, SettingsTab>>>(() => ({
     [groupForTab(initialTab).id]: initialTab,
   }));
@@ -216,16 +216,6 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
     flashTimer.current = setTimeout(() => setDocxFlash(false), 240);
   }, []);
   useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
-
-  // 外观 moved out of 通用 (设计稿 05m). Until the author opens it once, the
-  // nav item carries a 「新」 and 通用 says where it went; the first visit
-  // retires both, for good — a pointer that stays is noise.
-  const [appearanceSeen, setAppearanceSeen] = useState(() => readPref("app:appearanceSeen") === "1");
-  useEffect(() => {
-    if (activeTab !== "appearance" || appearanceSeen) return;
-    writePref("app:appearanceSeen", "1");
-    setAppearanceSeen(true);
-  }, [activeTab, appearanceSeen]);
 
   // A pane with its own dismissable layer (the provider/model drawer) claims
   // Escape while it is up, so one press peels off one layer.
@@ -257,6 +247,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
 
   const selectTab = useCallback((tab: SettingsTab) => {
     setActiveTab(tab);
+    setMobileView("pane");
     const gid = groupForTab(tab).id;
     setLastSubTabByGroup((prev) => ({ ...prev, [gid]: tab }));
   }, []);
@@ -308,25 +299,41 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
   const navBtn = (
     group: NavGroupMeta,
     extra = "",
-    // 行尾的成色小标。排版格式挂着 BETA（设计稿 05e 屏 1a / 05f 屏 1n）——
-    // 那一项本身就是一个开关开出来的，导航里不说，作者只能在页内标题上才看见；
-    // 外观挂着「新」，到作者第一次打开它为止（05m）。
     badge?: string,
-  ) => (
-    <button
-      key={group.id}
-      className={`${styles.navItem} ${activeGroup.id === group.id ? styles.navItemActive : ""} ${extra}`}
-      onClick={() => {
-        if (!normalizedQuery && activeGroup.id === group.id) return;
-        const target = groupMatchedTab(group) ?? group.defaultTab;
-        selectTab(target);
-      }}
-    >
-      <span className={styles.navIcon}>{group.icon}</span>
-      {t(group.labelKey)}
-      {badge && <Badge tone="neutral" className={styles.navBadge}>{badge}</Badge>}
-    </button>
-  );
+  ) => {
+    const matchedSubs = normalizedQuery && group.subTabs.length > 1
+      ? group.subTabs.filter(subTabMatches)
+      : [];
+    return (
+      <div key={group.id}>
+        <button
+          className={`${styles.navItem} ${activeGroup.id === group.id ? styles.navItemActive : ""} ${extra}`}
+          onClick={() => {
+            const target = groupMatchedTab(group) ?? group.defaultTab;
+            selectTab(target);
+          }}
+        >
+          <span className={styles.navIcon}>{group.icon}</span>
+          {t(group.labelKey)}
+          {badge && <Badge tone="neutral" className={styles.navBadge}>{badge}</Badge>}
+        </button>
+        {matchedSubs.length > 0 && (
+          <div className={styles.subHitList}>
+            {matchedSubs.map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                className={`${styles.subHitBtn} ${activeTab === sub.id ? styles.subHitBtnActive : ""}`}
+                onClick={() => selectTab(sub.id)}
+              >
+                {t(sub.labelKey)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <motion.div
@@ -354,13 +361,28 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
         aria-label={t("systemSettings.title")}
       >
       <div className={styles.header}>
-        <span className={styles.title}>{t("systemSettings.title")}</span>
+        <div className={styles.headerLeft}>
+          {mobileView === "pane" && (
+            <button
+              type="button"
+              className={styles.backBtn}
+              onClick={() => setMobileView("nav")}
+            >
+              <ArrowLeft size={14} />
+              <span>{t("systemSettings.title")}</span>
+            </button>
+          )}
+          <span className={styles.title}>
+            {t("systemSettings.title")}
+            <span className={styles.titleCrumb}>· {t(activeGroup.labelKey)}</span>
+          </span>
+        </div>
         <button className={styles.closeBtn} onClick={onClose} title={t("aiConfig.hub.escToClose")}>
           <X size={16} />
         </button>
       </div>
 
-      <div className={styles.body}>
+      <div className={styles.body} data-mobile-view={mobileView}>
         <nav className={`${styles.nav} with-scrollbar`}>
           <div className={styles.navSearch}>
             <Search size={13} className={styles.navSearchIcon} aria-hidden="true" />
@@ -402,13 +424,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
           {(filteredPref.length > 0 || filteredDocx || !normalizedQuery) && (
             <div className={styles.navGroupLabel}>{t("systemSettings.tabs.prefGroup")}</div>
           )}
-          {filteredPref.map((group) =>
-            navBtn(
-              group,
-              "",
-              group.id === "appearance" && !appearanceSeen ? t("systemSettings.appearance.newBadge") : undefined,
-            ),
-          )}
+          {filteredPref.map((group) => navBtn(group))}
           {normalizedQuery ? (
             filteredDocx && navBtn(filteredDocx, docxFlash ? styles.navItemFlash : "", "BETA")
           ) : (
@@ -461,25 +477,21 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
             )}
             <div className={styles.paneBody}>
               {activeTab === "general" && (
-                <GeneralPane
-                  onEscapeInterceptChange={setEscIntercept}
-                  showMovedHint={!appearanceSeen}
-                  onOpenAppearance={() => selectTab("appearance")}
-                />
+                <GeneralPane onEscapeInterceptChange={setEscIntercept} />
               )}
               {activeTab === "appearance" && <AppearancePane />}
               {activeTab === "docx-format" && docxOn && <DocFormatPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "providers-models" && <ProvidersModelsPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "subagents" && <SubAgentsPane />}
               {activeTab === "prompts" && <PromptsPane onEscapeInterceptChange={setEscIntercept} />}
-              {activeTab === "fees" && <FeeGroupsPane />}
+              {activeTab === "fees" && <FeeGroupsPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "model-groups" && <ModelGroupsPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "usage" && <UsagePane onOpenFees={() => selectTab("fees")} />}
               {activeTab === "context-memory" && <ContextMemoryPane />}
               {activeTab === "semantic-retrieval" && <SemanticRetrieval />}
               {activeTab === "mcp" && <McpServers onLab={() => selectTab("lab")} onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "lab" && <LabPane onDocxToggled={handleDocxToggled} onNavigate={selectTab} />}
-              {activeTab === "sync" && <SyncPane />}
+              {activeTab === "sync" && <SyncPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "shortcuts" && <ShortcutsPane />}
               {activeTab === "about" && <AboutPane />}
             </div>

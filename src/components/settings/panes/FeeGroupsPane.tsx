@@ -13,7 +13,7 @@
  * 过滤的规则不在这里，在 `lib/ai/feeGroupList`：搜不到和分错段都是静默错法，
  * 留在组件里就没有测试点。
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
 
@@ -21,6 +21,7 @@ import { useAiStore } from "../../../stores/aiStore";
 import type { FeeGroup } from "../../../lib/ai/feeGroup";
 import { feeTags, isPriced } from "../../../lib/ai/feeGroupLabel";
 import { knownVendors, organizeFeeGroups } from "../../../lib/ai/feeGroupList";
+import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { useFeeLabelWords } from "./feeWords";
 import { FeeGroupDrawer } from "./FeeGroupDrawer";
 import { Pane, PaneHeader, Section } from "./bits";
@@ -28,7 +29,11 @@ import hub from "./ProvidersModels.module.css";
 import s from "./FeeGroups.module.css";
 import ui from "../settingsUi.module.css";
 
-export function FeeGroupsPane() {
+export function FeeGroupsPane({
+  onEscapeInterceptChange,
+}: {
+  onEscapeInterceptChange?: (handler: (() => void) | null) => void;
+} = {}) {
   const { t } = useTranslation();
   const words = useFeeLabelWords();
   const feeGroups = useAiStore((st) => st.feeGroups);
@@ -38,6 +43,7 @@ export function FeeGroupsPane() {
 
   // null ＝ 抽屉关着；{ group: null } ＝ 新建。
   const [editing, setEditing] = useState<{ group: FeeGroup | null } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FeeGroup | null>(null);
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<number | null>(null);
   // 关闭走 160ms 退场再卸载，和渠道抽屉同一节奏。
@@ -50,6 +56,15 @@ export function FeeGroupsPane() {
       setEditing(null);
     }, 160);
   };
+
+  useEffect(() => {
+    onEscapeInterceptChange?.(
+      deleteTarget ? () => {} : editing ? close : null,
+    );
+    return () => onEscapeInterceptChange?.(null);
+    // `close` is stable per render semantics; only react to open layer state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deleteTarget, editing, onEscapeInterceptChange]);
 
   const [query, setQuery] = useState("");
 
@@ -131,9 +146,7 @@ export function FeeGroupsPane() {
   );
 
   const onDelete = (g: FeeGroup) => {
-    const n = boundCount(g.id);
-    if (!globalThis.confirm(t("aiConfig.fees.deleteConfirm", { name: g.name, n }))) return;
-    void removeFeeGroup(g.id);
+    setDeleteTarget(g);
   };
 
   return (
@@ -244,6 +257,22 @@ export function FeeGroupsPane() {
         <Section label={t("aiConfig.fees.unboundLabel")}>
           <div className={s.foot}>{t("aiConfig.fees.unboundNote", { n: unbound })}</div>
         </Section>
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title={t("aiConfig.fees.deleteTitle", { defaultValue: "删除计费组" })}
+          message={t("aiConfig.fees.deleteConfirm", {
+            name: deleteTarget.name || t("aiConfig.fees.untitled"),
+            n: boundCount(deleteTarget.id),
+          })}
+          confirmLabel={t("common.delete")}
+          danger
+          onConfirm={() => {
+            void removeFeeGroup(deleteTarget.id);
+          }}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
     </Pane>
   );

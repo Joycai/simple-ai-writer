@@ -287,8 +287,19 @@
    外壳两栏同 .swatch 的规矩：元素自己带 data-theme / data-scheme，只读核心令牌；
    中间那一页是排版样张的 iframe，颜色由它自己的样式表决定。 */
 
-/* 它自己是容器：窄档按这扇窗有多宽，不按窗口多宽。 */
-.now { margin: var(--space-5) 0 0; container-type: inline-size; }
+/* 它自己是容器：窄档按这扇窗有多宽，不按窗口多宽。两栏左图右索引。 */
+.now {
+  margin: var(--space-5) 0 0;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(210px, 1fr);
+  gap: var(--space-4);
+  align-items: stretch;
+  padding: var(--space-3-5);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  background: var(--color-bg-elevated);
+}
 .nowWin {
   height: 196px;
   display: flex;
@@ -346,35 +357,51 @@
 
 .nowCaption {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-5);
-  margin-top: var(--space-2);
-  font-family: var(--font-mono);
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1-5);
+  font-family: var(--font-sans);
   font-size: var(--font-size-xs);
-  line-height: 1.5;
+  line-height: 1.4;
 }
 .nowPart {
-  display: inline-flex;
+  display: flex;
   align-items: baseline;
-  gap: 6px;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 5px 8px;
+  border-radius: var(--radius-control);
   font: inherit;
   color: inherit;
   cursor: pointer;
+  transition: background var(--transition-fast);
 }
-.nowPartLabel { color: var(--stg-text-faint); }
+.nowPart:hover { background: var(--color-bg-hover); }
+.nowPartLabel { color: var(--stg-text-faint); flex-shrink: 0; }
 .nowPartName {
   color: var(--color-text-primary);
+  font-family: var(--font-mono);
   border-bottom: 1px solid var(--stg-line-section);
   padding-bottom: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: color var(--transition-fast), border-color var(--transition-fast);
 }
 .nowPart:hover .nowPartName { color: var(--color-accent); border-bottom-color: var(--color-accent); }
 .nowPart:focus-visible { outline: 2px solid var(--color-accent-ring); outline-offset: 2px; }
-.nowMode { margin-left: auto; color: var(--stg-text-faint); }
+.nowMode {
+  margin-top: auto;
+  padding: 4px 8px 0;
+  border-top: 1px solid var(--color-border-hairline);
+  font-family: var(--font-mono);
+  color: var(--stg-text-faint);
+}
 
-/* 窄栏：AI 栏先让位，那一页不能被挤成一条缝。 */
-@container (max-width: 560px) {
+/* 窄栏：AI 栏先让位，两栏收成上下栈。 */
+@container (max-width: 640px) {
+  .now { grid-template-columns: minmax(0, 1fr); }
   .nowRail { display: none; }
   .nowSide { width: 22%; }
 }

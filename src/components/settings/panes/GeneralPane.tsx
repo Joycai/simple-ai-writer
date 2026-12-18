@@ -20,13 +20,9 @@ const LANGUAGES: { value: Language; label: string }[] = [
 interface Props {
   /** Lets this pane claim Escape while the reset dialog is up — see below. */
   onEscapeInterceptChange: (handler: (() => void) | null) => void;
-  /** 外观 moved out of this page (设计稿 05m). Until the author has opened
-   *  外观 once, the top of this page says where it went. */
-  showMovedHint: boolean;
-  onOpenAppearance: () => void;
 }
 
-export function GeneralPane({ onEscapeInterceptChange, showMovedHint, onOpenAppearance }: Props) {
+export function GeneralPane({ onEscapeInterceptChange }: Props) {
   const { t } = useTranslation();
   const { language, setLanguage } = useAppStore();
   const [apiLogOn, setApiLogOn] = useState(isApiLogEnabled());
@@ -137,17 +133,6 @@ export function GeneralPane({ onEscapeInterceptChange, showMovedHint, onOpenAppe
   return (
     <Pane>
       <PaneHeader title={t("systemSettings.tabs.general")} sub={t("systemSettings.general.paneSub")} />
-
-      {/* 路标只活到作者第一次打开外观页：老习惯来这里找主题的人一眼看见去向，
-          之后它就是噪音。 */}
-      {showMovedHint && (
-        <div className={ui.signpost}>
-          {t("systemSettings.appearance.movedHint")}{" "}
-          <button type="button" className={ui.signpostLink} onClick={onOpenAppearance}>
-            {t("systemSettings.tabs.appearance")} →
-          </button>
-        </div>
-      )}
 
       <Section label={t("systemSettings.general.languageSection")}>
         <Row title={t("systemSettings.general.languageLabel")} last>

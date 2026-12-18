@@ -4039,6 +4039,7 @@
       "unbound": "Unbound",
       "boundModels": "{{n}} models",
       "deleteFoot": "Deleting a group deletes no model and touches no recorded usage: the models fall back to Unbound, and history still bills at the price of the day.",
+      "deleteTitle": "Delete fee group",
       "deleteConfirm": "Delete “{{name}}”? {{n}} model(s) fall back to Unbound. Recorded usage is unaffected. This cannot be undone.",
       "unboundLabel": "Models with no group",
       "unboundNote": "{{n}} model(s) have no fee group — their requests are still counted, they just cost nothing this app can work out.",

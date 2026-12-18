@@ -24,6 +24,7 @@ import {
   stageConfigImport,
 } from "../../../lib/ai/configTransfer";
 import type { RemoteSlot } from "../../../lib/configsync/client";
+import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { Section, Row, Chip, ChipRow, Toggle } from "./bits";
 import ui from "../settingsUi.module.css";
 import common from "../settingsCommon.module.css";
@@ -50,7 +51,13 @@ function useErrorText(): (raw: string | null) => string | null {
   return (raw) => (raw ? (KEYS[raw] ? t(KEYS[raw]) : raw) : null);
 }
 
-export function ConfigBackupSection({ connected }: { connected: boolean }) {
+export function ConfigBackupSection({
+  connected,
+  onDialogOpenChange,
+}: {
+  connected: boolean;
+  onDialogOpenChange?: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   const providers = useAiStore((s) => s.providers);
   const cfg = useConfigSyncStore();
@@ -61,6 +68,15 @@ export function ConfigBackupSection({ connected }: { connected: boolean }) {
   const [fileStatus, setFileStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [pendingImport, setPendingImport] = useState<{
+    staged: NonNullable<Awaited<ReturnType<typeof stageConfigImport>>>;
+    message: string;
+  } | null>(null);
+  const [deletingSlot, setDeletingSlot] = useState<RemoteSlot | null>(null);
+
+  useEffect(() => {
+    onDialogOpenChange?.(!!(pendingImport || deletingSlot));
+  }, [pendingImport, deletingSlot, onDialogOpenChange]);
 
   useEffect(() => {
     if (connected) void cfg.refresh();
@@ -108,7 +124,25 @@ export function ConfigBackupSection({ connected }: { connected: boolean }) {
       if (staged.prefs.length > 0) {
         confirmMsg += `\n${t("systemSettings.backup.importPrefsNote", { count: staged.prefs.length })}`;
       }
-      if (!window.confirm(confirmMsg)) return;
+      setPendingImport({ staged, message: confirmMsg });
+    } catch (e) {
+      const invalid = e instanceof Error && e.message === "invalid-backup";
+      setFileStatus({
+        ok: false,
+        text: invalid
+          ? t("systemSettings.backup.invalidFile")
+          : `${t("systemSettings.backup.importFailed")} ${e}`,
+      });
+    } finally {
+      setFileBusy(false);
+    }
+  };
+
+  const commitImport = async (staged: NonNullable<Awaited<ReturnType<typeof stageConfigImport>>>) => {
+    if (fileBusy) return;
+    setFileBusy(true);
+    setFileStatus(null);
+    try {
       const { failedKeys } = await applyConfigImport(staged);
       // The rows are committed even when a key missed the keyring, so the
       // refresh runs either way — skipping it left the stores on the old config.
@@ -238,6 +272,7 @@ export function ConfigBackupSection({ connected }: { connected: boolean }) {
                 key={slot.id}
                 slot={slot}
                 last={i === cfg.slots.length - 1 && !creating}
+                onRequestDelete={() => setDeletingSlot(slot)}
               />
             ))}
 
@@ -278,12 +313,52 @@ export function ConfigBackupSection({ connected }: { connected: boolean }) {
           </>
         )}
       </Section>
+
+      {pendingImport && (
+        <ConfirmDialog
+          title={t("systemSettings.backup.import")}
+          message={pendingImport.message}
+          confirmLabel={t("systemSettings.backup.import")}
+          onConfirm={() => {
+            const staged = pendingImport.staged;
+            setPendingImport(null);
+            void commitImport(staged);
+          }}
+          onClose={() => setPendingImport(null)}
+        />
+      )}
+
+      {deletingSlot && (
+        <ConfirmDialog
+          title={t("sync.cfgDelete")}
+          message={t("sync.cfgDeleteConfirm", {
+            name: deletingSlot.name,
+            versions: deletingSlot.versionCount,
+          })}
+          confirmLabel={t("sync.cfgDelete")}
+          danger
+          onConfirm={() => {
+            const id = deletingSlot.id;
+            setDeletingSlot(null);
+            void cfg.deleteSlot(id);
+          }}
+          onClose={() => setDeletingSlot(null)}
+        />
+      )}
     </>
   );
 }
 
 /** One backup slot: what it holds, and the two things to do with it. */
-function SlotRow({ slot, last }: { slot: RemoteSlot; last: boolean }) {
+function SlotRow({
+  slot,
+  last,
+  onRequestDelete,
+}: {
+  slot: RemoteSlot;
+  last: boolean;
+  onRequestDelete: () => void;
+}) {
   const { t } = useTranslation();
   const cfg = useConfigSyncStore();
   const header = slotHeader(slot);
@@ -324,15 +399,7 @@ function SlotRow({ slot, last }: { slot: RemoteSlot; last: boolean }) {
       <button
         className={ui.rowBtn}
         disabled={cfg.busy}
-        onClick={() => {
-          if (
-            window.confirm(
-              t("sync.cfgDeleteConfirm", { name: slot.name, versions: slot.versionCount }),
-            )
-          ) {
-            void cfg.deleteSlot(slot.id);
-          }
-        }}
+        onClick={onRequestDelete}
       >
         {t("sync.cfgDelete")}
       </button>

@@ -60,18 +60,50 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: 0 var(--space-5);
   background: var(--color-bg-chrome);
   border-bottom: 1px solid var(--color-border-hairline);
   flex-shrink: 0;
 }
 
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.backBtn {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.backBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
 .title {
   font-size: var(--font-size-md);
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.titleCrumb {
+  font-weight: 400;
+  color: var(--color-text-muted);
+  margin-left: 6px;
 }
 
 .closeBtn {
@@ -206,6 +238,36 @@
 
 .navIcon { flex-shrink: 0; }
 
+.subHitList {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 4px 28px;
+  gap: 2px;
+}
+
+.subHitBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.subHitBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.subHitBtnActive {
+  color: var(--color-accent);
+  background: var(--color-accent-tint);
+  font-weight: 500;
+}
+
 /* 导航项尾巴上的 BETA 小标（设计稿 05e 屏 1a / 05f 屏 1n）。同 05b 的写法：等宽、
    描边、不填色——它标注这一项的成色，不和选中态争那一块底。`margin-left:auto`
    把它顶到行尾，所以标签长短不影响它的位置。 */
@@ -322,26 +384,20 @@
   position: relative;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .overlay { padding: var(--space-2); }
   .shell { height: 94vh; }
-  .body { flex-direction: column; }
+
+  .backBtn { display: inline-flex; }
+
+  .body[data-mobile-view="nav"] .paneHost { display: none; }
+  .body[data-mobile-view="pane"] .nav { display: none; }
 
   .nav {
     width: 100%;
     border-right: none;
-    border-bottom: 1px solid var(--color-border-hairline);
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: var(--space-2);
-    gap: var(--space-1);
+    padding: var(--space-3);
   }
-
-  .navGroupLabel { display: none; }
-
-  .navSearch { flex: 1 0 100%; margin-bottom: var(--space-1); }
-
-  .navItem { flex: 0 0 auto; width: auto; }
 
   .subTabBar { padding: var(--space-2) var(--space-3) 0; }
 }
