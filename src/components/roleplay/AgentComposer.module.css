@@ -3,7 +3,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--rp-canvas);
+  background: var(--color-bg-base);
   color: var(--color-text-primary);
   font: var(--font-size-base)/1.55 var(--font-sans);
   container: rp-editor / inline-size;
@@ -14,9 +14,9 @@
   align-items: center;
   gap: 10px;
   padding: 10px clamp(12px, 2.2vw, 24px);
-  background: var(--rp-rail);
+  background: var(--color-bg-chrome);
 }
-.head { position: relative; z-index: 1; border-bottom: 1px solid var(--color-border-emphasis); }
+.head { position: relative; z-index: 1; border-bottom: 1px solid var(--color-border-hairline); }
 .head h2, .confirm h3 {
   margin: 0;
   font-family: var(--font-serif);
@@ -39,7 +39,7 @@
   font: inherit;
   cursor: pointer;
 }
-.iconBtn, .nav button { border: none; background: transparent; }
+.iconBtn, .nav button { border: none; background: transparent; border-radius: var(--radius-control); }
 .iconBtn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; }
 .iconBtn:hover, .ghost:hover, .choices button:hover, .kinds button:hover { background: var(--color-bg-hover); }
 .body {
@@ -56,15 +56,16 @@
   width: 28px;
   height: 28px;
   flex: none;
-  background: var(--rp-avatar-bg);
+  border-radius: var(--radius-round);
+  background: var(--color-bg-elevated);
   color: var(--color-text-secondary);
   font: 550 var(--font-size-md)/1 var(--font-serif);
 }
 .portrait img { width: 100%; height: 100%; border-radius: var(--radius-round); object-fit: cover; }
 .instruction small, .kinds small { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .sheet { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.nav { display: flex; flex: none; gap: clamp(8px, 2vw, 24px); border-bottom: 1px solid var(--color-border-panel); overflow-x: auto; }
-.nav button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 2px; border-bottom: 2px solid transparent; white-space: nowrap; font-size: var(--font-size-md); }
+.nav { display: flex; flex: none; gap: clamp(8px, 2vw, 24px); border-bottom: 1px solid var(--color-border-hairline); overflow-x: auto; }
+.nav button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 6px; border-bottom: 2px solid transparent; white-space: nowrap; font-size: var(--font-size-md); }
 .nav button:hover { background: var(--color-bg-hover); }
 .nav button[aria-current] { color: var(--color-accent-text); border-bottom-color: var(--color-accent); font-weight: 600; }
 .nav small { font: var(--font-size-xs)/1 var(--font-mono); }
@@ -75,23 +76,25 @@
 .fields legend, .instruction strong { margin: 0 0 6px; padding: 0; font: 550 var(--font-size-lg)/1.4 var(--font-serif); }
 .fields fieldset p { color: var(--color-text-secondary); font-size: var(--font-size-md); }
 .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.kinds button { text-align: start; padding: 10px; border: 1px solid var(--color-border-panel); background: var(--rp-rail); }
+.kinds button { text-align: start; padding: 10px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-surface); background: var(--color-bg-surface); }
 .kinds button[aria-pressed="true"] { background: var(--color-accent-tint); border-color: var(--color-accent); }
 .kinds small, .instruction small { display: block; }
 .input, .instruction textarea {
   box-sizing: border-box;
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--color-border-input);
-  background: var(--rp-rail);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font: inherit;
 }
+.input:focus, .instruction textarea:focus { outline: none; border-color: var(--color-accent); }
 .instruction textarea { margin-top: 7px; resize: vertical; min-height: 80px; font-family: var(--font-serif); }
 .choices { display: flex; flex-wrap: wrap; gap: 5px; max-height: 170px; overflow: auto; margin-top: 7px; }
-.choices button, .ghost, .danger, .primary { border: 1px solid var(--color-border-panel); background: var(--rp-rail); padding: 6px 12px; }
+.choices button, .ghost, .danger, .primary { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-bg-surface); padding: 6px 12px; }
 .current { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.foot { border-top: 1px solid var(--color-border-panel); }
+.foot { border-top: 1px solid var(--color-border-hairline); }
 .spacer { flex: 1; }
 .danger { color: var(--color-error-text-strong); }
 .danger:hover { border-color: currentColor; }

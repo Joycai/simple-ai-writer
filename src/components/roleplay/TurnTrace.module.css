@@ -51,7 +51,7 @@
   padding: 14px 16px 16px;
   border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .body section { position: relative; padding-left: 17px; }
@@ -236,6 +236,7 @@
 .staleChip {
   padding: 1.5px 6px;
   border: 1px solid var(--color-error);
+  border-radius: var(--radius-micro);
   font-family: var(--font-mono);
   font-size: 9.5px;
   line-height: 1.5;
@@ -248,6 +249,7 @@
   flex-shrink: 0;
   padding: 1.5px 6px;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-micro);
   font-family: var(--font-mono);
   font-size: 9.5px;
   line-height: 1.5;
@@ -262,6 +264,7 @@
   flex-shrink: 0;
   padding: 1px 5px;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-micro);
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1.5;
@@ -397,6 +400,7 @@
    TURN 1 的 #17130F——要的是「比 .body 的 surface 沉下去」这个方向，两套主题都对。 */
 .area {
   padding: 8px 10px 10px 17px;
+  border-radius: var(--radius-control);
   background: var(--color-bg-inset);
 }
 .areaRow { margin-top: 10px; }
@@ -458,6 +462,7 @@
   flex-shrink: 0;
   padding: 1.5px 6px;
   border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-micro);
   font-family: var(--font-mono);
   font-size: 9.5px;
   line-height: 1.5;
@@ -515,6 +520,7 @@
   padding: 10px 12px;
   background: var(--color-bg-base);
   border-left: 2px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
 }
 
 .budgetText { flex: 1; min-width: 0; }

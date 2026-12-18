@@ -47,7 +47,9 @@
   line-height: 1.75;
   color: var(--color-text-dim);
   border-left: 2px solid var(--color-warning);
-  padding-left: 10px;
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+  background: var(--color-bg-surface);
   margin-bottom: 12px;
   text-wrap: pretty;
 }
@@ -58,12 +60,12 @@
   padding: 12px 14px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-surface);
-  background: var(--rp-rail);
+  background: var(--color-bg-surface);
   text-align: left;
   cursor: pointer;
 }
 .mode:hover { border-color: var(--color-border-strong); }
-.modeOn { border-color: var(--color-accent); background: var(--rp-row-selected); }
+.modeOn { border-color: var(--color-accent); background: var(--color-accent-tint); }
 
 .modeHead { display: flex; align-items: center; gap: 10px; }
 
@@ -94,15 +96,20 @@
 .modeOn .modeDesc { color: var(--color-text-soft); }
 
 /* ── 列表 ────────────────────────────────────────────────────────────────── */
-.list { border: 1px solid var(--color-border-panel); }
+.list {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  background: var(--color-bg-surface);
+}
 
 .listHead {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  background: var(--rp-rail);
-  border-bottom: 1px solid var(--color-border-panel);
+  background: var(--color-bg-chrome);
+  border-bottom: 1px solid var(--color-border-hairline);
   color: var(--color-text-label);
 }
 
@@ -146,11 +153,11 @@
   cursor: pointer;
 }
 .row:last-child { border-bottom: none; }
-.row:hover:not(:disabled) { background: var(--rp-row-hover); }
+.row:hover:not(:disabled) { background: var(--color-bg-hover); }
 
 .rowOn {
   border-left-color: var(--color-accent);
-  background: var(--rp-row-selected);
+  background: var(--color-accent-tint);
 }
 
 /* 已占用的**显示但不可选**——藏起来的话，作者会以为它不见了。 */
@@ -177,8 +184,8 @@
   width: 17px;
   height: 17px;
   border-radius: var(--radius-round);
-  background: var(--rp-input);
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
