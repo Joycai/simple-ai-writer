@@ -178,7 +178,8 @@ export function ThemeMenu() {
           {entries.map((entry) => {
             const active = entry.id === selectedId;
             const fullName = nameOf(entry);
-            const shortName = fullName.split(" · ")[0];
+            const parts = fullName.split(" · ");
+            const shortName = parts.length > 1 ? parts[parts.length - 1] : fullName;
             return (
               <button
                 key={`${entry.source}:${entry.id}:${entry.path ?? ""}`}
@@ -462,10 +463,10 @@ export function ThemeMenu() {
                 )}
               </div>
 
-              <div className={styles.previewBox} style={previewStyle} data-md-theme={markdown}>
-                <strong className={styles.previewTitle} style={previewTitleStyle}>
+              <div className={`${styles.previewBox} md-body`} style={previewStyle} data-md-theme={markdown}>
+                <h3 className={styles.previewTitle} style={previewTitleStyle}>
                   {t("themeMenu.previewTitle")}
-                </strong>
+                </h3>
                 <p className={styles.previewBody}>{t("themeMenu.previewBody")}</p>
               </div>
             </div>

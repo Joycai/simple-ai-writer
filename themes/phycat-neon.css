@@ -181,7 +181,7 @@
   padding: 1em 1.15em;
   border-radius: 10px;
   border: var(--glass-border);
-  background: var(--color-bg-surface);
+  background: var(--color-bg-base);
   overflow-x: auto;
   border-left: 2px solid var(--md-color-accent);
 }
@@ -256,7 +256,7 @@
   .md-body a,
   .md-body code,
   .md-body blockquote {
-    transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+    transition: background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease, text-shadow 0.2s ease;
   }
   .md-body blockquote:hover { background: var(--glass-bg-strong); }
   .md-body hr:hover { opacity: 1; }

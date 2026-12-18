@@ -177,7 +177,7 @@
 .chipActive,
 .chipActive:hover {
   background: var(--color-accent);
-  color: var(--color-bg-base);
+  color: var(--color-on-accent);
   border-color: var(--color-accent);
 }
 
@@ -384,7 +384,7 @@
   border: none;
   border-radius: var(--radius-control);
   background: var(--color-accent);
-  color: var(--color-bg-base);
+  color: var(--color-on-accent);
   font-size: var(--font-size-md);
   letter-spacing: 0.02em;
   transition: background var(--transition-fast), transform var(--transition-fast),

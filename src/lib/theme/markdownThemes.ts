@@ -300,6 +300,7 @@ ${s} blockquote {
   margin: 0 0 var(--md-para-gap);
   padding: 0.5em 1em;
   border-left: var(--md-quote-border);
+  border-radius: 0 6px 6px 0;
   background: var(--md-quote-bg);
   color: var(--md-color-dim);
   font-style: var(--md-quote-style);
@@ -311,6 +312,7 @@ ${s} code {
   font-style: normal;
   background: var(--md-color-surface);
   color: var(--md-color-accent);
+  border-radius: 4px;
   padding: 1px 5px;
 }
 ${s} pre {
@@ -319,6 +321,7 @@ ${s} pre {
   line-height: 1.6;
   background: var(--md-color-surface);
   border: 1px solid var(--md-color-border);
+  border-radius: 6px;
   padding: 0.9em 1.1em;
   margin: 0 0 var(--md-para-gap);
   overflow-x: auto;
@@ -326,6 +329,7 @@ ${s} pre {
 ${s} pre code {
   background: none;
   border: none;
+  border-radius: 0;
   padding: 0;
   color: var(--md-color-text);
   font-size: inherit;
@@ -358,7 +362,7 @@ ${s} hr::before {
   color: var(--md-color-faint);
 }
 
-${s} img { max-width: 100%; height: auto; display: block; margin: 1em 0; }
+${s} img { max-width: 100%; height: auto; display: block; margin: 1em 0; border-radius: 6px; }
 ${s} img[data-broken] { min-height: 24px; border: 1px dashed var(--md-color-border); }
 
 ${s} table {

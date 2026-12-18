@@ -38,19 +38,19 @@ as **the one accent** and **the companion**; they need not be brown.
 
 | Group | Tokens | What to know |
 |---|---|---|
-| Grounds | `--color-bg-base` | the page / editor ground — the colour the theme "is" |
-| | `--color-bg-surface` | sidebar, rail, cards, popovers. Light: *lighter* than base. Dark: slightly *darker* |
-| | `--color-bg-elevated` `--color-bg-hover` | two steps away from base (light: darker, dark: lighter). The step size is what makes hover visible — keep the ramp |
+| Grounds | `--color-bg-base` | canvas, gutter and sidebar ground — the colour the theme "is" |
+| | `--color-bg-surface` | editor & preview paper, cards, modals, active segmented pills — **lighter** than `base` in both light and dark schemes |
+| | `--color-bg-elevated` `--color-bg-hover` | two steps away from base (light: darker than base; dark: lighter than surface). The step size is what makes hover visible — keep the ramp |
 | | `--color-bg-tinted` | light: = base; dark: = elevated |
 | | `--color-bg-overlay` | modal scrim, an `rgba()` |
 | Text | `--color-text-primary` … `-secondary` `-muted` `-faint` `-ghost` | five steps. Targets over base: ≥ 7, ≥ 4.5, ≥ 3; faint and ghost are decoration (placeholders, disabled) |
-| Accent | `--color-sienna` | **a 1px hairline, a filled button and the focus ring at once** — under 4.5:1 on base one of the three stops reading. `--color-bg-surface` is the label on the filled button, so it must read over the accent as well |
+| Accent | `--color-sienna` | **a 1px hairline, a filled button and the focus ring at once** — under 4.5:1 on base or surface one of the three stops reading. `--color-on-accent` (`--color-bg-surface` on light, `--color-bg-base` on dark) is the label on the filled button, so it must read over the accent as well |
 | | `--color-sienna-hover` | light: darker. **Dark: lighter** ("pressed = brighter" on a dark ground) |
-| | `--color-amber` `--color-amber-soft` | the companion: strong rules, tags, the other end of a gradient; soft is its wash (light: a pale hex; dark: `rgba(companion, .28)`) |
-| Rules | `--color-border` `--color-border-soft` `--color-border-strong` | strong = the companion on light, = text-faint on dark |
+| | `--color-amber` `--color-amber-soft` | the companion: tags, highlights, the other end of a gradient; soft is its wash (light: a pale hex; dark: `rgba(companion, .24–.28)`) |
+| Rules | `--color-border` `--color-border-soft` `--color-border-strong` | strong = a neutral strong border step in both light and dark (not the companion hue) |
 | Status | `--color-success` `--color-warning` `--color-error` | semantic hues — keep green / amber / red unless the source scheme defines its own |
 | Model-type tags | `--color-type-{text,multimodal,image,video,vision,asr}-{bg,fg}` | six hue-coded chips; each fg ≥ 4.5:1 on its bg. Light: pale hex bg. Dark: `rgba(…, .18)` wash + light fg |
-| Elevation, glass | `--shadow-sm/md/lg/xl/drawer` `--glass-bg` `--glass-bg-strong` `--glass-border` | light shadows are tinted with the text colour at low alpha; dark shadows are plain black at high alpha. Glass = the surface colour at .85 / .72 (light) or .80 / .62 (dark) |
+| Elevation, glass | `--shadow-sm/md/lg/xl/drawer` `--glass-bg` `--glass-bg-strong` `--glass-border` | light shadows are tinted with the text colour at low alpha; dark shadows are plain black at high alpha. Glass = the surface colour at .85 / .72 (light) or .84 / .68 (dark) |
 
 Write all 41. A partial file installs, but the missing tokens inherit Paper's
 or Night's *hues* — warm brown borders under a cold blue ground read as a bug.

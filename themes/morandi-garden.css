@@ -50,7 +50,7 @@
   --md-list-indent: 1.8em;
   --md-quote-style: normal;
   --md-quote-border: 3px solid var(--md-color-quote-1, var(--md-color-accent));
-  --md-quote-bg: color-mix(in srgb, var(--md-color-accent) 7%, var(--color-bg-base));
+  --md-quote-bg: color-mix(in srgb, var(--md-color-accent) 7%, var(--color-bg-surface));
   --md-hr-line: none;
   --md-hr-mark: "";
   --md-hr-height: 0.125em;
@@ -58,8 +58,8 @@
   --morandi-purple: color-mix(in oklab, var(--color-type-image-fg) 65%, var(--md-color-dim));
   --morandi-blue: color-mix(in oklab, var(--color-type-video-fg) 60%, var(--md-color-dim));
   --morandi-rose: var(--md-color-link, var(--color-type-asr-fg));
-  --morandi-list-rule: color-mix(in srgb, var(--md-color-accent) 22%, var(--color-bg-base));
-  --morandi-table-rule: color-mix(in srgb, var(--md-color-accent) 16%, var(--color-bg-base));
+  --morandi-list-rule: color-mix(in srgb, var(--md-color-accent) 22%, var(--color-bg-surface));
+  --morandi-table-rule: color-mix(in srgb, var(--md-color-accent) 16%, var(--color-bg-surface));
 }
 
 /* 标题层级 / Heading hierarchy */
@@ -153,12 +153,12 @@
 .md-body blockquote > :last-child { margin-bottom: 0; }
 .md-body blockquote blockquote {
   margin: 0.8em 0;
-  border-left-color: var(--morandi-purple);
-  background: color-mix(in srgb, var(--md-color-accent) 4%, var(--color-bg-base));
+  border-left-color: var(--md-color-quote-2, var(--morandi-purple));
+  background: var(--md-color-quote-bg-2, color-mix(in srgb, var(--md-color-accent) 4%, var(--color-bg-surface)));
 }
 .md-body blockquote blockquote blockquote {
-  border-left-color: var(--morandi-blue);
-  background: color-mix(in srgb, var(--md-color-accent) 2%, var(--color-bg-base));
+  border-left-color: var(--md-color-quote-3, var(--morandi-blue));
+  background: var(--md-color-quote-bg-3, color-mix(in srgb, var(--md-color-accent) 2%, var(--color-bg-surface)));
 }
 
 /* 表格与分隔线 / Tables and rules */
@@ -170,17 +170,17 @@
   padding: 0.7em 1em;
 }
 .md-body th {
-  background: color-mix(in srgb, var(--md-color-accent) 10%, var(--color-bg-base));
+  background: color-mix(in srgb, var(--md-color-accent) 10%, var(--color-bg-surface));
   color: var(--md-color-accent);
   font-weight: 700;
   border-bottom: 2px solid var(--md-color-table-border, var(--morandi-table-rule));
 }
 .md-body tbody tr:nth-child(even) {
-  background: color-mix(in srgb, var(--md-color-accent) 3%, var(--color-bg-base));
+  background: var(--md-color-table-alt, transparent);
 }
 .md-body tbody tr:hover { background: var(--md-quote-bg); }
 .md-body hr {
-  background: var(--md-color-hr, color-mix(in srgb, var(--md-color-accent) 28%, var(--color-bg-base)));
+  background: var(--md-color-hr, color-mix(in srgb, var(--md-color-accent) 28%, var(--color-bg-surface)));
   margin: 2.5em 0;
 }
 .md-body img { border-radius: 0.5em; margin-inline: auto; }

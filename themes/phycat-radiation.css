@@ -52,11 +52,11 @@
 /* ── 令牌 / Tokens ───────────────────────────────────────────────────────── */
 :root {
   /* 底 / Grounds */
-  --color-bg-base:            #1B1D1B;
-  --color-bg-surface:         #141614;
-  --color-bg-elevated:        #262926;
-  --color-bg-hover:           #303330;
-  --color-bg-tinted:          #262926;   /* ＝浮起的一层 / = the elevated ground */
+  --color-bg-base:            #131613;
+  --color-bg-surface:         #1B1F1B;
+  --color-bg-elevated:        #252A25;
+  --color-bg-hover:           #2F352F;
+  --color-bg-tinted:          #252A25;   /* ＝浮起的一层 / = the elevated ground */
   --color-bg-overlay:         rgba(0, 0, 0, 0.55);
 
   /* 文字 / Text */
@@ -67,15 +67,15 @@
   --color-text-ghost:         #373737;
 
   /* 强调 / Accent */
-  --color-sienna:             #4CD964;   /* 唯一强调色：1px 线、填底、焦点环三用 / the one accent: rules, fills, focus ring */
-  --color-sienna-hover:       #8DF598;
-  --color-amber:              #FFC107;   /* 第二色：强线、标签、渐变的另一端 / the companion: strong rules, tags, the other end of a gradient */
-  --color-amber-soft:         rgba(255, 193, 7, 0.28);
+  --color-sienna:             #5CC870;   /* 唯一强调色：1px 线、填底、焦点环三用 / the one accent: rules, fills, focus ring */
+  --color-sienna-hover:       #8EE09C;
+  --color-amber:              #DFB54B;   /* 第二色：强线、标签、渐变的另一端 / the companion: strong rules, tags, the other end of a gradient */
+  --color-amber-soft:         rgba(223, 181, 75, 0.24);
 
   /* 线 / Rules */
-  --color-border:             #222522;
-  --color-border-soft:        #222522;
-  --color-border-strong:      #555555;   /* ＝第二色 / = the companion */
+  --color-border:             #323932;
+  --color-border-soft:        #292F29;
+  --color-border-strong:      #5C645C;
 
   /* 状态 / Status */
   --color-success:            #8CB57E;
@@ -102,7 +102,7 @@
   --shadow-lg:                0 8px 32px rgba(0, 0, 0, 0.50);
   --shadow-xl:                0 16px 56px rgba(0, 0, 0, 0.60);
   --shadow-drawer:            -28px 0 56px rgba(0, 0, 0, 0.55);
-  --glass-bg:                 rgba(20, 22, 20, 0.8);
-  --glass-bg-strong:          rgba(20, 22, 20, 0.62);
-  --glass-border:             1px solid rgba(76, 217, 100, 0.1);
+  --glass-bg:                 rgba(27, 31, 27, 0.84);
+  --glass-bg-strong:          rgba(27, 31, 27, 0.68);
+  --glass-border:             1px solid rgba(92, 200, 112, 0.12);
 }

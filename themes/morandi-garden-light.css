@@ -45,11 +45,11 @@
 /* ── 令牌 / Tokens ───────────────────────────────────────────────────────── */
 :root {
   /* 底 / Grounds */
-  --color-bg-base:            #F3F5F1;
-  --color-bg-surface:         #ECEFE9;
-  --color-bg-elevated:        #ECF0E9;
-  --color-bg-hover:           #E5EBE2;
-  --color-bg-tinted:          #F3F5F1;   /* ＝底 / = the ground */
+  --color-bg-base:            #EEF2EC;
+  --color-bg-surface:         #F9FBF8;
+  --color-bg-elevated:        #E3EAE0;
+  --color-bg-hover:           #D8E1D4;
+  --color-bg-tinted:          #EEF2EC;   /* ＝底 / = the ground */
   --color-bg-overlay:         rgba(32, 35, 33, 0.3);
 
   /* 文字 / Text */
@@ -95,8 +95,8 @@
   --shadow-lg:                0 4px 24px rgba(32, 35, 33, 0.11);
   --shadow-xl:                0 16px 56px rgba(32, 35, 33, 0.24);
   --shadow-drawer:            -28px 0 56px rgba(32, 35, 33, 0.18);
-  --glass-bg:                 rgba(236, 239, 233, 0.85);
-  --glass-bg-strong:          rgba(236, 239, 233, 0.72);
+  --glass-bg:                 rgba(249, 251, 248, 0.85);
+  --glass-bg-strong:          rgba(249, 251, 248, 0.72);
   --glass-border:             1px solid rgba(32, 35, 33, 0.09);
 }
 

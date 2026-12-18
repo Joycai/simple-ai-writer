@@ -77,7 +77,7 @@
 
   --md-quote-style: normal;                /* 引文不用斜体 / quotes upright, not italic */
   --md-quote-border: 2px solid var(--md-color-accent);
-  --md-quote-bg: color-mix(in oklab, var(--md-color-accent) 5%, var(--color-bg-base));
+  --md-quote-bg: color-mix(in oklab, var(--md-color-accent) 5%, var(--color-bg-surface));
   --md-hr-line: 1px solid var(--md-color-border);
   --md-hr-mark: "";                        /* 分隔线不带装饰字符 / no ornament on rules */
 

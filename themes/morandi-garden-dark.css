@@ -44,11 +44,11 @@
 /* ── 令牌 / Tokens ───────────────────────────────────────────────────────── */
 :root {
   /* 底 / Grounds */
-  --color-bg-base:            #252925;
-  --color-bg-surface:         #202420;
-  --color-bg-elevated:        #323832;
-  --color-bg-hover:           #3B433B;
-  --color-bg-tinted:          #323832;   /* ＝抬起的面 / = the elevated ground */
+  --color-bg-base:            #1C201C;
+  --color-bg-surface:         #242924;
+  --color-bg-elevated:        #2E352E;
+  --color-bg-hover:           #384138;
+  --color-bg-tinted:          #2E352E;   /* ＝抬起的面 / = the elevated ground */
   --color-bg-overlay:         rgba(0, 0, 0, 0.55);
 
   /* 文字 / Text */
@@ -65,7 +65,7 @@
   --color-amber-soft:         rgba(193, 169, 154, 0.28);
 
   /* 线 / Rules */
-  --color-border:             #454E44;
+  --color-border:             #434C42;
   --color-border-soft:        #363E35;
   --color-border-strong:      #6B7866;
 
@@ -94,14 +94,14 @@
   --shadow-lg:                0 8px 32px rgba(0, 0, 0, 0.50);
   --shadow-xl:                0 16px 56px rgba(0, 0, 0, 0.60);
   --shadow-drawer:            -28px 0 56px rgba(0, 0, 0, 0.55);
-  --glass-bg:                 rgba(32, 36, 32, 0.8);
-  --glass-bg-strong:          rgba(32, 36, 32, 0.62);
+  --glass-bg:                 rgba(36, 41, 36, 0.84);
+  --glass-bg-strong:          rgba(36, 41, 36, 0.68);
   --glass-border:             1px solid rgba(227, 232, 227, 0.07);
 }
 
 /* 独立的浮层和选中背景 / Raised surfaces and selection. */
 :root {
-  --color-bg-raised: #323832;
-  --color-bg-selected: #3F4D40;
-  --color-on-accent: #202420;
+  --color-bg-raised: #2E352E;
+  --color-bg-selected: #3A483B;
+  --color-on-accent: #1C201C;
 }

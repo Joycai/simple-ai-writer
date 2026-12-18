@@ -83,7 +83,7 @@
 }
 .swatchSide {
   width: 22%;
-  background: var(--color-bg-elevated);
+  background: var(--color-bg-base);
   border-right: 1px solid var(--color-border);
   padding: 8px 7px;
 }
@@ -95,7 +95,7 @@
   opacity: 0.55;
 }
 .swatchBar + .swatchBar { width: 70%; margin-top: 5px; }
-.swatchMain { flex: 1; padding: 10px 11px; min-width: 0; }
+.swatchMain { flex: 1; padding: 10px 11px; min-width: 0; background: var(--color-bg-surface); }
 .swatchText {
   font-family: var(--font-serif);
   font-size: 9px;
@@ -114,7 +114,7 @@
 .swatchLine:nth-child(4) { width: 62%; }
 .swatchRail {
   width: 26%;
-  background: var(--color-bg-elevated);
+  background: var(--color-bg-base);
   border-left: 1px solid var(--color-border);
   padding: 8px 7px;
 }
@@ -315,7 +315,7 @@
 .nowSide {
   width: 17%;
   flex: none;
-  background: var(--color-bg-elevated);
+  background: var(--color-bg-base);
   border-right: 1px solid var(--color-border);
   padding: 12px;
 }
@@ -343,7 +343,7 @@
 .nowRail {
   width: 21%;
   flex: none;
-  background: var(--color-bg-elevated);
+  background: var(--color-bg-base);
   border-left: 1px solid var(--color-border);
   padding: 12px;
 }
@@ -353,7 +353,7 @@
   padding: 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-micro);
-  background: var(--color-bg-base);
+  background: var(--color-bg-surface);
 }
 .nowBubble .swatchBar:first-child { margin-top: 0; width: 90%; }
 

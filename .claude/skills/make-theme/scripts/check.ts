@@ -126,7 +126,7 @@ function checkUi(t: Parsed, r: Report): void {
     ["text-primary on base", "--color-text-primary", g, 7, true],
     ["text-secondary on base", "--color-text-secondary", g, 4.5, false],
     ["text-muted on base", "--color-text-muted", g, 3, false],
-    ["surface on accent (button label)", "--color-bg-surface", r.tokens["--color-sienna"] ?? "", 4.5, false],
+    ["on-accent on accent (button label)", scheme === "dark" ? "--color-bg-base" : "--color-bg-surface", r.tokens["--color-sienna"] ?? "", 4.5, false],
     ...["text", "multimodal", "image", "video", "vision", "asr"].map(
       (k): [string, string, string, number, boolean] =>
         [`type-${k} fg on its bg`, `--color-type-${k}-fg`, r.tokens[`--color-type-${k}-bg`] ?? "", 4.5, false],
@@ -139,12 +139,15 @@ function checkUi(t: Parsed, r: Report): void {
     if (c >= want) r.info.push(line);
     else (hard ? r.errors : r.warnings).push(line);
   }
-  // The ramp's order is what makes hover and elevation read at all.
+  // The ramp's order is what makes floating paper, hover and elevation read at all.
   const L = (k: string) => (HEX.test(r.tokens[k] ?? "") ? luminance(r.tokens[k]) : null);
-  const [base, elev, hover] = [L("--color-bg-base"), L("--color-bg-elevated"), L("--color-bg-hover")];
-  if (base !== null && elev !== null && hover !== null) {
-    const ok = scheme === "dark" ? base < elev && elev < hover : base > elev && elev > hover;
-    if (!ok) r.warnings.push(`grounds out of order — ${scheme === "dark" ? "dark: base < elevated < hover (each step lighter)" : "light: base > elevated > hover (each step darker)"}`);
+  const [base, surf, elev, hover] = [L("--color-bg-base"), L("--color-bg-surface"), L("--color-bg-elevated"), L("--color-bg-hover")];
+  if (base !== null && surf !== null && surf <= base) {
+    r.warnings.push("surface must be lighter than base (bg-surface > bg-base in both light and dark)");
+  }
+  if (base !== null && surf !== null && elev !== null && hover !== null) {
+    const ok = scheme === "dark" ? base < surf && surf < elev && elev < hover : surf > base && base > elev && elev > hover;
+    if (!ok) r.warnings.push(`grounds out of order — ${scheme === "dark" ? "dark: base < surface < elevated < hover (each step lighter)" : "light: surface > base > elevated > hover"}`);
   }
 }
 
@@ -242,19 +245,19 @@ body { font: 13px/1.5 var(--font-sans); background: var(--color-bg-base); color:
 .bar { position: sticky; top: 0; z-index: 1; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--glass-bg-strong); border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); }
 .bar b { color: var(--color-text-primary); font-weight: 600; }
 .main { flex: 1; display: flex; align-items: stretch; }
-.rail { width: 44px; background: var(--color-bg-surface); border-right: 1px solid var(--color-border-soft); display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 12px; }
+.rail { width: 44px; background: var(--color-bg-base); border-right: 1px solid var(--color-border-soft); display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 12px; }
 .rail i { width: 22px; height: 22px; border-radius: 6px; background: var(--color-bg-hover); }
 .rail i.on { background: var(--color-accent-tint-strong); outline: 1px solid var(--color-sienna); }
-.side { width: 190px; background: var(--color-bg-surface); border-right: 1px solid var(--color-border); padding: 10px 8px; }
+.side { width: 190px; background: var(--color-bg-base); border-right: 1px solid var(--color-border); padding: 10px 8px; }
 .side h6 { margin: 4px 8px 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--color-text-muted); }
 .row { padding: 5px 8px; border-radius: 6px; color: var(--color-text-secondary); }
 .row.hover { background: var(--color-bg-hover); }
 .row.on { background: var(--color-accent-tint); color: var(--color-sienna); }
 .row small { color: var(--color-text-faint); float: right; }
-.doc { flex: 1; min-width: 0; padding: 28px 40px; }
+.doc { flex: 1; min-width: 0; padding: 28px 40px; background: var(--color-bg-surface); }
 .doc [id] { scroll-margin-top: 56px; }
 .doc .md-body { --md-size: 16px; max-width: 680px; margin: 0 auto; }
-.ai { width: 250px; background: var(--color-bg-surface); border-left: 1px solid var(--color-border); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.ai { width: 250px; background: var(--color-bg-base); border-left: 1px solid var(--color-border); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .card { background: var(--color-bg-elevated); border: 1px solid var(--color-border-soft); border-radius: 10px; padding: 10px; color: var(--color-text-secondary); }
 .pop { background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: 10px; padding: 10px; box-shadow: var(--shadow-lg); }
 .btn { border: 0; border-radius: 8px; padding: 6px 12px; font: inherit; background: var(--color-sienna); color: var(--color-on-accent); }

@@ -30,7 +30,7 @@ The whole Phycat set, eight light and three dark. The palettes come from the [su
 | [`phycat-prussian.css`](phycat-prussian.css) | 物理猫 · 普鲁士蓝 | 浅色 / light | 冷白纸上的普鲁士蓝 / Prussian on cool white |
 | [`phycat-sakura.css`](phycat-sakura.css) | 物理猫 · 樱花粉 | 浅色 / light | 樱花纸上的桃红 / sakura on blush |
 | [`phycat-mauve.css`](phycat-mauve.css) | 物理猫 · 淡紫 | 浅色 / light | 丁香纸上的淡紫 / mauve on lilac |
-| [`phycat-vampire.css`](phycat-vampire.css) | 物理猫 · 吸血鬼 | 深色 / dark | 石板灰底上的血红与紫 / red and violet on slate |
+| [`phycat-vampire.css`](phycat-vampire.css) | 物理猫 · 吸血鬼 | 深色 / dark | 石板灰底上的玫瑰绯红与紫 / rose crimson and violet on slate |
 | [`phycat-radiation.css`](phycat-radiation.css) | 物理猫 · 辐射 | 深色 / dark | 暗岩绿底上的生化绿与琥珀 / mint neon and amber on dark rock |
 | [`phycat-abyss.css`](phycat-abyss.css) | 物理猫 · 深渊 | 深色 / dark | 午夜蓝底上的电光青 / electric cyan on midnight blue |
 
@@ -176,8 +176,8 @@ The names `sienna` and `amber` are the built-in Paper theme's words; read them a
 **别从这张表开始。** 设置 → 外观 → 主题文件 → **导出**（把当前外观主题导出为文件），得到的就是一份每个令牌带角色注释的完整 CSS：改几行、改个名、放回文件夹。
 **Don't start from this table.** Settings → Appearance → Theme files → **Export** (export the current appearance theme as a file) writes a complete CSS with every token annotated with its role: change a few lines, change the name, put it back in the folder.
 
-**一个数字要自己盯：** `--color-sienna` 同时当 1px 细线、填色按钮和焦点环用，在 `--color-bg-base` 上低于 4.5:1 就有一样东西看不清。这个目录里的样例都过了这条线，`themeExamples.test.ts` 也在盯着。
-**One number to watch:** `--color-sienna` doubles as a hairline, a filled button and the focus ring — under 4.5:1 on `--color-bg-base`, one of the three stops reading. Every sample here clears it, and `themeExamples.test.ts` keeps them there.
+**两个层级与对比度约束要自己盯：** 不论浅色还是深色方案，`--color-bg-surface`（纸面、卡片与激活胶囊）都必须**亮于** `--color-bg-base`（画布底）；同时 `--color-sienna` 既当 1px 细线，又当填色按钮底色和焦点环，因此在 `--color-bg-base` 与 `--color-bg-surface` 上都应达到 ≥ 4.5:1。这个目录里的样例都过了这条线，`themeExamples.test.ts` 也在盯着。
+**Two constraints to watch:** In both light and dark schemes, `--color-bg-surface` (paper, cards, active pills) must be **lighter** than `--color-bg-base` (canvas). Likewise, `--color-sienna` doubles as a hairline, a filled button and the focus ring — clear 4.5:1 over both `--color-bg-base` and `--color-bg-surface` so nothing stops reading. Every sample here clears it, and `themeExamples.test.ts` keeps them there.
 
 ---
 

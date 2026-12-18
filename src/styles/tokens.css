@@ -260,7 +260,6 @@
     --color-border-accent:   var(--color-border-strong);
     --color-accent-text:     var(--color-sienna);
     --color-accent-mid:      color-mix(in oklab, var(--color-sienna), var(--color-amber) 50%);
-    --color-on-accent:       var(--color-bg-surface);
     --color-text-prose:      var(--color-text-primary);
     --color-text-soft:       var(--color-text-secondary);
     --color-text-dim:        color-mix(in oklab, var(--color-text-secondary), var(--color-text-muted) 50%);
@@ -389,12 +388,13 @@
     --color-border-subtle:   color-mix(in srgb, var(--color-border) 68%, transparent);
     --color-border-hairline: color-mix(in srgb, var(--color-border) 54%, transparent);
     --color-track:           color-mix(in srgb, var(--color-text-primary) 6%, transparent);
-    --shadow-lift:           0 1px 3px color-mix(in srgb, var(--color-text-primary) 12%, transparent);
     --shadow-selected:       0 0 0 2px var(--color-accent-tint);
   }
 
   /* Derivations whose direction depends on the scheme. */
   [data-scheme="light"] {
+    --color-on-accent:       var(--color-bg-surface);
+    --shadow-lift:           0 1px 3px color-mix(in srgb, var(--color-text-primary) 12%, transparent);
     --color-bg-raised:       var(--color-bg-surface);
     --color-accent-deep:     var(--color-sienna);
     --color-btn-neutral:     var(--color-text-secondary);
@@ -450,6 +450,8 @@
   }
 
   [data-scheme="dark"] {
+    --color-on-accent:       var(--color-bg-base);
+    --shadow-lift:           0 1px 3px rgba(0, 0, 0, 0.45);
     --color-bg-raised:       var(--color-bg-elevated);
     --color-accent-deep:     color-mix(in oklab, var(--color-sienna), var(--color-bg-base) 40%);
     --color-btn-neutral:     var(--color-text-muted);
@@ -552,9 +554,9 @@
       --color-border-subtle:   var(--color-border-soft);
       --color-border-hairline: var(--color-hairline);
       --color-track:           var(--color-bg-elevated);
-      --shadow-lift:           var(--shadow-sm);
     }
     [data-scheme="light"] {
+      --shadow-lift:          var(--shadow-sm);
       --color-traffic:        var(--color-text-ghost);
       --writer-rule:          var(--color-amber-soft);
       --stg-bg:               var(--color-bg-surface);
@@ -647,11 +649,11 @@
   [data-scheme="dark"] {
     color-scheme: dark;
 
-    --color-bg-base:        #1F1B16;
-    --color-bg-surface:     #18140F;
-    --color-bg-elevated:    #28231D;
-    --color-bg-hover:       #332C24;
-    --color-bg-tinted:      #28231D;
+    --color-bg-base:        #171410;
+    --color-bg-surface:     #201C17;
+    --color-bg-elevated:    #2B251E;
+    --color-bg-hover:       #362F26;
+    --color-bg-tinted:      #2B251E;
     --color-bg-overlay:     rgba(0, 0, 0, 0.55);
 
     --color-text-primary:   #E8DFD0;
@@ -665,9 +667,9 @@
     --color-amber:          #C9966A;
     --color-amber-soft:     rgba(217, 146, 91, 0.32);
 
-    --color-border:         #2A241C;
-    --color-border-soft:    #2A241C;
-    --color-border-strong:  #5A4F3D;
+    --color-border:         #3B332A;
+    --color-border-soft:    #312B23;
+    --color-border-strong:  #615545;
 
     --color-success:        #8DA876;
     --color-warning:        #C9966A;
@@ -693,8 +695,8 @@
     --shadow-xl:    0 16px 56px rgba(0, 0, 0, 0.60);
     --shadow-drawer: -28px 0 56px rgba(0, 0, 0, 0.55);
 
-    --glass-bg:             rgba(24, 20, 15, 0.80);
-    --glass-bg-strong:      rgba(24, 20, 15, 0.62);
+    --glass-bg:             rgba(32, 28, 23, 0.84);
+    --glass-bg-strong:      rgba(32, 28, 23, 0.68);
     --glass-border:         1px solid rgba(255, 220, 180, 0.06);
   }
 }
@@ -927,17 +929,17 @@
     /* ── AI 面板设计语言 (docs/reference/design-system.md) ──
        Values transcribed from the AI-panel mockup (design project, 02 AI 面板);
        the dark rendition is the acceptance reference. */
-    --color-bg-inset:        #17130F;
-    --color-bg-stream:       #1B1712;
-    --color-bg-tabstrip:     #14100C;   /* 标签条 (设计稿 02b): the drawer's darkest band — darker than the header, so the current tab (base) is the one bright slip */
-    --color-bg-raised:       #2A241C;
+    --color-bg-inset:        #191511;
+    --color-bg-stream:       #1C1813;
+    --color-bg-tabstrip:     #14110D;   /* 标签条 (设计稿 02b): the drawer's darkest band — darker than the header, so the current tab (base) is the one bright slip */
+    --color-bg-raised:       #2B251E;
     --color-bg-selected:     #2A211A;
     --color-bg-accent-wash:  #241C15;
 
     --color-hairline:        #241F19;
-    --color-border-panel:    #2E2820;
-    --color-border-input:    #3A332A;
-    --color-border-muted:    #332C24;
+    --color-border-panel:    #383027;
+    --color-border-input:    #42392F;
+    --color-border-muted:    #362F26;
     --color-border-emphasis: #4A4238;
     --color-border-accent:   #6B4B2E;
 
@@ -955,7 +957,7 @@
        纸面则各降一档——守的是「线比正文暗、比分隔线亮」这条关系，不是 hex。 */
     --writer-tick:           #8E6540;
     --writer-rule:           #6B4B2E;
-    --color-on-accent:       #17130F;
+    --color-on-accent:       #171410;
     --color-text-prose:      #D9CFC0;
     --color-text-soft:       #B3A794;
     --color-text-dim:        #8E8271;
@@ -989,11 +991,11 @@
     /* ── 设置页色系 · night ── The mockup only specifies the light settings
        palette; night maps each --stg-* role onto the existing night ramp so the
        settings surface follows the theme without a second design pass. */
-    --stg-bg:               #1F1B16;
-    --stg-bg-input:         #18140F;
-    --stg-card:             #241F19;
-    --stg-card-head:        #28231D;
-    --stg-stat:             #28231D;
+    --stg-bg:               #201C17;
+    --stg-bg-input:         #171410;
+    --stg-card:             #26211B;
+    --stg-card-head:        #2B251E;
+    --stg-stat:             #2B251E;
     --stg-hint:             #241C15;
     --stg-warn-bg:          #2A2114;
     --stg-accent:           #D9925B;
@@ -1010,9 +1012,9 @@
     --stg-text-whisper:     #7A6F5F;
     --stg-text-mono-dim:    #6E6455;
     --stg-text-placeholder: #5E564A;
-    --stg-border:           #2E2820;
-    --stg-border-mid:       #3A332A;
-    --stg-border-soft:      #2A241C;
+    --stg-border:           #383027;
+    --stg-border-mid:       #42392F;
+    --stg-border-soft:      #312B23;
     --stg-border-menu:      #4A4238;
     --stg-border-warn:      #5C4630;
     --stg-warn-line:        #3E3323;
@@ -1121,7 +1123,7 @@
 
     --color-border:         #DCE0E5;
     --color-border-soft:    #E5E9ED;
-    --color-border-strong:  #A08556;
+    --color-border-strong:  #AEB5BE;
 
     --color-success:        #6F9B62;
     --color-warning:        #B08A3E;
@@ -1156,11 +1158,11 @@
   /* ───────── 墨 · Ink ───────── 石墨的深色一半。底是蓝灰的近黑而不是纯黑，
      和夜的暖褐拉开距离；强调色沿用青黛，只是在暗底上提亮。 */
   [data-theme="ink"] {
-    --color-bg-base:        #181B1F;
-    --color-bg-surface:     #13161A;
-    --color-bg-elevated:    #232730;
-    --color-bg-hover:       #2C313A;
-    --color-bg-tinted:      #232730;
+    --color-bg-base:        #121519;
+    --color-bg-surface:     #1B1F25;
+    --color-bg-elevated:    #252A33;
+    --color-bg-hover:       #2F3540;
+    --color-bg-tinted:      #252A33;
     --color-bg-overlay:     rgba(0, 0, 0, 0.55);
 
     --color-text-primary:   #E3E7EB;
@@ -1175,9 +1177,9 @@
     --color-amber:          #B89C6A;
     --color-amber-soft:     rgba(184, 156, 106, 0.28);
 
-    --color-border:         #262B33;
-    --color-border-soft:    #262B33;
-    --color-border-strong:  #59616B;
+    --color-border:         #323844;
+    --color-border-soft:    #2A2F3A;
+    --color-border-strong:  #5D6570;
 
     --color-success:        #8CB57E;
     --color-warning:        #C9A45A;
@@ -1203,8 +1205,8 @@
     --shadow-xl:    0 16px 56px rgba(0, 0, 0, 0.60);
     --shadow-drawer: -28px 0 56px rgba(0, 0, 0, 0.55);
 
-    --glass-bg:             rgba(19, 22, 26, 0.80);
-    --glass-bg-strong:      rgba(19, 22, 26, 0.62);
+    --glass-bg:             rgba(27, 31, 37, 0.84);
+    --glass-bg-strong:      rgba(27, 31, 37, 0.68);
     --glass-border:         1px solid rgba(190, 214, 255, 0.07);
   }
   /* ───────── 霜 · Frost ───────── 靛的浅色一半，设计稿 05j 的 1c「靛 Indigo」。
@@ -1232,7 +1234,7 @@
 
     --color-border:         #D8DAE4;
     --color-border-soft:    #E1E2EB;
-    --color-border-strong:  #B4915A;
+    --color-border-strong:  #AAB0C4;
 
     --color-success:        #6E9A6A;
     --color-warning:        #B98B3E;
@@ -1267,11 +1269,11 @@
   /* ───────── 靛 · Indigo ───────── 这一对的主角：底是靛墨而不是黑，长夜写作
      时屏幕像一块蓝黑砚台。强调色沿用靛青，在暗底上提亮。 */
   [data-theme="indigo"] {
-    --color-bg-base:        #151827;   /* 靛墨 */
-    --color-bg-surface:     #10121E;
-    --color-bg-elevated:    #1F2338;
-    --color-bg-hover:       #292E48;
-    --color-bg-tinted:      #1F2338;
+    --color-bg-base:        #10121E;   /* 靛墨 */
+    --color-bg-surface:     #181C2D;
+    --color-bg-elevated:    #22273D;
+    --color-bg-hover:       #2C324D;
+    --color-bg-tinted:      #22273D;
     --color-bg-overlay:     rgba(0, 0, 0, 0.55);
 
     --color-text-primary:   #E4E5F0;
@@ -1286,9 +1288,9 @@
     --color-amber:          #C9A66A;
     --color-amber-soft:     rgba(201, 166, 106, 0.28);
 
-    --color-border:         #212435;
-    --color-border-soft:    #212435;
-    --color-border-strong:  #51566B;
+    --color-border:         #303652;
+    --color-border-soft:    #272C44;
+    --color-border-strong:  #575D75;
 
     --color-success:        #8DB889;
     --color-warning:        #D0A75A;
@@ -1314,8 +1316,8 @@
     --shadow-xl:    0 16px 56px rgba(0, 0, 0, 0.60);
     --shadow-drawer: -28px 0 56px rgba(0, 0, 0, 0.55);
 
-    --glass-bg:             rgba(16, 18, 30, 0.80);
-    --glass-bg-strong:      rgba(16, 18, 30, 0.62);
+    --glass-bg:             rgba(24, 28, 45, 0.84);
+    --glass-bg-strong:      rgba(24, 28, 45, 0.68);
     --glass-border:         1px solid rgba(200, 206, 255, 0.07);
   }
 }

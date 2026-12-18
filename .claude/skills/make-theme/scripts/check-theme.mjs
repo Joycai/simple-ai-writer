@@ -17,12 +17,12 @@
  *
  * Exit code 1 when the file has errors (things the app would drop or refuse).
  */
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = process.cwd();
-const { createServer } = await import(resolve(root, "node_modules/vite/dist/node/index.js")).catch(() => {
+const { createServer } = await import(pathToFileURL(resolve(root, "node_modules/vite/dist/node/index.js")).href).catch(() => {
   console.error("check-theme: run from the repo root after `pnpm install` (node_modules/vite not found)");
   process.exit(2);
 });
