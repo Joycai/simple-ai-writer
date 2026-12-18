@@ -468,6 +468,16 @@
 }
 .btnPrimary:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 
+.btnDanger {
+  color: var(--color-error);
+  border-color: color-mix(in srgb, var(--color-error) 35%, var(--color-border-subtle));
+}
+.btnDanger:hover:not(:disabled) {
+  color: var(--color-error);
+  border-color: var(--color-error);
+  background: var(--color-error-bg);
+}
+
 /* ── 归属槽位 (设计稿 03a · 屏 21) ───────────────────────────────────────────
    面只影响归类与默认值，所以它坐在名称与注入方式之间：先说这是哪一面，再说它
    什么时候注入。默认值只在新建时预填，「预填」徽标就是那句承诺的可见形式。 */

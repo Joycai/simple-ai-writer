@@ -361,6 +361,7 @@
     "no": "No",
     "undo": "Undo",
     "clear": "Clear",
+    "retry": "Retry",
     "gotIt": "Got it",
     "lightbox": {
       "title": "Image preview",
@@ -4149,6 +4150,8 @@
       "modeSwitchKey": "Press R to switch",
       "modeRead": "Reading",
       "modeManage": "Manage",
+      "modeEdit": "Workbench",
+      "toggleToc": "Toggle entry contents",
       "hitNote": "Any hit → injects this entry",
       "typeShort": "type {{type}}",
       "metaCounts": "{{facets}} facets · {{images}} images",
@@ -4229,6 +4232,7 @@
     },
     "panel": {
       "newEntry": "New Entry",
+      "aiGenerate": "Extract with AI",
       "showInBrowser": "Show in File Browser",
       "deleteEntity": "Delete",
       "deleteConfirm": "Delete \"{{name}}\"? This cannot be undone."
@@ -4240,6 +4244,7 @@
       "viewGrid": "Cards",
       "viewTable": "Table",
       "categoriesTitle": "Categories",
+      "allEntries": "All {{entries}}",
       "collectionsTitle": "Collections",
       "allCollections": "All collections",
       "manageCollections": "Filter or manage collections",
@@ -4323,7 +4328,12 @@
       "summaryHint": "Injected on entry match",
       "fieldCollections": "Collections",
       "mountedFacets": "Linked facets",
-      "noFacetsYet": "No facets yet"
+      "noFacetsYet": "No facets yet",
+      "prevEntry": "Previous entry",
+      "nextEntry": "Next entry",
+      "resetEdit": "Reset",
+      "inspector": "Category, collections & facets",
+      "citations": "Referenced entries"
     },
     "facetImages": {
       "title": "Linked images",
@@ -4823,7 +4833,8 @@
       "fillImages": "Add these images",
       "imageStorageNote": "※ grouping is stored as a slot line in images.md",
       "degradedBanner": "This entry's type “{{type}}” comes from a pack that isn't enabled · nothing is lost · enabling it restores the grouping",
-      "enablePack": "Enable {{pack}}"
+      "enablePack": "Enable {{pack}}",
+      "manageAction": "Configure facet slots"
     },
     "collections": {
       "eyebrow": "Collections",
@@ -4880,6 +4891,7 @@
         "pinnedNote": "Explicit · passes the fence",
         "detailNote": "You have this one open, so it reaches the context this run whatever the scope is.",
         "detailNoteEn": "Explicit > fence",
+        "inScope": "In scope",
         "current": "Current scope"
       },
       "assign": {

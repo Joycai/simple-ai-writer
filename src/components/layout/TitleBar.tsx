@@ -78,7 +78,7 @@ export function TitleBar() {
         <div className={styles.left} data-tauri-drag-region>
           {projectPath ? (
             <>
-              {view === "editor" && (
+              {(view === "editor" || view === "lore-wall") && (
                 <button
                   type="button"
                   className={`${styles.iconBtn} ${!sidebarCollapsed ? styles.iconBtnActive : ""}`}

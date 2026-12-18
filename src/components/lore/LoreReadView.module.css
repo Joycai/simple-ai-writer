@@ -2,20 +2,22 @@
    纸 820 × 内容量高 · 正文测量 660 · 整墙滚动，纸不自滚。
    容器查询三档：≥1300 出页边目录 · ≤900 收窄 · ≥1400 图库 3 列。 */
 
+.host {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
 .wall {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: var(--lore-wall-bg);
-  background-image:
-    linear-gradient(var(--lore-wall-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lore-wall-grid) 1px, transparent 1px);
-  background-size: 36px 36px;
+  overscroll-behavior: contain;
+  background: var(--color-bg-base);
   container-type: inline-size;
-  /* 入场只是一次淡入，不是位移：这块 .wall 由「进入阅读态」和「换条目」两件事
-     挂载，而前者的触发器是无修饰键的 R（LoreDetail.tsx 的 anyOverlayOpen 那个 keydown），一整张 820px 的
-     纸每次都从右边滑进来属 AUDIT §1「大幅减弱」那一档。换成纯 opacity 之后，
-     两个方向也终于对称了——管理台那半本来就没有入场。 */
   animation: fadeIn 120ms var(--ease-out);
 }
 /* 这里**没有** prefers-reduced-motion 本地块，是故意的：这次入场是纯 opacity，
@@ -33,7 +35,7 @@
 /* ── 纸 ─────────────────────────────────────────────────────────────── */
 
 .paper {
-  width: 820px;
+  width: 810px;
   max-width: 100%;
   flex-shrink: 1;
   min-width: 0;
@@ -41,7 +43,7 @@
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-surface);
   overflow: hidden;
-  box-shadow: var(--lore-card-shadow-xl);
+  box-shadow: var(--shadow-sm);
   display: flex;
   align-items: stretch;
 }
@@ -425,11 +427,24 @@
 /* ── 页边目录：≥1300 容器宽出现在纸右侧（1d-2 的精确稿） ────────────── */
 
 .toc {
-  display: none;
-  width: 200px;
+  display: block;
+  width: 204px;
   flex-shrink: 0;
   position: sticky;
   top: 8px;
+}
+
+.tocFloating {
+  position: absolute;
+  inset: 0 0 0 auto;
+  top: 0;
+  z-index: var(--z-panel);
+  width: min(268px, 84%);
+  padding: var(--space-5);
+  background: var(--color-bg-elevated);
+  border-left: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
 }
 .tocHead {
   font: 500 10px/1 var(--font-sans);
@@ -470,10 +485,6 @@
   transition: color var(--transition-fast);
 }
 .tocSub:hover { color: var(--color-text-secondary); }
-
-@container (min-width: 1300px) {
-  .toc { display: block; }
-}
 
 /* ── 宽态 ≥1400：图库 3 列 + mono 边注推成纸右页边的真边注（1c/1f-1）──────
    同一串文字按 · 拆行、只换位置；边注贴纸右沿（border-left 一道细线），

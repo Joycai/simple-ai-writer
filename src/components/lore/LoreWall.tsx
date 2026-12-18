@@ -68,14 +68,6 @@ import styles from "./LoreWall.module.css";
 import { categoryColor } from "./catColor";
 import { baseName, isSamePath, toPosixPath } from "../../lib/paths";
 
-// Stable, deterministic small rotation per entity id
-function rotationFor(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  const r = ((h % 9) - 4) * 0.1; // -0.4 .. +0.4 deg
-  return Number(r.toFixed(2));
-}
-
 export function LoreWall() {
   const presentationItems = usePresentationExport();
   const { t, i18n } = useTranslation();
@@ -93,6 +85,7 @@ export function LoreWall() {
   const customCategories = useProjectStore((s) => s.customCategories);
   const setCustomCategories = useProjectStore((s) => s.setCustomCategories);
   const syncBinding = useSyncStore((s) => s.binding);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const terms = useTerms();
   const bookmarkKey = projectPath ? toPosixPath(projectPath).replace(/\/+$/, "") : "";
   const pinnedBookmarks = useBookmarkStore((s) => (bookmarkKey ? (s.byProject[bookmarkKey] ?? EMPTY_BOOKMARKS) : EMPTY_BOOKMARKS));
@@ -685,8 +678,164 @@ export function LoreWall() {
   const forwardVariants = useMotionPreset(pushForward);
   const backdropVariants = useMotionPreset(pushBackdrop);
 
+  const activeCategoryObj = filter === "all" ? null : cats.find((c) => c.id === filter) ?? null;
+  const colLabel = colFilter === UNGROUPED
+    ? t("lore.collections.ungrouped")
+    : colFilter === IN_SCOPE_FILTER
+      ? t("lore.collections.scope.inScope", { defaultValue: "范围内" })
+      : colFilter;
+  const toolbarHeading = [activeCategoryObj ? categoryLabel(activeCategoryObj, isZh) : null, colLabel]
+    .filter(Boolean)
+    .join(" · ") || t("lore.wall.allEntries", { defaultValue: `全部${terms.entries}` });
+
   return (
-    <div style={{ position: "relative", flex: 1, minWidth: 0, height: "100%", display: "flex", overflow: "hidden" }}>
+    <div className={styles.shell}>
+      {newMode === "ai" && (
+        <LoreGenerator
+          initialDescription={extractSeed ?? undefined}
+          onClose={() => { setNewMode(null); setExtractSeed(null); }}
+          onModeChange={setNewMode}
+        />
+      )}
+      {showNewCategory && (
+        <CategorySlotsModal onClose={() => setShowNewCategory(false)} onSaved={(id) => { setFilter(id); openDetail(null); }} />
+      )}
+      {slotsCategory && <CategorySlotsModal categoryId={slotsCategory} onClose={() => setSlotsCategory(null)} />}
+
+      {newMode === "manual" && (
+        <NewEntryModal
+          initialCategory={filter !== "all" ? (filter as CategoryId) : defaultCategoryId()}
+          onClose={() => setNewMode(null)}
+          onModeChange={setNewMode}
+          onCreate={async (category, name) => {
+            if (!projectPath) return;
+            const baseId = slugifyEntityId(name);
+            const id = await uniqueEntityId(projectPath, category, baseId);
+            await createNewEntity(projectPath, category, id, name.trim());
+            setNewMode(null);
+            const created = useLoreStore.getState().index[category]?.find((e) => e.id === id);
+            if (created) openDetail(created.dirPath);
+          }}
+        />
+      )}
+
+      {!sidebarCollapsed && (
+        <aside className={styles.sideRail} aria-label={terms.kb}>
+          <div className={`${styles.sideScroll} with-scrollbar`}>
+            <div className={styles.sideSection}>
+              <div className={styles.sideLabelRow}>
+                <span className={styles.sideLabel}>{t("lore.wall.categoriesTitle")}</span>
+                <div className={styles.sideMiniGroup}>
+                  <button
+                    type="button"
+                    className={styles.sideMiniBtn}
+                    onClick={() => setSlotsCategory(filter !== "all" ? filter : defaultCategoryId())}
+                    title={t("lore.slot.manageAction", { defaultValue: "配置特征槽位" })}
+                  >
+                    <NotebookPen size={12} strokeWidth={1.8} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.sideMiniBtn}
+                    onClick={() => setShowNewCategory(true)}
+                    title={t("lore.newCategory.hint", { defaultValue: isZh ? "新建一个知识库分类" : "Create a knowledge-base category" })}
+                  >
+                    <Plus size={12} strokeWidth={2} />
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={filter === "all" && !detailEntity}
+                className={`${styles.sideItem} ${filter === "all" ? styles.sideItemActive : ""}`}
+                onClick={() => { setFilter("all"); if (detailEntity) openDetail(null); }}
+              >
+                <span className={styles.sideItemText}>{t("lore.wall.allEntries", { defaultValue: `全部${terms.entries}` })}</span>
+                <span className={styles.sideItemCount}>{counts.all}</span>
+              </button>
+
+              {cats.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={filter === cat.id && !detailEntity}
+                  className={`${styles.sideItem} ${filter === cat.id ? styles.sideItemActive : ""}`}
+                  onClick={() => { setFilter(cat.id); if (detailEntity) openDetail(null); }}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault();
+                    setCatMenu({ x: ev.clientX, y: ev.clientY, cat });
+                  }}
+                  title={cat.orphan
+                    ? (isZh
+                        ? "这个分类来自未启用的能力包 · 条目完好，只是不能在这里新建 · 右键可把条目搬走"
+                        : "From a pack that isn't enabled — entries are intact, but nothing new can be created here. Right-click to move them out")
+                    : t("lore.categoryDelete.chipHint")}
+                >
+                  <span className={styles.sideDot} style={{ background: categoryColor(cat.id) }} />
+                  <span className={styles.sideItemText}>{categoryLabel(cat, isZh)}</span>
+                  <span className={styles.sideItemCount}>{counts[cat.id] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className={styles.sideSection}>
+              <div className={styles.sideLabelRow}>
+                <span className={styles.sideLabel}>{t("lore.wall.collectionsTitle")}</span>
+                <button
+                  type="button"
+                  data-lore-menu-trigger
+                  className={styles.sideMiniBtn}
+                  aria-expanded={openMenu?.kind === "filter"}
+                  title={t("lore.wall.manageCollections")}
+                  onClick={(ev) => {
+                    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+                    toggleMenu("filter", "filter", { x: r.left, y: r.bottom + 4 });
+                  }}
+                >
+                  <Layers size={12} strokeWidth={1.8} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={colFilter === null}
+                className={`${styles.sideItem} ${colFilter === null ? styles.sideItemActive : ""}`}
+                onClick={() => { setColFilter(null); if (detailEntity) openDetail(null); }}
+              >
+                <span className={styles.sideItemText}>{t("lore.wall.allCollections")}</span>
+              </button>
+
+              {collectionList.map((col) => {
+                const active = colFilter === col.name;
+                return (
+                  <button
+                    key={col.name}
+                    type="button"
+                    aria-pressed={active}
+                    className={`${styles.sideItem} ${active ? styles.sideItemActive : ""}`}
+                    onClick={() => { setColFilter(active ? null : col.name); if (detailEntity) openDetail(null); }}
+                  >
+                    <span className={styles.sideItemText}>{col.name}</span>
+                    <span className={styles.sideItemCount}>{col.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.sideFoot}>
+            <ScopeButton
+              scope={scope}
+              open={openMenu?.kind === "scope" && openMenu.source === "scope"}
+              onOpen={(anchor) => toggleMenu("scope", "scope", anchor)}
+            />
+            {projectPath && syncBinding && <SyncPresence />}
+          </div>
+        </aside>
+      )}
+
+      <div className={styles.stageWrap}>
       <AnimatePresence initial={false}>
         {detailEntity ? (
           <motion.div
@@ -715,149 +864,32 @@ export function LoreWall() {
             transition={springScreen}
             style={fillLayer}
           >
-            <div className={styles.wall}>
-              {newMode === "ai" && (
-                <LoreGenerator
-                  initialDescription={extractSeed ?? undefined}
-                  onClose={() => { setNewMode(null); setExtractSeed(null); }}
-                  onModeChange={setNewMode}
-                />
-              )}
-              {showNewCategory && (
-                <CategorySlotsModal onClose={() => setShowNewCategory(false)} onSaved={(id) => setFilter(id)} />
-              )}
-              {slotsCategory && <CategorySlotsModal categoryId={slotsCategory} onClose={() => setSlotsCategory(null)} />}
-
-              {newMode === "manual" && (
-                <NewEntryModal
-                  initialCategory={filter !== "all" ? (filter as CategoryId) : defaultCategoryId()}
-                  onClose={() => setNewMode(null)}
-                  onModeChange={setNewMode}
-                  onCreate={async (category, name) => {
-                    if (!projectPath) return;
-                    const baseId = slugifyEntityId(name);
-                    const id = await uniqueEntityId(projectPath, category, baseId);
-                    await createNewEntity(projectPath, category, id, name.trim());
-                    setNewMode(null);
-                    const created = useLoreStore.getState().index[category]?.find((e) => e.id === id);
-                    if (created) openDetail(created.dirPath);
-                  }}
-                />
-              )}
-
-              <aside className={styles.sideRail} aria-label={terms.kb}>
-                <div className={styles.sideHeader}>
-                  <span className={styles.sideTitle}>{terms.kb}</span>
-                  <span className={styles.sideCount}>{allEntities.length}</span>
-                </div>
-
-                <div className={`${styles.sideScroll} with-scrollbar`}>
-                  <div className={styles.sideSection}>
-                    <div className={styles.sideLabelRow}>
-                      <span className={styles.sideLabel}>{t("lore.wall.categoriesTitle")}</span>
-                      <button
-                        type="button"
-                        className={styles.sideMiniBtn}
-                        onClick={() => setShowNewCategory(true)}
-                        title={t("lore.newCategory.hint", { defaultValue: isZh ? "新建一个知识库分类" : "Create a knowledge-base category" })}
-                      >
-                        <Plus size={12} strokeWidth={2} />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      aria-pressed={filter === "all"}
-                      className={`${styles.sideItem} ${filter === "all" ? styles.sideItemActive : ""}`}
-                      onClick={() => setFilter("all")}
-                    >
-                      <span className={styles.sideItemText}>{isZh ? "全部" : "All"}</span>
-                      <span className={styles.sideItemCount}>{counts.all}</span>
-                    </button>
-
-                    {cats.map((cat) => (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        aria-pressed={filter === cat.id}
-                        className={`${styles.sideItem} ${filter === cat.id ? styles.sideItemActive : ""}`}
-                        onClick={() => setFilter(cat.id)}
-                        onContextMenu={(ev) => {
-                          ev.preventDefault();
-                          setCatMenu({ x: ev.clientX, y: ev.clientY, cat });
-                        }}
-                        title={cat.orphan
-                          ? (isZh
-                              ? "这个分类来自未启用的能力包 · 条目完好，只是不能在这里新建 · 右键可把条目搬走"
-                              : "From a pack that isn't enabled — entries are intact, but nothing new can be created here. Right-click to move them out")
-                          : t("lore.categoryDelete.chipHint")}
-                      >
-                        <span className={styles.sideDot} style={{ background: categoryColor(cat.id) }} />
-                        <span className={styles.sideItemText}>{categoryLabel(cat, isZh)}</span>
-                        <span className={styles.sideItemCount}>{counts[cat.id] ?? 0}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className={styles.sideSection}>
-                    <div className={styles.sideLabelRow}>
-                      <span className={styles.sideLabel}>{t("lore.wall.collectionsTitle")}</span>
-                      <button
-                        type="button"
-                        data-lore-menu-trigger
-                        className={styles.sideMiniBtn}
-                        aria-expanded={openMenu?.kind === "filter"}
-                        title={t("lore.wall.manageCollections")}
-                        onClick={(ev) => {
-                          const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-                          toggleMenu("filter", "filter", { x: r.left, y: r.bottom + 4 });
-                        }}
-                      >
-                        <Layers size={12} strokeWidth={1.8} />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      aria-pressed={colFilter === null}
-                      className={`${styles.sideItem} ${colFilter === null ? styles.sideItemActive : ""}`}
-                      onClick={() => setColFilter(null)}
-                    >
-                      <span className={styles.sideItemText}>{t("lore.wall.allCollections")}</span>
-                    </button>
-
-                    {collectionList.map((col) => {
-                      const active = colFilter === col.name;
-                      return (
-                        <button
-                          key={col.name}
-                          type="button"
-                          aria-pressed={active}
-                          className={`${styles.sideItem} ${active ? styles.sideItemActive : ""}`}
-                          onClick={() => setColFilter(active ? null : col.name)}
-                        >
-                          <span className={styles.sideItemText}>{col.name}</span>
-                          <span className={styles.sideItemCount}>{col.count}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className={styles.sideFoot}>
-                  <ScopeButton
-                    scope={scope}
-                    open={openMenu?.kind === "scope" && openMenu.source === "scope"}
-                    onOpen={(anchor) => toggleMenu("scope", "scope", anchor)}
-                  />
-                  {projectPath && syncBinding && <SyncPresence />}
-                </div>
-              </aside>
-
-              <div className={styles.mainCol}>
+            <div className={styles.mainCol}>
                 <div className={styles.toolbar}>
+                  <div className={styles.toolbarTitleGroup}>
+                    <h1 className={styles.toolbarHeading} title={toolbarHeading}>{toolbarHeading}</h1>
+                    <span className={styles.toolbarSub}>
+                      {scope !== null
+                        ? t("lore.collections.wallStatsScoped", {
+                            entries: allEntities.length,
+                            inScope: allEntities.length - allEntities.filter(isOut).length,
+                          })
+                        : collectionList.length > 0
+                          ? t("lore.collections.wallStats", {
+                              entries: filtered.length,
+                              collections: collectionList.length,
+                            })
+                          : t("lore.wallStats", {
+                              defaultValue: "{{n}} 条 · {{r}} 关系",
+                              n: filtered.length,
+                              r: totalRelations,
+                              entries: terms.entries,
+                            })}
+                    </span>
+                  </div>
+
                   <div className={styles.search}>
-                    <Search size={12} color="var(--color-text-muted)" strokeWidth={1.6} />
+                    <Search size={13} color="var(--color-text-muted)" strokeWidth={1.7} />
                     <input
                       className={styles.searchInput}
                       placeholder={t("lore.collections.wallFilterPlaceholder", { entries: terms.entries })}
@@ -876,25 +908,6 @@ export function LoreWall() {
                     )}
                   </div>
 
-                  <div className={styles.toolbarSub}>
-                    {scope !== null
-                      ? t("lore.collections.wallStatsScoped", {
-                          entries: allEntities.length,
-                          inScope: allEntities.length - allEntities.filter(isOut).length,
-                        })
-                      : collectionList.length > 0
-                        ? t("lore.collections.wallStats", {
-                            entries: allEntities.length,
-                            collections: collectionList.length,
-                          })
-                        : t("lore.wallStats", {
-                            defaultValue: "{{n}} 条 · {{r}} 关系",
-                            n: allEntities.length,
-                            r: totalRelations,
-                            entries: terms.entries,
-                          })}
-                  </div>
-
                   <span className={styles.spacer} />
 
                   <div className={styles.viewSeg} role="group" aria-label={t("lore.read.modeSwitch")}>
@@ -905,8 +918,7 @@ export function LoreWall() {
                       onClick={() => setViewMode("grid")}
                       title={t("lore.wall.viewGrid")}
                     >
-                      <LayoutGrid size={12} strokeWidth={1.8} />
-                      <span>{t("lore.wall.viewGrid")}</span>
+                      <LayoutGrid size={13} strokeWidth={1.8} />
                     </button>
                     <button
                       type="button"
@@ -915,8 +927,7 @@ export function LoreWall() {
                       onClick={() => setViewMode("table")}
                       title={t("lore.wall.viewTable")}
                     >
-                      <Table2 size={12} strokeWidth={1.8} />
-                      <span>{t("lore.wall.viewTable")}</span>
+                      <Table2 size={13} strokeWidth={1.8} />
                     </button>
                   </div>
 
@@ -927,15 +938,26 @@ export function LoreWall() {
                     onClick={toggleManualSelect}
                   >
                     <CheckSquare size={12} strokeWidth={1.8} />
-                    {t("lore.collections.select.toggle")}
-                  </button>
-
-                  <button className={styles.btnPrimary} onClick={() => setNewMode("manual")}>
-                    <Plus size={12} strokeWidth={2.5} />
-                    {t("lore.panel.newEntry")}
+                    <span>{t("lore.collections.select.toggle")}</span>
                   </button>
 
                   <button
+                    type="button"
+                    className={styles.btnGhostText}
+                    onClick={() => setNewMode("ai")}
+                    title={t("lore.panel.aiGenerate", { defaultValue: "AI 提取条目" })}
+                  >
+                    <Sparkles size={13} strokeWidth={1.8} className={styles.accentIcon} />
+                    <span>{t("lore.panel.aiGenerate", { defaultValue: "AI 提取" })}</span>
+                  </button>
+
+                  <button type="button" className={styles.btnPrimary} onClick={() => setNewMode("manual")}>
+                    <Plus size={13} strokeWidth={2.2} />
+                    <span>{t("lore.panel.newEntry")}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     className={styles.btnGhost}
                     onClick={(ev) => {
                       const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
@@ -943,7 +965,7 @@ export function LoreWall() {
                     }}
                     title={t("lore.detail.moreActions", { defaultValue: "更多操作" })}
                   >
-                    <MoreHorizontal size={12} strokeWidth={2} />
+                    <MoreHorizontal size={14} strokeWidth={1.9} />
                   </button>
                 </div>
 
@@ -1086,13 +1108,13 @@ export function LoreWall() {
                     ) : (
                       <div key={scope ? scope.join("│") : "all"} className={styles.grid}>
                       {filtered.map((e) => {
-                        const rot = rotationFor(e.id);
                         const cat = findCategory(e.category);
                         const cols = entityCollections(e);
                         const out = isOut(e);
                         const pinnedOverFence =
                           scope !== null && !inScope(e, scope) && pinnedDirs.has(e.dirPath);
                         const isSelected = selected.has(e.dirPath);
+                        const isPinnedBm = pinnedBookmarks.includes(e.dirPath);
 
                         if (out) {
                           return (
@@ -1101,7 +1123,6 @@ export function LoreWall() {
                               data-lore-card
                               ref={(el) => { if (el) cardRefs.current.set(e.dirPath, el); else cardRefs.current.delete(e.dirPath); }}
                               className={`${cs.flip} ${cs.cardHost} ${isSelected ? styles.cardSelected : ""}`}
-                              style={{ transform: `rotate(${rot}deg)` }}
                               onClick={(ev) => {
                                 if (selectMode || ev.shiftKey) { toggleSelect(e, ev); return; }
                                 openDetail(e.dirPath);
@@ -1141,7 +1162,6 @@ export function LoreWall() {
                             data-lore-card
                             ref={(el) => { if (el) cardRefs.current.set(e.dirPath, el); else cardRefs.current.delete(e.dirPath); }}
                             className={`${styles.card} ${cs.cardHost} ${pinnedOverFence ? styles.cardPinned : ""} ${isSelected ? styles.cardSelected : ""}`}
-                            style={{ transform: `rotate(${rot}deg)` }}
                             onClick={(ev) => {
                               if (selectMode || ev.shiftKey) { toggleSelect(e, ev); return; }
                               openDetail(e.dirPath);
@@ -1164,17 +1184,34 @@ export function LoreWall() {
                                 <span className={styles.cardLabel}>
                                   {cat ? categoryLabel(cat, isZh) : e.category}
                                 </span>
-                                <button
-                                  type="button"
-                                  className={`${cs.cardCheck} ${selectMode ? cs.cardCheckVisible : ""} ${isSelected ? cs.cardCheckOn : ""}`}
-                                  aria-label={t("lore.collections.assign.checkHint")}
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    toggleSelect(e, ev);
-                                  }}
-                                >
-                                  {isSelected ? "✓" : ""}
-                                </button>
+                                <div className={styles.cardTopActions}>
+                                  {!selectMode && (
+                                    <button
+                                      type="button"
+                                      className={`${styles.cardPinBtn} ${isPinnedBm ? styles.cardPinBtnActive : ""}`}
+                                      aria-pressed={isPinnedBm}
+                                      title={isPinnedBm ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
+                                      aria-label={isPinnedBm ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        if (projectPath) toggleBookmark(projectPath, e.dirPath);
+                                      }}
+                                    >
+                                      <Pin size={13} strokeWidth={1.8} fill={isPinnedBm ? "currentColor" : "none"} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`${cs.cardCheck} ${selectMode ? cs.cardCheckVisible : ""} ${isSelected ? cs.cardCheckOn : ""}`}
+                                    aria-label={t("lore.collections.assign.checkHint")}
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      toggleSelect(e, ev);
+                                    }}
+                                  >
+                                    {isSelected ? "✓" : ""}
+                                  </button>
+                                </div>
                               </div>
                               <div className={styles.cardHeader}>
                                 <div
@@ -1353,10 +1390,10 @@ export function LoreWall() {
                 )}
                 </div>
               </div>
-            </div>
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
 
       {openMenu?.kind === "filter" && (
         <CollectionMenu

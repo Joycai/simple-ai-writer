@@ -361,6 +361,7 @@
     "no": "否",
     "undo": "撤销",
     "clear": "清空",
+    "retry": "重试",
     "gotIt": "知道了",
     "lightbox": {
       "title": "图片预览",
@@ -4135,6 +4136,8 @@
       "modeSwitchKey": "R 切换",
       "modeRead": "阅读",
       "modeManage": "管理",
+      "modeEdit": "编辑工作台",
+      "toggleToc": "切换条目目录",
       "hitNote": "命中任一 → 注入本条目",
       "typeShort": "类型 {{type}}",
       "metaCounts": "{{facets}} 特征 · {{images}} 配图",
@@ -4215,6 +4218,7 @@
     },
     "panel": {
       "newEntry": "新建条目",
+      "aiGenerate": "AI 提取",
       "showInBrowser": "在文件浏览器中显示",
       "deleteEntity": "删除",
       "deleteConfirm": "删除「{{name}}」？此操作不可撤销。"
@@ -4226,6 +4230,7 @@
       "viewGrid": "卡片",
       "viewTable": "表格",
       "categoriesTitle": "分类",
+      "allEntries": "全部{{entries}}",
       "collectionsTitle": "集合",
       "allCollections": "全部集合",
       "manageCollections": "管理或筛选集合",
@@ -4309,7 +4314,12 @@
       "summaryHint": "命中条目时随同注入",
       "fieldCollections": "所属集合",
       "mountedFacets": "挂载特征速览",
-      "noFacetsYet": "暂无特征"
+      "noFacetsYet": "暂无特征",
+      "prevEntry": "上一条",
+      "nextEntry": "下一条",
+      "resetEdit": "还原",
+      "inspector": "条目分类、集合与特征",
+      "citations": "引用条目"
     },
     "facetImages": {
       "title": "关联配图",
@@ -4799,7 +4809,8 @@
       "fillImages": "补上这组图",
       "imageStorageNote": "※ 分组写入 images.md 的 slot 行",
       "degradedBanner": "这个条目的类型「{{type}}」来自未启用的能力包 · 内容完好 · 启用后恢复分组",
-      "enablePack": "启用 {{pack}}"
+      "enablePack": "启用 {{pack}}",
+      "manageAction": "配置特征槽位"
     },
     "collections": {
       "eyebrow": "集合 Collections",
@@ -4856,6 +4867,7 @@
         "pinnedNote": "显式指定 · 越栏生效",
         "detailNote": "你点开了这一条，所以它这次一定进上下文——不管取材范围是哪个集合。",
         "detailNoteEn": "显式 > 围栏",
+        "inScope": "范围内",
         "current": "当前取材范围"
       },
       "assign": {

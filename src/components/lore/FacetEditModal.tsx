@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X, Sparkles, EyeOff, HelpCircle, AlertCircle, ChevronRight } from "lucide-react";
+import { X, Sparkles, EyeOff, HelpCircle, AlertCircle, ChevronRight, Trash2 } from "lucide-react";
 import {
   categoryTypeName,
   facetFileName,
@@ -27,6 +27,8 @@ import {
   type FacetMeta,
   type LoreEntity,
 } from "../../lib/lore";
+import { readFile } from "../../lib/fs/fileio";
+import { publishLoreChanges } from "../../lib/lore/stateGroups";
 import { categoryFacetSlots, findFacetSlot, findCategory, slotLabel } from "../../lib/profile";
 import { parseFrontmatter } from "../../lib/fs/markdown";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
@@ -294,6 +296,25 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
     }
     onSaved?.(savedFile);
     requestClose();
+  };
+
+  const handleDelete = async () => {
+    if (!file || busy || !projectPath) return;
+    if (!window.confirm(t("lore.facet.deleteConfirm", {
+      title: title.trim() || file,
+      defaultValue: `删除特征「${title.trim() || file}」？文件将从磁盘移除。`,
+    }))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const expected = await readFile(`${entity.dirPath}/${file}`);
+      await publishLoreChanges(entity.dirPath, [{ file, expected, content: null, remove: true }]);
+      await refreshEntity(projectPath, entity);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
   };
 
   const modeLabel = (m: FacetMeta["mode"]) =>
@@ -711,6 +732,18 @@ export function FacetEditModal({ entity, imageDataUrls, file, initialSlot = null
         </div>
 
         <div className={styles.footer}>
+          {file && (
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnDanger}`}
+              onClick={() => void handleDelete()}
+              disabled={!loaded || busy}
+              title={t("lore.facet.delete", { defaultValue: "删除特征" })}
+            >
+              <Trash2 size={12} strokeWidth={1.8} />
+              {t("lore.facet.delete", { defaultValue: "删除特征" })}
+            </button>
+          )}
           <button
             type="button"
             className={styles.aiLink}
