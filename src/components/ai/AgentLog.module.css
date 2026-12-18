@@ -12,13 +12,16 @@
   flex-direction: column;
   background: transparent;
   border: 1px solid transparent;
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   transition: background var(--transition-base), border-color var(--transition-base);
 }
 
 .cardLive,
 .cardExpanded {
-  background: var(--color-bg-stream);
-  border-color: var(--color-border-panel);
+  background: var(--color-bg-surface);
+  border-color: var(--color-border-subtle);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Running GPU shimmer hairline along top edge */
@@ -59,9 +62,10 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 5px 6px;
+  padding: 5px 8px;
   background: transparent;
   border: none;
+  border-radius: var(--radius-control);
   font: 400 12px/1.5 var(--font-sans);
   color: var(--color-text-soft);
   text-align: left;
@@ -440,7 +444,8 @@
   margin: 0;
   padding: 6px 8px;
   background: var(--color-bg-inset);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   color: var(--color-text-soft);
   font: 400 10px/1.6 var(--font-mono);
   white-space: pre-wrap;
@@ -625,6 +630,7 @@
   padding: 8px 10px;
   background: var(--color-error-surface);
   border-left: 2px solid var(--color-error-node);
+  border-radius: var(--radius-control);
   font: 400 11px/1.6 var(--font-mono);
   color: var(--color-error-text-strong);
   white-space: pre-wrap;
@@ -645,8 +651,9 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  background: var(--color-bg-base);
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
   font: 400 11px/1.5 var(--font-sans);
   color: var(--color-accent-text);
   cursor: pointer;
@@ -680,9 +687,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  padding: 4px 10px;
-  background: var(--color-bg-inset);
-  border: 1px solid var(--color-hairline);
+  padding: 5px 10px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   font: 400 11px/1.5 var(--font-sans);
   color: var(--color-text-soft);
 }
@@ -729,9 +737,11 @@
 }
 
 .receiptDetail {
-  border: 1px solid var(--color-border-panel);
-  border-top: none;
-  background: var(--color-bg-stream);
+  margin-top: 4px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-surface);
+  overflow: hidden;
 }
 
 .semanticRow {

@@ -15,7 +15,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Layers, Search, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown, Cpu, Layers, Search, ShieldAlert } from "lucide-react";
 import { chatModels, conversationalModels, type Model, type Provider } from "../../lib/ai/configDb";
 import { useAiStore } from "../../stores/aiStore";
 import { useAppStore } from "../../stores/appStore";
@@ -96,6 +96,8 @@ interface ModelSelectorProps {
    * an unset binding actually runs. The menu grows a 跟随全局设置 action so the
    * binding is undoable from where it was made.
    */
+  /** Compact pill trigger for composer / secondary header bars. */
+  compactPill?: boolean;
   onFollowGlobal?: () => void;
 }
 
@@ -107,6 +109,7 @@ export function ModelSelector({
   disabled,
   openUp,
   paper,
+  compactPill,
   prefix,
   onFollowGlobal,
 }: ModelSelectorProps = {}) {
@@ -368,7 +371,7 @@ export function ModelSelector({
     <div className={styles.root} ref={rootRef}>
       <button
         ref={triggerRef}
-        className={`${styles.trigger} ${paper ? styles.triggerPaper : ""}`}
+        className={`${styles.trigger} ${paper ? styles.triggerPaper : ""} ${compactPill ? styles.triggerCompactPill : ""}`}
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
         aria-haspopup="listbox"
@@ -376,16 +379,25 @@ export function ModelSelector({
         title={activeGroup?.name ?? (activeModel ? `${activeProvider?.name ?? ""} / ${activeModel.name}` : undefined)}
       >
         {prefix && <span className={styles.triggerPrefix}>{prefix}</span>}
-        {isGroupSelection(selectedId) ? <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
-          : <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />}
+        {compactPill ? (
+          isGroupSelection(selectedId) ? (
+            <Layers size={12} className={styles.groupIcon} aria-hidden="true" />
+          ) : (
+            <Cpu size={12} className={styles.pillCpu} aria-hidden="true" />
+          )
+        ) : isGroupSelection(selectedId) ? (
+          <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
+        ) : (
+          <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />
+        )}
         {activeGroup ? (
           <>
             <span className={styles.triggerModel}>{activeGroup.name}</span>
-            {activeGroupRow ? (
+            {!compactPill && (activeGroupRow ? (
               <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupCount", { count: activeGroupRow.members.length })}</span>
             ) : (
               <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupNoMembers")}</span>
-            )}
+            ))}
           </>
         ) : isGroupSelection(selectedId) ? (
           <span className={styles.triggerEmpty}>{t("ai.modelPicker.modelGroupUnavailable")}</span>
@@ -393,14 +405,14 @@ export function ModelSelector({
           <>
             {/* Qualifiers stay out of the trigger — it is deliberately quiet;
                 the full raw name lives in the button's title tooltip. */}
-            {activeProvider && (
+            {!compactPill && activeProvider && (
               <span className={styles.triggerProvider}>
                 {parseProviderLabel(activeProvider.name).title}
               </span>
             )}
-            <span className={styles.triggerSep}>/</span>
+            {!compactPill && <span className={styles.triggerSep}>/</span>}
             <span className={styles.triggerModel}>{triggerLabel?.title}</span>
-            {triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
+            {!compactPill && triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
           </>
         ) : (
           <span className={styles.triggerEmpty}>{t("ai.panel.selectModel")}</span>
@@ -410,9 +422,9 @@ export function ModelSelector({
             {t("ai.modelPicker.following", { defaultValue: "跟随全局" })}
           </span>
         )}
-        <span className={styles.triggerRight}>
-          {!controlled && <span className={styles.shortcut}>{modKeyM}</span>}
-          <ChevronDown size={13} strokeWidth={1.6} />
+        <span className={`${styles.triggerRight} ${compactPill ? styles.triggerRightCompact : ""}`}>
+          {!controlled && !compactPill && <span className={styles.shortcut}>{modKeyM}</span>}
+          <ChevronDown size={compactPill ? 11 : 13} strokeWidth={1.6} />
         </span>
       </button>
 

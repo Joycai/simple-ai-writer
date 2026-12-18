@@ -14,6 +14,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ListChecks } from "lucide-react";
 import { stepTarget, type LorePlanAction } from "../../lib/agent/plan";
 import { autoApproveScope } from "../../lib/agent/autoApprove";
 import { useAgentStore, type PendingPlan } from "../../stores/agentStore";
@@ -42,9 +43,13 @@ export function PlanCard({ item }: { item: PendingPlan }) {
   return (
     <div className={styles.card}>
       <div className={styles.header}>
+        <ListChecks size={13} strokeWidth={1.8} className={styles.headerIcon} aria-hidden />
         <span className={styles.headerTitle}>{t("ai.plan.title", { entry: terms.entry })}</span>
         <span className={styles.headerCount}>
           {t("ai.plan.stepCount", { count: plan.steps.length })}
+        </span>
+        <span className={styles.statusTag}>
+          {t("ai.approval.statusPending", { defaultValue: "待确认" })}
         </span>
       </div>
 

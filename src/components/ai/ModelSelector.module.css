@@ -29,6 +29,36 @@
 .trigger:focus-visible { border-color: var(--color-sienna); outline: none; }
 .trigger:disabled { opacity: 0.6; cursor: default; }
 
+.triggerCompactPill {
+  height: var(--control-h-xs);
+  max-width: min(100%, 190px);
+  padding: 0 7px;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+}
+.triggerCompactPill .triggerModel {
+  font: 500 var(--font-size-sm)/1 var(--font-sans);
+  color: var(--color-text-secondary);
+}
+.triggerCompactPill:hover .triggerModel {
+  color: var(--color-text-primary);
+}
+.pillCpu {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+.triggerRightCompact {
+  padding-left: 2px;
+  gap: 0;
+}
+@container ai-companion (max-width: 370px) {
+  .pillCpu {
+    display: none;
+  }
+}
+
 /* 纸面变体 (lore 模态 footer 的受控实例): 常显描边 chip + 放宽的最小宽度，
    内容语汇（点/供应商/模型/上下文徽标/菜单）与助手头部完全一致。 */
 .triggerPaper {

@@ -52,6 +52,9 @@ interface Props {
   onInsert: (next: string) => void;
   /** Called after an insert so the caller can restore focus to its textarea. */
   onAfterInsert?: () => void;
+  /** Icon-compact button & right-aligned upward popover for narrow composer bars. */
+  compact?: boolean;
+  alignEnd?: boolean;
 }
 
 /** The preview line, with `{{…}}` marked and the search hit re-cut into view. */
@@ -93,7 +96,7 @@ function Name({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function SnippetPicker({ value, onInsert, onAfterInsert }: Props) {
+export function SnippetPicker({ value, onInsert, onAfterInsert, compact, alignEnd }: Props) {
   const { t } = useTranslation();
   const prompts = useAiStore((s) => s.prompts);
   const noteSnippetUsed = useAiStore((s) => s.noteSnippetUsed);
@@ -212,21 +215,22 @@ export function SnippetPicker({ value, onInsert, onAfterInsert }: Props) {
     <div className={styles.root} ref={rootRef}>
       <button
         type="button"
-        className={`${styles.entry} ${open ? styles.entryOpen : ""} ${empty ? styles.entryEmpty : ""} ${trace ? styles.entryTraced : ""}`}
+        className={`${styles.entry} ${compact ? styles.entryCompact : ""} ${open ? styles.entryOpen : ""} ${empty ? styles.entryEmpty : ""} ${trace ? styles.entryTraced : ""}`}
         onClick={() => setOpen((o) => !o)}
         title={t("ai.snippets.hint")}
+        aria-label={t("ai.snippets.button")}
         aria-expanded={open}
       >
-        <Zap size={11} strokeWidth={1.8} />
-        {t("ai.snippets.button")}
-        <ChevronDown size={11} strokeWidth={1.6} className={styles.entryChevron} />
+        <Zap size={compact ? 14 : 11} strokeWidth={1.8} />
+        {!compact && t("ai.snippets.button")}
+        {!compact && <ChevronDown size={11} strokeWidth={1.6} className={styles.entryChevron} />}
       </button>
 
       {/* 存入 / 插入 的痕迹：一条赭石细线 + 一句话，1.6–2.4s 后自己褪去。 */}
       {trace && <SnippetTraceLine />}
 
       {open && (
-        <div className={styles.popover} role="dialog" onKeyDown={onKeyDown}>
+        <div className={`${styles.popover} ${alignEnd ? styles.popoverEnd : ""}`} role="dialog" onKeyDown={onKeyDown}>
           {empty ? (
             <div className={styles.introBody}>
               <div className={styles.introTitle}>

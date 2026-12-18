@@ -2568,6 +2568,9 @@
       "showAll": "展开全部",
       "gapUnchanged": "⋯ 中间 {{n}} 行没有改动",
       "skip": "跳过",
+      "statusSkip": "无改动",
+      "statusPending": "待确认",
+      "locateParagraph": "定位段落",
       "tabChanges": "看改动",
       "tabProse": "看成文",
       "sumDeleted": "删 {{n}} 段 · {{chars}} 字",
@@ -2637,7 +2640,8 @@
       "chipIllustrate": "配图连批 · 剩 {{n}} 张",
       "offAppend": "以下文件的追加不再询问：{{files}}（点击恢复逐条审批）",
       "chipCommands": "命令连批 · 剩 {{n}} 条",
-      "offCommands": "接下来 {{n}} 条非危险的单条写命令不再询问（点击恢复逐条审批）"
+      "offCommands": "接下来 {{n}} 条非危险的单条写命令不再询问（点击恢复逐条审批）",
+      "pill": "自动批准"
     },
     "roundLimit": {
       "title": "已达轮数上限",
@@ -2649,6 +2653,7 @@
     },
     "question": {
       "title": "助手在等你决定",
+      "statusWaiting": "等待作者回复",
       "otherPlaceholder": "其他答案…",
       "send": "回答"
     },
@@ -2944,10 +2949,31 @@
       "stateMemoryMeta": "beta · 发送前折成执行状态",
       "stateMemoryMetaDefault": "beta · 新会话默认开",
       "thinkingScope": "写进模型行",
-      "thinkingBudgetUnit": "tk · 失焦提交"
+      "thinkingBudgetUnit": "tk · 失焦提交",
+      "openCount": "{{n}} 段",
+      "authorMe": "我",
+      "attachMenuTitle": "快捷插入",
+      "insertSlashCmd": "输入 / 斜杠命令",
+      "tuneTitle": "会话调谐",
+      "tuneMenuHint": "会话调谐（思考深度、计划门控、能力、取材范围）",
+      "subagentsStoppedPill": "{{n}} 项子代理已停",
+      "stateMemoryPill": "状态记忆",
+      "stateMemoryOffPill": "关闭状态记忆",
+      "wideOverview": "上下文与会话概览",
+      "wideSessions": "当前会话清单",
+      "wideTitleEdit": "当前会话名称",
+      "wideContext": "上下文与围栏",
+      "wideDoc": "当前文稿：《{{name}}》",
+      "wideNoDoc": "未打开文稿",
+      "wideNoProject": "未打开项目",
+      "wideScope": "知识库取材范围：{{scope}}",
+      "wideModel": "模型：{{model}}",
+      "concurrency": "并发",
+      "queuedCountLabel": "排队"
     },
     "drawer": {
-      "tabGenerate": "生成",
+      "tabGenerate": "写作任务",
+      "tabConsistency": "核对",
       "consistencyTitle": "一致性检查",
       "generateTitle": "AI 助手",
       "tasksAction": "任务",

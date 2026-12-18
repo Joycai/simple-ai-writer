@@ -123,11 +123,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  padding: 4px 9px;
   font: 400 11px/1.3 var(--font-sans);
   color: var(--color-accent-text);
   background: var(--color-bg-accent-wash);
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-pill);
 }
 .chipCount {
   font: 400 10px/1 var(--font-mono);
@@ -152,11 +153,12 @@
 }
 .chipX:hover { opacity: 1; }
 .chipAdd {
-  padding: 4px 8px;
+  padding: 4px 9px;
   font: 400 11px/1.3 var(--font-sans);
   color: var(--color-text-soft);
   background: transparent;
   border: 1px dashed var(--color-border-muted);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast);
 }
@@ -179,8 +181,9 @@
   padding: 6px 10px;
   font: 400 12px/1.4 var(--font-sans);
   color: var(--color-text-primary);
-  background: var(--color-bg-inset);
-  border: 1px solid var(--color-border-input);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   outline: none;
 }
 .pickerInput:focus { border-color: var(--color-sienna); }
@@ -188,12 +191,13 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 100%;
+  top: calc(100% + 4px);
   z-index: 5;
   max-height: 220px;
   overflow-y: auto;
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border-panel);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-md);
 }
 .pickerItem {
@@ -523,6 +527,7 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
 .emptyRun {
   padding: 12px 14px;
   border-left: 2px solid var(--color-warning);
+  border-radius: var(--radius-control);
   background: var(--color-warning-bg);
   display: flex;
   flex-direction: column;
@@ -539,6 +544,7 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
   gap: 10px;
   padding: 8px 12px;
   border-left: 2px solid var(--color-error-node);
+  border-radius: var(--radius-control);
   background: var(--color-error-surface);
   font: 400 11px/1.5 var(--font-sans);
   color: var(--color-error-body);
@@ -580,7 +586,8 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
 
 .issue {
   background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
   /* Severity bars are semantic marks, a documented exception to the
      no-colored-left-border rule (docs/reference/design-system.md). */
   border-left: 3px solid var(--color-border-emphasis);
@@ -744,6 +751,7 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
 .error {
   padding: 10px 12px;
   border-left: 2px solid var(--color-error-node);
+  border-radius: var(--radius-control);
   background: var(--color-error-surface);
   font: 400 11px/1.7 var(--font-sans);
   color: var(--color-error-body);
@@ -769,14 +777,14 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
 .configuration,.results { display:flex; flex-direction:column; min-width:0; min-height:0; }
 .configuration { border-right:1px solid var(--color-border-panel); }
 .configScroll { flex:1; min-height:0; overflow:auto; padding:20px; }
-.configCard { margin:20px 0 0; padding:16px; border:1px solid var(--color-border-panel); background:var(--color-bg-inset); min-width:0; }
+.configCard { margin:20px 0 0; padding:16px; border:1px solid var(--color-border-subtle); border-radius:var(--radius-surface); background:var(--color-bg-surface); min-width:0; }
 .configCard legend { padding:0 6px; font:500 12px var(--font-sans); color:var(--color-text-primary); }
 .configCard:disabled { opacity:.7; }
 .configCard .sectionHead { justify-content:space-between; flex-wrap:wrap; }
 .configBody .hint { margin-top:12px; }
 .docLine { flex-direction:column; align-items:start; gap:8px; }
 .docName { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.rangeTrigger { display:flex; justify-content:space-between; gap:12px; align-items:center; width:100%; padding:12px; margin:10px 0 20px; text-align:left; background:var(--color-bg-surface); border:1px solid var(--color-border-input); font:400 12px var(--font-sans); color:var(--color-text-primary); cursor:pointer; }
+.rangeTrigger { display:flex; justify-content:space-between; gap:12px; align-items:center; width:100%; padding:12px; margin:10px 0 20px; text-align:left; background:var(--color-bg-surface); border:1px solid var(--color-border-subtle); border-radius:var(--radius-control); font:400 12px var(--font-sans); color:var(--color-text-primary); cursor:pointer; }
 .rangeTrigger span { min-width:0; overflow-wrap:anywhere; }
 .rangeTrigger span:last-child { display:flex; align-items:center; color:var(--color-sienna); flex-shrink:0; }
 .focusLabel { display:flex; flex-direction:column; gap:8px; font:400 12px var(--font-sans); color:var(--color-text-secondary); }
@@ -799,7 +807,7 @@ button.settingsLine:hover { background: var(--color-bg-hover); }
 .rowText,.rowRef,.rowSuggest { min-width:0; overflow-wrap:anywhere; }
 .filterTabs { flex-wrap:wrap; gap:10px; }
 .passItems { grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
-@container (max-width:700px) {
+@container ai-companion (max-width: 680px) {
   .workspace { grid-template-columns:1fr; display:flex; flex-direction:column; overflow:auto; }
   .configuration { display:contents; border:0; }
   .configScroll { flex:none; overflow:visible; padding:16px; }

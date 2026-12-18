@@ -1,25 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AnimatePresence, motion } from "motion/react";
-import { Maximize2, Minimize2, X } from "lucide-react";
+import { ChevronDown, FilePlus, ListChecks, Maximize2, Minimize2, Sparkles, X } from "lucide-react";
 import { useAppStore, type AiDrawerMode } from "../../stores/appStore";
-import { mostUrgentChatState, useAgentStore } from "../../stores/agentStore";
+import { mostUrgentChatState, useActiveChat, useAgentStore } from "../../stores/agentStore";
+import { openIssues, useConsistencyStore } from "../../stores/consistencyStore";
 import { comboLabel, matchesCombo, type Combo } from "../../lib/shortcuts";
+import { MAX_CONCURRENT_RUNS } from "../../lib/agent/scheduler";
+import { liveLabel } from "../../lib/agent/chatLabel";
 import { useProjectStore } from "../../stores/projectStore";
-import { isCliEnabled } from "../../lib/cli/flag";
-import { IS_TAURI } from "../../lib/platform";
-import { isSamePath } from "../../lib/paths";
-import { SessionPermissionsMenu } from "./SessionPermissionsMenu";
+import { useEditorStore } from "../../stores/editorStore";
+import { useLoreStore } from "../../stores/loreStore";
+import { UNGROUPED, concreteScopeCollections, scopeHas } from "../../lib/lore";
+import { baseName } from "../../lib/paths";
 import { AgentChat } from "./AgentChat";
 import { ChatMark } from "./ChatMark";
 import { SessionMenu } from "./SessionMenu";
 import { SessionTabs } from "./SessionTabs";
 import { SessionTitle } from "./SessionTitle";
 import { ModelSelector } from "./ModelSelector";
+import { useActiveChatModel } from "./useActiveChatModel";
 import { AiPanel } from "./AiPanel";
 import { ConsistencyCheck } from "./ConsistencyCheck";
 import { TaskWorkspaceView } from "./TaskWorkspaceView";
-import { drawerSlide, overlayFade, overlayFadeTransition, springDrawer, useMotionPreset } from "../../lib/motion";
 import styles from "./AiDrawer.module.css";
 
 type Mode = AiDrawerMode;
@@ -36,11 +38,23 @@ export function AiDrawer() {
   const setAiCompanionMode = useAppStore((s) => s.setAiCompanionMode);
 
   const activeChatKey = useAgentStore((s) => s.activeChatKey);
-  const projectPath = useProjectStore((s) => s.projectPath);
-  const codeGrant = useAgentStore((s) => s.chats[s.activeChatKey]?.codeDevelopment);
-  const setCodeDevelopment = useAgentStore((s) => s.setCodeDevelopment);
+  const chatOrderLength = useAgentStore((s) => s.chatOrder.length);
+  const runningCount = useAgentStore((s) => s.runningChats.length);
+  const queuedCount = useAgentStore((s) => s.chatQueue.length);
+  const activeTaskId = useActiveChat((c) => c.taskWorkspace?.taskId ?? null);
+  const activeLabelKind = useActiveChat((c) => liveLabel(c).kind);
+  const activeLabelText = useActiveChat((c) => liveLabel(c).text);
   const newChat = useAgentStore((s) => s.newChat);
   const chatMark = useAgentStore((s) => (aiDrawerMode === "chat" ? null : mostUrgentChatState(s)));
+
+  const openFindingCount = useConsistencyStore((s) =>
+    s.report ? openIssues(s.report.issues, s.ignored, s.applied).length : 0,
+  );
+
+  const editorFilePath = useEditorStore((s) => s.filePath);
+  const projectPath = useProjectStore((s) => s.projectPath);
+  const loreScope = useLoreStore((s) => s.scope);
+  const activeModel = useActiveChatModel();
 
   const close = () => setShowAiDrawer(false);
   const setMode = (m: Mode) => {
@@ -83,55 +97,74 @@ export function AiDrawer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openNewChat reads the store directly
   }, [showAiDrawer, aiDrawerMode]);
 
-  const headerTitle =
-    aiDrawerMode === "consistency"
-      ? t("ai.drawer.consistencyTitle", { defaultValue: "一致性检查" })
-      : aiDrawerMode === "chat"
-        ? t("ai.chat.title")
-        : t("ai.drawer.generateTitle", { defaultValue: "AI 助手" });
+  if (!showAiDrawer) return null;
 
   const isWide = aiCompanionMode === "wide";
-  const drawerVariants = useMotionPreset(drawerSlide);
+  const headerTitle =
+    aiDrawerMode === "consistency"
+      ? t("ai.drawer.consistencyTitle", { defaultValue: "核对" })
+      : aiDrawerMode === "chat"
+        ? t("ai.chat.title")
+        : t("ai.drawer.generateTitle", { defaultValue: "写作任务" });
 
-  const innerContent = (
-    <>
-      <div className={styles.topStrip}>
-        <div className={styles.modeSeg} role="tablist" aria-label={t("topBar.aiCompanion")}>
+  const sessionDisplay =
+    activeLabelKind === "none"
+      ? t("ai.chat.untitledTab", { defaultValue: "未命名对话" })
+      : activeLabelText;
+
+  const scopeLabel = loreScope
+    ? [...concreteScopeCollections(loreScope), ...(scopeHas(loreScope, UNGROUPED) ? [t("lore.collections.ungrouped")] : [])].join(" · ")
+    : t("lore.collections.all", { defaultValue: "全部知识库" });
+
+  const hasMultiOrBusy = chatOrderLength > 1 || runningCount > 0 || queuedCount > 0;
+
+  return (
+    <aside
+      className={isWide ? styles.wide : styles.docked}
+      data-ai-surface
+      data-ai-companion
+      data-wide={isWide ? "1" : undefined}
+      aria-label={headerTitle}
+    >
+      {/* Row 1: Session picker + 4 compact icon actions */}
+      <div className={styles.header} ref={sessionsRef}>
+        <div className={styles.sessionMenuWrap}>
           <button
             type="button"
-            role="tab"
-            aria-selected={aiDrawerMode === "generate"}
-            className={`${styles.modeSegBtn} ${aiDrawerMode === "generate" ? styles.modeSegBtnActive : ""}`}
-            onClick={() => setMode("generate")}
+            className={styles.sessionPicker}
+            aria-haspopup="menu"
+            aria-expanded={showSessions}
+            onClick={() => setShowSessions((v) => !v)}
+            title={t("ai.chat.history", { defaultValue: "会话历史与切换" })}
           >
-            {t("ai.drawer.tabGenerate", { defaultValue: "生成" })}
+            <Sparkles size={13} strokeWidth={1.8} className={styles.accentIcon} />
+            <span className={styles.sessionTitle}>{sessionDisplay}</span>
+            <ChevronDown size={12} strokeWidth={1.7} className={styles.mutedIcon} />
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={aiDrawerMode === "chat"}
-            className={`${styles.modeSegBtn} ${aiDrawerMode === "chat" ? styles.modeSegBtnActive : ""}`}
-            onClick={() => setMode("chat")}
-          >
-            <span>{t("ai.chat.title")}</span>
-            {chatMark && (
-              <span className={styles.modeTabMark}>
-                <ChatMark state={chatMark} size="mode" />
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={aiDrawerMode === "consistency"}
-            className={`${styles.modeSegBtn} ${aiDrawerMode === "consistency" ? styles.modeSegBtnActive : ""}`}
-            onClick={() => setMode("consistency")}
-          >
-            {t("ai.drawer.consistencyTitle", { defaultValue: "核对" })}
-          </button>
+          {showSessions && <SessionMenu onClose={() => setShowSessions(false)} />}
         </div>
 
-        <div className={styles.topActions}>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={`${styles.iconBtn} ${showTasks ? styles.iconBtnActive : ""}`}
+            aria-pressed={showTasks}
+            onClick={() => setShowTasks((v) => !v)}
+            title={t("ai.taskWorkspace.title", { defaultValue: "任务工作区" })}
+            aria-label={t("ai.taskWorkspace.title", { defaultValue: "任务工作区" })}
+          >
+            <ListChecks size={14} strokeWidth={1.7} />
+            {activeTaskId && <span className={styles.tinyDot} aria-hidden />}
+          </button>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={openNewChat}
+            title={`${t("ai.chat.newSession")} (${comboLabel(NEW_CHAT_COMBO)})`}
+            aria-label={t("ai.chat.newSession")}
+          >
+            <FilePlus size={14} strokeWidth={1.7} />
+          </button>
           <button
             type="button"
             className={styles.iconBtn}
@@ -139,7 +172,7 @@ export function AiDrawer() {
             title={t(isWide ? "ai.drawer.dockMode" : "ai.drawer.wideMode")}
             aria-label={t(isWide ? "ai.drawer.dockMode" : "ai.drawer.wideMode")}
           >
-            {isWide ? <Minimize2 size={14} strokeWidth={1.6} /> : <Maximize2 size={14} strokeWidth={1.6} />}
+            {isWide ? <Minimize2 size={14} strokeWidth={1.7} /> : <Maximize2 size={14} strokeWidth={1.7} />}
           </button>
           <button
             type="button"
@@ -148,120 +181,141 @@ export function AiDrawer() {
             title={t("ai.drawer.collapse")}
             aria-label={t("ai.drawer.collapse")}
           >
-            <X size={15} strokeWidth={1.6} />
+            <X size={15} strokeWidth={1.7} />
           </button>
         </div>
       </div>
 
-      <div className={styles.subStrip}>
-        <div className={styles.subLeft}>
-          {aiDrawerMode === "chat" ? (
-            <div className={styles.titleCompact}>
-              <SessionTitle />
-            </div>
-          ) : null}
-          <ModelSelector />
-        </div>
-
-        {aiDrawerMode === "chat" && (
-          <div className={styles.subRight}>
-            {IS_TAURI && isCliEnabled() && projectPath && (
-              <SessionPermissionsMenu
-                key={`${activeChatKey}:${projectPath}`}
-                enabled={!!codeGrant && isSamePath(codeGrant.projectPath, projectPath)}
-                onChange={(on) => setCodeDevelopment(on, projectPath, activeChatKey)}
-              />
-            )}
+      {/* Row 2: Borderless mode tabs (对话 · 写作任务 · 核对) */}
+      {!showTasks && (
+        <div className={styles.modeRow}>
+          <div className={styles.modeTabs} role="tablist" aria-label={t("topBar.aiCompanion")}>
             <button
-              className={`${styles.headerBtn} ${showTasks ? styles.headerBtnAccent : ""}`}
-              onClick={() => setShowTasks((v) => !v)}
-              title={t("ai.taskWorkspace.title", { defaultValue: "任务工作区" })}
+              type="button"
+              role="tab"
+              aria-selected={aiDrawerMode === "chat"}
+              className={`${styles.modeTab} ${aiDrawerMode === "chat" ? styles.modeTabActive : ""}`}
+              onClick={() => setMode("chat")}
             >
-              {t("ai.drawer.tasksAction", { defaultValue: "任务" })}
+              <span>{t("ai.chat.title")}</span>
+              {chatMark && (
+                <span className={styles.modeTabMark}>
+                  <ChatMark state={chatMark} size="mode" />
+                </span>
+              )}
             </button>
-            <div className={styles.sessionMenuWrap} ref={sessionsRef}>
-              <button
-                className={styles.headerBtn}
-                onClick={() => setShowSessions((v) => !v)}
-                aria-expanded={showSessions}
-                title={t("ai.chat.history", { defaultValue: "历史会话" })}
-              >
-                {t("ai.chat.history", { defaultValue: "历史会话" })}
-              </button>
-              {showSessions && <SessionMenu onClose={() => setShowSessions(false)} />}
-            </div>
             <button
-              className={`${styles.headerBtn} ${styles.headerBtnAccent} ${styles.newChatBtn}`}
-              onClick={openNewChat}
-              title={t("ai.chat.newSessionTitle", { defaultValue: "新开一段对话；已有一个空标签时是聚焦它" })}
+              type="button"
+              role="tab"
+              aria-selected={aiDrawerMode === "generate"}
+              className={`${styles.modeTab} ${aiDrawerMode === "generate" ? styles.modeTabActive : ""}`}
+              onClick={() => setMode("generate")}
             >
-              {t("ai.chat.newSession")}
-              <span className={styles.newChatKey}>{comboLabel(NEW_CHAT_COMBO)}</span>
+              <span>{t("ai.drawer.tabGenerate", { defaultValue: "写作任务" })}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={aiDrawerMode === "consistency"}
+              className={`${styles.modeTab} ${aiDrawerMode === "consistency" ? styles.modeTabActive : ""}`}
+              onClick={() => setMode("consistency")}
+            >
+              <span>{t("ai.drawer.tabConsistency", { defaultValue: "核对" })}</span>
+              {openFindingCount > 0 && (
+                <span className={styles.tabPill}>{openFindingCount}</span>
+              )}
             </button>
           </div>
-        )}
-      </div>
 
-      {aiDrawerMode === "chat" && !showTasks && (
-        <SessionTabs flash={flash} onOverflow={() => setShowSessions(true)} />
+          <div className={styles.modeRight}>
+            {aiDrawerMode === "chat" ? (
+              !isWide && hasMultiOrBusy && (
+                <button
+                  type="button"
+                  className={styles.tabsSummaryBtn}
+                  onClick={() => setShowSessions((v) => !v)}
+                  title={t("ai.chat.history", { defaultValue: "历史会话" })}
+                >
+                  {runningCount > 0 && (
+                    <span className={styles.concurrencyBadge}>
+                      {runningCount}/{MAX_CONCURRENT_RUNS}
+                    </span>
+                  )}
+                  <span>
+                    {t("ai.chat.openCount", {
+                      n: chatOrderLength,
+                      defaultValue: `${chatOrderLength} 段`,
+                    })}
+                  </span>
+                </button>
+              )
+            ) : (
+              <ModelSelector compactPill />
+            )}
+          </div>
+        </div>
       )}
 
       <div className={styles.body}>
         {showTasks ? (
-          <TaskWorkspaceView onClose={() => setShowTasks(false)} />
-        ) : aiDrawerMode === "generate" ? (
-          <AiPanel />
-        ) : aiDrawerMode === "chat" ? (
-          <AgentChat key={activeChatKey} />
+          <div className={styles.mainPane}>
+            <TaskWorkspaceView onClose={() => setShowTasks(false)} />
+          </div>
         ) : (
-          <ConsistencyCheck />
+          <>
+            {isWide && aiDrawerMode === "chat" && (
+              <aside className={styles.wideRail} aria-label={t("ai.chat.wideOverview", { defaultValue: "上下文与会话概览" })}>
+                <div className={styles.wideSection}>
+                  <SessionTabs flash={flash} onOverflow={() => setShowSessions(true)} />
+                </div>
+                <div className={styles.wideSection}>
+                  <div className={styles.wideLabel}>
+                    {t("ai.chat.wideTitleEdit", { defaultValue: "当前会话名称" })}
+                  </div>
+                  <div className={styles.wideSessionTitle}>
+                    <SessionTitle />
+                  </div>
+                </div>
+                <div className={styles.wideSection}>
+                  <div className={styles.wideLabel}>
+                    {t("ai.chat.wideContext", { defaultValue: "上下文与围栏" })}
+                  </div>
+                  <p className={styles.wideNote}>
+                    {projectPath
+                      ? editorFilePath
+                        ? t("ai.chat.wideDoc", {
+                            name: baseName(editorFilePath),
+                            defaultValue: `当前文稿：《${baseName(editorFilePath)}》`,
+                          })
+                        : t("ai.chat.wideNoDoc", { defaultValue: "未打开文稿" })
+                      : t("ai.chat.wideNoProject", { defaultValue: "未打开项目" })}
+                    <br />
+                    {t("ai.chat.wideScope", {
+                      scope: scopeLabel,
+                      defaultValue: `知识库取材范围：${scopeLabel}`,
+                    })}
+                    <br />
+                    {t("ai.chat.wideModel", {
+                      model: activeModel?.name ?? t("ai.panel.selectModel"),
+                      defaultValue: `模型：${activeModel?.name ?? "未选择"}`,
+                    })}
+                  </p>
+                </div>
+              </aside>
+            )}
+
+            <div className={styles.mainPane}>
+              {aiDrawerMode === "generate" ? (
+                <AiPanel />
+              ) : aiDrawerMode === "chat" ? (
+                <AgentChat key={activeChatKey} />
+              ) : (
+                <ConsistencyCheck />
+              )}
+            </div>
+          </>
         )}
       </div>
-    </>
-  );
-
-  if (!showAiDrawer) return null;
-
-  if (!isWide) {
-    return (
-      <aside
-        className={styles.docked}
-        data-ai-surface
-        data-ai-companion
-        aria-label={headerTitle}
-      >
-        {innerContent}
-      </aside>
-    );
-  }
-
-  return (
-    <AnimatePresence>
-      <motion.div
-        key="ai-backdrop"
-        className={styles.backdrop}
-        onClick={close}
-        variants={overlayFade}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        transition={overlayFadeTransition}
-      />
-      <motion.aside
-        key="ai-drawer"
-        className={styles.drawer}
-        role="dialog"
-        aria-modal
-        data-ai-surface
-        data-ai-companion
-        variants={drawerVariants}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        transition={springDrawer}
-      >
-        {innerContent}
-      </motion.aside>
-    </AnimatePresence>
+    </aside>
   );
 }

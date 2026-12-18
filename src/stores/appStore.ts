@@ -256,7 +256,7 @@ const storedImageMaxLongEdge = () => {
 
 const storedAiDrawerMode = (): AiDrawerMode => {
   const raw = readPref(AI_DRAWER_MODE_KEY);
-  return raw === "chat" || raw === "consistency" || raw === "generate" ? raw : "generate";
+  return raw === "chat" || raw === "consistency" || raw === "generate" ? raw : "chat";
 };
 const storedAiCompanionOpenMode = (): "docked" | "wide" =>
   readPref(AI_COMPANION_MODE_KEY) === "wide" ? "wide" : "docked";

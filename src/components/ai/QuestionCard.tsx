@@ -12,6 +12,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { HelpCircle } from "lucide-react";
 import { useAgentStore, type PendingQuestion } from "../../stores/agentStore";
 import styles from "./QuestionCard.module.css";
 
@@ -29,8 +30,12 @@ export function QuestionCard({ item }: { item: PendingQuestion }) {
   return (
     <div className={styles.card}>
       <div className={styles.header}>
+        <HelpCircle size={13} strokeWidth={1.8} className={styles.headerIcon} aria-hidden />
         <span className={styles.headerTitle}>
           {t("ai.question.title", { defaultValue: "助手在等你决定" })}
+        </span>
+        <span className={styles.statusTag}>
+          {t("ai.question.statusWaiting", { defaultValue: "等待作者回复" })}
         </span>
       </div>
       <div className={styles.body}>{item.question}</div>

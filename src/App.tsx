@@ -263,6 +263,8 @@ export default function App() {
     };
   }, []);
 
+  const isWideAi = showAiDrawer && aiCompanionMode === "wide";
+
   return (
     <MotionConfig reducedMotion="user">
     <div
@@ -293,9 +295,18 @@ export default function App() {
         }}
       >
         {!projectPath ? (
-          <ProjectLauncher />
+          <div style={{ display: isWideAi ? "none" : "contents" }}>
+            <ProjectLauncher />
+          </div>
         ) : (
-          <>
+          <div
+            style={{
+              display: isWideAi ? "none" : "flex",
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+            }}
+          >
             {view === "editor" && <Sidebar />}
             {!sidebarCollapsed && view === "editor" && (
               <ResizeHandle onDelta={onResizeDelta} onStart={onResizeStart} onEnd={onResizeEnd} />
@@ -310,7 +321,7 @@ export default function App() {
                 {view === "roleplay" && <RoleplayPanel />}
               </div>
             </div>
-          </>
+          </div>
         )}
 
         {showAiDrawer && aiCompanionMode === "docked" && (

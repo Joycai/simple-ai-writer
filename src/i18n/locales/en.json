@@ -2574,6 +2574,9 @@
       "showAll": "Show all",
       "gapUnchanged": "… {{n}} unchanged lines",
       "skip": "Skip",
+      "statusSkip": "No changes",
+      "statusPending": "Pending",
+      "locateParagraph": "Locate",
       "tabChanges": "Changes",
       "tabProse": "Full text",
       "sumDeleted": "{{n}} paragraphs cut · {{chars}} chars",
@@ -2643,7 +2646,8 @@
       "chipIllustrate": "image batch · {{n}} left",
       "offAppend": "Appends to these files no longer ask: {{files}} (click to go back to asking)",
       "chipCommands": "command batch · {{n}} left",
-      "offCommands": "The next {{n}} single, non-dangerous write commands no longer ask (click to go back to asking)"
+      "offCommands": "The next {{n}} single, non-dangerous write commands no longer ask (click to go back to asking)",
+      "pill": "Auto-approve"
     },
     "roundLimit": {
       "title": "Round cap reached",
@@ -2655,6 +2659,7 @@
     },
     "question": {
       "title": "The assistant needs your decision",
+      "statusWaiting": "Awaiting reply",
       "otherPlaceholder": "Another answer…",
       "send": "Answer"
     },
@@ -2951,10 +2956,31 @@
       "stateMemoryMeta": "beta · folded into state before each send",
       "stateMemoryMetaDefault": "beta · on for new conversations",
       "thinkingScope": "writes the model row",
-      "thinkingBudgetUnit": "tk · saved on blur"
+      "thinkingBudgetUnit": "tk · saved on blur",
+      "openCount": "{{n}} tabs",
+      "authorMe": "Me",
+      "attachMenuTitle": "Quick attach",
+      "insertSlashCmd": "Type / slash command",
+      "tuneTitle": "Session tuning",
+      "tuneMenuHint": "Session tuning (reasoning, plan gate, capabilities, scope)",
+      "subagentsStoppedPill": "{{n}} sub-agent(s) paused",
+      "stateMemoryPill": "State memory",
+      "stateMemoryOffPill": "State memory off",
+      "wideOverview": "Context & sessions overview",
+      "wideSessions": "Sessions",
+      "wideTitleEdit": "Session title",
+      "wideContext": "Context & scope",
+      "wideDoc": "Active doc: {{name}}",
+      "wideNoDoc": "No document open",
+      "wideNoProject": "No project open",
+      "wideScope": "KB scope: {{scope}}",
+      "wideModel": "Model: {{model}}",
+      "concurrency": "Concurrency",
+      "queuedCountLabel": "Queued"
     },
     "drawer": {
-      "tabGenerate": "Generate",
+      "tabGenerate": "Writing tasks",
+      "tabConsistency": "Check",
       "consistencyTitle": "Consistency check",
       "generateTitle": "AI assistant",
       "tasksAction": "Tasks",

@@ -1,28 +1,9 @@
 /**
- * 标签条 — the open conversations, one index tab each (设计稿 02b 屏 1a/1d/1g).
- *
- * 38px, between the mode tabs and the conversation. A conversation has no
- * face, so a tab tells it apart by two things only: what it is *called*
- * (lib/agent/chatLabel — the author's title upright and bright, the first
- * question dim behind an opening quote, 未命名 faintest) and how it is *doing*
- * right now (ChatMark — one colour, three shape families). Nothing else rides
- * on a tab: no usage, no model. Those live on the context bar and in the
- * history menu.
- *
- * The current tab shares the conversation's background, carries the 2px
- * sienna top line and eats the strip's bottom hairline — a slip of paper
- * actually stuck to the manuscript; the others are parted by single
- * hairlines. Hover is neutral grey, selection is the accent line: different
- * sources, never confused (设计系统 · 选中 vs 悬停).
- *
- * Closing is not deleting — the row stays in the history — and closing a
- * conversation that is generating is two steps in place: the tab turns into
- * the question「还在生成。停止并关闭？」 for as long as it takes to answer, and
- * Esc or 留着 turns it back. Tabs shrink to 120px and no further; the ones
- * that would not fit fold into a「+N」at the right end, which opens the
- * history menu on its 已打开 section.
+ * 会话清单 — vertical session list inside wide mode's 248px left rail,
+ * preserving every multi-session state (live label, ChatMark, 2-step close
+ * confirm on busy tabs, and concurrency slots).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
@@ -35,15 +16,10 @@ import type { ChatState } from "../../lib/agent/chatState";
 import { ChatMark } from "./ChatMark";
 import styles from "./SessionTabs.module.css";
 
-/** A tab never gets narrower than this; past it, tabs fold into 「+N」. */
-const MIN_TAB = 120;
-/** Padding + concurrency readout + the overflow button, in px. */
-const RESERVED = 52 + 210 + 48;
-
 export function SessionTabs({ onOverflow, flash }: {
-  /** 「+N」pressed: open the history menu (on its 已打开 section). */
+  /** Open history menu when the author wants saved/pinned sessions. */
   onOverflow: () => void;
-  /** Bumped when 新会话 landed on a tab that already existed — it flashes its top line once. */
+  /** Bumped when 新会话 landed on a session that already existed — flashes it once. */
   flash: { key: string; seq: number } | null;
 }) {
   const { t } = useTranslation();
@@ -52,50 +28,33 @@ export function SessionTabs({ onOverflow, flash }: {
   const runningCount = useAgentStore((s) => s.runningChats.length);
   const queuedCount = useAgentStore((s) => s.chatQueue.length);
 
-  // How many tabs fit: measured, not guessed, because the drawer is 94vw on a
-  // laptop and 1180 on a desktop.
-  const stripRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(1180);
-  useLayoutEffect(() => {
-    const el = stripRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    ro.observe(el);
-    setWidth(el.getBoundingClientRect().width);
-    return () => ro.disconnect();
-  }, []);
-  const fit = Math.max(1, Math.floor((width - RESERVED) / MIN_TAB));
-  let visible = chatOrder.slice(0, fit);
-  // The active conversation is always on the strip — the author is looking at
-  // it — so it takes the last slot from whichever tab would have had it.
-  if (!visible.includes(activeKey) && chatOrder.includes(activeKey)) {
-    visible = [...visible.slice(0, Math.max(0, fit - 1)), activeKey];
-  }
-  const hidden = chatOrder.length - visible.length;
-
   return (
-    <div ref={stripRef} className={styles.strip} role="tablist">
-      {visible.map((key) => (
-        <SessionTab
-          key={key}
-          chatKey={key}
-          active={key === activeKey}
-          flashSeq={flash?.key === key ? flash.seq : 0}
-        />
-      ))}
-      {hidden > 0 && (
+    <div className={styles.rail}>
+      <div className={styles.railHead}>
+        <span className={styles.railLabel}>
+          {t("ai.chat.wideSessions", { defaultValue: "当前会话清单" })}
+        </span>
         <button
           type="button"
-          className={styles.overflow}
+          className={styles.historyBtn}
           onClick={onOverflow}
-          title={t("ai.chat.moreTabsTitle", { n: hidden, defaultValue: `还有 ${hidden} 段打开着 · 在历史会话里` })}
+          title={t("ai.chat.history", { defaultValue: "历史会话" })}
         >
-          +{hidden}
+          {t("ai.chat.history", { defaultValue: "历史会话" })}
         </button>
-      )}
-      <div className={styles.spacer} />
-      {/* 并发 ▮▮▯ 2 / 3 · 排队 1 — the roster's own vocabulary, in the roster's
-          mono; the「排队 1」and the hollow ring on the fourth tab annotate each other. */}
+      </div>
+
+      <div className={styles.list} role="tablist" aria-orientation="vertical">
+        {chatOrder.map((key) => (
+          <SessionTab
+            key={key}
+            chatKey={key}
+            active={key === activeKey}
+            flashSeq={flash?.key === key ? flash.seq : 0}
+          />
+        ))}
+      </div>
+
       <div className={styles.readout} aria-label={t("ai.chat.concurrency", { defaultValue: "并发" })}>
         <span>{t("ai.chat.concurrency", { defaultValue: "并发" })}</span>
         <span className={styles.slots}>
@@ -118,10 +77,6 @@ export function SessionTabs({ onOverflow, flash }: {
   );
 }
 
-/**
- * One tab. Subscribes to primitives only — the label text and the state name
- * — so the per-token turn patches of a streaming conversation never reach it.
- */
 function SessionTab({ chatKey, active, flashSeq }: {
   chatKey: string;
   active: boolean;
@@ -149,7 +104,6 @@ function SessionTab({ chatKey, active, flashSeq }: {
   const closeChat = useAgentStore((s) => s.closeChat);
   const stopChat = useAgentStore((s) => s.stopChat);
 
-  // Two-step close, in place (设计稿 02b 屏 1d last row).
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     if (!asking) return;
@@ -157,8 +111,6 @@ function SessionTab({ chatKey, active, flashSeq }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [asking]);
-  // A busy tab that settled on its own while the question stood: the question
-  // no longer applies.
   useEffect(() => { if (!busy) setAsking(false); }, [busy]);
 
   const now = useNow(state === "waiting" ? 1000 : 0);
@@ -166,7 +118,6 @@ function SessionTab({ chatKey, active, flashSeq }: {
     rounds, queuePos, waiting: waitingSince ? elapsedClock(waitingSince, now) : null, active,
   });
 
-  // The flash: a key change on the element restarts the CSS animation.
   const flashRef = useRef(0);
   const flashing = flashSeq > 0 && flashSeq !== flashRef.current;
   useEffect(() => { if (flashSeq) flashRef.current = flashSeq; }, [flashSeq]);
@@ -179,28 +130,32 @@ function SessionTab({ chatKey, active, flashSeq }: {
 
   if (asking) {
     return (
-      <div className={`${styles.tab} ${styles.tabAsking}`} role="presentation">
-        <ChatMark state={state} />
-        <span className={styles.askText}>
-          {t("ai.chat.closeRunningAsk", { defaultValue: "还在生成。停止并关闭？" })}
-        </span>
-        <button
-          type="button"
-          className={styles.askConfirm}
-          onClick={() => { stopChat(chatKey); void closeChat(chatKey); }}
-        >
-          {t("ai.chat.stopAndClose", { defaultValue: "停止并关闭" })}
-        </button>
-        <button type="button" className={styles.askKeep} onClick={() => setAsking(false)}>
-          {t("ai.chat.keepTab", { defaultValue: "留着" })}
-        </button>
+      <div className={`${styles.item} ${styles.itemAsking}`} role="presentation">
+        <div className={styles.askRow}>
+          <ChatMark state={state} />
+          <span className={styles.askText}>
+            {t("ai.chat.closeRunningAsk", { defaultValue: "还在生成。停止并关闭？" })}
+          </span>
+        </div>
+        <div className={styles.askBtns}>
+          <button
+            type="button"
+            className={styles.askConfirm}
+            onClick={() => { stopChat(chatKey); void closeChat(chatKey); }}
+          >
+            {t("ai.chat.stopAndClose", { defaultValue: "停止并关闭" })}
+          </button>
+          <button type="button" className={styles.askKeep} onClick={() => setAsking(false)}>
+            {t("ai.chat.keepTab", { defaultValue: "留着" })}
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div
-      className={`${styles.tab} ${active ? styles.tabActive : ""} ${flashing ? styles.tabFlash : ""}`}
+      className={`${styles.item} ${active ? styles.itemActive : ""} ${flashing ? styles.itemFlash : ""}`}
       key={flashSeq}
       role="tab"
       aria-selected={active}
@@ -208,7 +163,6 @@ function SessionTab({ chatKey, active, flashSeq }: {
       onClick={() => activateChat(chatKey)}
       onAuxClick={(e) => { if (e.button === 1) onClose(e); }}
     >
-      {/* No unread square on the current tab — the author is looking at it. */}
       <ChatMark state={active && (state === "unread" || state === "error") ? null : state} />
       <span className={`${styles.label} ${styles[`label_${labelKind}`]}`}>
         {labelKind === "preview" && <span className={styles.quote}>“</span>}
@@ -225,7 +179,7 @@ function SessionTab({ chatKey, active, flashSeq }: {
           ? t("ai.chat.closeTabBusy", { defaultValue: "关闭会先停止" })
           : t("ai.chat.closeTab", { defaultValue: "关闭标签 · 不删除" })}
       >
-        <X size={10} strokeWidth={2} />
+        <X size={11} strokeWidth={2} />
       </button>
     </div>
   );

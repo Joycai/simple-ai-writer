@@ -32,10 +32,11 @@ interface ContextRingProps {
   feedback?: CompactFeedback;
   contextVersion: number;
   onCompact: () => void;
+  showPct?: boolean;
 }
 
 /** The owner keys this component by chat key; presentation never owns a request. */
-export function ContextRing({ entryTerm, context, compacting, busy, feedback, contextVersion, onCompact, preflight }: ContextRingProps) {
+export function ContextRing({ entryTerm, context, compacting, busy, feedback, contextVersion, onCompact, preflight, showPct }: ContextRingProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>({});
@@ -121,10 +122,10 @@ export function ContextRing({ entryTerm, context, compacting, busy, feedback, co
     ? (pre ? `${t("ai.chat.preMeter")} ≥ ${formatTokens(usedTokens)} / ${formatTokens(meter.ceilingTokens)} tk` : t("ai.chat.ringUsage", { pct, used: formatTokens(context.usedTokens), limit: formatTokens(context.ceilingTokens) }))
     : t("ai.chat.ringUnknown");
   return <>
-    <button type="button" ref={trigger} className={`${styles.trigger} ${warned ? styles.warned : ""}`}
+    <button type="button" ref={trigger} className={`${styles.trigger} ${showPct ? styles.triggerWithPct : ""} ${warned ? styles.warned : ""}`}
       title={reading} aria-label={reading} aria-expanded={open} aria-controls={open ? id : undefined}
       aria-haspopup="dialog" onClick={() => setOpen(value => !value)}>
-      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <svg width={showPct ? "16" : "20"} height={showPct ? "16" : "20"} viewBox="0 0 24 24" aria-hidden="true">
         <circle className={pre ? styles.preTrack : styles.track} cx="12" cy="12" r="9" pathLength="100" />
         {known ? arcs.map(arc => <circle key={arc.key} className={`${styles.arc} ${arc.color}`}
           cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${arc.length} 100`}
@@ -132,6 +133,11 @@ export function ContextRing({ entryTerm, context, compacting, busy, feedback, co
           : <><circle className={styles.arc} cx="12" cy="12" r="9" pathLength="100" strokeDasharray="3 5" />
             <text x="12" y="16" textAnchor="middle" className={styles.unknown}>?</text></>}
       </svg>
+      {showPct && (
+        <span className={styles.triggerPct}>
+          {pct === null ? "—" : `${Math.round(pct)}%`}
+        </span>
+      )}
     </button>
     {open && createPortal(<div ref={panel} id={id} role="dialog" aria-labelledby={`${id}-title`}
       tabIndex={-1} className={styles.popover} style={position}>

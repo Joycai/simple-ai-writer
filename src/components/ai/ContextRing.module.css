@@ -1,4 +1,9 @@
 .trigger { flex:none; width:32px; height:32px; display:grid; place-items:center; padding:0; border:1px solid transparent; border-radius:var(--radius-control); background:transparent; color:var(--color-text-secondary); cursor:pointer; }
+.triggerWithPct { width:auto; height:var(--control-h-xs); display:inline-flex; align-items:center; gap:5px; padding:0 6px; border-radius:var(--radius-pill); }
+.triggerPct { font:400 var(--font-size-xs)/1 var(--font-mono); font-variant-numeric:tabular-nums; color:var(--color-text-muted); }
+@container ai-companion (max-width: 370px) {
+  .triggerPct { display:none; }
+}
 .trigger:hover, .trigger[aria-expanded="true"] { background:var(--color-bg-hover); }
 .trigger.warned { border-color:var(--color-warning); }
 .track, .arc { fill:none; stroke-width:2.5; }
