@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowUpRight, Pin, PinOff, X, ZoomIn, ZoomOut } from "lucide-react";
 import { renderMarkdown } from "../../lib/fs/markdown";
 import { useAppStore } from "../../stores/appStore";
 import {
@@ -11,8 +11,13 @@ import {
 } from "../../lib/editor/previewZoom";
 import { imageToDataUrl } from "../../lib/fs/images";
 import { resolveLinkPath } from "../../lib/paths";
-import { annotateCitations } from "../../lib/lore/citations";
+import { annotateCitations, CITE_ATTR, resolveCitation } from "../../lib/lore/citations";
+import type { LoreEntity } from "../../lib/lore";
+import { categoryLabel, findCategory } from "../../lib/profile";
+import { categoryColor } from "../lore/catColor";
+import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
 import { useLoreStore } from "../../stores/loreStore";
+import { useProjectStore } from "../../stores/projectStore";
 import { MD_BODY_CLASS } from "../../lib/theme/markdownThemes";
 import { useScheme } from "../../lib/theme/scheme";
 import { editorViewport, useEditorStore } from "../../stores/editorStore";
@@ -37,15 +42,21 @@ interface Props {
 const TYPING_DEBOUNCE_MS = 300;
 
 export function Preview({ source, basePath, filePath = null }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.language.startsWith("zh");
   const ref = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const peekRef = useRef<HTMLDivElement>(null);
   const lastScroll = useRef({ top: 0, left: 0 });
   const viewportRevision = useEditorStore((s) => s.viewportRevision);
   const renderedDocument = useRef({ filePath, content: source, viewportRevision });
   const zoom = useAppStore((s) => s.previewZoom);
   const setZoom = useAppStore((s) => s.setPreviewZoom);
   const stepZoom = useAppStore((s) => s.stepPreviewZoom);
+  const projectPath = useProjectStore((s) => s.projectPath);
+  const projectKey = projectPath ? projectPath.replace(/\\/g, "/").replace(/\/+$/, "") : "";
+  const pinnedPaths = useBookmarkStore((s) => (projectKey ? (s.byProject[projectKey] ?? EMPTY_BOOKMARKS) : EMPTY_BOOKMARKS));
+  const [peek, setPeek] = useState<{ entity: LoreEntity; left: number; top: number } | null>(null);
   // Mermaid bakes a palette into each rendered SVG, so a theme switch has to
   // rebuild the diagrams; the rest of the page follows the tokens on its own.
   const uiScheme = useScheme();
@@ -70,6 +81,45 @@ export function Preview({ source, basePath, filePath = null }: Props) {
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
+
+  useEffect(() => {
+    setPeek(null);
+  }, [filePath]);
+
+  useEffect(() => {
+    if (!peek) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (peekRef.current?.contains(target) || target?.closest?.(`[${CITE_ATTR}]`)) return;
+      setPeek(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setPeek(null);
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [peek]);
+
+  const onPreviewClick = (event: MouseEvent<HTMLDivElement>) => {
+    const el = (event.target as HTMLElement | null)?.closest?.(`[${CITE_ATTR}]`) as HTMLElement | null;
+    if (!el) return;
+    const target = el.getAttribute(CITE_ATTR) ?? "";
+    const entity = resolveCitation(target, useLoreStore.getState().index);
+    if (!entity) return;
+    event.stopPropagation();
+    const r = el.getBoundingClientRect();
+    const width = Math.min(308, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left, window.innerWidth - width - 12));
+    const top = Math.min(window.innerHeight - 190, r.bottom + 8);
+    setPeek((cur) => (cur?.entity.dirPath === entity.dirPath ? null : { entity, left, top }));
+  };
 
   // The source the DOM currently shows. Trails `source` by the debounce while
   // the author types; a *different document* (buffer identity change) applies at once
@@ -256,6 +306,7 @@ export function Preview({ source, basePath, filePath = null }: Props) {
         data-md-surface
         data-preview-scroller
         ref={scrollerRef}
+        onClick={onPreviewClick}
         onScroll={(event) => {
           lastScroll.current = { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft };
         }}
@@ -265,6 +316,72 @@ export function Preview({ source, basePath, filePath = null }: Props) {
       >
         <div ref={ref} data-document-base={basePath ?? undefined} className={`${styles.page} ${MD_BODY_CLASS}`} data-ai-selection />
       </div>
+      {peek && (
+        <div
+          ref={peekRef}
+          className={styles.peek}
+          style={{ left: peek.left, top: peek.top }}
+          role="dialog"
+          aria-label={peek.entity.name}
+        >
+          <div className={styles.peekHead}>
+            <span
+              className={styles.peekDot}
+              style={{ background: categoryColor(peek.entity.category) }}
+              aria-hidden="true"
+            />
+            <strong className={styles.peekTitle}>{peek.entity.name}</strong>
+            <span className={styles.peekCat}>
+              {(() => {
+                const cat = findCategory(peek.entity.category);
+                return cat ? categoryLabel(cat, isZh) : peek.entity.category;
+              })()}
+            </span>
+            <button
+              type="button"
+              className={styles.peekClose}
+              onClick={() => setPeek(null)}
+              aria-label={t("common.close")}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          {peek.entity.summary && <p className={styles.peekSummary}>{peek.entity.summary}</p>}
+          <div className={styles.peekFoot}>
+            {projectPath ? (
+              <button
+                type="button"
+                className={styles.peekPin}
+                onClick={() => useBookmarkStore.getState().toggleBookmark(projectPath, peek.entity.dirPath)}
+              >
+                {pinnedPaths.includes(peek.entity.dirPath) ? (
+                  <>
+                    <PinOff size={12} />
+                    <span>{t("writeBookmarks.unpin")}</span>
+                  </>
+                ) : (
+                  <>
+                    <Pin size={12} />
+                    <span>{t("writeBookmarks.pin")}</span>
+                  </>
+                )}
+              </button>
+            ) : <span />}
+            <button
+              type="button"
+              className={styles.peekOpen}
+              onClick={() => {
+                useLoreStore.getState().openDetail(peek.entity.dirPath);
+                useAppStore.getState().setMainView("lore-wall");
+                setPeek(null);
+              }}
+            >
+              <span>{t("writeBookmarks.openInKb")}</span>
+              <ArrowUpRight size={12} />
+            </button>
+          </div>
+        </div>
+      )}
       <div className={styles.zoom} role="group" aria-label={t("editor.zoom.label")}>
         <button
           type="button"

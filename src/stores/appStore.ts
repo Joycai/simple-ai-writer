@@ -374,6 +374,7 @@ interface AppState {
   previewZoom: number;
   sidebarCollapsed: boolean;
   rightPanelCollapsed: boolean;
+  zenMode: boolean;
   sidebarWidth: number;
   rightPanelWidth: number;
   recentProjects: string[];
@@ -491,6 +492,8 @@ interface AppState {
   toggleRightPanel: () => void;
   setSidebarCollapsed: (v: boolean) => void;
   setRightPanelCollapsed: (v: boolean) => void;
+  setZenMode: (v: boolean) => void;
+  toggleZenMode: () => void;
   setSidebarWidth: (w: number | ((prev: number) => number)) => void;
   setRightPanelWidth: (w: number | ((prev: number) => number)) => void;
   setLoreBudgetTokens: (tokens: number) => void;
@@ -656,6 +659,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   fontFaces: {},
   sidebarCollapsed: false,
   rightPanelCollapsed: false,
+  zenMode: false,
   activeSideTab: "files",
 
   mainView: "editor",
@@ -1093,10 +1097,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       const nextOpen = !!s.aiOpenBySpace[v];
       return {
         mainView: v,
+        zenMode: v === "editor" ? s.zenMode : false,
         showAiDrawer: nextOpen,
         aiCompanionMode: nextOpen ? s.aiCompanionPreferredOpenMode : "collapsed",
       };
     }),
+  setZenMode: (v) => set({ zenMode: v }),
+  toggleZenMode: () => set((s) => ({ zenMode: s.mainView === "editor" ? !s.zenMode : false })),
 
   showScreen: (screen) => {
     const s = get();

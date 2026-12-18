@@ -62,11 +62,14 @@
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
 }
-.item:hover {
+.item:hover,
+.item:focus-visible {
   background: var(--color-bg-elevated);
   color: var(--color-text-primary);
+  outline: none;
 }
-.item:hover svg {
+.item:hover svg,
+.item:focus-visible svg {
   color: var(--color-sienna);
 }
 .item:disabled {

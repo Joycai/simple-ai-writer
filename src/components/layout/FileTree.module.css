@@ -31,11 +31,90 @@
 .toolbar {
   display: flex;
   align-items: center;
-  height: 28px;
-  padding: 0 6px 0 12px;
+  height: 38px;
+  padding: 0 8px 0 10px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border-hairline);
   font-family: var(--font-sans);
+  gap: 4px;
+}
+
+.searchWrap {
+  padding: 8px 10px 4px;
+  flex-shrink: 0;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h-md);
+  padding: 0 9px;
+  border-radius: var(--radius-surface);
+  background: var(--color-track);
+  border: 1px solid transparent;
+  color: var(--color-text-muted);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.searchBox:focus-within {
+  background: var(--color-bg-surface);
+  border-color: var(--color-sienna);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-primary);
+}
+
+.searchInput::placeholder {
+  color: var(--color-text-faint);
+}
+
+.searchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+}
+
+.searchClear:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.emptyFilter {
+  padding: 24px 16px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.emptyFilterBtn {
+  height: var(--control-h-xs);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+  color: var(--color-sienna);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+}
+
+.emptyFilterBtn:hover {
+  background: var(--color-bg-elevated);
 }
 
 .toolbarLabel {
@@ -451,8 +530,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 同一句话的两种拼法，见 FooterCounts。 */
-.narrowOnly { display: none; }
+/* 同一句话的两种拼法，保留 footerText。 */
 .footerAction {
   flex-shrink: 0;
   font: 400 10px/1 var(--font-sans);
@@ -489,8 +567,6 @@
   .container { --row-step: 8px; }
   .rightCol { display: none; }
   .toolbarLabel { display: none; }
-  .wideOnly { display: none; }
-  .narrowOnly { display: block; }
 }
 /* <200px：行矮一档，工具栏按钮缩到 20。 */
 @container (max-width: 198px) {

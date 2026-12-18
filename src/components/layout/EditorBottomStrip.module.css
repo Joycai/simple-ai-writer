@@ -31,6 +31,26 @@
   cursor: pointer;
 }
 
+.refs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.refs:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.readTime {
+  color: var(--color-text-muted);
+}
+
 /* ── AI target markers ───────────────────────────────────────────── */
 .markGroup {
   display: flex;
@@ -86,6 +106,7 @@
 }
 @container (max-width: 800px) {
   .refs { display: none; }
+  .readTime { display: none; }
   .right { gap: 10px; }
   .strip { padding-inline: 12px; }
 }

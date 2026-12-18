@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { FileText, ListTree } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useEditorStore } from "../../stores/editorStore";
@@ -31,31 +32,37 @@ export function Sidebar() {
 
   const isTree = activeSideTab === "files";
 
+  const headerTabs = (
+    <div className={styles.tabs} role="tablist" aria-label={t("sidebar.files")}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={isTree}
+        className={`${styles.tab} ${isTree ? styles.tabActive : ""}`}
+        onClick={() => setActiveSideTab("files")}
+      >
+        <FileText size={12} strokeWidth={1.7} />
+        <span>{t("sidebar.files")}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={!isTree}
+        className={`${styles.tab} ${!isTree ? styles.tabActive : ""}`}
+        onClick={() => setActiveSideTab("outline")}
+      >
+        <ListTree size={12} strokeWidth={1.7} />
+        <span>{t("sidebar.outline")}</span>
+      </button>
+    </div>
+  );
+
   return (
     <div data-sidebar className={`${styles.sidebar} ${sidebarCollapsed ? styles.collapsed : ""}`}>
-      <div className={styles.tabs} role="tablist" aria-label={t("sidebar.files")}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isTree}
-          className={`${styles.tab} ${isTree ? styles.tabActive : ""}`}
-          onClick={() => setActiveSideTab("files")}
-        >
-          {t("sidebar.files")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!isTree}
-          className={`${styles.tab} ${!isTree ? styles.tabActive : ""}`}
-          onClick={() => setActiveSideTab("outline")}
-        >
-          {t("sidebar.outline")}
-        </button>
-      </div>
+      {!isTree && <div className={styles.outlineHead}>{headerTabs}</div>}
 
       <div key={activeSideTab} className={isTree ? styles.contentFlush : styles.content}>
-        {isTree ? <FileTree /> : <OutlineTab />}
+        {isTree ? <FileTree headerTabs={headerTabs} /> : <OutlineTab />}
       </div>
     </div>
   );

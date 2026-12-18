@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
+import { useBookmarkStore } from "../../stores/bookmarkStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { clearTarget, markTargetEnd, markTargetStart } from "../../lib/editor/aiTarget";
@@ -20,12 +21,16 @@ export function EditorBottomStrip({ paragraph, sentence, refsCount = 0 }: Props)
   const activeFilePath = useProjectStore((s) => s.activeFilePath);
   const editorView = useEditorStore((s) => s.editorView);
   const aiTarget = useEditorStore((s) => s.aiTarget);
+  const bookmarksOpen = useBookmarkStore((s) => s.open);
+  const setBookmarksOpen = useBookmarkStore((s) => s.setOpen);
   const terms = useTerms();
 
   // Marking is the durable alternative to dragging: the range lives in editor
   // state, survives clicking into the AI panel, and is mapped through edits.
   const marked = aiTarget && aiTarget.to !== null ? aiTarget.to - aiTarget.from : null;
   const pending = !!aiTarget && aiTarget.to === null;
+  const isTextDoc = !!activeFilePath && isTextKind(docKindOf(activeFilePath));
+  const readMinutes = Math.max(1, Math.ceil(wordCount / 400));
 
   return (
     <div className={styles.strip}>
@@ -98,18 +103,28 @@ export function EditorBottomStrip({ paragraph, sentence, refsCount = 0 }: Props)
             buffer, which keeps the last document while an image (or anything
             unreadable) is on screen — so it drops out rather than report that
             document's length under another file. */}
-        {!!activeFilePath && isTextKind(docKindOf(activeFilePath)) && (
-          <span className={styles.total}>
-            {t("editorStrip.totalPrefix")}
-            <span className={styles.value}>{wordCount.toLocaleString()}</span>
-            {t("editorStrip.totalSuffix")}
-          </span>
+        {isTextDoc && (
+          <>
+            <span className={styles.total}>
+              {t("editorStrip.totalPrefix")}
+              <span className={styles.value}>{wordCount.toLocaleString()}</span>
+              {t("editorStrip.totalSuffix")}
+            </span>
+            <span className={styles.readTime}>
+              {t("editorStrip.readTime", { defaultValue: "约 {{min}} 分钟", min: readMinutes })}
+            </span>
+          </>
         )}
-        <span className={styles.refs}>
+        <button
+          type="button"
+          className={styles.refs}
+          onClick={() => setBookmarksOpen(!bookmarksOpen)}
+          title={t("editorStrip.toggleRefsTitle", { defaultValue: "打开或收起右侧书签栏" })}
+        >
           {t("editorStrip.refsPrefix")}
           <span className={styles.value}>{refsCount}</span>
           {" "}{terms.entries}
-        </span>
+        </button>
         <button type="button" className={styles.summon} onClick={() => setShowCommandPalette(true)}>
           {t("editorStrip.summon", { mod: MOD_KEY })}
         </button>

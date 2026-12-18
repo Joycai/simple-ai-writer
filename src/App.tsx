@@ -1,8 +1,12 @@
 import { startUsageDelivery } from "./lib/ai/usageOutbox";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
+import { useTranslation } from "react-i18next";
+import { Minimize2 } from "lucide-react";
 import "./styles/global.css";
+import styles from "./App.module.css";
 import { TitleBar } from "./components/layout/TitleBar";
+import { ToastViewport } from "./components/common/Toast";
 import { WebviewCapsNotice } from "./components/common/WebviewCapsNotice";
 import { ProjectLauncher } from "./components/layout/ProjectLauncher";
 import { Sidebar } from "./components/layout/Sidebar";
@@ -51,6 +55,7 @@ const ProjectConfigModal = lazy(() =>
 );
 
 export default function App() {
+  const { t } = useTranslation();
   useEffect(() => installExternalLinkNavigation({
     projectPath: () => useProjectStore.getState().projectPath,
     openFile: (path) => {
@@ -60,7 +65,7 @@ export default function App() {
   }), []);
   const {
     sidebarWidth, setSidebarWidth,
-    sidebarCollapsed,
+    sidebarCollapsed, zenMode, setZenMode,
     aiCompanionMode, aiCompanionWidth, setAiCompanionWidth, showAiDrawer,
     mainView: storedView, setMainView,
     showSettings, settingsTab, closeSettings,
@@ -178,6 +183,12 @@ export default function App() {
   }, [storedView, view, setMainView]);
 
   useEffect(() => {
+    if ((!projectPath || view !== "editor") && zenMode) {
+      setZenMode(false);
+    }
+  }, [projectPath, view, zenMode, setZenMode]);
+
+  useEffect(() => {
     let stop: (() => void) | undefined;
     let disposed = false;
     void loadConfig().then(() => { if (IS_TAURI && !disposed) stop = startUsageDelivery(); });
@@ -263,7 +274,8 @@ export default function App() {
     };
   }, []);
 
-  const isWideAi = showAiDrawer && aiCompanionMode === "wide";
+  const isZen = zenMode && !!projectPath && view === "editor" && !showSettings;
+  const isWideAi = !isZen && showAiDrawer && aiCompanionMode === "wide";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -276,10 +288,10 @@ export default function App() {
         background: "var(--color-bg-base)",
       }}
     >
-      <TitleBar />
+      {!isZen && <TitleBar />}
       {/* Under the TitleBar, above every view: the webview is older than the
           build was made for, so some feature will break when reached. */}
-      <WebviewCapsNotice />
+      {!isZen && <WebviewCapsNotice />}
 
       {/* `position: relative` so the settings page can fill exactly this band —
           everything below the TitleBar, which stays put as the drag region. */}
@@ -307,8 +319,8 @@ export default function App() {
               overflow: "hidden",
             }}
           >
-            {view === "editor" && <Sidebar />}
-            {!sidebarCollapsed && view === "editor" && (
+            {view === "editor" && !isZen && <Sidebar />}
+            {!sidebarCollapsed && view === "editor" && !isZen && (
               <ResizeHandle onDelta={onResizeDelta} onStart={onResizeStart} onEnd={onResizeEnd} />
             )}
 
@@ -324,10 +336,10 @@ export default function App() {
           </div>
         )}
 
-        {showAiDrawer && aiCompanionMode === "docked" && (
+        {!isZen && showAiDrawer && aiCompanionMode === "docked" && (
           <ResizeHandle onDelta={onAiResizeDelta} onStart={onAiResizeStart} onEnd={onAiResizeEnd} />
         )}
-        <AiDrawer />
+        {!isZen && <AiDrawer />}
 
         <AnimatePresence>
           {showSettings && (
@@ -338,6 +350,18 @@ export default function App() {
         </AnimatePresence>
       </div>
 
+      {isZen && (
+        <button
+          type="button"
+          className={styles.zenExit}
+          onClick={() => setZenMode(false)}
+          title={t("editor.exitZenTitle", { defaultValue: "退出专注模式 · Esc" })}
+        >
+          <Minimize2 size={13} />
+          <span>{t("editor.exitZen", { defaultValue: "退出专注" })}</span>
+          <kbd className={styles.zenExitKbd}>Esc</kbd>
+        </button>
+      )}
       <ChatSwitchGuard />
       <InlineAiBubble />
       <CommandPalette />
@@ -352,6 +376,7 @@ export default function App() {
       <SyncPreviewModal />
       <ConfigRestoreModal />
       <Onboarding />
+      <ToastViewport />
     </div>
     </MotionConfig>
   );

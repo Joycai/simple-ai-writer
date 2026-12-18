@@ -14,15 +14,17 @@
  * 匹配、排序、高亮区间全在 `lib/search/globalSearch`；这里只做接线和画行。
  * 设计与取舍：docs/feature/global-search-ui-brief.md
  */
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Search, Sparkles, Check, File, FileText, FileCode, FileImage, Folder, FolderPlus,
+  BookMarked, Search, Sparkles, Check, Command, File, FileText, FileCode, FileImage,
+  FolderPlus, Fullscreen, LogOut, Moon, Palette, PanelLeft, PenLine, Server,
+  Settings, SlidersHorizontal, Sun, Theater, X,
 } from "lucide-react";
 import { useAppStore } from "../../stores/appStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
-import { openProject } from "../../stores/projectLifecycle";
+import { closeProject, openProject } from "../../stores/projectLifecycle";
 import { useEditorStore } from "../../stores/editorStore";
 import { useAiTaskStore } from "../../stores/aiTaskStore";
 import { useNavStore } from "../../stores/navStore";
@@ -51,17 +53,31 @@ import {
 import { Highlighted } from "../common/Highlighted";
 import { categoryColor } from "../lore/catColor";
 import { useImageThumbnails } from "../lore/useImageDataUrl";
+import { ProjectCover } from "../layout/ProjectCover";
+import { useScheme } from "../../lib/theme/scheme";
 import styles from "./CommandPalette.module.css";
 
 // ─── 行 ──────────────────────────────────────────────────────────────────────
 
+type PaletteScope = SearchScope | "commands";
+
+interface CommandItem {
+  id: string;
+  label: string;
+  hint: string;
+  keywords: string;
+  icon: ReactNode;
+  run: () => void;
+}
+
 interface FileRow { kind: "file"; hit: FileHit; current: boolean }
 interface LoreRow { kind: "lore"; hit: LoreHit<LoreEntity>; current: boolean }
 interface TextRow { kind: "text"; hit: LineHit; filePath: string }
+interface CommandRow { kind: "command"; item: CommandItem; ranges: MatchRange[] }
 interface ActionRow { kind: "action"; id: "ask" | "check" | "chat" }
 interface ProjectRow { kind: "project"; path: string; ranges: MatchRange[] }
 interface OpenFolderRow { kind: "openFolder" }
-type Row = FileRow | LoreRow | TextRow | ActionRow | ProjectRow | OpenFolderRow;
+type Row = FileRow | LoreRow | TextRow | CommandRow | ActionRow | ProjectRow | OpenFolderRow;
 
 /** 一组：组头（可无）、行、以及一条不可选的尾行（「还有 N 篇 · Tab 切到…」）。 */
 interface Group {
@@ -69,12 +85,12 @@ interface Group {
   label?: string;
   dest?: string;
   rows: Row[];
-  trailer?: { text: string; scope: SearchScope };
+  trailer?: { text: string; scope: PaletteScope };
 }
 
-const SCOPES: readonly SearchScope[] = ["all", "files", "lore", "text"];
+const SCOPES: readonly PaletteScope[] = ["all", "files", "lore", "text", "commands"];
 /** 「全部」档每组的上限——总高约 17 行，14vh 顶边下 1080 屏刚好不用滚。 */
-const ALL_LIMITS = { files: 6, lore: 5, text: 4 } as const;
+const ALL_LIMITS = { files: 5, lore: 4, text: 3, commands: 4 } as const;
 /** 单档上限，超出滚动。 */
 const SINGLE_LIMIT = 50;
 const RECENT_LIMIT = 8;
@@ -82,7 +98,7 @@ const RECENT_LIMIT = 8;
 const SNIPPET_PAD = 14;
 
 /** 面板记住上次的档（只在本会话）：连按三次 ⌘K 都是找条目，第四次不该退回「全部」。 */
-let lastScope: SearchScope = "all";
+let lastScope: PaletteScope = "all";
 
 /** 「… · Tab 切到…」里的 Tab 用赭石标出来：它告诉作者用哪个键，而不是让他离开键盘去点。 */
 function WithTabKey({ text }: { text: string }) {
@@ -118,7 +134,17 @@ export function CommandPalette() {
   const scopeRequest = useAppStore((s) => s.paletteScopeRequest);
   const setShowCommandPalette = useAppStore((s) => s.setShowCommandPalette);
   const setShowAiDrawer = useAppStore((s) => s.setShowAiDrawer);
+  const showAiDrawer = useAppStore((s) => s.showAiDrawer);
   const setMainView = useAppStore((s) => s.setMainView);
+  const mainView = useAppStore((s) => s.mainView);
+  const roleplayEnabled = useAppStore((s) => s.roleplayEnabled);
+  const showScreen = useAppStore((s) => s.showScreen);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const openProjectConfig = useAppStore((s) => s.openProjectConfig);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const toggleZenMode = useAppStore((s) => s.toggleZenMode);
+  const setTheme = useAppStore((s) => s.setTheme);
+  const uiScheme = useScheme();
   const recentProjects = useAppStore((s) => s.recentProjects);
   const pinnedProjects = useAppStore((s) => s.pinnedProjects);
   const loreIndex = useLoreStore((s) => s.index);
@@ -138,7 +164,7 @@ export function CommandPalette() {
   const terms = useTerms();
 
   const [query, setQuery] = useState("");
-  const [scope, setScope] = useState<SearchScope>(lastScope);
+  const [scope, setScope] = useState<PaletteScope>(lastScope);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -213,20 +239,168 @@ export function CommandPalette() {
     return { path, name: baseName(path), dir: dirName(rel), score: 0, nameRanges: [], dirRanges: [] };
   };
 
+  const commands = useMemo<CommandItem[]>(() => {
+    const isDark = uiScheme === "dark";
+    const list: CommandItem[] = [
+      {
+        id: "toggle-scheme",
+        label: isDark
+          ? t("command.cmdSwitchLight", { defaultValue: "切换为浅色模式" })
+          : t("command.cmdSwitchDark", { defaultValue: "切换为深色模式" }),
+        hint: t("systemSettings.tabs.appearance"),
+        keywords: "theme appearance light dark 主题 外观 深色 浅色",
+        icon: isDark ? <Sun size={15} strokeWidth={1.6} /> : <Moon size={15} strokeWidth={1.6} />,
+        run: () => setTheme(isDark ? "light" : "dark"),
+      },
+      {
+        id: "open-appearance",
+        label: t("command.cmdOpenAppearance", { defaultValue: "打开外观与排版设置" }),
+        hint: t("systemSettings.tabs.appearance"),
+        keywords: "appearance font typography theme 外观 字体 排版 主题",
+        icon: <Palette size={15} strokeWidth={1.6} />,
+        run: () => openSettings("appearance"),
+      },
+      {
+        id: "open-models",
+        label: t("command.cmdOpenModels", { defaultValue: "打开渠道与模型配置" }),
+        hint: t("systemSettings.tabs.providersModels"),
+        keywords: "model provider api key 模型 供应商 渠道",
+        icon: <Server size={15} strokeWidth={1.6} />,
+        run: () => openSettings("providers-models"),
+      },
+      {
+        id: "open-global-settings",
+        label: t("command.cmdOpenSettings", { defaultValue: "打开全局设置" }),
+        hint: comboLabel({ mod: true, key: "," }),
+        keywords: "settings preferences 设置 偏好",
+        icon: <Settings size={15} strokeWidth={1.6} />,
+        run: () => openSettings(),
+      },
+      {
+        id: "open-folder",
+        label: t("project.openFolder"),
+        hint: projectPath ? comboLabel({ mod: true, shift: true, key: "o" }) : "",
+        keywords: "open folder project 打开 文件夹 项目",
+        icon: <FolderPlus size={15} strokeWidth={1.6} />,
+        run: () => void openProject(),
+      },
+    ];
+    if (projectPath) {
+      list.push(
+        {
+          id: "project-settings",
+          label: t("command.cmdProjectConfig", { defaultValue: "打开当前项目配置" }),
+          hint: t("project.configureProjectShort", { defaultValue: "项目配置" }),
+          keywords: "project config pack sync 能力包 项目 配置",
+          icon: <SlidersHorizontal size={15} strokeWidth={1.6} />,
+          run: () => openProjectConfig("workspace"),
+        },
+        {
+          id: "space-write",
+          label: t("command.cmdGoWrite", { defaultValue: "切换到写作空间" }),
+          hint: comboLabel({ mod: true, key: "1" }),
+          keywords: "write editor 写作 编辑",
+          icon: <PenLine size={15} strokeWidth={1.6} />,
+          run: () => showScreen("write"),
+        },
+        {
+          id: "space-knowledge",
+          label: t("command.cmdGoKnowledge", { defaultValue: "切换到{{kb}}", kb: terms.kb }),
+          hint: comboLabel({ mod: true, key: "2" }),
+          keywords: "knowledge lore wiki 知识库",
+          icon: <BookMarked size={15} strokeWidth={1.6} />,
+          run: () => showScreen("knowledge"),
+        },
+      );
+      if (roleplayEnabled) {
+        list.push({
+          id: "space-roleplay",
+          label: t("command.cmdGoRoleplay", { defaultValue: "切换到剧场" }),
+          hint: comboLabel({ mod: true, key: "3" }),
+          keywords: "roleplay theater 剧场 扮演",
+          icon: <Theater size={15} strokeWidth={1.6} />,
+          run: () => showScreen("roleplay"),
+        });
+      }
+      if (mainView === "editor") {
+        list.push(
+          {
+            id: "toggle-sidebar",
+            label: t("topBar.toggleSidebar"),
+            hint: comboLabel({ mod: true, key: "\\" }),
+            keywords: "sidebar tree 侧栏 文件树 大纲",
+            icon: <PanelLeft size={15} strokeWidth={1.6} />,
+            run: () => toggleSidebar(),
+          },
+          {
+            id: "toggle-zen",
+            label: t("editor.zenMode", { defaultValue: "专注模式" }),
+            hint: comboLabel({ mod: true, shift: true, key: "f" }),
+            keywords: "zen focus distraction free 专注 全屏",
+            icon: <Fullscreen size={15} strokeWidth={1.6} />,
+            run: () => toggleZenMode(),
+          },
+        );
+      }
+      list.push(
+        {
+          id: "toggle-ai",
+          label: showAiDrawer
+            ? t("command.cmdCloseAi", { defaultValue: "收起 AI 助手" })
+            : t("command.cmdOpenAi", { defaultValue: "打开 AI 助手" }),
+          hint: comboLabel({ mod: true, key: "j" }),
+          keywords: "ai assistant companion chat 助手 对话",
+          icon: <Sparkles size={15} strokeWidth={1.6} />,
+          run: () => setShowAiDrawer(!showAiDrawer),
+        },
+        {
+          id: "close-project",
+          label: t("project.closeProject"),
+          hint: comboLabel({ mod: true, shift: true, key: "w" }),
+          keywords: "close exit project 关闭 项目",
+          icon: <LogOut size={15} strokeWidth={1.6} />,
+          run: () => void closeProject(),
+        },
+      );
+    }
+    return list;
+  }, [
+    uiScheme, projectPath, roleplayEnabled, mainView, showAiDrawer, terms.kb, t,
+    setTheme, openSettings, openProjectConfig, showScreen, toggleSidebar, toggleZenMode, setShowAiDrawer,
+  ]);
+
+  const commandHits = useMemo(() => {
+    if (!term) return commands.map((item) => ({ item, ranges: [] as MatchRange[] }));
+    const lower = term.toLowerCase();
+    return commands
+      .map((item) => {
+        const m = matchText(item.label, term);
+        if (m) return { item, ranges: m.ranges, score: 2 };
+        if (item.keywords.toLowerCase().includes(lower) || item.hint.toLowerCase().includes(lower)) {
+          return { item, ranges: [] as MatchRange[], score: 1 };
+        }
+        return null;
+      })
+      .filter((x): x is { item: CommandItem; ranges: MatchRange[]; score: number } => x !== null)
+      .sort((a, b) => b.score - a.score)
+      .map(({ item, ranges }) => ({ item, ranges }));
+  }, [commands, term]);
+
   /** 每档的命中总数——单档无命中时「别的档里有 N」那一行要用。 */
   const totals = useMemo(() => {
-    if (projectMode || !term) return { files: 0, lore: 0, text: 0 };
+    if (projectMode || !term) return { files: 0, lore: 0, text: 0, commands: commandHits.length };
     return {
       files: searchFiles(fileTree, projectPath, term, 0).total,
       lore: searchLore(allLore, term, 0).total,
       text: searchLines(textDocument?.content ?? "", term, 0).total,
+      commands: commandHits.length,
     };
-  }, [projectMode, term, fileTree, projectPath, allLore, textDocument]);
+  }, [projectMode, term, fileTree, projectPath, allLore, textDocument, commandHits.length]);
 
   const groups = useMemo<Group[]>(() => {
     const out: Group[] = [];
 
-    // ── 没打开项目：最近项目选择器 ──
+    // ── 没打开项目：最近项目选择器 + 全局命令 ──
     if (projectMode) {
       const { pinned, recent } = splitProjects(recentProjects, pinnedProjects);
       const rows: Row[] = [];
@@ -237,11 +411,28 @@ export function CommandPalette() {
       }
       if (rows.length > 0) out.push({ key: "projects", label: t("command.projectsGroup"), dest: t("command.projectsDest"), rows });
       out.push({ key: "openFolder", rows: [{ kind: "openFolder" }] });
+      if (term && commandHits.length > 0) {
+        out.push({
+          key: "commands",
+          label: t("command.commandsGroup", { defaultValue: "命令", n: commandHits.length }),
+          dest: t("command.destCommand", { defaultValue: "执行命令" }),
+          rows: commandHits.slice(0, ALL_LIMITS.commands).map((h) => ({ kind: "command", item: h.item, ranges: h.ranges })),
+        });
+      }
       return out;
     }
 
-    // ── 空查询：最近去过 + 不需要词的 AI 动作 ──
+    // ── 空查询：命令档直接列命令；其余列最近去过 + AI 对话 ──
     if (!term) {
+      if (scope === "commands") {
+        out.push({
+          key: "commands",
+          label: t("command.commandsGroup", { defaultValue: "命令", n: commands.length }),
+          dest: t("command.destCommand", { defaultValue: "执行命令" }),
+          rows: commands.map((item) => ({ kind: "command", item, ranges: [] })),
+        });
+        return out;
+      }
       if (scope !== "text") {
         // `current` 排在最新：正在打开的那一篇不藏，右列写「已打开」。
         const recents = recentLocations([...navPast, navCurrent], null, {
@@ -304,10 +495,26 @@ export function CommandPalette() {
         });
       }
     }
-    out.push({ key: "ai", rows: [{ kind: "action", id: "ask" }, { kind: "action", id: "check" }] });
+    if (scope === "all" || scope === "commands") {
+      const cap = single ? SINGLE_LIMIT : ALL_LIMITS.commands;
+      const hits = commandHits.slice(0, cap);
+      if (hits.length > 0) {
+        out.push({
+          key: "commands",
+          ...(single ? {} : { label: t("command.commandsGroup", { defaultValue: "命令" }), dest: t("command.destCommand", { defaultValue: "执行命令" }) }),
+          rows: hits.map((h) => ({ kind: "command", item: h.item, ranges: h.ranges })),
+          ...(commandHits.length > hits.length
+            ? { trailer: { text: t("command.moreCommands", { defaultValue: "还有 {{n}} 条命令 · Tab 切到命令", n: commandHits.length - hits.length }), scope: "commands" as const } }
+            : {}),
+        });
+      }
+    }
+    if (scope !== "commands") {
+      out.push({ key: "ai", rows: [{ kind: "action", id: "ask" }, { kind: "action", id: "check" }] });
+    }
     return out;
   }, [projectMode, term, scope, recentProjects, pinnedProjects, navPast, navCurrent, treeFiles, loreByDir,
-    fileTree, projectPath, allLore, textDocument, activeFilePath, currentDocTitle, terms, t]);  // eslint-disable-line react-hooks/exhaustive-deps
+    fileTree, projectPath, allLore, textDocument, activeFilePath, currentDocTitle, terms, commands, commandHits, t]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   const hasResults = groups.some((g) => g.key !== "ai" && g.key !== "openFolder" && g.rows.length > 0);
@@ -368,6 +575,7 @@ export function CommandPalette() {
         editor.jumpToLine(row.hit.line);
         break;
       }
+      case "command": row.item.run(); break;
       case "action": runAction(row.id); break;
       case "project": void openProject(row.path); break;
       case "openFolder": void openProject(); break;
@@ -413,6 +621,7 @@ export function CommandPalette() {
     switch (row.kind) {
       case "lore": return t("command.verbGoEntry");
       case "text": return t("command.verbJump", { n: row.hit.line });
+      case "command": return t("command.verbRun", { defaultValue: "执行" });
       case "action": return row.id === "chat" ? t("command.verbOpenChat") : row.id === "ask" ? t("command.verbAsk") : t("command.verbOpen");
       default: return t("command.verbOpen");
     }
@@ -508,12 +717,27 @@ export function CommandPalette() {
       case "project": {
         return (
           <div key={`project:${row.path}`} className={cls()} {...common}>
-            <span className={`${styles.icon16} ${styles.filled}`}><Folder size={16} strokeWidth={1.6} /></span>
+            <ProjectCover path={row.path} size="sm" />
             <div className={styles.rowMain}>
               <span className={styles.rowTitle}><span><Highlighted text={baseName(row.path) || row.path} ranges={row.ranges} /></span></span>
               <span className={styles.rowPath}>{row.path}</span>
             </div>
             {isActive && action(t("command.verbOpen"))}
+          </div>
+        );
+      }
+      case "command": {
+        return (
+          <div key={`cmd:${row.item.id}`} className={cls(styles.rowSingle)} {...common}>
+            <span className={styles.icon16}>{row.item.icon ?? <Command size={15} strokeWidth={1.6} />}</span>
+            <div className={styles.rowMain}>
+              <span className={styles.rowTitle}>
+                <span><Highlighted text={row.item.label} ranges={row.ranges} /></span>
+              </span>
+            </div>
+            {isActive
+              ? action(t("command.verbRun", { defaultValue: "执行" }))
+              : row.item.hint && <span className={styles.rightCol}>{row.item.hint}</span>}
           </div>
         );
       }
@@ -529,13 +753,24 @@ export function CommandPalette() {
   };
 
   /** 单档无命中时的第二行：别的档里有多少——多档并列，三档以上只写总数。 */
-  const elsewhere = (): { text: string; scope: SearchScope } | null => {
+  const elsewhere = (): { text: string; scope: PaletteScope } | null => {
     if (scope === "all") return null;
-    const others = (["files", "lore", "text"] as const).filter((k) => k !== scope && totals[k] > 0);
+    const others = (["files", "lore", "text", "commands"] as const).filter((k) => k !== scope && totals[k] > 0);
     if (others.length === 0) return null;
     const best = others.reduce((a, b) => (totals[b] > totals[a] ? b : a));
     const word = (k: typeof others[number]) =>
-      t(k === "files" ? "command.elsewhereFiles" : k === "lore" ? "command.elsewhereLore" : "command.elsewhereText", { n: totals[k] });
+      t(
+        k === "files"
+          ? "command.elsewhereFiles"
+          : k === "lore"
+            ? "command.elsewhereLore"
+            : k === "text"
+              ? "command.elsewhereText"
+              : "command.elsewhereCommands",
+        k === "commands"
+          ? { defaultValue: "命令中有 {{n}} 条", n: totals[k] }
+          : { n: totals[k] },
+      );
     const text = others.length >= 3
       ? t("command.elsewhereOther", { n: others.reduce((s, k) => s + totals[k], 0) })
       : others.map(word).join(" · ");
@@ -543,8 +778,16 @@ export function CommandPalette() {
   };
 
   const noHitsText = () => {
-    const key = scope === "files" ? "command.noHitsFiles" : scope === "lore" ? "command.noHitsLore" : scope === "text" ? "command.noHitsText" : "command.noHitsAll";
-    return t(key, { q: term });
+    const key = scope === "files"
+      ? "command.noHitsFiles"
+      : scope === "lore"
+        ? "command.noHitsLore"
+        : scope === "text"
+          ? "command.noHitsText"
+          : scope === "commands"
+            ? "command.noHitsCommands"
+            : "command.noHitsAll";
+    return t(key, scope === "commands" ? { defaultValue: "没有匹配“{{q}}”的命令", q: term } : { q: term });
   };
 
   const footerRight = (): string => {
@@ -552,6 +795,7 @@ export function CommandPalette() {
     if (scope === "all") return t("command.footerDocs", { key: comboLabel({ mod: true, key: "p" }) });
     if (scope === "files") return t("command.countFiles", { n: totals.files });
     if (scope === "lore") return t("command.countLore", { n: totals.lore });
+    if (scope === "commands") return t("command.countCommands", { defaultValue: "{{n}} 条命令", n: totals.commands });
     return t("command.countText", { n: totals.text });
   };
 
@@ -575,6 +819,19 @@ export function CommandPalette() {
               {...ime.imeProps}
               placeholder={projectMode ? t("command.placeholderNoProject") : t("command.placeholder")}
             />
+            {query && (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                aria-label={t("common.clear", { defaultValue: "清空" })}
+                onClick={() => {
+                  setQuery("");
+                  inputRef.current?.focus();
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
             {!projectMode && (
               <div className={styles.chips}>
                 {SCOPES.map((s) => (
@@ -585,12 +842,21 @@ export function CommandPalette() {
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setScope(s)}
                   >
-                    {t(s === "all" ? "command.scopeAll" : s === "files" ? "command.scopeFiles" : s === "lore" ? "command.scopeLore" : "command.scopeText")}
+                    {s === "commands"
+                      ? t("command.scopeCommands", { defaultValue: "命令" })
+                      : t(s === "all" ? "command.scopeAll" : s === "files" ? "command.scopeFiles" : s === "lore" ? "command.scopeLore" : "command.scopeText")}
                   </button>
                 ))}
               </div>
             )}
-            <span className={styles.escKey}>esc</span>
+            <button
+              type="button"
+              className={styles.escKey}
+              onClick={() => setShowCommandPalette(false)}
+              aria-label={t("command.close")}
+            >
+              esc
+            </button>
           </div>
 
           <div className={styles.results}>

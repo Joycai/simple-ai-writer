@@ -15,15 +15,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Printer } from "lucide-react";
+import { ChevronDown, Maximize2, Printer } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { ExportMenu } from "./ExportMenu";
+import { useAppStore } from "../../stores/appStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useEditorStore, type ViewMode } from "../../stores/editorStore";
 import { effectiveViewMode } from "../../lib/editor/layout";
 import { isTextKind, type DocKind } from "../../lib/fs/docKind";
 import { openWithDefaultApp } from "../../lib/fs/fileio";
 import { printHtmlDocument } from "../../lib/fs/export";
+import { comboLabel } from "../../lib/shortcuts";
 import { baseName, dirName } from "../../lib/paths";
 import { clearConvertFailure } from "./convertJobs";
 import { useConvertDoc } from "./useConvertDoc";
@@ -98,6 +100,18 @@ export function DocActions({ kind, path }: { kind: DocKind; path: string }) {
 
       {kind === "markdown" && <ExportMenu />}
       {kind === "html" && <PrintHtmlButton path={path} />}
+      {editable && (
+        <button
+          type="button"
+          className={styles.ctrl}
+          onClick={() => useAppStore.getState().setZenMode(true)}
+          title={`${t("editor.zenMode", { defaultValue: "专注模式" })} · ${comboLabel({ mod: true, shift: true, key: "f" })}`}
+          aria-label={t("editor.zenMode", { defaultValue: "专注模式" })}
+        >
+          <Maximize2 size={13} strokeWidth={1.7} />
+          <span className={styles.notNarrow}>{t("editor.zenShort", { defaultValue: "专注" })}</span>
+        </button>
+      )}
 
       {kind === "image" && dims && (
         <>

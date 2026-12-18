@@ -177,6 +177,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "viewKnowledge", category: "view", combo: { mod: true, key: "2" }, labelKey: "viewKnowledge", scope: "dispatch" },
   { id: "viewRoleplay", category: "view", combo: { mod: true, key: "3" }, labelKey: "viewRoleplay", scope: "dispatch" },
   { id: "toggleSidebar", category: "view", combo: { mod: true, key: "\\" }, labelKey: "toggleSidebar", scope: "dispatch" },
+  { id: "toggleZen", category: "view", combo: { mod: true, shift: true, key: "f" }, labelKey: "toggleZen", scope: "dispatch" },
   { id: "openSettings", category: "view", keysLabel: combosLabel(SETTINGS_COMBOS), labelKey: "openSettings", scope: "dispatch" },
 
   // ─── File ─────────────────────────────────────────────────────────────

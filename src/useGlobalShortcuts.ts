@@ -78,9 +78,26 @@ export function useGlobalShortcuts() {
       }
       if (matchesCombo(e, { key: "Escape" })) {
         if (e.defaultPrevented || hasOpenModal() || imeOwnsKey(e, composition, performance.now())) return;
-        setShowCommandPalette(false);
-        if (showAiDrawer && handleAiDrawerEscape(showCommandPalette)) return;
-        setShowAiDrawer(false);
+        const { zenMode, setZenMode } = useAppStore.getState();
+        if (showCommandPalette) {
+          setShowCommandPalette(false);
+          return;
+        }
+        if (showAiDrawer) {
+          if (handleAiDrawerEscape(showCommandPalette)) return;
+          setShowAiDrawer(false);
+          return;
+        }
+        if (zenMode) {
+          setZenMode(false);
+        }
+        return;
+      }
+      if (matchesCombo(e, { mod: true, shift: true, key: "f" })) {
+        e.preventDefault();
+        if (useProjectStore.getState().projectPath && useAppStore.getState().mainView === "editor") {
+          useAppStore.getState().toggleZenMode();
+        }
         return;
       }
       if (matchesCombo(e, { mod: true, key: "," })) {

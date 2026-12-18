@@ -3,7 +3,7 @@ import styles from "./ProjectCover.module.css";
 
 interface Props {
   path: string;
-  size?: "sm" | "lg";
+  size?: "sm" | "md" | "lg";
 }
 
 function hashPath(input: string): number {
@@ -32,7 +32,7 @@ export function ProjectCover({ path, size = "sm" }: Props) {
 
   return (
     <span
-      className={`${styles.cover} ${size === "lg" ? styles.lg : styles.sm} ${motifClass}`}
+      className={`${styles.cover} ${size === "lg" ? styles.lg : size === "md" ? styles.md : styles.sm} ${motifClass}`}
       aria-hidden="true"
     >
       <svg viewBox="0 0 100 130" fill="currentColor" preserveAspectRatio="xMidYMid slice">

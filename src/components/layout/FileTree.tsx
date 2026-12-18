@@ -1,6 +1,6 @@
 import { Fragment,
   useState, useRef, useEffect, useMemo, createContext, useContext, memo,
-  type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent,
+  type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioLines,
@@ -9,6 +9,7 @@ import { AudioLines,
   Scissors, Copy, ClipboardPaste, TextCursorInput, Sparkles, Images,
   ChevronsDownUp, ChevronsUpDown, MoreHorizontal, Crosshair, Link2, FileOutput,
   Monitor, Presentation, X, NotebookPen, NotebookText, ExternalLink, Download,
+  Plus, Search,
 } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { classifyProjectFile, isImagePath, isSlidesPath, type ProjectFile } from "../../lib/fs/images";
@@ -51,9 +52,7 @@ import { chatComposerOf, useComposerStore } from "../../stores/composerStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { closeDocument, flushIfOpen, whenFocusSettles } from "../../stores/openDocument";
-import { useLoreStore } from "../../stores/loreStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
-import { loreEntityCount } from "../../lib/lore";
 import type { FileNode } from "../../lib/project";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { GroupToolsModal, type GroupToolsTab } from "./GroupToolsModal";
@@ -143,6 +142,7 @@ function setMultiDragImage(e: DragEvent, label: string): void {
 
 interface TreeCtx {
   activeFilePath: string | null;
+  filterActive: boolean;
   /** Paths in the sidebar selection — one after a plain click, more after ⌘/⇧. */
   selected: ReadonlySet<string>;
   /** Click a row: updates the selection, and opens the file unless modified. */
@@ -460,7 +460,7 @@ const TreeNode = memo(function TreeNode({
 }: { node: FileNode; depth: number; parentName: string | null }) {
   const { t } = useTranslation();
   const {
-    activeFilePath, selected, onRowClick, creatingIn,
+    activeFilePath, filterActive, selected, onRowClick, creatingIn,
     renamingPath, openMenu, deleteAsk, confirmDelete, cancelDelete,
     relinkAsk, confirmRelink, cancelRelink,
     transcribeAsk, confirmTranscribe, cancelTranscribe,
@@ -475,7 +475,7 @@ const TreeNode = memo(function TreeNode({
   // `isDirOpen` owns the default so the rendered tree and the flattened one the
   // selection ranges over cannot disagree about which rows exist.
   const stored = useProjectStore((s) => s.expandedDirs[node.path]);
-  const open = isDirOpen(stored, depth);
+  const open = filterActive || isDirOpen(stored, depth);
   const setOpen = (next: boolean) =>
     useProjectStore.getState().setDirExpanded(node.path, next);
   const isActive = !node.is_dir && isSamePath(activeFilePath, node.path);
@@ -650,51 +650,27 @@ const TreeNode = memo(function TreeNode({
 
 // ── Footer counters ───────────────────────────────────────────────────────────
 
-/**
- * 三个计数，在自己的组件里 —— `wordCount` 每敲一个字就写一次，而订阅它的组件如果
- * 是 FileTree 本身，整棵树就会跟着每个字符重渲一遍。
- */
-/** 12,431 → 12.4k —— 窄栏里三个计数只剩两段，字数也跟着让出四个字符。 */
-function shortCount(n: number): string {
-  return n < 10000 ? n.toLocaleString() : `${(n / 1000).toFixed(1)}k`;
-}
-
-function FooterCounts() {
-  const { t } = useTranslation();
-  const wordCount = useEditorStore((s) => s.wordCount);
-  const fileTree = useProjectStore((s) => s.fileTree);
-  const loreCount = useLoreStore((s) => loreEntityCount(s.index));
-  const terms = useTerms();
-  const docCount = useMemo(() => {
-    const count = (nodes: FileNode[]): number =>
-      nodes.reduce(
-        (n, node) => n + (!node.is_dir && /\.md$/i.test(node.name) ? 1 : 0) + count(node.children ?? []),
-        0,
-      );
-    return count(fileTree);
-  }, [fileTree]);
-  // 容器查询换得了版式，换不了字：两种拼法都渲染，让 CSS 藏掉一种
-  // （design-system → Density tiers inside a resizable panel）。
-  return (
-    <>
-      <span className={`${styles.footerText} ${styles.wideOnly}`}>
-        {t("fileTree.footerCounts", {
-          words: wordCount.toLocaleString(),
-          docs: docCount,
-          docLabel: terms.docs,
-          entries: loreCount,
-          entryLabel: terms.entries,
-        })}
-      </span>
-      <span className={`${styles.footerText} ${styles.narrowOnly}`}>
-        {t("fileTree.footerCountsNarrow", {
-          words: shortCount(wordCount),
-          docs: docCount,
-          docLabel: terms.docs,
-        })}
-      </span>
-    </>
-  );
+function filterTreeNodes(nodes: FileNode[], query: string): FileNode[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return nodes;
+  const walk = (list: FileNode[]): FileNode[] => {
+    const out: FileNode[] = [];
+    for (const node of list) {
+      const hit = node.name.toLowerCase().includes(q);
+      if (node.is_dir) {
+        if (hit) {
+          out.push(node);
+        } else {
+          const kids = node.children ? walk(node.children) : [];
+          if (kids.length > 0) out.push({ ...node, children: kids });
+        }
+      } else if (hit) {
+        out.push(node);
+      }
+    }
+    return out;
+  };
+  return walk(nodes);
 }
 
 // ── Context menu ──────────────────────────────────────────────────────────────
@@ -703,9 +679,10 @@ interface CtxMenuState { x: number; y: number; node: FileNode | null }
 
 // ── Main FileTree ─────────────────────────────────────────────────────────────
 
-export function FileTree() {
+export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const { t, i18n } = useTranslation();
   const terms = useTerms();
+  const [filterQuery, setFilterQuery] = useState("");
   // Field selectors, not a whole-store destructure: projectStore is also where
   // the word/char counters live, and those are written on every keystroke —
   // an unselected subscription re-rendered the entire tree per character typed.
@@ -2111,8 +2088,15 @@ export function FileTree() {
     cancelRelink: () => handlersRef.current.cancelRelink(),
   }), []);
 
+  const filterActive = filterQuery.trim().length > 0;
+  const visibleTree = useMemo(
+    () => filterTreeNodes(fileTree, filterQuery),
+    [fileTree, filterQuery],
+  );
+
   const ctx = useMemo<TreeCtx>(() => ({
     activeFilePath,
+    filterActive,
     selected,
     creatingIn,
     creatingType,
@@ -2136,11 +2120,11 @@ export function FileTree() {
     activeFilePath, selected, creatingIn, creatingType, createError,
     renamingPath, renameError, draggingPaths, dragOverDir, springPath, cutPaths,
     docCounts, orphanAssets, pictureDirs, deleteAsk, relinkAsk, transcribeAsk,
-    googleSlides.ask, anyBusy, stableHandlers,
+    googleSlides.ask, anyBusy, stableHandlers, filterActive,
   ]);
 
   const footer = () => {
-    // 三件事共用这一行，永不叠加：剪贴板活着的时候，字数不是当下最重要的信息。
+    // 剪贴板或定位当前文档按需显示，不再常驻旧字数脚线。
     if (clipboard) {
       const count = clipboard.entries.length;
       const paste = comboLabel({ mod: true, key: "v" });
@@ -2166,33 +2150,66 @@ export function FileTree() {
         </div>
       );
     }
-    return <div className={styles.footer}><FooterCounts /></div>;
+    return null;
   };
 
   return (
     <TreeCtx.Provider value={ctx}>
       <div className={styles.container}>
-        {/* 节标题与工具栏本来就是同一行的左右两半（设计稿 01b §1f）。 */}
         <div className={styles.toolbar}>
-          <span className={styles.toolbarLabel}>{t("sidebar.files")}</span>
+          {headerTabs ?? <span className={styles.toolbarLabel}>{t("sidebar.files")}</span>}
           <span className={styles.toolbarSpacer} />
           <button
+            type="button"
             className={styles.toolbarBtn}
             title={t("fileTree.newFile")}
+            aria-label={t("fileTree.newFile")}
             onClick={() => startCreateHere("file")}
           >
-            <FilePlus size={14} strokeWidth={1.6} />
+            <Plus size={15} strokeWidth={1.8} />
           </button>
           <button
+            type="button"
             className={styles.toolbarBtn}
             title={t("fileTree.more")}
+            aria-label={t("fileTree.more")}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               setOverflowAt({ x: r.right - 4, y: r.bottom + 2 });
             }}
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size={15} />
           </button>
+        </div>
+
+        <div className={styles.searchWrap}>
+          <div className={styles.searchBox}>
+            <Search size={13} />
+            <input
+              type="text"
+              className={styles.searchInput}
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              placeholder={t("fileTree.filterPlaceholder", { defaultValue: "筛选文档或分组…" })}
+              aria-label={t("fileTree.filterPlaceholder", { defaultValue: "筛选文档或分组…" })}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && filterQuery) {
+                  e.stopPropagation();
+                  setFilterQuery("");
+                }
+              }}
+            />
+            {filterQuery && (
+              <button
+                type="button"
+                className={styles.searchClear}
+                onClick={() => setFilterQuery("")}
+                aria-label={t("common.clear", { defaultValue: "清空" })}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 就地展开的确认条，不弹模态。说的是**数量** —— 那是树自己没法说的话。
@@ -2259,8 +2276,19 @@ export function FileTree() {
                 {t("fileTree.emptyPaletteHint", { key: comboLabel({ mod: true, key: "k" }) })}
               </div>
             </div>
+          ) : visibleTree.length === 0 ? (
+            <div className={styles.emptyFilter}>
+              <span>{t("fileTree.filterEmpty", { defaultValue: "没有匹配的文档或分组" })}</span>
+              <button
+                type="button"
+                className={styles.emptyFilterBtn}
+                onClick={() => setFilterQuery("")}
+              >
+                {t("fileTree.clearFilter", { defaultValue: "清除筛选" })}
+              </button>
+            </div>
           ) : (
-            fileTree.map((node) => (
+            visibleTree.map((node) => (
               <TreeNode key={node.path} node={node} depth={0} parentName={null} />
             ))
           )}

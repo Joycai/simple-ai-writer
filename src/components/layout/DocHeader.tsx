@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, X } from "lucide-react";
+import { useAppStore } from "../../stores/appStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useEditorStore, type CrumbTraceKind } from "../../stores/editorStore";
 import { closeDocument } from "../../stores/openDocument";
@@ -27,12 +28,13 @@ function volumeOf(p: string | null, projectPath: string | null): string | null {
 
 export function DocHeader() {
   const { t } = useTranslation();
+  const zenMode = useAppStore((s) => s.zenMode);
   const projectPath = useProjectStore((s) => s.projectPath);
   const activeFilePath = useProjectStore((s) => s.activeFilePath);
   const isDirty = useEditorStore((s) => s.isDirty);
   const crumbTrace = useEditorStore((s) => s.crumbTrace);
 
-  if (!projectPath || (!activeFilePath && !crumbTrace)) return null;
+  if (zenMode || !projectPath || (!activeFilePath && !crumbTrace)) return null;
 
   const fileName = activeFilePath ? (baseName(activeFilePath)?.replace(/\.md$/i, "") || null) : null;
   const volumeName = volumeOf(activeFilePath, projectPath);

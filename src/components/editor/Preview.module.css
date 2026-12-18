@@ -181,3 +181,120 @@
   background: linear-gradient(to bottom, transparent 72%, var(--color-mention-bg) 72%);
   padding: 0 1px;
 }
+
+.preview :global(.lore-cite) {
+  cursor: pointer;
+}
+
+.peek {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: min(308px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: var(--radius-overlay);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-sans);
+  display: grid;
+  gap: 8px;
+  animation: fadeIn 120ms var(--ease-out);
+}
+
+.peekHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.peekDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.peekTitle {
+  font-family: var(--font-serif);
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peekCat {
+  font-size: var(--font-size-xs);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.peekClose {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+}
+
+.peekClose:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.peekSummary {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.peekFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.peekPin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peekPin:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.peekOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-sienna);
+}
+
+.peekOpen:hover {
+  background: var(--color-accent-tint);
+}

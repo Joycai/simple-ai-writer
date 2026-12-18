@@ -22,6 +22,12 @@
   border-radius: var(--radius-micro);
 }
 
+.md {
+  width: 24px;
+  height: 30px;
+  border-radius: var(--radius-micro);
+}
+
 .lg {
   width: 54px;
   height: 70px;
