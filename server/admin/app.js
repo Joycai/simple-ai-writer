@@ -1403,7 +1403,7 @@ async function renderActivity(body) {
     table.appendChild(el('div.tr', { style: grid },
       el('span.mono.faint', { style: 'font-size:11.5px', text: stamp(event.atMs, true) }),
       el('span', { style: 'display:flex; align-items:center; gap:6px' },
-        el('span.dot' + (tone === 'bad' ? '.err' : tone === 'ok' ? '.ok' : ''), { style: 'border-radius:0; width:6px; height:6px' }),
+        el('span.dot' + (tone === 'bad' ? '.err' : tone === 'ok' ? '.ok' : ''), { style: 'width:6px; height:6px' }),
         el('span', { text: label })),
       el('span.mono', { style: 'font-size:11.5px; overflow:hidden; text-overflow:ellipsis', text: event.kb || '—' }),
       el('span', { style: 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap', text: event.path || '—' }),

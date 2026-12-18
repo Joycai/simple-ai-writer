@@ -148,10 +148,18 @@ interface SyncState {
  * up in a devtools dump or a serialised snapshot of the store.
  */
 let client: SyncClient | null = null;
+let clientUrl: string | null = null;
 
 function requireClient(): SyncClient {
   if (!client) throw new Error("not connected to a sync server");
   return client;
+}
+
+function bindingServerMismatch(binding: SyncBinding): string | null {
+  const boundUrl = normalizeServerUrl(binding.serverUrl);
+  if (!boundUrl || clientUrl === boundUrl) return null;
+  const connected = clientUrl ?? "未连接";
+  return `当前连接的服务器（${connected}）与项目绑定的服务器（${boundUrl}）不一致，请重连原服务器或重新绑定。`;
 }
 
 /** Invalidate results whenever the project, binding, or connection changes.
@@ -272,6 +280,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     if (!healthy) {
       comparisonEpoch++;
       client = null;
+      clientUrl = null;
       set({ connection: "error", error: "服务器无响应（/health 超时或不可达）", kbs: [], ...emptyComparison });
       return;
     }
@@ -297,6 +306,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     const attempt = ++connectionEpoch;
     comparisonEpoch++;
     client = null;
+    clientUrl = null;
     set({ connection: "connecting", error: null, ...emptyComparison });
     try {
       const next = createSyncClient(url, token, await deviceLabel());
@@ -306,6 +316,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
       await saveToken(url, token);
       if (attempt !== connectionEpoch) return;
       client = next;
+      clientUrl = url;
       const now = Date.now();
       writePref("app:kbLastConnectedAt", String(now));
       set({ connection: "connected", kbs, serverUrl: url, lastConnectedAt: now });
@@ -314,6 +325,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     } catch (e) {
       if (attempt !== connectionEpoch) return;
       client = null;
+      clientUrl = null;
       set({ connection: "error", error: e instanceof Error ? e.message : String(e), kbs: [] });
     }
   },
@@ -322,6 +334,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     connectionEpoch++;
     comparisonEpoch++;
     client = null;
+    clientUrl = null;
     set({ connection: "disconnected", kbs: [], error: null, ...emptyComparison });
   },
 
@@ -373,6 +386,11 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     const { binding, hydratedFor } = get();
     const activeClient = client;
     if (!binding || !activeClient || hydratedFor !== projectPath) return;
+    const mismatch = bindingServerMismatch(binding);
+    if (mismatch) {
+      set({ ...emptyComparison, comparisonError: mismatch });
+      return;
+    }
     const epoch = comparisonEpoch;
     if (comparisonFlight?.epoch === epoch) return comparisonFlight.promise;
     const current = () => comparisonEpoch === epoch && client === activeClient;
@@ -427,6 +445,11 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   startPreview: async (projectPath, direction) => {
     const { binding } = get();
     if (!binding) return;
+    const mismatch = bindingServerMismatch(binding);
+    if (mismatch) {
+      set({ phase: "idle", error: mismatch });
+      return;
+    }
     set({
       phase: "planning",
       direction,
@@ -494,6 +517,11 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     // whole tree "before" writing nothing. The button is disabled in that state;
     // this is the guard for the paths that do not go through the button.
     if (actionableSteps(plan).length === 0) return;
+    const mismatch = bindingServerMismatch(binding);
+    if (mismatch) {
+      set({ phase: "preview", error: mismatch, progress: null });
+      return;
+    }
     set({ phase: "running", progress: { done: 0, total: 0, path: "" } });
     try {
       const result = await runSync({

@@ -1,6 +1,6 @@
 [package]
 name = "aiw-kb-server"
-version = "0.1.0"
+version = "0.2.0"
 description = "Knowledge-base backup/sync server for Simple AI Writer"
 edition = "2021"
 publish = false

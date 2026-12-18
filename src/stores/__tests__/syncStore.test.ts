@@ -247,4 +247,40 @@ describe("sync comparison lifecycle", () => {
     }
   });
 
+  it("refuses comparison and preview when connected to a different server with the same kbId", async () => {
+    mocks.loadBinding.mockResolvedValue({ ...binding, serverUrl: "http://server-a" });
+    await state().hydrate("/project");
+    state().setServerUrlDraft("http://server-b");
+    await state().connect();
+    expect(state().connection).toBe("connected");
+    expect(state().comparisonError).toContain("http://server-b");
+    expect(state().comparisonError).toContain("http://server-a");
+    expect(mocks.manifest).not.toHaveBeenCalled();
+    expect(mocks.hashes).not.toHaveBeenCalled();
+
+    await state().startPreview("/project", "push");
+    expect(state().phase).toBe("idle");
+    expect(state().error).toContain("http://server-a");
+    expect(mocks.manifest).not.toHaveBeenCalled();
+    expect(mocks.hashes).not.toHaveBeenCalled();
+  });
+
+  it("refuses confirmRun when the connected server switched after preview", async () => {
+    mocks.loadBinding.mockResolvedValue({ ...binding, serverUrl: "http://server" });
+    await connected();
+    mocks.hashes.mockResolvedValue({ "people/new": "hash" });
+    await state().startPreview("/project", "push");
+    expect(state().phase).toBe("preview");
+
+    state().setServerUrlDraft("http://server-b");
+    await state().connect();
+    expect(state().connection).toBe("connected");
+
+    await state().confirmRun("/project");
+    expect(state().phase).toBe("preview");
+    expect(state().error).toContain("http://server-b");
+    expect(state().error).toContain("http://server");
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+
 });
