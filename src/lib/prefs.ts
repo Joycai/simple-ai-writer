@@ -59,6 +59,10 @@ export const PREF_KEYS = [
   "app:compactTriggerTokens",
   "app:compactTriggerRatio",
   "app:aiDrawerMode",
+  "app:aiCompanionMode",
+  "app:aiCompanionWidth",
+  "app:bookmarksDockOpen",
+  "app:bookmarksDockLayout",
   // 条目详情打开成哪种看法：阅读（书页）/ 管理（三栏台）。缺席＝阅读。
   // 常量与解析在 lib/lore/readView（LORE_DETAIL_MODE_PREF）。
   "app:loreDetailMode",
@@ -169,7 +173,9 @@ export const PINNED_LORE_PREFIX = "ai:pinnedLore:";
 export const LORE_SCOPE_PREFIX = "lore:scope:";
 export const SEMANTIC_LORE_PREFIX = "lore:semantic:";
 export const PRIVACY_CONSENT_PREFIX = "privacy:consent:";
-export const PREF_KEY_PREFIXES = [PRIVACY_CONSENT_PREFIX, PINNED_LORE_PREFIX, LORE_SCOPE_PREFIX, SEMANTIC_LORE_PREFIX] as const;
+/** Per-project reading bookmarks beside the editor (distinct from `PINNED_LORE_PREFIX`, which forces AI prompt injection). */
+export const WRITE_BOOKMARKS_PREFIX = "write:bookmarks:";
+export const PREF_KEY_PREFIXES = [PRIVACY_CONSENT_PREFIX, PINNED_LORE_PREFIX, LORE_SCOPE_PREFIX, SEMANTIC_LORE_PREFIX, WRITE_BOOKMARKS_PREFIX] as const;
 
 /**
  * Preferences that describe *this machine* rather than the author's taste, and
@@ -225,8 +231,12 @@ export const MACHINE_LOCAL_PREF_KEYS: readonly string[] = [
 export const WINDOW_LOCAL_PREF_KEYS: readonly string[] = [
   "app:generateSettings",
   "app:generateDocuments",
-  // The assistant drawer's tab (生成 / 聊天 / 一致性 / 扮演).
+  // The assistant drawer's tab (生成 / 聊天 / 一致性 / 扮演) and dock state.
   "app:aiDrawerMode",
+  "app:aiCompanionMode",
+  "app:aiCompanionWidth",
+  "app:bookmarksDockOpen",
+  "app:bookmarksDockLayout",
   // Layout the author drags: both side panels, preview zoom, and draft count.
   "app:sidebarWidth",
   "app:rightPanelWidth",
@@ -646,10 +656,11 @@ function collectOrphanedProjectPrefs(): void {
   const pinned = storedProjectList("app:pinnedProjects");
   if (recents === null || pinned === null) return;
   const alive = [...recents, ...pinned];
-  const dropped = prunePrefsWithPrefix(
-    PINNED_LORE_PREFIX,
-    (path) => alive.some((p) => isSamePath(p, path)),
-  );
+  const keep = (path: string) => alive.some((p) => isSamePath(p, path));
+  const dropped = [
+    ...prunePrefsWithPrefix(PINNED_LORE_PREFIX, keep),
+    ...prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, keep),
+  ];
   if (dropped.length) {
     console.info(`[prefs] released ${dropped.length} preference(s) for projects no longer listed.`);
   }

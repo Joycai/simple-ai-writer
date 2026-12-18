@@ -1,7 +1,7 @@
 import type { SearchScope } from "../lib/search/globalSearch";
 import { create } from "zustand";
 import i18n from "../i18n";
-import { deletePref, LORE_SCOPE_PREFIX, PINNED_LORE_PREFIX, prunePrefsWithPrefix, readPref, writePref, writePrefMerged } from "../lib/prefs";
+import { deletePref, LORE_SCOPE_PREFIX, PINNED_LORE_PREFIX, prunePrefsWithPrefix, readPref, WRITE_BOOKMARKS_PREFIX, writePref, writePrefMerged } from "../lib/prefs";
 import {
   capRecentProjects,
   isProjectPinned,
@@ -990,6 +990,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       prunePrefsWithPrefix(PINNED_LORE_PREFIX, (p) => !isSamePath(p, path));
       prunePrefsWithPrefix(LORE_SCOPE_PREFIX, (p) => !isSamePath(p, path));
+      prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, (p) => !isSamePath(p, path));
       const projectOpenedAt = pruneOpenedAt(state.projectOpenedAt, [...next, ...pinnedProjects]);
       writePref(OPENED_AT_KEY, JSON.stringify(projectOpenedAt));
       return { recentProjects: next, pinnedProjects, projectOpenedAt };
@@ -1025,6 +1026,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const keep = (p: string) => listed.some((q) => isSamePath(q, p));
     prunePrefsWithPrefix(PINNED_LORE_PREFIX, keep);
     prunePrefsWithPrefix(LORE_SCOPE_PREFIX, keep);
+    prunePrefsWithPrefix(WRITE_BOOKMARKS_PREFIX, keep);
     const next = pruneOpenedAt(projectOpenedAt, listed);
     if (Object.keys(next).length === Object.keys(projectOpenedAt).length) return;
     writePref(OPENED_AT_KEY, JSON.stringify(next));
