@@ -695,7 +695,7 @@ export function LoreWall() {
       : colFilter;
   const toolbarHeading = [activeCategoryObj ? categoryLabel(activeCategoryObj, isZh) : null, colLabel]
     .filter(Boolean)
-    .join(" · ") || t("lore.wall.allEntries", { defaultValue: `全部${terms.entries}` });
+    .join(" · ") || t("lore.wall.allEntries", { entries: terms.entries, defaultValue: `全部${terms.entries}` });
 
   return (
     <div className={styles.shell}>
@@ -767,7 +767,7 @@ export function LoreWall() {
                 className={`${styles.sideItem} ${filter === "all" ? styles.sideItemActive : ""}`}
                 onClick={() => runOutsideDetail(() => { setFilter("all"); if (detailEntity) openDetail(null); })}
               >
-                <span className={styles.sideItemText}>{t("lore.wall.allEntries", { defaultValue: `全部${terms.entries}` })}</span>
+                <span className={styles.sideItemText}>{t("lore.wall.allEntries", { entries: terms.entries, defaultValue: `全部${terms.entries}` })}</span>
                 <span className={styles.sideItemCount}>{counts.all}</span>
               </button>
 

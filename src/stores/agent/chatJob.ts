@@ -1125,7 +1125,7 @@ export async function buildResumeSeed(
   taskId: string,
 ): Promise<{ userContent: string; title: string; taskWorkspace: TaskWorkspaceHandle }> {
   const doc = await loadTaskDoc(projectPath, taskId);
-  if (!doc) throw new Error(i18n.t("ai.errors.taskNotFound", { defaultValue: "未找到任务工作区" }));
+  if (!doc) throw new Error(i18n.t("ai.errors.taskWorkspaceNotFound", { defaultValue: "未找到任务工作区" }));
 
   // 1. Check reference freshness with memory.ts's hashText
   const stale: string[] = [];

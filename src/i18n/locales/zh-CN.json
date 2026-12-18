@@ -2401,6 +2401,7 @@
     "errors": {
       "noProject": "请先打开项目",
       "taskNotFound": "当前启用的能力包里没有「{{task}}」这个任务。",
+      "taskWorkspaceNotFound": "未找到任务工作区",
       "noModel": "请先在 AI 配置中选择模型",
       "modelNotFound": "找不到选中的模型",
       "providerNotFound": "找不到渠道",
