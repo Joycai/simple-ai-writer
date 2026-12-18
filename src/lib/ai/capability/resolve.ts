@@ -111,8 +111,12 @@ export function familyVerdict(
   if (id === "temperature" &&
     geminiProfile(family, model.catalogId ?? model.modelId)?.temperature === false) return verdict("no", "model");
   // A route measurement wins above; otherwise honor the documented native ladder.
-  if (id === "reasoningOff" && model.modelId &&
-    catalogFact("reasoningOff", model.catalogId ?? model.modelId) === false) {
+  if (id === "reasoningOff" && (model.catalogId ?? model.modelId) &&
+    catalogFact("reasoningOff", (model.catalogId ?? model.modelId)!) === false) {
+    return verdict("no", "model");
+  }
+  if (id === "forcedToolChoice" && (model.catalogId ?? model.modelId) &&
+    catalogFact("forcedToolChoice", (model.catalogId ?? model.modelId)!) === false) {
     return verdict("no", "model");
   }
   if (rule.official === "yes" && official) return verdict("yes", "protocol");

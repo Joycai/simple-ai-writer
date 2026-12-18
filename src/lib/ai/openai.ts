@@ -13,6 +13,7 @@ import { costReportHeaders, costReportingPlatform, reportedCostOf } from "./repo
 import { planRequest, type RequestPlan } from "./capability/plan";
 import { openaiUrl } from "./urls";
 import { createChatDeltaReader } from "./chatDelta";
+import { drainReaderToEof } from "./sseDrain";
 import type { StreamMessage, StreamOptions } from "./types";
 
 /**
@@ -193,43 +194,48 @@ export async function streamOpenAI(opts: StreamOptions): Promise<void> {
     choices.read(json.choices?.[0]);
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line for next read
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || !trimmed.startsWith("data:")) continue;
-      const data = trimmed.slice(5).trim();
-      if (data === "[DONE]") {
-        const { stopReason, truncated, _reasoning } = choices.finish();
-        opts.onChunk({
-          done: true, inputTokens, outputTokens,
-          ...(_reasoning ? { _reasoning } : {}),
-          ...(truncated ? { truncated } : {}),
-          ...(stopReason ? { stopReason } : {}),
-          ...(cachedTokens ? { cachedTokens } : {}),
-          ...(reportedCost !== undefined ? { reportedCost } : {}),
-        });
-        return;
+  let eof = false;
+  let terminalSentinel = false;
+  try {
+    while (!terminalSentinel) {
+      const { done, value } = await reader.read();
+      if (done) {
+        eof = true;
+        break;
       }
-      parseData(data);
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line for next read
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (data === "[DONE]") {
+          terminalSentinel = true;
+          break;
+        }
+        parseData(data);
+      }
     }
+
+    // Stream ended without a [DONE] sentinel — flush any buffered final line.
+    if (!terminalSentinel) {
+      const tail = buffer.trim();
+      if (tail.startsWith("data:")) {
+        const data = tail.slice(5).trim();
+        if (data === "[DONE]") terminalSentinel = true;
+        else parseData(data);
+      }
+    }
+    if (!terminalSentinel && !choices.hasFinishReason()) {
+      throw new Error("OpenAI: stream interrupted before completion");
+    }
+    if (!eof) eof = await drainReaderToEof(reader, { signal: opts.signal });
+  } finally {
+    if (!eof) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 
-  // Stream ended without a [DONE] sentinel — flush any buffered final line.
-  let terminalSentinel = false;
-  const tail = buffer.trim();
-  if (tail.startsWith("data:")) {
-    const data = tail.slice(5).trim();
-    if (data === "[DONE]") terminalSentinel = true;
-    else parseData(data);
-  }
-  if (!terminalSentinel && !choices.hasFinishReason()) {
-    throw new Error("OpenAI: stream interrupted before completion");
-  }
   const { stopReason, truncated, _reasoning } = choices.finish();
   opts.onChunk({
     done: true, inputTokens, outputTokens,

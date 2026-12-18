@@ -72,6 +72,7 @@ import { costReportHeaders, costReportingPlatform, reportedCostOf } from "./repo
 import { planRequest } from "./capability/plan";
 import { openaiUrl } from "./urls";
 import { createToolArgsProgress } from "./toolArgsProgress";
+import { drainReaderToEof } from "./sseDrain";
 import type {
   AccumulatedToolCall, ContentPart, ResponseItemCarry, StreamMessage, StreamOptions,
   ToolDefinition,
@@ -531,34 +532,46 @@ export async function streamResponses(opts: StreamOptions): Promise<void> {
     }
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line for next read
-    for (const line of lines) {
-      const trimmed = line.trim();
-      // `event:` lines name the same type the data line carries; only the
-      // data line is read, so a relay that drops the event line changes nothing.
-      if (!trimmed || !trimmed.startsWith("data:")) continue;
-      const data = trimmed.slice(5).trim();
-      if (data === "[DONE]") continue; // not part of this protocol, tolerated
-      if (parseData(data)) {
-        finish();
-        return;
+  let eof = false;
+  let ended = false;
+  try {
+    while (!ended) {
+      const { done, value } = await reader.read();
+      if (done) {
+        eof = true;
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? ""; // keep the last (possibly incomplete) line for next read
+      for (const line of lines) {
+        const trimmed = line.trim();
+        // `event:` lines name the same type the data line carries; only the
+        // data line is read, so a relay that drops the event line changes nothing.
+        if (!trimmed || !trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (data === "[DONE]") continue; // not part of this protocol, tolerated
+        if (parseData(data)) {
+          ended = true;
+          break;
+        }
       }
     }
+
+    // Stream ended without a terminal event — flush any buffered final line.
+    if (!ended) {
+      const tail = buffer.trim();
+      if (tail.startsWith("data:")) {
+        const data = tail.slice(5).trim();
+        if (data !== "[DONE]" && parseData(data)) ended = true;
+      }
+    }
+    if (!ended) throw new Error("Responses: stream interrupted before a terminal event");
+    if (!eof) eof = await drainReaderToEof(reader, { signal: opts.signal });
+  } finally {
+    if (!eof) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 
-  // Stream ended without a terminal event — flush any buffered final line.
-  const tail = buffer.trim();
-  if (tail.startsWith("data:")) {
-    const data = tail.slice(5).trim();
-    if (data !== "[DONE]" && parseData(data)) {
-      finish();
-      return;
-    }
-  }
-  throw new Error("Responses: stream interrupted before a terminal event");
+  finish();
 }

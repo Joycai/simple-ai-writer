@@ -169,12 +169,16 @@ function toolChoiceOf(
 
 /** {@link RequestPlan.model}: the id and relay upstream, and the type when declared. */
 function planModel(opts: MediaPlanInput): CapabilityModel {
-  return { ...capabilityModelOf(opts), ...(opts.modelType !== undefined ? { type: opts.modelType } : {}) };
+  return {
+    ...capabilityModelOf(opts),
+    ...(opts.canonicalModelId ? { catalogId: opts.canonicalModelId } : {}),
+    ...(opts.modelType !== undefined ? { type: opts.modelType } : {}),
+  };
 }
 
 /** What {@link RequestPlan.media} is made from — a subset of {@link PlanInput}. */
 type MediaPlanInput = Pick<
-  PlanInput, "standard" | "baseUrl" | "platform" | "modelId" | "relayUpstream" | "modelType" | "videoInput" | "pdfInput" | "videoFps"
+  PlanInput, "standard" | "baseUrl" | "platform" | "modelId" | "canonicalModelId" | "relayUpstream" | "modelType" | "videoInput" | "pdfInput" | "videoFps"
 >;
 
 /**

@@ -27,6 +27,7 @@ describe("the forcedToolChoice rule", () => {
       "400 Thinking mode does not support this tool_choice", // DeepSeek V4
       "Invalid value for 'tool_choice': 'required'",
       "tool choice is not supported",
+      "status_code=400, claude-opus-5-5 does not support forced tool_choice; use auto or none",
     ]) {
       expect(classify(err(msg), FORCED), msg).toEqual({ fact: "forcedToolChoice", ceiling: false });
     }
