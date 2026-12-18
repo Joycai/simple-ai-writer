@@ -127,7 +127,7 @@ Main layout structure (`TitleBar` 46px 顶栏 · `ProjectCapsule` 项目胶囊�
 
 - **谁在场由扩展名决定，不在场就不渲染**——一张名单一类文件，`lib/fs/docKind.ts` 的 `DocKind` 六个值就是设计稿表 B 的五行（`markdown` / `html` / `slides` / `image` / `convertible` / `opaque`）。`.html` 的导出只剩「打印 · PDF」（三条导出都先 `renderMarkdown`，把页面源码再渲染一遍不是导出，见 `printHtmlDocument`）；图片与读不出来的没有视图切换、没有字数，空位换成「用默认应用打开」/「转换文档」。
 - **跟着文档走的读数认的是缓冲区，不是 `activeFilePath`。** 打开图片或可转换的 `docx / xlsx / pdf / pptx`（`isViewOnlyKind`——按扩展名就知道，`EditorArea` 根本不去读）时缓冲区**故意**停在上一篇文档——AI 那一侧靠 `WritingFocus.settled` 判断"还没就绪"（`stores/openDocument`），所以缓冲区不能清。代价是顶栏自己认路：`ExportMenu` 用 `useWritingFocus()` + `isExportableDocument`，字数 / 保存点 / 面包屑的「已修改」用 `isTextKind(docKindOf(...))`。用 `activeFilePath` 当条件的写法都错，而且错得很安静（图片打开时导出的是上一篇的正文、文件名却取自图片名）。同一条的反面：**一个手势里既打开文件又发一轮对话**（文件树的「新建目录说明并交给助手」）要先 `whenFocusSettles(path)` 等缓冲区追上，否则那一轮取到的焦点是点击前的那一篇——对话输入框没有 `settled` 门，作者在那里打字时本来就看着编辑器。
-- **让位靠容器查询，量的是 `.flow` 的宽度**（顶栏减去平台让位：mac 56px 红绿灯位、无边框 Windows 138px 三键）——按窗口宽判会让两种边框形态在不同窗口宽度上跳档。三档 ≥1160 / 900–1159 / <900，让位顺序在 `TitleBar.module.css` 末尾那一段注释里（＝设计稿表 A，实现逐行照抄）。右侧每一件 `nowrap` + `flex-shrink:0`，整条里唯一让宽的是面包屑：中文标签被压到字宽以下会逐字折行成「编 辑」。两种档位的成色都渲染出来、由 CSS 藏掉一种——查询能换布局，换不了词。
+- **让位靠容器查询，量的是 `.flow` 的宽度**（顶栏减去平台让位：mac 68px 红绿灯位、无边框 Windows 138px 三键）——按窗口宽判会让两种边框形态在不同窗口宽度上跳档。三档 ≥1160 / 900–1159 / <900，让位顺序在 `TitleBar.module.css` 末尾那一段注释里（＝设计稿表 A，实现逐行照抄）。右侧每一件 `nowrap` + `flex-shrink:0`，整条里唯一让宽的是面包屑：中文标签被压到字宽以下会逐字折行成「编 辑」。两种档位的成色都渲染出来、由 CSS 藏掉一种——查询能换布局，换不了词。
 - **没进编辑器的文件在编辑区有一页，三种原因三种说法**（`FileNotice.tsx`，由 `docKind.ts` 的 `fileNoticeReason` 判）：`convertible` 不作文本读取、给「转换文档」（PDF 另有只读预览）；`notText` 是读了才知道的二进制，只给「用默认应用打开」；只有 `error`（权限、I/O）才叫「失败」并带「重试」。前两种不是故障，不许用故障的措辞——理由与那张表在 `docs/feature/topbar-doc-actions-brief.md` 出入 5。
 
 **关闭文档只有一处实现**：`stores/openDocument.ts` 的 `closeDocument()`（`DocHeader` 末尾的 ×、⌘W、文件树右键三个入口共用）。**「关闭」是三层，三平台同一套**（`lib/shortcuts.ts` 的 `CLOSE_DOC_COMBOS` 顶上有那张表）：文档 ⌘W · 项目 ⇧⌘W（`ProjectCapsule`，项目开着时才挂）· 窗口 ⌥⌘W（仅 mac，`windowmenu.rs` 的菜单项）。窗口那一层**不能**用 `PredefinedMenuItem::close_window`：预置项在 macOS 上固定带 ⌘W，而原生菜单先于 webview 收键——一个窗口就是一个工作区，于是「关文档」的 ⌘W 实际关掉的是整个项目窗口。先 flush 再置空，**写盘失败就不关**（缓冲区是那几行字唯一的副本），痕迹是面包屑尾巴两秒的一行；关的是图片时不碰缓冲区里那篇待写的文档。四条都钉在 `src/stores/__tests__/openDocumentClose.test.ts`。设计稿的两张表与出入表在 `docs/feature/topbar-doc-actions-brief.md`。
@@ -1018,6 +1018,7 @@ Rust 侧。
 
 - `instance.rs` 是多开协调（劝告式的 `.ai-writer/window.lock` + 回环 focus 通道）
 - `windowmenu.rs` 是 macOS 的「窗口」菜单——AppKit 只会列**本进程**的窗口，而这里每个窗口都是独立进程，所以那份列表从 `instance.rs` 的注册表渲染、切换走同一条 focus 通道。
+- `traffic_lights.rs`（仅 macOS）在 46px 顶栏中按实测 `CloseButton` frame 动态计算 `NSTitlebarContainerView` 高度与横向起点（`x = 16pt`，垂直居中 `23pt`），并在启动、窗口缩放、标题变更与焦点/主题切换时重排，避免 AppKit 在 resize 或 `setTitle:` 后将红绿灯重置回默认高度。
 - `preview.rs` 是独立的 HTML 预览窗（`docs/feature/html-artifact-plan.md` 三期）：应用内预览是编辑器里的沙箱 iframe，适合迭代、不适合按真实视口判断一张宣传页，所以这一份给文档自己一个 webview，用自定义 scheme 直接从盘上喂项目文件，相对链接因此照常工作。
 - `privacy.rs` 为商店自定义协议文档添加无公网资源 CSP 与导航围栏，防止预览 / 打印绕过 HTTP 同意流程；站外返回原行为。
 - `print.rs` 是原生打印——`window.print()` 在 macOS 的 Tauri 里是**静默空操作**（WebKit 把打印请求转给宿主的 `WKUIDelegate`，而 wry 的 delegate 只实现了四个方法、不含打印，Tauri 也没加自己的），什么都不抛，所以导出菜单看起来是死的。
