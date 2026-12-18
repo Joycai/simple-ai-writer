@@ -19,12 +19,13 @@ vi.mock("../../lore/entity", async (importOriginal) => ({
 
 import { readLoreEntity } from "../../agent/tools";
 import type { LoreEntity, LoreFacet, LoreIndex } from "../../lore/model";
-import { seedRoleplayHistory } from "../context";
+import { boundFacetImages, seedRoleplayHistory } from "../context";
 import { visibleStateIndex } from "../facetState";
 import {
   grantConfidantInKnowledge,
   knowledgeFromLegacyBoundPaths,
   removeStalePathFromKnowledge,
+  resetPoolEntryOverrides,
   residentPathsForAgent,
   resolveCharacterKnowledge,
   sanitizeKnowledge,
@@ -300,5 +301,68 @@ describe("roleplay character knowledge config", () => {
 
     const clearedEntry = removeStalePathFromKnowledge({ ...base, knowledge: clearedFacet }, INDEX, BAI.dirPath);
     expect(clearedEntry.pool).toEqual([]);
+  });
+
+  it("prunes empty override entries in mode=all while keeping on-demand pool entries in mode=restricted", () => {
+    const allCfg: RoleKnowledgeConfig = {
+      mode: "all",
+      pool: [{ dirPath: BAI.dirPath, core: "resident", facets: { "public.md": "hidden" } }],
+    };
+    expect(resetPoolEntryOverrides(allCfg, BAI.dirPath, HERO.dirPath).pool).toEqual([]);
+
+    const restrictedCfg: RoleKnowledgeConfig = {
+      mode: "restricted",
+      pool: [{ dirPath: BAI.dirPath, core: "resident", facets: { "public.md": "hidden" } }],
+    };
+    expect(resetPoolEntryOverrides(restrictedCfg, BAI.dirPath, HERO.dirPath).pool).toEqual([
+      { dirPath: BAI.dirPath, core: "default" },
+    ]);
+  });
+
+  it("preserves bare directories containing # when migrating legacy boundPaths without loreIndex", () => {
+    const dirWithHash = "/p/.ai-writer/lore/world/room#1";
+    const migrated = knowledgeFromLegacyBoundPaths(HERO.dirPath, [dirWithHash, `${BAI.dirPath}#secret.md`]);
+    expect(migrated.pool).toEqual([
+      { dirPath: dirWithHash, core: "resident" },
+      { dirPath: BAI.dirPath, core: "default", facets: { "secret.md": "resident" } },
+    ]);
+  });
+
+  it("excludes hidden-isolated bound facets from boundFacetImages", async () => {
+    const imgIndex: LoreIndex = {
+      characters: [
+        HERO,
+        {
+          ...BAI,
+          images: [{ id: "sec-img", file: "secret.png", absPath: `${BAI.dirPath}/secret.png`, desc: "密信", slot: null }],
+          facets: BAI.facets.map((f) =>
+            f.file === "secret.md" ? { ...f, imageIds: ["sec-img"], modelImageIds: ["sec-img"] } : f),
+        },
+      ],
+    };
+    const agent = makeAgent({
+      mode: "restricted",
+      pool: [{ dirPath: BAI.dirPath, core: "default", facets: { "secret.md": "resident" } }],
+    });
+    const seeded = await seedRoleplayHistory({
+      agent,
+      persona: NO_PERSONA,
+      personaCard: "",
+      primaryText: "栖霞门小师妹。",
+      loreIndex: imgIndex,
+      firstMessage: "看看白石雯",
+      matchText: "看看白石雯",
+      loreBudgetChars: 4000,
+      memory: [],
+    });
+    const allowed = resolveCharacterKnowledge(agent, imgIndex, NO_PERSONA).hiddenAccess;
+    expect(boundFacetImages(seeded.meta, imgIndex, allowed)).toHaveLength(1);
+
+    const hiddenAgent = makeAgent({
+      mode: "restricted",
+      pool: [{ dirPath: BAI.dirPath, core: "default", facets: { "secret.md": "hidden" } }],
+    });
+    const denied = resolveCharacterKnowledge(hiddenAgent, imgIndex, NO_PERSONA).hiddenAccess;
+    expect(boundFacetImages(seeded.meta, imgIndex, denied)).toEqual([]);
   });
 });

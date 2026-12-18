@@ -5778,6 +5778,12 @@
       "bound": "{{n}} bound entries",
       "boundList": "Injected into this conversation · {{n}}",
       "boundNone": "Nothing bound",
+      "poolOnly": "Pool {{n}}",
+      "poolAndResident": "Pool {{n}} · {{m}} resident",
+      "poolList": "Knowledge pool · {{n}}",
+      "poolNone": "No other entries in pool",
+      "tempPersonaRow": "Temporary speaker: {{name}}",
+      "primaryResidentList": "Protagonist resident facets · {{n}}",
       "deleted": "deleted",
       "isolated": "Private memory · this character only",
       "modelScope": "This agent",
@@ -5789,7 +5795,8 @@
     },
     "chatEmpty": {
       "title": "{{name}} is here. Nobody has spoken yet.",
-      "body": "Open with an action or a line. They know only the {{n}} entries you bound to them, and nothing any other character has said."
+      "body": "Open with an action or a line. They know only the {{n}} entries you bound to them, and nothing any other character has said.",
+      "bodyPool": "Open with an action or a line. They only know the {{n}} entries in their knowledge pool (plus the active speaker), and nothing any other character has said."
     },
     "queue": {
       "waiting": "Queued · {{n}} ahead",

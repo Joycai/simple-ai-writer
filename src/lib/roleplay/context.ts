@@ -38,7 +38,7 @@ import { selectWithNarrativeState, type TaskExtras } from "../context/rag";
 import { resolveLorePins } from "../lore/resolvePins";
 import { type LoreActivationReport } from "../context/loreSelect";
 import { readEntityFile } from "../lore/entity";
-import { formatHiddenFacetHeading, type HiddenFacetAccess } from "../lore/hidden";
+import { formatHiddenFacetHeading, isHiddenFacetIsolated, type HiddenFacetAccess } from "../lore/hidden";
 import type { LoreEntity, LoreIndex } from "../lore/model";
 import type { LoreScope } from "../lore/collections";
 import { renderMemoryBlock } from "./memory";
@@ -518,14 +518,19 @@ interface SeedResult {
   temporaryPersonaDir?: string | null;
 }
 
-/** Only explicitly bound facets whose bodies reached the binding prelude. */
-export function boundFacetImages(meta: RoleplaySessionMeta, loreIndex: LoreIndex): FacetImageCandidate[] {
+/** Only explicitly bound facets whose bodies reached the binding prelude and are not isolated. */
+export function boundFacetImages(
+  meta: RoleplaySessionMeta,
+  loreIndex: LoreIndex,
+  hiddenAccess?: HiddenFacetAccess,
+): FacetImageCandidate[] {
   if (!meta.boundBlock) return [];
   return Object.values(loreIndex).flatMap((entities) => entities.flatMap((entity) => {
     const carriers = meta.injected.get(entity.dirPath)?.facetCarriers;
     if (!carriers) return [];
-    return entity.facets.flatMap((facet) => carriers.get(facet.file) === meta.boundBlock
-      ? facetImageCandidates(entity, facet) : []);
+    return entity.facets.flatMap((facet) =>
+      carriers.get(facet.file) === meta.boundBlock && !isHiddenFacetIsolated(entity.dirPath, facet, hiddenAccess)
+        ? facetImageCandidates(entity, facet) : []);
   }));
 }
 

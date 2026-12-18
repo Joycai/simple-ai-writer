@@ -57,6 +57,7 @@ export function sanitizeKnowledge(
     seen.add(key);
     const core: CoreVisibility = raw.core === "resident" ? "resident" : "default";
     const facets = cleanFacetOverrides(raw.facets);
+    if (mode === "all" && core === "default" && !facets) continue;
     pool.push(facets ? { dirPath, core, facets } : { dirPath, core });
   }
 
@@ -64,11 +65,10 @@ export function sanitizeKnowledge(
 }
 
 function splitLegacyPinWithoutIndex(raw: string): { dirPath: string; facetFile: string | null } {
-  const candidates = [...lorePinCandidates(raw)];
-  const mdFacet = candidates.find((c) => c.facetFile !== null && c.facetFile.toLowerCase().endsWith(".md"));
-  if (mdFacet) return mdFacet;
-  const anyFacet = candidates.find((c) => c.facetFile !== null);
-  return anyFacet ?? { dirPath: toPosixPath(raw), facetFile: null };
+  for (const c of lorePinCandidates(raw)) {
+    if (c.facetFile !== null && c.facetFile.toLowerCase().endsWith(".md")) return c;
+  }
+  return { dirPath: toPosixPath(raw), facetFile: null };
 }
 
 export function knowledgeFromLegacyBoundPaths(

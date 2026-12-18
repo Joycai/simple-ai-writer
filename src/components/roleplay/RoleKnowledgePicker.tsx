@@ -366,7 +366,7 @@ export function RoleKnowledgePicker({
             ...categories.map((c) => ({ value: c.id, label: `${categoryNames.get(c.id)} · ${index[c.id].length}` })),
           ]}
         />
-        {batchCollectionOptions.length > 0 && (
+        {knowledge.mode === "restricted" && batchCollectionOptions.length > 0 && (
           <div className={styles.batchWrap}>
             <FolderPlus size={13} aria-hidden />
             <Select
@@ -442,14 +442,16 @@ export function RoleKnowledgePicker({
           return (
             <div key={e.dirPath} className={`${styles.entry} ${!inPool && knowledge.mode === "restricted" ? styles.entryDim : ""}`}>
               <div className={styles.rowWrap}>
-                <label className={styles.poolCheck} title={t("roleplay.knowledge.togglePool", { defaultValue: "加入或移出知识池" })}>
-                  <input
-                    type="checkbox"
-                    checked={inPool}
-                    aria-label={t("roleplay.knowledge.togglePoolFor", { name: e.name, defaultValue: `切换「${e.name}」是否在知识池中` })}
-                    onChange={(ev) => onChange(setPoolEntry(knowledge, e.dirPath, ev.target.checked, primary))}
-                  />
-                </label>
+                {knowledge.mode === "restricted" && (
+                  <label className={styles.poolCheck} title={t("roleplay.knowledge.togglePool", { defaultValue: "加入或移出知识池" })}>
+                    <input
+                      type="checkbox"
+                      checked={inPool}
+                      aria-label={t("roleplay.knowledge.togglePoolFor", { name: e.name, defaultValue: `切换「${e.name}」是否在知识池中` })}
+                      onChange={(ev) => onChange(setPoolEntry(knowledge, e.dirPath, ev.target.checked, primary))}
+                    />
+                  </label>
+                )}
                 <button
                   type="button"
                   className={styles.row}

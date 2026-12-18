@@ -165,7 +165,8 @@
   padding: 12px 0 8px;
 }
 
-.bindHead {
+.bindHead,
+.bindSubHead {
   padding: 0 14px 10px;
   font-family: var(--font-sans);
   font-weight: 500;
@@ -173,6 +174,11 @@
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--color-text-kbd);
+}
+.bindSubHead {
+  padding-top: 10px;
+  margin-top: 4px;
+  border-top: 1px solid var(--color-hairline);
 }
 
 .bindEmpty,
@@ -191,6 +197,7 @@
 .bindRowGone { background: var(--color-hairline); }
 
 .bindDot { width: 6px; height: 6px; background: var(--color-accent); flex-shrink: 0; }
+.bindDotTemp { width: 6px; height: 6px; border: 1px dashed var(--color-accent); flex-shrink: 0; }
 .bindDotGone { width: 6px; height: 6px; border: 1px solid var(--color-border-emphasis); flex-shrink: 0; }
 
 .bindLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

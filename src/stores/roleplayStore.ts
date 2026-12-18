@@ -884,7 +884,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }
 
       const turnContextCarrier = meta.turnStarts[meta.turnStarts.length - 1];
-      const imageCandidates = [...boundFacetImages(meta, loreIndex), ...(facetImages ?? [])];
+      const imageCandidates = [
+        ...boundFacetImages(meta, loreIndex, resolvedKnowledge.hiddenAccess),
+        ...(facetImages ?? []),
+      ];
       if (contextTrace?.lore) {
         // On retry the author may have removed the links that supplied the
         // previous attempt. Publish only the reports from the new request.

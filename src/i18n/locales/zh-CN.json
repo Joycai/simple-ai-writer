@@ -5753,6 +5753,12 @@
       "bound": "绑定 {{n}} 条条目",
       "boundList": "本次对话注入的条目 · {{n}}",
       "boundNone": "没有绑定任何条目",
+      "poolOnly": "知识池 {{n}} 条",
+      "poolAndResident": "知识池 {{n}} · 常驻 {{m}}",
+      "poolList": "知识池 · {{n}} 条",
+      "poolNone": "知识池内暂无其他条目",
+      "tempPersonaRow": "临时入池：{{name}}（当前对话者）",
+      "primaryResidentList": "主角常驻特征 · {{n}}",
       "deleted": "已删除",
       "isolated": "记忆独立 · 仅此角色可见",
       "modelScope": "本角色",
@@ -5764,7 +5770,8 @@
     },
     "chatEmpty": {
       "title": "{{name}}在这里，还没有人开口。",
-      "body": "用一个动作或一句台词起头。TA 只知道你绑给 TA 的 {{n}} 条条目，不知道别的角色说过什么。"
+      "body": "用一个动作或一句台词起头。TA 只知道你绑给 TA 的 {{n}} 条条目，不知道别的角色说过什么。",
+      "bodyPool": "用一个动作或一句台词起头。TA 只能接触知识池里的 {{n}} 条条目（加上当前对话者），不知道别的角色说过什么。"
     },
     "queue": {
       "waiting": "排队中 · 前面还有 {{n}} 个",
