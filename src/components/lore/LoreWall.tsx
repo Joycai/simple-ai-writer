@@ -589,7 +589,7 @@ export function LoreWall() {
         items.push({ kind: "divider" }, {
           kind: "item",
           label: t("sync.wBind"),
-          action: () => useAppStore.getState().openSettings("sync"),
+          action: () => useAppStore.getState().openProjectConfig("sync"),
         });
       }
       return items;

@@ -453,6 +453,7 @@
   flex: none;
   background: transparent;
   border: none;
+  border-radius: var(--radius-control);
   color: var(--stg-text-secondary);
   cursor: pointer;
 }

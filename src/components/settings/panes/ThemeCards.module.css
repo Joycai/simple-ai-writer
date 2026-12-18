@@ -44,6 +44,7 @@
   padding: var(--space-3);
   text-align: left;
   border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-surface);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   transition: border-color var(--transition-fast), background var(--transition-fast),

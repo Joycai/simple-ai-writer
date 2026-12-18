@@ -111,8 +111,8 @@ export const useNavStore = create<NavState>((set, get) => ({
  * so the input layer checks this first.
  */
 export function navigationBlocked(): boolean {
-  const { showSettings, showCommandPalette, showOnboarding } = useAppStore.getState();
-  return showSettings || showCommandPalette || showOnboarding;
+  const { showSettings, showProjectConfig, showCommandPalette, showOnboarding } = useAppStore.getState();
+  return showSettings || showProjectConfig || showCommandPalette || showOnboarding;
 }
 
 /**

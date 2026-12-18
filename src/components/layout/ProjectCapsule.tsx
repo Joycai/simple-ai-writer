@@ -31,7 +31,7 @@ export function ProjectCapsule() {
   const projectPath = useProjectStore((s) => s.projectPath);
   const recentProjects = useAppStore((s) => s.recentProjects);
   const pinnedProjects = useAppStore((s) => s.pinnedProjects);
-  const openSettings = useAppStore((s) => s.openSettings);
+  const openProjectConfig = useAppStore((s) => s.openProjectConfig);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [revealError, setRevealError] = useState<{ path: string; text: string } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +70,7 @@ export function ProjectCapsule() {
         kind: "item",
         icon: <SlidersHorizontal size={13} />,
         label: t("project.configureProject"),
-        action: () => openSettings("workspace"),
+        action: () => openProjectConfig("workspace"),
       },
     ];
 

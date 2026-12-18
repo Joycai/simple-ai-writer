@@ -680,6 +680,17 @@
       "resetCount_other": "{{count}} model groups"
     }
   },
+  "projectConfig": {
+    "title": "Project Settings",
+    "subtitle": "Capability packs, semantic retrieval and knowledge-base sync",
+    "tabs": {
+      "workspace": "Packs & Categories",
+      "semantic": "Semantic Retrieval",
+      "sync": "Knowledge Sync"
+    },
+    "openGlobalSettings": "Global Settings",
+    "closeAria": "Close project settings"
+  },
   "systemSettings": {
     "title": "System Settings",
     "searchPlaceholder": "Filter settings…",

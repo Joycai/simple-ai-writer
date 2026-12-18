@@ -13,6 +13,8 @@
 .anchor {
   margin-top: 4px;
   background: var(--stg-bg-input);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
   box-shadow: var(--shadow-md);
 }
 
@@ -72,6 +74,7 @@
   box-sizing: border-box;
   padding: 8px 11px;
   border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
   background: var(--stg-bg-input);
   font-size: 13px;
   color: var(--stg-text);

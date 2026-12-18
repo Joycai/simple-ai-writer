@@ -1,0 +1,172 @@
+/* Project configuration modal — Editorial Studio floating surface with warm-paper
+   --stg-* palette mapping so WorkspacePane, SemanticRetrieval, and SyncPane render
+   with identical visual tokens inside a focused project-scoped dialog. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--color-bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: fadeIn 180ms var(--ease-out);
+}
+
+.panel {
+  width: min(920px, calc(100vw - 48px));
+  height: min(86vh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-overlay);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-xl);
+  animation: scaleIn 200ms var(--ease-out);
+
+  /* Match SettingsPage's --stg-* remap so inner panes share one warm-paper palette. */
+  --font-serif: var(--font-serif-settings);
+
+  --color-bg-base:        var(--stg-bg);
+  --color-bg-surface:     var(--stg-bg-input);
+  --color-card:           var(--stg-card);
+  --color-bg-elevated:    var(--stg-card-head);
+  --color-bg-hover:       var(--stg-stat);
+  --color-bg-overlay:     var(--stg-overlay);
+
+  --color-sienna:         var(--stg-accent);
+  --color-sienna-hover:   var(--stg-accent-hover);
+  --color-accent:         var(--stg-accent);
+  --color-accent-hover:   var(--stg-accent-hover);
+  --color-accent-ring:    var(--stg-focus-ring);
+  --color-accent-tint:    color-mix(in srgb, var(--stg-accent) 12%, transparent);
+  --color-accent-tint-strong: color-mix(in srgb, var(--stg-accent) 23%, transparent);
+  --shadow-focus:         0 0 0 2px var(--stg-focus-ring);
+
+  --color-text-primary:   var(--stg-text);
+  --color-text-secondary: var(--stg-text-secondary);
+  --color-text-muted:     var(--stg-text-desc);
+  --color-text-faint:     var(--stg-text-faint);
+  --color-text-ghost:     var(--stg-text-placeholder);
+
+  --color-border:         var(--stg-border);
+  --color-border-soft:    var(--stg-line-row);
+  --color-border-strong:  var(--stg-border-mid);
+
+  --color-tag-bg:         var(--stg-badge-bg);
+  --color-tag-text:       var(--stg-badge-text);
+
+  background: var(--color-bg-base);
+}
+
+.header {
+  height: var(--modal-head-height);
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) 0 var(--space-5);
+  background: var(--stg-card-head);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.titleGroup {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.title {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subtitle {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabsWrap {
+  display: flex;
+  justify-content: center;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.globalBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: 28px;
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+.globalBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.closeBtn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  transition: background var(--transition-fast), color var(--transition-fast),
+    transform var(--transition-fast);
+}
+.closeBtn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.closeBtn:active { transform: scale(0.95); }
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+@media (max-width: 760px) {
+  .header {
+    height: auto;
+    padding: var(--space-3) var(--space-4);
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-2);
+  }
+  .tabsWrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+}

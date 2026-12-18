@@ -677,6 +677,17 @@
       "resetCount": "{{count}} 个模型组"
     }
   },
+  "projectConfig": {
+    "title": "项目配置",
+    "subtitle": "能力包、语义检索与知识库同步",
+    "tabs": {
+      "workspace": "能力包与分类",
+      "semantic": "语义检索",
+      "sync": "知识库同步"
+    },
+    "openGlobalSettings": "打开全局设置",
+    "closeAria": "关闭项目配置"
+  },
   "systemSettings": {
     "title": "系统设置",
     "searchPlaceholder": "搜索设置页…",

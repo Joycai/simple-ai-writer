@@ -46,6 +46,9 @@ import { fillLayer } from "./lib/motion";
 const SettingsPage = lazy(() =>
   import("./components/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
+const ProjectConfigModal = lazy(() =>
+  import("./components/settings/ProjectConfigModal").then((m) => ({ default: m.ProjectConfigModal })),
+);
 
 export default function App() {
   useEffect(() => installExternalLinkNavigation({
@@ -61,6 +64,7 @@ export default function App() {
     aiCompanionMode, aiCompanionWidth, setAiCompanionWidth, showAiDrawer,
     mainView: storedView, setMainView,
     showSettings, settingsTab, closeSettings,
+    showProjectConfig, projectConfigTab, closeProjectConfig,
   } = useAppStore();
 
   // Sidebar drag: the width is consumed only as a CSS variable, so the drag
@@ -303,6 +307,11 @@ export default function App() {
       <ChatSwitchGuard />
       <InlineAiBubble />
       <CommandPalette />
+      {showProjectConfig && (
+        <Suspense fallback={null}>
+          <ProjectConfigModal initialTab={projectConfigTab} onClose={closeProjectConfig} />
+        </Suspense>
+      )}
       {/* Outside the settings shell on purpose: a sync survives the settings
           page being closed, and the run must keep its progress and its backup
           location on screen until the author dismisses the result. */}

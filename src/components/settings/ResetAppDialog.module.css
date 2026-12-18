@@ -13,7 +13,7 @@
   background: var(--color-bg-overlay);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: fadeIn 200ms var(--ease-out);
+  animation: fadeIn 180ms var(--ease-out);
 }
 
 .panel {
@@ -23,9 +23,9 @@
   padding: var(--space-6);
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-xl);
-  animation: scaleIn 240ms var(--ease-out);
+  animation: scaleIn 200ms var(--ease-out);
 }
 
 .title {
@@ -54,7 +54,7 @@
   padding: var(--space-3) var(--space-4);
   list-style: none;
   background: var(--color-error-bg);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
 }
 
 .item {
@@ -85,7 +85,7 @@
   padding: var(--space-2) var(--space-3);
   background: var(--stg-bg-input);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   font-size: var(--font-size-md);
   color: var(--color-text-primary);
   transition: border-color var(--transition-fast);
@@ -111,7 +111,7 @@
 .cancelBtn,
 .confirmBtn {
   padding: var(--space-2) var(--space-5);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   font-size: var(--font-size-md);
   transition: background var(--transition-fast), transform var(--transition-fast),
     box-shadow var(--transition-fast), border-color var(--transition-fast);

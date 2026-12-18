@@ -322,6 +322,7 @@ export type SettingsTab =
   | "shortcuts"
   | "about"
   | "sync";
+export type ProjectConfigTab = "workspace" | "semantic" | "sync";
 type SideTab = "files" | "outline";
 
 /**
@@ -455,6 +456,8 @@ interface AppState {
    *  flag to keep settings out of the back/forward history. */
   showSettings: boolean;
   settingsTab: SettingsTab;
+  showProjectConfig: boolean;
+  projectConfigTab: ProjectConfigTab;
   roleplayEnabled: boolean;
   setRoleplayEnabled: (on: boolean) => void;
 
@@ -553,6 +556,8 @@ interface AppState {
   setShowOnboarding: (v: boolean) => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
+  openProjectConfig: (tab?: ProjectConfigTab) => void;
+  closeProjectConfig: () => void;
 }
 
 function resolveTheme(mode: ThemeMode): "dark" | "light" {
@@ -661,6 +666,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   showOnboarding: false,
   showSettings: false,
   settingsTab: "general",
+  showProjectConfig: false,
+  projectConfigTab: "workspace",
 
   setTheme: (theme) => {
     writePref(THEME_KEY, theme);
@@ -1089,6 +1096,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (s.showSettings) s.closeSettings();
+    if (s.showProjectConfig) s.closeProjectConfig();
     if (screen === "knowledge") {
       s.setMainView("lore-wall");
       return;
@@ -1145,8 +1153,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   openModelPicker: () => set((s) => ({ modelPickerNonce: s.modelPickerNonce + 1 })),
   setShowOnboarding: (v) => set({ showOnboarding: v }),
-  openSettings: (tab) => set({ showSettings: true, settingsTab: tab ?? "general" }),
+  openSettings: (tab) => set({ showSettings: true, settingsTab: tab ?? "general", showProjectConfig: false }),
   closeSettings: () => set({ showSettings: false }),
+  openProjectConfig: (tab) => set({ showProjectConfig: true, projectConfigTab: tab ?? "workspace", showSettings: false }),
+  closeProjectConfig: () => set({ showProjectConfig: false }),
 }));
 
 // Initialize theme + font scheme + markdown theme on load using persisted

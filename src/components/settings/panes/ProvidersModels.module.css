@@ -74,7 +74,7 @@
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-8);
   background: var(--stg-bg-input);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   color: var(--color-text-primary);
   font-size: var(--font-size-md);
   font-family: inherit;
@@ -99,7 +99,7 @@
 
 .group {
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   background: var(--color-card);
   margin-bottom: var(--space-3);
   /* Clips the header fill and the row separators to the rounded corners. */
@@ -488,8 +488,8 @@
   flex-direction: column;
   background: var(--stg-bg);
   border-left: 1px solid var(--color-border);
-  box-shadow: var(--shadow-drawer);
-  animation: slideInRight 220ms var(--ease-out);
+  box-shadow: var(--shadow-xl);
+  animation: slideInRight 200ms var(--ease-out);
 }
 
 /* fadeIn/slideInRight/fadeOut 来自 global.css——LightningCSS 关掉了 keyframes
