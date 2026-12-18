@@ -132,8 +132,9 @@
 }
 
 .primaryBtn {
-  padding: 11px 22px;
+  padding: 10px 20px;
   border: none;
+  border-radius: var(--radius-control);
   background: var(--color-accent);
   font-family: var(--font-sans);
   font-weight: 500;
@@ -148,8 +149,9 @@
 .primaryBtn:active { transform: translateY(0) scale(0.98); }
 
 .ghostBtn {
-  padding: 11px 20px;
-  border: 1px solid var(--color-border-panel);
+  padding: 10px 18px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
   background: none;
   font-family: var(--font-sans);
   font-weight: 500;
@@ -170,7 +172,8 @@
   align-items: center;
   gap: 8px;
   padding: 6px 12px 6px 6px;
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
   background: none;
   font-family: var(--font-serif);
   font-size: 14px;

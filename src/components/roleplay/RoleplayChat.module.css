@@ -111,7 +111,9 @@
   margin: 46px 0 0 120px;
   width: 400px;
   background: var(--rp-rail);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
+  overflow: hidden;
   box-shadow: var(--shadow-lg);
   padding: 12px 0 8px;
 }
@@ -703,7 +705,8 @@
   max-height: 300px;
   overflow-y: auto;
   background: var(--rp-rail);
-  border: 1px solid var(--color-border-panel);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-lg);
   padding: 6px 0;
 }
@@ -1078,8 +1081,9 @@
 /* `+ 设定 / + 文档 / + 图片`：虚线，因为它们是邀请，不是已经带上的东西。 */
 .attachGhost {
   flex-shrink: 0;
-  padding: 3px 7px;
-  border: 1px dashed var(--color-border-panel);
+  padding: 3px 8px;
+  border: 1px dashed var(--color-border-subtle);
+  border-radius: var(--radius-control);
   background: none;
   font-family: var(--font-sans);
   font-size: 11px;
@@ -1111,6 +1115,7 @@
 .stopBtn {
   padding: 7px 14px;
   border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-control);
   background: none;
   font-family: var(--font-sans);
   font-weight: 500;
@@ -1123,6 +1128,7 @@
 .sendBtn {
   padding: 7px 18px;
   border: none;
+  border-radius: var(--radius-control);
   background: var(--color-accent);
   font-family: var(--font-sans);
   font-weight: 500;

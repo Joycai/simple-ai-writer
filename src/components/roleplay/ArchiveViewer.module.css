@@ -17,7 +17,9 @@
   width: 760px;
   max-width: 96vw;
   background: var(--rp-canvas);
-  border-left: 1px solid var(--color-border-panel);
+  border-left: 1px solid var(--color-border-subtle);
+  border-top-left-radius: var(--radius-overlay);
+  border-bottom-left-radius: var(--radius-overlay);
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
