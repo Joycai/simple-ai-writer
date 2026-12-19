@@ -731,6 +731,10 @@ markdown → .docx（Settings → AI 配置 → 实验室 的 Beta 开关，`fla
 
 命令行（Settings → AI 配置 → 实验室 的 Beta 开关，`flag.ts`）：让助手在这台电脑上跑一条命令——Windows 走 PowerShell（`pwsh` 优先，退 5.1），macOS / Linux 走 `$SHELL` 或系统 shell。设计：`docs/feature/agent/shell-command-plan.md`。
 
+### `src/lib/acp/`
+
+外部子代理（Beta，直销桌面版）：通过 ACP stdio JSON-RPC 调用本机官方 `agy`（`flag.ts`、`protocol.ts`、`connection.ts`、`client.ts`、`updates.ts`），配合 `src-tauri/src/acp.rs` 与 `stores/agent/externalJob.ts`。设计：`docs/feature/agent/acp-agy.md`。
+
 - **Rust 那一半**在 `src-tauri/src/cmd.rs`（`cmd_shell_info` / `cmd_run` / `cmd_kill` + 受管的句柄表），**不装** `tauri-plugin-shell`：它唯一的安全机制是静态允许清单，对模型现写的一行只能配成 `args: true`，而超时、杀进程组、输出封顶、编码检测、`FsScope` 的 `cwd` 围栏它一样都没有。
 - **前端四个纯模块**各答一个问题：`shell.ts` 识别真实 shell 和它所在的系统（`systemLabel`：系统名 + 版本 + 架构）；`command.ts` 以封闭白名单按 POSIX / PowerShell 判 `read | write`（未知、复合、危险参数默认写入；程序必须是裸名——`./cat` 按 basename 命中会跑项目里的文件；参数不许出项目——免审读取的输出不经作者直接进模型），并给审批卡算 `isCompound` / `looksDangerous`；`output.ts` 截出模型读回的头尾；`run.ts` 编排运行、中止、日志。
 - **免审批清单** `allowlist.ts`（`app:cliAllowlist`，机器本地）：程序名规整成 `programNameOf` 的键；shell / 解释器 / 构建工具 / 提权与 `cd` `export` 这类改后续段环境的内建命令永远拒收，包管理器只放行查看类子命令。`command.ts` 的 `commandCover` 把一行按 `&&` `||` `;` `|` 切段，每段须是只读或被清单覆盖（与只读白名单共用 `plainInvocation` 形状检查，外加按程序的执行钩子表）；`allowlistCandidates` 给卡算「始终允许」该列哪些程序——只在加进去之后这一行本身能免审时给，删除 / 移动类程序从不给（只能在设置页加）。

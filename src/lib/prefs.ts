@@ -148,6 +148,10 @@ export const PREF_KEYS = [
   "app:cliBeta",
   // 免审批命令：作者列出的程序名（JSON 数组）— lib/cli/allowlist。机器本地。
   "app:cliAllowlist",
+  // 外部子代理（ACP / agy）开关、可执行文件路径与沙箱选项 — lib/acp/flag。机器本地。
+  "app:acpBeta",
+  "app:acpAgyPath",
+  "app:acpSandbox",
   // 写手的一次性说明看过没有。设置卡上的「再看一次说明」清掉它。
   "ai:writerIntroSeen",
   // 翻译时要不要从知识库抽术语表。默认开——没有知识库时它自然抽不到东西。
@@ -199,6 +203,10 @@ export const MACHINE_LOCAL_PREF_KEYS: readonly string[] = [
   // Trust in a program on *this* computer — the same name may be a different
   // program on another one, and the author never nodded there.
   "app:cliAllowlist",
+  // External ACP agent (agy) toggle, local executable path and sandbox flag stay on this machine.
+  "app:acpBeta",
+  "app:acpAgyPath",
+  "app:acpSandbox",
   // Google Slides Lab toggle & OAuth connection state stay on this machine.
   "app:googleSlidesBeta",
   "app:googleSlidesClientId",

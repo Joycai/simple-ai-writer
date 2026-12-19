@@ -230,6 +230,16 @@ export interface ChatSessionMeta {
    * 状态时把 `summaryText`（状态的 JSON）当【已有摘要】。
    */
   state: SkillState | null;
+  /**
+   * 外部子代理（ACP / agy）会话标记与远端 sessionId。缺席＝普通模型会话。
+   * 一旦会话由 agy 开启，就一直保留此标记，避免与模型的 seed/system 历史混用。
+   */
+  externalAgent?: {
+    kind: "agy";
+    acpSessionId: string | null;
+    modelId?: string | null;
+    thoughtLevel?: string | null;
+  };
 }
 
 export function createSessionMeta(): ChatSessionMeta {

@@ -1,0 +1,531 @@
+//! External ACP subprocess bridge (direct distribution only).
+//!
+//! Spawns the author's unmodified `agy acp` binary over stdio NDJSON.
+//! Arguments are fixed here (`["acp"]` plus optional `"--sandbox"`); the
+//! frontend cannot pass arbitrary flags. Reuses process helpers from `cmd.rs`.
+
+use crate::blocking::blocking;
+use crate::cmd::{force_kill_tree, terminate_tree};
+use crate::scope::FsScope;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::ipc::Channel;
+use tauri::{command, AppHandle, Manager, State};
+
+/// Hard cap for a single NDJSON line from stdout (16 MiB).
+const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+/// Tail buffer kept per subprocess for stderr diagnostics (64 KiB).
+const MAX_STDERR_TAIL_BYTES: usize = 64 * 1024;
+/// Grace period between polite termination and forced tree kill.
+const TERM_GRACE: Duration = Duration::from_secs(2);
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpawnReq {
+    pub exe: String,
+    pub cwd: String,
+    pub sandbox: bool,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AcpEvent {
+    Line { text: String },
+    Stderr { text: String },
+    Exit { code: Option<i32> },
+}
+
+struct AcpProc {
+    pid: u32,
+    stdin: Mutex<Option<ChildStdin>>,
+    exited: AtomicBool,
+    killing: AtomicBool,
+}
+
+#[derive(Default, Clone)]
+pub struct AcpProcs(Arc<Mutex<HashMap<String, Arc<AcpProc>>>>);
+
+/// Fixed CLI arguments passed to the external ACP binary.
+pub(crate) fn build_acp_args(sandbox: bool) -> Vec<&'static str> {
+    if sandbox {
+        vec!["acp", "--sandbox"]
+    } else {
+        vec!["acp"]
+    }
+}
+
+fn validate_exe(exe: &str, is_windows: bool) -> Result<PathBuf, String> {
+    let trimmed = exe.trim();
+    if trimmed.is_empty() {
+        return Err("Missing agy executable path".into());
+    }
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err(format!("Executable path must be absolute: {trimmed}"));
+    }
+    if is_windows {
+        let lower = trimmed.to_ascii_lowercase();
+        if !lower.ends_with(".exe") {
+            return Err("On Windows, executable path must point to an .exe file (shims like .cmd or .ps1 are not supported)".into());
+        }
+    }
+    if !path.is_file() {
+        return Err(format!("Executable file does not exist: {trimmed}"));
+    }
+    Ok(path)
+}
+
+#[cfg(windows)]
+fn build_command(exe: &Path, cwd: &Path, sandbox: bool) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.args(build_acp_args(sandbox));
+    crate::cmd::no_window(&mut cmd);
+    cmd.current_dir(cwd);
+    cmd
+}
+
+#[cfg(unix)]
+fn build_command(exe: &Path, cwd: &Path, sandbox: bool) -> Command {
+    use std::os::unix::process::CommandExt;
+    let (_, shell_path) = crate::cmd::find_unix_shell();
+    let mut cmd = Command::new(shell_path);
+    cmd.arg("-l")
+        .arg("-c")
+        .arg("exec \"$0\" \"$@\"")
+        .arg(exe)
+        .args(build_acp_args(sandbox));
+    cmd.process_group(0);
+    cmd.current_dir(cwd);
+    cmd
+}
+
+/// Read one `\n`-terminated line up to `max_bytes`.
+/// Returns `Ok(None)` on EOF, `Ok(Some(Ok(bytes)))` for a normal line, or
+/// `Ok(Some(Err(())))` if the line exceeded `max_bytes` (drained to newline/EOF).
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> std::io::Result<Option<Result<Vec<u8>, ()>>> {
+    let mut buf = Vec::new();
+    let mut overflow = false;
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if buf.is_empty() && !overflow {
+                return Ok(None);
+            }
+            return Ok(Some(if overflow { Err(()) } else { Ok(buf) }));
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            if !overflow {
+                if buf.len() + pos > max_bytes {
+                    overflow = true;
+                } else {
+                    buf.extend_from_slice(&available[..pos]);
+                }
+            }
+            reader.consume(pos + 1);
+            return Ok(Some(if overflow { Err(()) } else { Ok(buf) }));
+        }
+        let len = available.len();
+        if !overflow {
+            if buf.len() + len > max_bytes {
+                overflow = true;
+                buf.clear();
+            } else {
+                buf.extend_from_slice(available);
+            }
+        }
+        reader.consume(len);
+    }
+}
+
+fn strip_cr(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    bytes
+}
+
+fn spawn_stdout_reader<R: Read + Send + 'static>(stdout: R, on_event: Channel<AcpEvent>) {
+    thread::spawn(move || {
+        let mut reader = BufReader::with_capacity(64 * 1024, stdout);
+        loop {
+            match read_bounded_line(&mut reader, MAX_LINE_BYTES) {
+                Ok(None) | Err(_) => break,
+                Ok(Some(Err(()))) => {
+                    let _ = on_event.send(AcpEvent::Stderr {
+                        text: "line too long".into(),
+                    });
+                }
+                Ok(Some(Ok(raw))) => {
+                    let cleaned = strip_cr(raw);
+                    if cleaned.is_empty() {
+                        continue;
+                    }
+                    let text = String::from_utf8_lossy(&cleaned).into_owned();
+                    let _ = on_event.send(AcpEvent::Line { text });
+                }
+            }
+        }
+    });
+}
+
+fn append_tail(tail: &mut Vec<u8>, bytes: &[u8]) {
+    if bytes.len() >= MAX_STDERR_TAIL_BYTES {
+        tail.clear();
+        tail.extend_from_slice(&bytes[bytes.len() - MAX_STDERR_TAIL_BYTES..]);
+        return;
+    }
+    let overflow = (tail.len() + bytes.len()).saturating_sub(MAX_STDERR_TAIL_BYTES);
+    if overflow > 0 {
+        tail.drain(..overflow);
+    }
+    tail.extend_from_slice(bytes);
+}
+
+fn spawn_stderr_reader<R: Read + Send + 'static>(stderr: R, on_event: Channel<AcpEvent>) {
+    thread::spawn(move || {
+        let mut reader = BufReader::with_capacity(16 * 1024, stderr);
+        let mut tail = Vec::new();
+        loop {
+            match read_bounded_line(&mut reader, MAX_STDERR_TAIL_BYTES) {
+                Ok(None) | Err(_) => break,
+                Ok(Some(Err(()))) => {
+                    let _ = on_event.send(AcpEvent::Stderr {
+                        text: "stderr line too long".into(),
+                    });
+                }
+                Ok(Some(Ok(raw))) => {
+                    let cleaned = strip_cr(raw);
+                    if cleaned.is_empty() {
+                        continue;
+                    }
+                    append_tail(&mut tail, &cleaned);
+                    append_tail(&mut tail, b"\n");
+                    let text = String::from_utf8_lossy(&cleaned).into_owned();
+                    let _ = on_event.send(AcpEvent::Stderr { text });
+                }
+            }
+        }
+    });
+}
+
+fn kill_proc(proc_entry: Arc<AcpProc>) {
+    if proc_entry.exited.load(Ordering::SeqCst) {
+        return;
+    }
+    if proc_entry.killing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Closing stdin first gives well-behaved stdio servers a clean EOF.
+    if let Ok(mut guard) = proc_entry.stdin.lock() {
+        guard.take();
+    }
+    let pid = proc_entry.pid;
+    thread::spawn(move || {
+        terminate_tree(pid);
+        let deadline = Instant::now() + TERM_GRACE;
+        while !proc_entry.exited.load(Ordering::SeqCst) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        if !proc_entry.exited.load(Ordering::SeqCst) {
+            force_kill_tree(pid);
+        }
+    });
+}
+
+/// Kill every tracked ACP subprocess (called on application exit).
+pub fn kill_all(app: &AppHandle) {
+    let entries: Vec<Arc<AcpProc>> = {
+        let procs = app.state::<AcpProcs>();
+        let mut guard = procs.0.lock().unwrap();
+        guard.drain().map(|(_, entry)| entry).collect()
+    };
+    for entry in entries {
+        if let Ok(mut stdin) = entry.stdin.lock() {
+            stdin.take();
+        }
+        if !entry.exited.load(Ordering::SeqCst) {
+            terminate_tree(entry.pid);
+            force_kill_tree(entry.pid);
+        }
+    }
+}
+
+#[command]
+pub async fn acp_spawn(
+    req: SpawnReq,
+    on_event: Channel<AcpEvent>,
+    scope: State<'_, FsScope>,
+    procs: State<'_, AcpProcs>,
+) -> Result<String, String> {
+    let scope = scope.inner().clone();
+    let procs = procs.inner().clone();
+    blocking(move || {
+        scope.check(&req.cwd)?;
+        let cwd: PathBuf = Path::new(&req.cwd).components().collect();
+        if !cwd.is_dir() {
+            return Err(format!("Working directory does not exist: {}", req.cwd));
+        }
+        let exe = validate_exe(&req.exe, cfg!(windows))?;
+        let mut cmd = build_command(&exe, &cwd, req.sandbox);
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env("NO_COLOR", "1");
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("cannot start {}: {e}", exe.display()))?;
+        let pid = child.id();
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let id = format!("acp-{}", NEXT_ID.fetch_add(1, Ordering::SeqCst));
+        let entry = Arc::new(AcpProc {
+            pid,
+            stdin: Mutex::new(stdin),
+            exited: AtomicBool::new(false),
+            killing: AtomicBool::new(false),
+        });
+        procs.0.lock().unwrap().insert(id.clone(), entry.clone());
+
+        if let Some(out) = stdout {
+            spawn_stdout_reader(out, on_event.clone());
+        }
+        if let Some(err) = stderr {
+            spawn_stderr_reader(err, on_event.clone());
+        }
+
+        let wait_id = id.clone();
+        let wait_procs = procs.clone();
+        thread::spawn(move || {
+            let status = child.wait().ok();
+            entry.exited.store(true, Ordering::SeqCst);
+            if let Ok(mut guard) = entry.stdin.lock() {
+                guard.take();
+            }
+            wait_procs.0.lock().unwrap().remove(&wait_id);
+            let _ = on_event.send(AcpEvent::Exit {
+                code: status.and_then(|s| s.code()),
+            });
+        });
+
+        Ok(id)
+    })
+    .await
+}
+
+#[command]
+pub async fn acp_write(id: String, line: String, procs: State<'_, AcpProcs>) -> Result<(), String> {
+    let entry = procs
+        .0
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| "ACP process is not running".to_string())?;
+    blocking(move || {
+        let mut guard = entry
+            .stdin
+            .lock()
+            .map_err(|_| "ACP stdin lock poisoned".to_string())?;
+        let stdin = guard
+            .as_mut()
+            .ok_or_else(|| "ACP process stdin is closed".to_string())?;
+        stdin
+            .write_all(line.as_bytes())
+            .and_then(|()| stdin.write_all(b"\n"))
+            .and_then(|()| stdin.flush())
+            .map_err(|e| format!("failed to write to ACP process: {e}"))
+    })
+    .await
+}
+
+#[command]
+pub fn acp_kill(id: String, procs: State<'_, AcpProcs>) -> Result<(), String> {
+    let entry = procs.0.lock().unwrap().get(&id).cloned();
+    if let Some(entry) = entry {
+        kill_proc(entry);
+    }
+    Ok(())
+}
+
+/// Build deduplicated candidate paths for `agy`. Pure for unit testing.
+pub(crate) fn detect_candidates(
+    path_var: Option<&OsStr>,
+    local_app_data: Option<&OsStr>,
+    home: Option<&OsStr>,
+    shell_hit: Option<&str>,
+    is_windows: bool,
+) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut push = |p: PathBuf| {
+        if p.as_os_str().is_empty() {
+            return;
+        }
+        let key = if is_windows {
+            p.to_string_lossy().to_ascii_lowercase()
+        } else {
+            p.to_string_lossy().into_owned()
+        };
+        if seen.insert(key) {
+            out.push(p);
+        }
+    };
+
+    if let Some(hit) = shell_hit.map(str::trim).filter(|s| !s.is_empty()) {
+        push(PathBuf::from(hit));
+    }
+
+    if is_windows {
+        if let Some(local) = local_app_data {
+            push(PathBuf::from(local).join("agy").join("bin").join("agy.exe"));
+        }
+        if let Some(pv) = path_var {
+            for dir in std::env::split_paths(pv) {
+                push(dir.join("agy.exe"));
+            }
+        }
+    } else {
+        if let Some(pv) = path_var {
+            for dir in std::env::split_paths(pv) {
+                push(dir.join("agy"));
+            }
+        }
+        if let Some(h) = home {
+            push(PathBuf::from(h).join(".local").join("bin").join("agy"));
+        }
+        push(PathBuf::from("/opt/homebrew/bin/agy"));
+        push(PathBuf::from("/usr/local/bin/agy"));
+    }
+
+    out
+}
+
+#[cfg(unix)]
+fn unix_shell_which_agy() -> Option<String> {
+    let (_, shell_path) = crate::cmd::find_unix_shell();
+    let out = Command::new(shell_path)
+        .args(["-l", "-c", "command -v agy"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!s.is_empty() && Path::new(&s).is_absolute()).then_some(s)
+}
+
+#[cfg(not(unix))]
+fn unix_shell_which_agy() -> Option<String> {
+    None
+}
+
+#[command]
+pub async fn acp_detect() -> Result<Vec<String>, String> {
+    blocking(|| {
+        let path_var = std::env::var_os("PATH");
+        let local_app_data = std::env::var_os("LOCALAPPDATA");
+        let home = std::env::var_os("HOME");
+        let shell_hit = unix_shell_which_agy();
+        let candidates = detect_candidates(
+            path_var.as_deref(),
+            local_app_data.as_deref(),
+            home.as_deref(),
+            shell_hit.as_deref(),
+            cfg!(windows),
+        );
+        Ok(candidates
+            .into_iter()
+            .filter(|p| p.is_file())
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn acp_args_are_fixed() {
+        assert_eq!(build_acp_args(false), vec!["acp"]);
+        assert_eq!(build_acp_args(true), vec!["acp", "--sandbox"]);
+    }
+
+    #[test]
+    fn detect_candidates_windows_dedupes_and_orders() {
+        let local = OsStr::new(r"C:\Users\me\AppData\Local");
+        let path = OsStr::new(r"C:\Users\me\AppData\Local\agy\bin;C:\Tools");
+        let got = detect_candidates(Some(path), Some(local), None, None, true);
+        let strs: Vec<String> = got
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(strs.len(), 2);
+        assert!(strs[0].to_ascii_lowercase().ends_with(r"\agy\bin\agy.exe"));
+        assert!(strs[1].to_ascii_lowercase().ends_with(r"\tools\agy.exe"));
+    }
+
+    #[test]
+    fn detect_candidates_unix_includes_defaults_and_shell_hit() {
+        let home = OsStr::new("/Users/me");
+        let path = OsStr::new("/usr/local/bin:/custom/bin");
+        let got = detect_candidates(
+            Some(path),
+            None,
+            Some(home),
+            Some("/opt/homebrew/bin/agy"),
+            false,
+        );
+        let strs: Vec<String> = got
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            strs,
+            vec![
+                "/opt/homebrew/bin/agy",
+                "/usr/local/bin/agy",
+                "/custom/bin/agy",
+                "/Users/me/.local/bin/agy",
+            ]
+        );
+    }
+
+    #[test]
+    fn read_bounded_line_handles_normal_and_overflow() {
+        let mut cursor = Cursor::new(b"hello\r\n0123456789\nend".to_vec());
+        let first = read_bounded_line(&mut cursor, 8).unwrap().unwrap().unwrap();
+        assert_eq!(strip_cr(first), b"hello");
+        let second = read_bounded_line(&mut cursor, 8).unwrap().unwrap();
+        assert!(second.is_err());
+        let third = read_bounded_line(&mut cursor, 8).unwrap().unwrap().unwrap();
+        assert_eq!(third, b"end");
+        assert!(read_bounded_line(&mut cursor, 8).unwrap().is_none());
+    }
+
+    #[test]
+    fn validate_exe_rejects_relative_and_windows_shims() {
+        assert!(validate_exe("agy.exe", true).is_err());
+        assert!(validate_exe(r"C:\bin\agy.cmd", true).is_err());
+        assert!(validate_exe(r"C:\bin\agy.ps1", true).is_err());
+        assert!(validate_exe("", false).is_err());
+    }
+}

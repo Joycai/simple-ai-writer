@@ -178,7 +178,7 @@ fn shell() -> &'static ShellInfo {
 // ── Windows ─────────────────────────────────────────────────────────────────
 
 #[cfg(windows)]
-fn no_window(cmd: &mut Command) {
+pub(crate) fn no_window(cmd: &mut Command) {
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
 }
@@ -262,7 +262,7 @@ fn build(shell: &ShellInfo, command: &str, cwd: &Path) -> Command {
 /// process snapshot ourselves; `/F` because there is no polite signal to
 /// send a console-less process anyway.
 #[cfg(windows)]
-fn terminate_tree(pid: u32) {
+pub(crate) fn terminate_tree(pid: u32) {
     let mut cmd = Command::new("taskkill.exe");
     cmd.args(["/T", "/F", "/PID", &pid.to_string()]);
     cmd.stdin(Stdio::null())
@@ -273,7 +273,7 @@ fn terminate_tree(pid: u32) {
 }
 
 #[cfg(windows)]
-fn force_kill_tree(pid: u32) {
+pub(crate) fn force_kill_tree(pid: u32) {
     terminate_tree(pid);
 }
 
@@ -295,7 +295,7 @@ fn resolve_shell() -> ShellInfo {
 
 /// (kind, absolute path) of the shell commands run in.
 #[cfg(unix)]
-fn find_unix_shell() -> (String, String) {
+pub(crate) fn find_unix_shell() -> (String, String) {
     const KNOWN: [&str; 6] = ["zsh", "bash", "sh", "fish", "dash", "ksh"];
     if let Ok(login) = std::env::var("SHELL") {
         let path = Path::new(&login);
@@ -387,12 +387,12 @@ fn signal_group(pid: u32, signal: libc::c_int) {
 }
 
 #[cfg(unix)]
-fn terminate_tree(pid: u32) {
+pub(crate) fn terminate_tree(pid: u32) {
     signal_group(pid, libc::SIGTERM);
 }
 
 #[cfg(unix)]
-fn force_kill_tree(pid: u32) {
+pub(crate) fn force_kill_tree(pid: u32) {
     signal_group(pid, libc::SIGKILL);
 }
 

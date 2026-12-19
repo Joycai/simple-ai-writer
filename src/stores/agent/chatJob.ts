@@ -63,7 +63,8 @@ import { canSeeImages, costFor } from "../../lib/ai/configDb";
 import { connOptions, plannedLimits } from "../../lib/ai/conn";
 import { notify } from "../../lib/notify";
 import { isSamePath } from "../../lib/paths";
-import type { ChatTurn, LiveChat, ChatJob, AgentState } from "./types";
+import { executeExternalJob } from "./externalJob";
+import type { ChatTurn, LiveChat, ChatJob, ModelChatJob, AgentState } from "./types";
 
 
 /**
@@ -108,7 +109,9 @@ export function emptyChat(key: string): LiveChat {
   return {
     key, sessionId: null, title: "", turns: [], history: null, meta: null, usage: null,
     contextVersion: 0, taskWorkspace: null, stashId: null, error: null,
-    disabledSubAgents: [], planMode: false, codeDevelopment: null, stateMemory: false, unread: false,
+    disabledSubAgents: [], planMode: false, externalAgent: false,
+    externalConfig: null, externalUsage: null, externalModelId: null, externalThoughtLevel: null,
+    codeDevelopment: null, stateMemory: false, unread: false,
   };
 }
 
@@ -140,7 +143,11 @@ export function chatFromSnapshot(
     sessionId, title,
     turns: snap.turns, history: snap.history, meta: snap.meta, usage: snap.usage,
     contextVersion: 0, taskWorkspace, stashId: snap.stashId ?? null, error: null,
-    disabledSubAgents: [], planMode: false, codeDevelopment: null, stateMemory: snap.meta.stateMode, unread: false,
+    disabledSubAgents: [], planMode: false, externalAgent: snap.meta.externalAgent?.kind === "agy",
+    externalConfig: null, externalUsage: null,
+    externalModelId: snap.meta.externalAgent?.modelId ?? null,
+    externalThoughtLevel: snap.meta.externalAgent?.thoughtLevel ?? null,
+    codeDevelopment: null, stateMemory: snap.meta.stateMode, unread: false,
   };
 }
 
@@ -257,18 +264,27 @@ function retryFacetImageCandidates(reports: readonly FacetImageReport[], loreInd
  * be on another tab by now.
  */
 async function runChatJob(job: ChatJob, set: Set, get: Get, controller: AbortController): Promise<void> {
-  const { key, projectPath, assistantTurnId, model, modelGroup } = job;
+  const { key, projectPath, assistantTurnId } = job;
   const ownsSlot = () => get().chatAborts[key] === controller;
   let current = () => ownsSlot() && !controller.signal.aborted;
   try {
     const { useProjectStore, loreOrganizer } = await import("../projectStore");
     const inProject = () => isSamePath(projectPath, useProjectStore.getState().projectPath);
     current = () => ownsSlot() && !controller.signal.aborted && inProject();
+    if (job.kind === "external") {
+      await executeExternalJob(job, set, get, controller, current, {
+        chatSurface,
+        noteCardFor,
+        patchChat,
+        refreshFileTree: () => useProjectStore.getState().refreshFileTree(),
+      });
+      return;
+    }
     await executeChatJob(job, set, get, controller, current, inProject, loreOrganizer);
   } catch (error) {
     if (current() && !(error instanceof Error && error.name === "AbortError")) {
       const message = String(error);
-      if (!modelGroup) recordRunOutcome(model.id, message);
+      if (job.kind !== "external" && !job.modelGroup) recordRunOutcome(job.model.id, message);
       patchChat(set, key, (chat) => ({
         error: message,
         turns: chat.turns.map((turn) => turn.id === assistantTurnId
@@ -304,7 +320,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get, controller: AbortCon
 }
 
 async function executeChatJob(
-  job: ChatJob, set: Set, get: Get, controller: AbortController, current: () => boolean, inProject: () => boolean,
+  job: ModelChatJob, set: Set, get: Get, controller: AbortController, current: () => boolean, inProject: () => boolean,
   loreOrganizer: () => LoreOrganizer,
 ): Promise<void> {
   const {
