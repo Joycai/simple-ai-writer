@@ -1,39 +1,51 @@
 /**
- * JSON-RPC 2.0 connection over an ACP stdio subprocess.
+ * Shared JSON-RPC 2.0 NDJSON connection over an external agent stdio subprocess.
  * Transport is injectable so unit tests run without Tauri.
  */
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { AcpSpawnEvent } from "./protocol";
+import type { ExternalAgentId } from "./types";
 
-interface AcpTransport {
+export type RpcSpawnEvent =
+  | { type: "line"; text: string }
+  | { type: "stderr"; text: string }
+  | { type: "exit"; code: number | null };
+
+interface RpcSpawnRequest {
+  kind: ExternalAgentId;
+  exe: string;
+  cwd: string;
+  sandbox: boolean;
+}
+
+interface RpcTransport {
   write: (line: string) => Promise<void>;
   kill: () => Promise<void>;
 }
 
-export interface AcpTransportFactory {
+export interface RpcTransportFactory {
   spawn: (
-    req: { exe: string; cwd: string; sandbox: boolean },
-    onEvent: (event: AcpSpawnEvent) => void,
-  ) => Promise<AcpTransport>;
+    req: RpcSpawnRequest,
+    onEvent: (event: RpcSpawnEvent) => void,
+  ) => Promise<RpcTransport>;
 }
 
-export class AcpRpcError extends Error {
+export class RpcError extends Error {
   readonly code: number;
   readonly data?: unknown;
 
   constructor(code: number, message: string, data?: unknown) {
     super(message);
-    this.name = "AcpRpcError";
+    this.name = "RpcError";
     this.code = code;
     this.data = data;
   }
 }
 
-export function isAcpAuthError(error: unknown): boolean {
-  if (error instanceof AcpRpcError && error.code === -32000) return true;
+export function isRpcAuthError(error: unknown): boolean {
+  if (error instanceof RpcError && error.code === -32000) return true;
   const msg = error instanceof Error ? error.message : String(error);
-  return /auth|login|credential|unauthenticated|sign[\s_-]?in/i.test(msg);
+  return /auth|login|credential|unauthenticated|sign[\s_-]?in|unauthorized/i.test(msg);
 }
 
 interface PendingRequest {
@@ -46,9 +58,9 @@ type NotificationHandler = (params: unknown) => void;
 
 const MAX_STDERR_TAIL = 8192;
 
-const tauriTransportFactory: AcpTransportFactory = {
+const tauriTransportFactory: RpcTransportFactory = {
   async spawn(req, onEvent) {
-    const channel = new Channel<AcpSpawnEvent>();
+    const channel = new Channel<RpcSpawnEvent>();
     channel.onmessage = onEvent;
     const id = await invoke<string>("acp_spawn", { req, onEvent: channel });
     return {
@@ -58,12 +70,13 @@ const tauriTransportFactory: AcpTransportFactory = {
   },
 };
 
-export class AcpConnection {
-  private transport: AcpTransport | null = null;
+export class RpcConnection {
+  private transport: RpcTransport | null = null;
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
   private requestHandlers = new Map<string, RequestHandler>();
   private notificationHandlers = new Map<string, NotificationHandler>();
+  private anyNotificationHandlers = new Set<(method: string, params: unknown) => void>();
   private exitListeners = new Set<(code: number | null) => void>();
   private stderrTail = "";
   private closed = false;
@@ -71,10 +84,10 @@ export class AcpConnection {
   private constructor() {}
 
   static async spawn(
-    req: { exe: string; cwd: string; sandbox: boolean },
-    factory: AcpTransportFactory = tauriTransportFactory,
-  ): Promise<AcpConnection> {
-    const conn = new AcpConnection();
+    req: RpcSpawnRequest,
+    factory: RpcTransportFactory = tauriTransportFactory,
+  ): Promise<RpcConnection> {
+    const conn = new RpcConnection();
     const transport = await factory.spawn(req, (event) => conn.handleEvent(event));
     conn.transport = transport;
     return conn;
@@ -96,6 +109,13 @@ export class AcpConnection {
     this.notificationHandlers.set(method, handler);
   }
 
+  onAnyNotification(handler: (method: string, params: unknown) => void): () => void {
+    this.anyNotificationHandlers.add(handler);
+    return () => {
+      this.anyNotificationHandlers.delete(handler);
+    };
+  }
+
   onExit(listener: (code: number | null) => void): () => void {
     this.exitListeners.add(listener);
     return () => {
@@ -105,7 +125,7 @@ export class AcpConnection {
 
   request<T = unknown>(method: string, params?: unknown): Promise<T> {
     if (this.closed || !this.transport) {
-      return Promise.reject(new Error("ACP connection is closed"));
+      return Promise.reject(new Error("External agent connection is closed"));
     }
     const id = this.nextId++;
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
@@ -133,7 +153,7 @@ export class AcpConnection {
   async kill(): Promise<void> {
     if (this.closed) return;
     const transport = this.transport;
-    this.closeWith(new Error("ACP connection closed"));
+    this.closeWith(new Error("External agent connection closed"));
     if (transport) {
       try {
         await transport.kill();
@@ -143,7 +163,7 @@ export class AcpConnection {
     }
   }
 
-  private handleEvent(event: AcpSpawnEvent): void {
+  private handleEvent(event: RpcSpawnEvent): void {
     if (event.type === "stderr") {
       this.stderrTail += (this.stderrTail ? "\n" : "") + event.text;
       if (this.stderrTail.length > MAX_STDERR_TAIL) {
@@ -154,8 +174,8 @@ export class AcpConnection {
     if (event.type === "exit") {
       const tail = this.stderr;
       const msg = tail
-        ? `ACP process exited (code ${event.code ?? "null"}): ${tail}`
-        : `ACP process exited (code ${event.code ?? "null"})`;
+        ? `External agent process exited (code ${event.code ?? "null"}): ${tail}`
+        : `External agent process exited (code ${event.code ?? "null"})`;
       this.closeWith(new Error(msg));
       for (const listener of this.exitListeners) listener(event.code);
       return;
@@ -194,9 +214,9 @@ export class AcpConnection {
       if (msg.error && typeof msg.error === "object") {
         const err = msg.error as { code?: unknown; message?: unknown; data?: unknown };
         pending.reject(
-          new AcpRpcError(
+          new RpcError(
             typeof err.code === "number" ? err.code : -32000,
-            typeof err.message === "string" ? err.message : "ACP RPC error",
+            typeof err.message === "string" ? err.message : "RPC error",
             err.data,
           ),
         );
@@ -207,8 +227,12 @@ export class AcpConnection {
     }
 
     if (hasMethod && !hasId) {
-      const handler = this.notificationHandlers.get(msg.method as string);
+      const method = msg.method as string;
+      const handler = this.notificationHandlers.get(method);
       handler?.(msg.params);
+      for (const anyHandler of this.anyNotificationHandlers) {
+        anyHandler(method, msg.params);
+      }
       return;
     }
 
@@ -239,7 +263,7 @@ export class AcpConnection {
         jsonrpc: "2.0",
         id,
         error: {
-          code: err instanceof AcpRpcError ? err.code : -32603,
+          code: err instanceof RpcError ? err.code : -32603,
           message: err instanceof Error ? err.message : String(err),
         },
       });

@@ -20,6 +20,8 @@
  */
 
 import type { StreamMessage } from "../ai/types";
+import { isExternalAgentId } from "../extagent/registry";
+import type { ExternalAgentId } from "../extagent/types";
 import type { AgentEvent } from "./events";
 import { createSessionMeta, type ChatSessionMeta } from "./compact";
 import { validateSkillState, type SkillState } from "./skillState";
@@ -164,10 +166,11 @@ interface SerializedChat {
      */
     stateMode?: boolean;
     state?: SkillState | null;
-    /** Additive — external ACP agent session metadata (lib/acp). */
+    /** Additive — external subagent session metadata (lib/extagent). */
     externalAgent?: {
-      kind: "agy";
-      acpSessionId: string | null;
+      kind: ExternalAgentId;
+      sessionId?: string | null;
+      acpSessionId?: string | null;
       modelId?: string | null;
       thoughtLevel?: string | null;
     };
@@ -321,14 +324,25 @@ export function deserializeChatSession(json: string): ChatSnapshot | null {
     meta.state = checked.ok ? checked.state : null;
   }
   const ext = data.meta.externalAgent as unknown;
-  if (ext && typeof ext === "object" && (ext as { kind?: unknown }).kind === "agy") {
-    const rawExt = ext as { acpSessionId?: unknown; modelId?: unknown; thoughtLevel?: unknown };
-    const sid = rawExt.acpSessionId;
+  if (ext && typeof ext === "object" && isExternalAgentId((ext as { kind?: unknown }).kind)) {
+    const rawExt = ext as {
+      kind: ExternalAgentId;
+      sessionId?: unknown;
+      acpSessionId?: unknown;
+      modelId?: unknown;
+      thoughtLevel?: unknown;
+    };
+    const rawSid = typeof rawExt.sessionId === "string" && rawExt.sessionId.length > 0
+      ? rawExt.sessionId
+      : typeof rawExt.acpSessionId === "string" && rawExt.acpSessionId.length > 0
+        ? rawExt.acpSessionId
+        : null;
     const modelId = rawExt.modelId;
     const thoughtLevel = rawExt.thoughtLevel;
     meta.externalAgent = {
-      kind: "agy",
-      acpSessionId: typeof sid === "string" && sid.length > 0 ? sid : null,
+      kind: rawExt.kind,
+      sessionId: rawSid,
+      ...(rawExt.kind === "agy" ? { acpSessionId: rawSid } : {}),
       ...(typeof modelId === "string" && modelId.length > 0 ? { modelId } : {}),
       ...(typeof thoughtLevel === "string" && thoughtLevel.length > 0 ? { thoughtLevel } : {}),
     };

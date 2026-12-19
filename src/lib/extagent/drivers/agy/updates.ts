@@ -1,21 +1,11 @@
 /**
- * Pure mapper from ACP `session/update` notifications onto a ChatTurn's
- * visible text and execution log.
+ * Pure mapper from ACP `session/update` notifications onto normalized
+ * `ExternalTurnDelta` events.
  */
 
-import { appendAgentEventTo, type AgentEvent, type ToolStepStatus } from "../agent/events";
-import { TOOL_ARGS_DETAIL_CHARS, TOOL_RESULT_DETAIL_CHARS } from "../agent/logFormat";
+import type { ExternalTurnDelta } from "../../types";
+import { extractAcpControls } from "./configOptions";
 import type { AcpContentBlock, AcpSessionUpdatePayload, AcpToolCallContent } from "./protocol";
-
-interface TurnProjection {
-  text: string;
-  log: AgentEvent[];
-}
-
-function truncate(value: string, limit: number): { text: string; truncated: boolean } {
-  if (value.length <= limit) return { text: value, truncated: false };
-  return { text: value.slice(0, limit), truncated: true };
-}
 
 function extractTextFromContent(content: AcpSessionUpdatePayload["content"]): string {
   if (!content) return "";
@@ -33,12 +23,6 @@ function extractTextFromContent(content: AcpSessionUpdatePayload["content"]): st
   return block.type === "text" && typeof block.text === "string" ? block.text : "";
 }
 
-function mapToolStatus(status: string | undefined): ToolStepStatus {
-  if (status === "completed") return "done";
-  if (status === "failed") return "error";
-  return "running";
-}
-
 function formatArgsSummary(update: AcpSessionUpdatePayload): string {
   const parts: string[] = [];
   if (typeof update.kind === "string" && update.kind.trim()) {
@@ -53,15 +37,6 @@ function formatArgsSummary(update: AcpSessionUpdatePayload): string {
   return parts.join(" · ");
 }
 
-function findExistingStep(log: readonly AgentEvent[], toolCallId: string) {
-  for (const ev of log) {
-    if (ev.kind === "tool-step" && ev.step.toolCallId === toolCallId) {
-      return ev.step;
-    }
-  }
-  return undefined;
-}
-
 interface AcpExtractedImage {
   data: string;
   mimeType: string;
@@ -74,7 +49,9 @@ function normalizeImageMime(raw: unknown): string | null {
   return mime.startsWith("image/") ? mime : null;
 }
 
-function toExtractedImage(block: { type?: unknown; data?: unknown; mimeType?: unknown } | undefined): AcpExtractedImage | null {
+function toExtractedImage(
+  block: { type?: unknown; data?: unknown; mimeType?: unknown } | undefined,
+): AcpExtractedImage | null {
   if (!block || block.type !== "image") return null;
   if (typeof block.data !== "string" || !block.data.trim()) return null;
   const mimeType = normalizeImageMime(block.mimeType);
@@ -127,76 +104,89 @@ export function extractAcpImageLocations(
     .filter(Boolean);
 }
 
-export function applyAcpSessionUpdate(
-  turn: TurnProjection,
+/** Convert an ACP `session/update` notification into zero or more normalized deltas. */
+export function acpUpdateToDeltas(
   update: AcpSessionUpdatePayload,
-  now = Date.now(),
-): TurnProjection {
+  toolCallKinds: Map<string, string>,
+): ExternalTurnDelta[] {
+  const deltas: ExternalTurnDelta[] = [];
+
+  if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
+    deltas.push({ kind: "controls", controls: extractAcpControls(update.configOptions) });
+    return deltas;
+  }
+
+  if (
+    update.sessionUpdate === "usage_update" &&
+    typeof update.used === "number" &&
+    typeof update.size === "number" &&
+    update.size > 0
+  ) {
+    deltas.push({ kind: "usage", used: update.used, size: update.size });
+    return deltas;
+  }
+
+  if (typeof update.toolCallId === "string" && typeof update.kind === "string" && update.kind.trim()) {
+    toolCallKinds.set(update.toolCallId, update.kind.trim());
+  }
+
+  const inlineImages = extractAcpImages(update);
+  for (const img of inlineImages) {
+    deltas.push({ kind: "inline-image", data: img.data, mimeType: img.mimeType });
+  }
+  if (inlineImages.length === 0) {
+    const toolKind =
+      typeof update.toolCallId === "string" ? toolCallKinds.get(update.toolCallId) : undefined;
+    for (const path of extractAcpImageLocations(update, toolKind)) {
+      deltas.push({ kind: "file-image", path });
+    }
+  }
+
   switch (update.sessionUpdate) {
     case "agent_message_chunk": {
       const chunk = extractTextFromContent(update.content);
-      if (!chunk) return turn;
-      return { ...turn, text: turn.text + chunk };
+      if (chunk) deltas.push({ kind: "text", text: chunk });
+      break;
+    }
+    case "agent_thought_chunk": {
+      const chunk = extractTextFromContent(update.content);
+      if (chunk) deltas.push({ kind: "thought", text: chunk });
+      break;
     }
     case "tool_call": {
-      const toolCallId = typeof update.toolCallId === "string" ? update.toolCallId : "";
-      if (!toolCallId) return turn;
-      const name =
-        (typeof update.title === "string" && update.title.trim()) ||
-        (typeof update.kind === "string" && update.kind.trim()) ||
-        "tool";
-      const args = truncate(formatArgsSummary(update), TOOL_ARGS_DETAIL_CHARS);
-      const event: AgentEvent = {
-        kind: "tool-step",
-        step: {
-          round: 1,
-          toolCallId,
-          name,
-          argumentSummary: args.text,
-          argsTruncated: args.truncated,
-          status: mapToolStatus(update.status),
-        },
-        at: now,
-      };
-      return { ...turn, log: appendAgentEventTo(turn.log, event) };
+      const callId = typeof update.toolCallId === "string" ? update.toolCallId : "";
+      if (!callId) break;
+      deltas.push({
+        kind: "tool-start",
+        callId,
+        title:
+          (typeof update.title === "string" && update.title.trim()) ||
+          (typeof update.kind === "string" && update.kind.trim()) ||
+          "tool",
+        toolKind: typeof update.kind === "string" ? update.kind.trim() : undefined,
+        argsSummary: formatArgsSummary(update),
+        status: update.status,
+      });
+      break;
     }
     case "tool_call_update": {
-      const toolCallId = typeof update.toolCallId === "string" ? update.toolCallId : "";
-      if (!toolCallId) return turn;
-      const prev = findExistingStep(turn.log, toolCallId);
-      const name =
-        prev?.name ||
-        (typeof update.title === "string" && update.title.trim()) ||
-        (typeof update.kind === "string" && update.kind.trim()) ||
-        "tool";
-      const status =
-        typeof update.status === "string" ? mapToolStatus(update.status) : (prev?.status ?? "running");
-      const rawArgs = formatArgsSummary(update);
-      const args = rawArgs
-        ? truncate(rawArgs, TOOL_ARGS_DETAIL_CHARS)
-        : { text: prev?.argumentSummary ?? "", truncated: prev?.argsTruncated ?? false };
-      const rawResult = extractTextFromContent(update.content);
-      const result = rawResult ? truncate(rawResult, TOOL_RESULT_DETAIL_CHARS) : null;
-      const event: AgentEvent = {
-        kind: "tool-step",
-        step: {
-          round: prev?.round ?? 1,
-          toolCallId,
-          name,
-          argumentSummary: args.text,
-          argsTruncated: args.truncated,
-          status,
-          ...(result
-            ? { resultSummary: result.text, resultTruncated: result.truncated }
-            : prev?.resultSummary !== undefined
-              ? { resultSummary: prev.resultSummary, resultTruncated: prev.resultTruncated }
-              : {}),
-        },
-        at: now,
-      };
-      return { ...turn, log: appendAgentEventTo(turn.log, event) };
+      const callId = typeof update.toolCallId === "string" ? update.toolCallId : "";
+      if (!callId) break;
+      const resultSummary = extractTextFromContent(update.content);
+      deltas.push({
+        kind: "tool-update",
+        callId,
+        title: typeof update.title === "string" ? update.title.trim() : undefined,
+        toolKind: typeof update.kind === "string" ? update.kind.trim() : undefined,
+        argsSummary: formatArgsSummary(update) || undefined,
+        status: typeof update.status === "string" ? update.status : undefined,
+        resultSummary: resultSummary || undefined,
+      });
+      break;
     }
     default:
-      return turn;
+      break;
   }
+
+  return deltas;
 }

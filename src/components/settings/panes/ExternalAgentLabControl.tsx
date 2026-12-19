@@ -1,35 +1,47 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { appDataDir } from "@tauri-apps/api/path";
-import { detectAgy, shutdownAcp, testAgy } from "../../../lib/acp/client";
-import { getAgyPath, isAcpSandbox, setAcpSandbox, setAgyPath } from "../../../lib/acp/flag";
+import { listExternalAgents } from "../../../lib/extagent/registry";
+import type { ExternalAgentDriver } from "../../../lib/extagent/types";
 import { useImeGuard } from "../../../lib/ime";
 import { useProjectStore } from "../../../stores/projectStore";
 import styles from "./Lab.module.css";
 
 /**
- * 实验室 → 外部子代理（agy）下的配置项：可执行文件路径、自动查找、测试连接、沙箱开关。
- * 路径或沙箱改变时关闭现有子进程，下次发送按新配置重启。
+ * 实验室 → 外部子代理配置区：遍历 `lib/extagent/registry` 中注册的所有驱动，
+ * 为每个代理渲染独立的路径、自动查找、测试连接与沙箱开关。
  */
-export function AcpLabControl() {
+export function ExternalAgentLabControl() {
+  const agents = listExternalAgents();
+  return (
+    <div className={styles.extAgentStack}>
+      {agents.map((driver) => (
+        <AgentCard key={driver.meta.id} driver={driver} />
+      ))}
+    </div>
+  );
+}
+
+function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
-  const [pathDraft, setPathDraft] = useState(() => getAgyPath());
-  const [sandboxOn, setSandboxOn] = useState(() => isAcpSandbox());
+  const [pathDraft, setPathDraft] = useState(() => driver.getExePath());
+  const [sandboxOn, setSandboxOn] = useState(() => driver.isSandbox());
   const [detecting, setDetecting] = useState(false);
   const [detected, setDetected] = useState<string[] | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const ime = useImeGuard();
+  const name = driver.meta.displayName;
 
   const commitPath = (next: string) => {
     const trimmed = next.trim();
-    const prev = getAgyPath();
+    const prev = driver.getExePath();
     setPathDraft(trimmed);
     if (trimmed !== prev) {
-      setAgyPath(trimmed);
+      driver.setExePath(trimmed);
       setTestResult(null);
-      void shutdownAcp();
+      void driver.shutdown();
     }
   };
 
@@ -37,7 +49,7 @@ export function AcpLabControl() {
     setDetecting(true);
     setTestResult(null);
     try {
-      const found = await detectAgy();
+      const found = await driver.detect();
       setDetected(found);
       if (found.length === 1) {
         commitPath(found[0]);
@@ -53,7 +65,10 @@ export function AcpLabControl() {
   const handleTest = async () => {
     const exe = pathDraft.trim();
     if (!exe) {
-      setTestResult({ ok: false, text: t("systemSettings.lab.acpPathRequired") });
+      setTestResult({
+        ok: false,
+        text: t("systemSettings.lab.acpPathRequired", { agent: name }),
+      });
       return;
     }
     commitPath(exe);
@@ -61,7 +76,7 @@ export function AcpLabControl() {
     setTestResult(null);
     try {
       const cwd = projectPath || (await appDataDir());
-      const info = await testAgy(exe, cwd);
+      const info = await driver.test(exe, cwd);
       const label = info.version ? `${info.name} ${info.version}` : info.name;
       setTestResult({ ok: true, text: t("systemSettings.lab.acpTestOk", { server: label }) });
     } catch (err) {
@@ -79,13 +94,15 @@ export function AcpLabControl() {
   return (
     <div className={styles.allow}>
       <div className={styles.allowHead}>
-        <span className={styles.allowTitle}>{t("systemSettings.lab.acpPathLabel")}</span>
+        <span className={styles.allowTitle}>
+          {t("systemSettings.lab.acpPathLabel", { agent: name })}
+        </span>
       </div>
       <div className={styles.allowAdd}>
         <input
           className={styles.allowInput}
           value={pathDraft}
-          placeholder={t("systemSettings.lab.acpPathPlaceholder")}
+          placeholder={t(driver.meta.pathPlaceholderKey)}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
@@ -100,19 +117,35 @@ export function AcpLabControl() {
             }
           }}
         />
-        <button type="button" className={styles.allowAddBtn} disabled={detecting} onClick={() => { void handleDetect(); }}>
+        <button
+          type="button"
+          className={styles.allowAddBtn}
+          disabled={detecting}
+          onClick={() => { void handleDetect(); }}
+        >
           {t("systemSettings.lab.acpDetect")}
         </button>
-        <button type="button" className={styles.allowAddBtn} disabled={testing || !pathDraft.trim()} onClick={() => { void handleTest(); }}>
+        <button
+          type="button"
+          className={styles.allowAddBtn}
+          disabled={testing || !pathDraft.trim()}
+          onClick={() => { void handleTest(); }}
+        >
           {t("systemSettings.lab.acpTest")}
         </button>
       </div>
 
       {detected && detected.length === 0 && (
-        <div className={styles.allowDesc}>{t("systemSettings.lab.acpDetectNone")}</div>
+        <div className={styles.allowDesc}>
+          {t("systemSettings.lab.acpDetectNone", { agent: name })}
+        </div>
       )}
       {detected && detected.length > 1 && (
-        <div className={styles.allowChips} role="group" aria-label={t("systemSettings.lab.acpDetectPick")}>
+        <div
+          className={styles.allowChips}
+          role="group"
+          aria-label={t("systemSettings.lab.acpDetectPick", { agent: name })}
+        >
           {detected.map((cand) => (
             <button
               key={cand}
@@ -130,29 +163,37 @@ export function AcpLabControl() {
       )}
 
       {testResult && (
-        <div className={testResult.ok ? styles.allowDesc : styles.allowError}>{testResult.text}</div>
+        <div className={testResult.ok ? styles.allowDesc : styles.allowError}>
+          {testResult.text}
+        </div>
       )}
 
-      <div className={styles.sub}>
-        <label className={styles.subCheck}>
-          <input
-            type="checkbox"
-            checked={sandboxOn}
-            onChange={(e) => {
-              const next = e.target.checked;
-              setSandboxOn(next);
-              setAcpSandbox(next);
-              void shutdownAcp();
-            }}
-          />
-          <span>{t("systemSettings.lab.acpSandboxLabel")}</span>
-        </label>
-        <div className={styles.subHint}>{t("systemSettings.lab.acpSandboxHint")}</div>
-      </div>
+      {driver.meta.supportsSandboxToggle && (
+        <div className={styles.sub}>
+          <label className={styles.subCheck}>
+            <input
+              type="checkbox"
+              checked={sandboxOn}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setSandboxOn(next);
+                driver.setSandbox(next);
+                void driver.shutdown();
+              }}
+            />
+            <span>{t("systemSettings.lab.acpSandboxLabel")}</span>
+          </label>
+          <div className={styles.subHint}>
+            {t("systemSettings.lab.acpSandboxHint", { agent: name })}
+          </div>
+        </div>
+      )}
 
       <div className={styles.allowFoot}>
-        <div>{t("systemSettings.lab.acpLoginHint")}</div>
-        <div>{t("systemSettings.lab.acpQuotaHint")}</div>
+        <div>
+          {t("systemSettings.lab.acpLoginHint", { command: driver.meta.loginCommand })}
+        </div>
+        <div>{t("systemSettings.lab.acpQuotaHint", { agent: name })}</div>
       </div>
     </div>
   );

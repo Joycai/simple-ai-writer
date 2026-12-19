@@ -1,56 +1,60 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({ project: "/proj" }));
-const setAcpSessionConfigOption = vi.hoisted(() => vi.fn());
-const getCachedAcpConfigOptions = vi.hoisted(() => vi.fn(() => null as unknown));
-const ensureAcp = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
-const warmAcpSession = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
-const isAcpGenerationCurrent = vi.hoisted(() => vi.fn((_gen: number) => false));
-const registerSessionListeners = vi.hoisted(() =>
-  vi.fn((_sid: string, _onUpdate: (u: Record<string, unknown>) => void) => () => {}),
-);
-const imageForModel = vi.hoisted(() => vi.fn());
-const stashedFilePath = vi.hoisted(() => vi.fn());
-const writeStashedFile = vi.hoisted(() => vi.fn());
-const fileExists = vi.hoisted(() => vi.fn(async (_p: string) => false));
-
-vi.mock("../../lib/acp/flag", () => ({
-  acpReady: () => true,
-  isAcpEnabled: () => true,
-  getAgyPath: () => "/bin/agy",
-  isAcpSandbox: () => true,
+const makeMockDriver = vi.hoisted(() => (id: "agy" | "codex", displayName: string, loginCommand: string) => ({
+  meta: {
+    id,
+    displayName,
+    loginCommand,
+    pathPlaceholderKey: `placeholder.${id}`,
+    supportsSandboxToggle: true,
+    supportsQuota: true,
+    defaultModeId: id === "agy" ? "default" : "on-request",
+    isElevatedMode: (m: string | null | undefined) => (id === "agy" ? m === "auto" || m === "accept-edits" : m === "never"),
+    groupModels: (opts: unknown[]) => (opts.length ? [{ label: displayName, items: opts }] : []),
+    pickRelevantQuotaGroup: () => null,
+  },
+  isReady: vi.fn(() => true),
+  getExePath: vi.fn(() => `/bin/${id}`),
+  setExePath: vi.fn(),
+  isSandbox: vi.fn(() => true),
+  setSandbox: vi.fn(),
+  detect: vi.fn(async () => [`/bin/${id}`]),
+  test: vi.fn(async () => ({ name: displayName, version: "1.0" })),
+  getCachedControls: vi.fn(() => null as unknown),
+  warmSession: vi.fn(() => new Promise(() => {})),
+  isGenerationCurrent: vi.fn((_gen: number) => false),
+  setConfigOption: vi.fn(),
+  runTurn: vi.fn((_opts: {
+    onSessionBound: (sid: string, c: unknown) => void;
+    onRunStart: (m: string) => void;
+    onDelta: (d: unknown) => void;
+  }): Promise<unknown> => new Promise(() => {})),
+  getCachedQuota: vi.fn(() => null),
+  fetchQuota: vi.fn(),
+  isAuthError: vi.fn(() => false),
+  shutdown: vi.fn(async () => {}),
 }));
 
-vi.mock("../../lib/acp/client", () => ({
-  ensureAcp,
-  warmAcpSession,
-  isAcpGenerationCurrent,
-  registerSessionListeners,
-  shutdownAcp: vi.fn(async () => {}),
-  getCachedAcpConfigOptions,
-  setCachedAcpConfigOptions: vi.fn(),
-  setAcpSessionConfigOption,
-}));
+const agyMock = vi.hoisted(() => makeMockDriver("agy", "Antigravity (agy)", "agy login"));
+const codexMock = vi.hoisted(() => makeMockDriver("codex", "Codex", "codex login"));
 
-vi.mock("../../lib/image/normalize", () => ({
-  imageForModel,
+vi.mock("../../lib/extagent/registry", () => ({
+  listExternalAgents: () => [agyMock, codexMock],
+  readyExternalAgents: () => [agyMock, codexMock].filter((d) => d.isReady()),
+  isExternalAgentId: (v: unknown) => v === "agy" || v === "codex",
+  getExternalAgent: (id: "agy" | "codex") => (id === "codex" ? codexMock : agyMock),
+  shutdownAllExternalAgents: vi.fn(async () => {}),
 }));
 
 vi.mock("../../lib/agent/chatStash", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/agent/chatStash")>();
-  return {
-    ...actual,
-    stashedFilePath,
-    writeStashedFile,
-  };
+  return { ...actual, stashedFilePath: vi.fn(), writeStashedFile: vi.fn() };
 });
 
 vi.mock("../../lib/fs/fileio", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/fs/fileio")>();
-  return {
-    ...actual,
-    fileExists,
-  };
+  return { ...actual, fileExists: vi.fn(async () => false) };
 });
 
 vi.mock("../projectStore", () => ({
@@ -62,32 +66,25 @@ vi.mock("../openDocument", () => ({
   getWritingFocus: () => ({ filePath: null, text: "", settled: true, pendingPath: null }),
 }));
 
+import { fileExists } from "../../lib/fs/fileio";
 import { createSessionMeta } from "../../lib/agent/compact";
 import { deserializeChatSession, serializeChatSession } from "../../lib/agent/chatSession";
-import { buildExternalPrompt, buildExternalPromptBlocks, executeExternalJob } from "../agent/externalJob";
 import { chatFromSnapshot, emptyChat } from "../agent/chatJob";
+import { buildExternalPrompt, executeExternalJob } from "../agent/externalJob";
 import { useAgentStore } from "../agentStore";
 import { useAiStore } from "../aiStore";
 
-describe("external agy agent chat wiring", () => {
+describe("external agent chat wiring (agy + codex)", () => {
   beforeEach(() => {
     env.project = "/proj";
-    setAcpSessionConfigOption.mockReset();
-    getCachedAcpConfigOptions.mockReset();
-    getCachedAcpConfigOptions.mockReturnValue(null);
-    ensureAcp.mockReset();
-    ensureAcp.mockImplementation(() => new Promise(() => {}));
-    warmAcpSession.mockReset();
-    warmAcpSession.mockImplementation(() => new Promise(() => {}));
-    isAcpGenerationCurrent.mockReset();
-    isAcpGenerationCurrent.mockReturnValue(false);
-    registerSessionListeners.mockReset();
-    registerSessionListeners.mockImplementation(() => () => {});
-    imageForModel.mockReset();
-    stashedFilePath.mockReset();
-    writeStashedFile.mockReset();
-    fileExists.mockReset();
-    fileExists.mockResolvedValue(false);
+    for (const d of [agyMock, codexMock]) {
+      d.isReady.mockReturnValue(true);
+      d.getCachedControls.mockReset().mockReturnValue(null);
+      d.warmSession.mockReset().mockImplementation(() => new Promise(() => {}));
+      d.isGenerationCurrent.mockReset().mockReturnValue(false);
+      d.setConfigOption.mockReset();
+      d.runTurn.mockReset().mockImplementation(() => new Promise(() => {}));
+    }
     useAiStore.setState({ models: [], providers: [], activeModelId: null });
     useAgentStore.setState({
       chats: { a: emptyChat("a") },
@@ -101,9 +98,12 @@ describe("external agy agent chat wiring", () => {
     });
   });
 
-  it("rejects toggling externalAgent once a chat has turns", () => {
-    useAgentStore.getState().setExternalAgent(true, "a");
-    expect(useAgentStore.getState().chats.a.externalAgent).toBe(true);
+  it("allows switching between built-in, agy, and codex on an empty chat, and locks after first turn", () => {
+    useAgentStore.getState().setExternalAgent("agy", "a");
+    expect(useAgentStore.getState().chats.a.externalAgent).toBe("agy");
+
+    useAgentStore.getState().setExternalAgent("codex", "a");
+    expect(useAgentStore.getState().chats.a.externalAgent).toBe("codex");
 
     useAgentStore.setState((s) => ({
       chats: {
@@ -114,20 +114,17 @@ describe("external agy agent chat wiring", () => {
         },
       },
     }));
-    useAgentStore.getState().setExternalAgent(false, "a");
-    expect(useAgentStore.getState().chats.a.externalAgent).toBe(true);
+    useAgentStore.getState().setExternalAgent(null, "a");
+    expect(useAgentStore.getState().chats.a.externalAgent).toBe("codex");
   });
 
-  it("enqueues external job even when no app LLM model is configured", async () => {
-    useAgentStore.getState().setExternalAgent(true, "a");
-    await useAgentStore.getState().sendChatTo("a", "Build script", "quoted line", [
-      { kind: "text", file: { name: "data.csv", path: "/proj/sub/data.csv", relativePath: "sub/data.csv", isDir: false } } as never,
-    ]);
+  it("enqueues Codex external job even when no app LLM model is configured", async () => {
+    useAgentStore.getState().setExternalAgent("codex", "a");
+    await useAgentStore.getState().sendChatTo("a", "Refactor", undefined, []);
     const chat = useAgentStore.getState().chats.a;
     expect(chat.error).toBeNull();
     expect(chat.turns).toHaveLength(2);
-    expect(chat.history).toEqual([]);
-    expect(chat.meta?.externalAgent).toEqual({ kind: "agy", acpSessionId: null });
+    expect(chat.meta?.externalAgent).toEqual({ kind: "codex", sessionId: null });
     expect(useAgentStore.getState().runningChats).toContain("a");
   });
 
@@ -145,346 +142,118 @@ describe("external agy agent chat wiring", () => {
     expect(text).toContain("Convert it");
   });
 
-  it("roundtrips externalAgent metadata including modelId and thoughtLevel", () => {
-    const meta = createSessionMeta();
-    meta.externalAgent = {
+  it("roundtrips legacy agy acpSessionId and new codex sessionId metadata", () => {
+    const agyMeta = createSessionMeta();
+    agyMeta.externalAgent = {
       kind: "agy",
-      acpSessionId: "sess-123",
+      acpSessionId: "legacy-sess-1",
       modelId: "gemini-4-hydrogen",
       thoughtLevel: "low",
     };
-    const raw = serializeChatSession({
-      turns: [{ id: "t1", role: "user", text: "hi", log: [], at: 1 }],
-      history: [],
-      meta,
-      usage: null,
-      taskId: null,
-    });
-    const snap = deserializeChatSession(raw);
-    expect(snap).not.toBeNull();
-    expect(snap!.meta.externalAgent).toEqual({
+    const agySnap = deserializeChatSession(
+      serializeChatSession({
+        turns: [{ id: "t1", role: "user", text: "hi", log: [], at: 1 }],
+        history: [],
+        meta: agyMeta,
+        usage: null,
+        taskId: null,
+      }),
+    );
+    expect(agySnap!.meta.externalAgent).toEqual({
       kind: "agy",
-      acpSessionId: "sess-123",
+      sessionId: "legacy-sess-1",
+      acpSessionId: "legacy-sess-1",
       modelId: "gemini-4-hydrogen",
       thoughtLevel: "low",
     });
-    const restored = chatFromSnapshot(snap!, 1, "agy", null);
-    expect(restored.externalAgent).toBe(true);
-    expect(restored.externalModelId).toBe("gemini-4-hydrogen");
-    expect(restored.externalThoughtLevel).toBe("low");
+    expect(chatFromSnapshot(agySnap!, 1, "agy", null).externalAgent).toBe("agy");
+
+    const codexMeta = createSessionMeta();
+    codexMeta.externalAgent = {
+      kind: "codex",
+      sessionId: "thread-99",
+      modelId: "gpt-5.4-codex",
+      thoughtLevel: "high",
+    };
+    const codexSnap = deserializeChatSession(
+      serializeChatSession({
+        turns: [{ id: "t1", role: "user", text: "hi", log: [], at: 1 }],
+        history: [],
+        meta: codexMeta,
+        usage: null,
+        taskId: null,
+      }),
+    );
+    expect(codexSnap!.meta.externalAgent).toEqual({
+      kind: "codex",
+      sessionId: "thread-99",
+      modelId: "gpt-5.4-codex",
+      thoughtLevel: "high",
+    });
+    expect(chatFromSnapshot(codexSnap!, 2, "codex", null).externalAgent).toBe("codex");
   });
 
-  it("updates external config optimistically, ignores while running, and rolls back on RPC error", async () => {
-    const initialConfig = [
-      {
-        id: "model",
-        name: "Model",
-        category: "model",
-        currentValue: "gemini-4-neon",
-        options: [
-          { value: "gemini-4-neon", name: "Gemini Neon" },
-          { value: "gemini-4-carbon", name: "Gemini Carbon" },
-        ],
-      },
-    ];
-    getCachedAcpConfigOptions.mockReturnValue(initialConfig);
-    useAgentStore.getState().setExternalAgent(true, "a");
-    expect(useAgentStore.getState().chats.a.externalConfig).toEqual(initialConfig);
-
-    // Empty chat (no acpSessionId yet) stores preference without calling RPC.
-    await useAgentStore.getState().setExternalConfig("model", "gemini-4-carbon", "a");
-    expect(useAgentStore.getState().chats.a.externalModelId).toBe("gemini-4-carbon");
-    expect(setAcpSessionConfigOption).not.toHaveBeenCalled();
-
-    // Live session: refused while running.
+  it("rolls back optimistic config changes on driver error and keeps mode memory-only", async () => {
+    const controls = {
+      models: [{ value: "gpt-5.4-codex", name: "Codex" }, { value: "gpt-5.4", name: "GPT-5.4" }],
+      currentModel: "gpt-5.4-codex",
+      thoughtLevels: [{ value: "low", name: "Low" }, { value: "high", name: "High" }],
+      currentThoughtLevel: "low",
+      modes: [{ value: "on-request", name: "On request" }, { value: "never", name: "Never" }],
+      currentMode: "on-request",
+      effortKeyLabel: "effort",
+    };
     const meta = createSessionMeta();
-    meta.externalAgent = { kind: "agy", acpSessionId: "sess-1", modelId: "gemini-4-neon" };
-    useAgentStore.setState((s) => ({
-      runningChats: ["a"],
-      chats: {
-        ...s.chats,
-        a: {
-          ...s.chats.a,
-          meta,
-          externalConfig: initialConfig,
-          externalModelId: "gemini-4-neon",
-        },
-      },
-    }));
-    await useAgentStore.getState().setExternalConfig("model", "gemini-4-carbon", "a");
-    expect(useAgentStore.getState().chats.a.externalModelId).toBe("gemini-4-neon");
-    expect(setAcpSessionConfigOption).not.toHaveBeenCalled();
-
-    // Live session: rolls back when RPC fails.
-    setAcpSessionConfigOption.mockRejectedValueOnce(new Error("rpc failed"));
-    useAgentStore.setState({ runningChats: [] });
-    await useAgentStore.getState().setExternalConfig("model", "gemini-4-carbon", "a");
-    expect(setAcpSessionConfigOption).toHaveBeenCalledWith("/proj", "sess-1", "model", "gemini-4-carbon");
-    expect(useAgentStore.getState().chats.a.externalModelId).toBe("gemini-4-neon");
-    expect(useAgentStore.getState().chats.a.externalConfig?.[0].currentValue).toBe("gemini-4-neon");
-  });
-
-  it("keeps execution mode memory-only, ignores while running, and rolls back on RPC error", async () => {
-    const config = [
-      {
-        id: "mode",
-        name: "Mode",
-        category: "mode",
-        currentValue: "default",
-        options: [
-          { value: "default", name: "Default" },
-          { value: "plan", name: "Plan" },
-          { value: "auto", name: "Auto" },
-        ],
-      },
-    ];
-    const meta = createSessionMeta();
-    meta.externalAgent = { kind: "agy", acpSessionId: "sess-2", modelId: "gemini-4-neon" };
+    meta.externalAgent = { kind: "codex", sessionId: "th-1", modelId: "gpt-5.4-codex" };
     useAgentStore.setState((s) => ({
       chats: {
         ...s.chats,
         a: {
           ...s.chats.a,
-          externalAgent: true,
+          externalAgent: "codex",
           meta,
-          externalConfig: config,
-          externalModeId: "default",
+          externalConfig: controls,
+          externalModelId: "gpt-5.4-codex",
+          externalModeId: "on-request",
         },
       },
     }));
 
-    // Ignored while running.
-    useAgentStore.setState({ runningChats: ["a"] });
-    await useAgentStore.getState().setExternalConfig("mode", "auto", "a");
-    expect(useAgentStore.getState().chats.a.externalModeId).toBe("default");
-    expect(setAcpSessionConfigOption).not.toHaveBeenCalled();
+    codexMock.setConfigOption.mockRejectedValueOnce(new Error("boom"));
+    await useAgentStore.getState().setExternalConfig("model", "gpt-5.4", "a");
+    expect(useAgentStore.getState().chats.a.externalModelId).toBe("gpt-5.4-codex");
 
-    // Success updates memory state without touching meta.externalAgent.
-    useAgentStore.setState({ runningChats: [] });
-    setAcpSessionConfigOption.mockResolvedValueOnce([
-      { ...config[0], currentValue: "plan" },
-    ]);
-    await useAgentStore.getState().setExternalConfig("mode", "plan", "a");
-    expect(setAcpSessionConfigOption).toHaveBeenCalledWith("/proj", "sess-2", "mode", "plan");
-    expect(useAgentStore.getState().chats.a.externalModeId).toBe("plan");
+    codexMock.setConfigOption.mockResolvedValueOnce({ ...controls, currentMode: "never" });
+    await useAgentStore.getState().setExternalConfig("mode", "never", "a");
+    expect(useAgentStore.getState().chats.a.externalModeId).toBe("never");
     expect(useAgentStore.getState().chats.a.meta?.externalAgent).toEqual({
-      kind: "agy",
-      acpSessionId: "sess-2",
-      modelId: "gemini-4-neon",
+      kind: "codex",
+      sessionId: "th-1",
+      modelId: "gpt-5.4-codex",
     });
-
-    // Failure rolls back externalModeId and externalConfig.
-    setAcpSessionConfigOption.mockRejectedValueOnce(new Error("mode failed"));
-    await useAgentStore.getState().setExternalConfig("mode", "auto", "a");
-    expect(useAgentStore.getState().chats.a.externalModeId).toBe("plan");
-    expect(useAgentStore.getState().chats.a.externalConfig?.[0].currentValue).toBe("plan");
   });
 
-  it("encodes attached images as ACP prompt blocks only when allowed", async () => {
-    imageForModel.mockResolvedValueOnce({
-      dataUrl: "data:image/jpeg;base64,QUJD",
-      ext: "jpg",
-      bytes: new Uint8Array([65, 66, 67]),
+  it("streams text deltas and binds session via driver.runTurn", async () => {
+    codexMock.runTurn.mockImplementationOnce(async (opts: {
+      onSessionBound: (sid: string, c: unknown) => void;
+      onRunStart: (m: string) => void;
+      onDelta: (d: unknown) => void;
+    }) => {
+      opts.onSessionBound("thread-abc", null);
+      opts.onRunStart("GPT-5.4 Codex");
+      opts.onDelta({ kind: "text", text: "Hello " });
+      opts.onDelta({ kind: "text", text: "Codex" });
+      opts.onDelta({ kind: "usage", used: 1000, size: 200000 });
+      return { sessionId: "thread-abc", controls: null };
     });
-    const refs = [{ kind: "image", file: { path: "/proj/assets/ref.jpg" } } as never];
-
-    const textOnly = await buildExternalPromptBlocks("/proj", "describe", refs, false);
-    expect(textOnly).toEqual([{ type: "text", text: "describe" }]);
-    expect(imageForModel).not.toHaveBeenCalled();
-
-    const withImage = await buildExternalPromptBlocks("/proj", "describe", refs, true);
-    expect(imageForModel).toHaveBeenCalledWith("/proj/assets/ref.jpg", "/proj");
-    expect(withImage).toEqual([
-      { type: "text", text: "describe" },
-      { type: "image", data: "QUJD", mimeType: "image/jpeg" },
-    ]);
-  });
-
-  it("sends prompt images and attaches inline and generated location images to the assistant turn", async () => {
-    let emitUpdate: ((u: Record<string, unknown>) => void) | null = null;
-    const request = vi.fn(async (method: string) => {
-      if (method === "session/new") return { sessionId: "sess-img" };
-      if (method === "session/prompt") {
-        emitUpdate?.({
-          sessionUpdate: "agent_message_chunk",
-          content: { type: "image", data: "QUJD", mimeType: "image/png" },
-        });
-        emitUpdate?.({
-          sessionUpdate: "tool_call",
-          toolCallId: "tc-gen",
-          kind: "edit",
-          status: "in_progress",
-        });
-        emitUpdate?.({
-          sessionUpdate: "tool_call_update",
-          toolCallId: "tc-gen",
-          status: "completed",
-          locations: [{ path: "assets/out.png" }, { path: "/proj/assets/in.png" }],
-        });
-        emitUpdate?.({
-          sessionUpdate: "tool_call_update",
-          toolCallId: "tc-read",
-          kind: "read",
-          status: "completed",
-          locations: [{ path: "assets/ignored.png" }],
-        });
-        return {};
-      }
-      return {};
-    });
-
-    ensureAcp.mockResolvedValue({
-      conn: { request, notify: vi.fn() },
-      init: {
-        protocolVersion: 1,
-        agentCapabilities: { promptCapabilities: { image: true } },
-      },
-    } as never);
-    registerSessionListeners.mockImplementation((_sid, onUpdate) => {
-      emitUpdate = onUpdate as (u: Record<string, unknown>) => void;
-      return () => {
-        emitUpdate = null;
-      };
-    });
-    imageForModel.mockResolvedValue({
-      dataUrl: "data:image/png;base64,SU5Q",
-      ext: "png",
-      bytes: new Uint8Array([1, 2, 3]),
-    });
-    stashedFilePath.mockResolvedValue("/proj/.ai-writer/tmp/chat/stash1/abc.png");
-    writeStashedFile.mockResolvedValue(undefined);
-    fileExists.mockImplementation(async (p: string) => p.endsWith("out.png") || p.endsWith("ignored.png"));
 
     useAgentStore.setState((s) => ({
       chats: {
         ...s.chats,
         a: {
           ...s.chats.a,
-          externalAgent: true,
-          stashId: "stash1",
-          meta: { ...createSessionMeta(), externalAgent: { kind: "agy", acpSessionId: null } },
-          turns: [
-            { id: "u1", role: "user", text: "draw", log: [], at: 1 },
-            { id: "a1", role: "assistant", text: "", log: [], at: 2 },
-          ],
-        },
-      },
-    }));
-
-    const controller = new AbortController();
-    await executeExternalJob(
-      {
-        kind: "external",
-        key: "a",
-        projectPath: "/proj",
-        message: "draw",
-        rawMessage: "draw",
-        refs: [{ kind: "image", file: { path: "/proj/assets/in.png" } } as never],
-        userTurnId: "u1",
-        assistantTurnId: "a1",
-      },
-      (fn) => useAgentStore.setState(fn as never),
-      () => useAgentStore.getState(),
-      controller,
-      () => true,
-      {
-        chatSurface: () => "chat",
-        noteCardFor: () => {},
-        patchChat: (setFn, k, patch) =>
-          setFn((s) => {
-            const c = s.chats[k];
-            const next = typeof patch === "function" ? patch(c) : patch;
-            return { chats: { ...s.chats, [k]: { ...c, ...next } } };
-          }),
-        refreshFileTree: async () => {},
-      },
-    );
-
-    expect(request).toHaveBeenCalledWith("session/prompt", {
-      sessionId: "sess-img",
-      prompt: [
-        { type: "text", text: "draw" },
-        { type: "image", data: "SU5Q", mimeType: "image/png" },
-      ],
-    });
-    expect(writeStashedFile).toHaveBeenCalledWith(
-      "/proj/.ai-writer/tmp/chat/stash1/abc.png",
-      new Uint8Array([65, 66, 67]),
-    );
-    const assistant = useAgentStore.getState().chats.a.turns.find((t) => t.id === "a1");
-    expect(assistant?.images).toHaveLength(2);
-    expect(assistant?.images).toEqual(
-      expect.arrayContaining([
-        "/proj/.ai-writer/tmp/chat/stash1/abc.png",
-        "/proj/assets/out.png",
-      ]),
-    );
-  });
-
-  it("pre-warms agy config on toggle, applies config on warm session without locking, and reuses it on send", async () => {
-    const warmedConfig = [
-      {
-        id: "model",
-        name: "Model",
-        category: "model",
-        currentValue: "gemini-4-neon",
-        options: [
-          { value: "gemini-4-neon", name: "Gemini Neon" },
-          { value: "gemini-4-carbon", name: "Gemini Carbon" },
-        ],
-      },
-      {
-        id: "thought_level",
-        name: "Thinking",
-        category: "thought_level",
-        currentValue: "high",
-        options: [
-          { value: "low", name: "Low" },
-          { value: "high", name: "High" },
-        ],
-      },
-    ];
-    warmAcpSession.mockResolvedValueOnce({
-      sessionId: "warm-sess-1",
-      configOptions: warmedConfig,
-      generation: 7,
-    });
-    isAcpGenerationCurrent.mockImplementation((gen: number) => gen === 7);
-
-    useAgentStore.getState().setExternalAgent(true, "a");
-    await vi.waitFor(() => {
-      expect(useAgentStore.getState().chats.a.externalWarmSessionId).toBe("warm-sess-1");
-    });
-    expect(useAgentStore.getState().chats.a.externalConfig).toEqual(warmedConfig);
-    expect(useAgentStore.getState().chats.a.externalConfigLoading).toBe(false);
-
-    // Switching model on the warm empty chat sends RPC, syncs thought_level, and does not lock meta.externalAgent.
-    setAcpSessionConfigOption.mockResolvedValueOnce([
-      { ...warmedConfig[0], currentValue: "gemini-4-carbon" },
-      { ...warmedConfig[1], currentValue: "low" },
-    ]);
-    await useAgentStore.getState().setExternalConfig("model", "gemini-4-carbon", "a");
-    expect(setAcpSessionConfigOption).toHaveBeenCalledWith(
-      "/proj",
-      "warm-sess-1",
-      "model",
-      "gemini-4-carbon",
-    );
-    expect(useAgentStore.getState().chats.a.externalThoughtLevel).toBe("low");
-    expect(useAgentStore.getState().chats.a.meta?.externalAgent).toBeUndefined();
-
-    // First send reuses `warm-sess-1` instead of calling `session/new`.
-    const request = vi.fn(async () => ({}));
-    ensureAcp.mockResolvedValueOnce({
-      conn: { request, notify: vi.fn() },
-      init: { protocolVersion: 1 },
-    } as never);
-    useAgentStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        a: {
-          ...s.chats.a,
-          meta: { ...createSessionMeta(), externalAgent: { kind: "agy", acpSessionId: null } },
+          externalAgent: "codex",
+          meta: { ...createSessionMeta(), externalAgent: { kind: "codex", sessionId: null } },
           turns: [
             { id: "u1", role: "user", text: "hi", log: [], at: 1 },
             { id: "a1", role: "assistant", text: "", log: [], at: 2 },
@@ -492,9 +261,11 @@ describe("external agy agent chat wiring", () => {
         },
       },
     }));
+
     await executeExternalJob(
       {
         kind: "external",
+        agentId: "codex",
         key: "a",
         projectPath: "/proj",
         message: "hi",
@@ -520,12 +291,145 @@ describe("external agy agent chat wiring", () => {
       },
     );
 
-    expect(request).not.toHaveBeenCalledWith("session/new", expect.anything());
-    expect(request).toHaveBeenCalledWith("session/prompt", {
-      sessionId: "warm-sess-1",
-      prompt: [{ type: "text", text: "hi" }],
+    const chat = useAgentStore.getState().chats.a;
+    expect(chat.meta?.externalAgent?.sessionId).toBe("thread-abc");
+    expect(chat.externalUsage).toEqual({ used: 1000, size: 200000 });
+    expect(chat.turns.find((t) => t.id === "a1")?.text).toBe("Hello Codex");
+  });
+
+  it("ignores tool-update image locations without file-image and attaches explicit file-image deltas", async () => {
+    vi.mocked(fileExists).mockResolvedValue(true);
+    codexMock.runTurn.mockImplementationOnce(async (opts: {
+      onSessionBound: (sid: string, c: unknown) => void;
+      onRunStart: (m: string) => void;
+      onDelta: (d: unknown) => void;
+    }) => {
+      opts.onDelta({
+        kind: "tool-update",
+        callId: "c1",
+        status: "completed",
+        locations: ["/proj/read-only.png"],
+      });
+      opts.onDelta({
+        kind: "file-image",
+        path: "/proj/generated.png",
+      });
+      return { sessionId: "thread-img", controls: null };
     });
-    expect(useAgentStore.getState().chats.a.meta?.externalAgent?.acpSessionId).toBe("warm-sess-1");
-    expect(useAgentStore.getState().chats.a.externalWarmSessionId).toBeNull();
+
+    useAgentStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        a: {
+          ...s.chats.a,
+          externalAgent: "codex",
+          meta: { ...createSessionMeta(), externalAgent: { kind: "codex", sessionId: null } },
+          turns: [
+            { id: "u1", role: "user", text: "draw", log: [], at: 1 },
+            { id: "a1", role: "assistant", text: "", log: [], at: 2 },
+          ],
+        },
+      },
+    }));
+
+    await executeExternalJob(
+      {
+        kind: "external",
+        agentId: "codex",
+        key: "a",
+        projectPath: "/proj",
+        message: "draw",
+        rawMessage: "draw",
+        refs: [],
+        userTurnId: "u1",
+        assistantTurnId: "a1",
+      },
+      (fn) => useAgentStore.setState(fn as never),
+      () => useAgentStore.getState(),
+      new AbortController(),
+      () => true,
+      {
+        chatSurface: () => "chat",
+        noteCardFor: () => {},
+        patchChat: (setFn, k, patch) =>
+          setFn((s) => {
+            const c = s.chats[k];
+            const next = typeof patch === "function" ? patch(c) : patch;
+            return { chats: { ...s.chats, [k]: { ...c, ...next } } };
+          }),
+        refreshFileTree: async () => {},
+      },
+    );
+
+    const images = useAgentStore.getState().chats.a.turns.find((t) => t.id === "a1")?.images ?? [];
+    expect(images).toEqual(["/proj/generated.png"]);
+    vi.mocked(fileExists).mockResolvedValue(false);
+  });
+
+  it("ignores stale setExternalConfig resolution or error after switching agents", async () => {
+    const agyControls = {
+      models: [{ value: "gemini-4", name: "Gemini 4" }],
+      currentModel: "gemini-4",
+      thoughtLevels: [],
+      currentThoughtLevel: null,
+      modes: [],
+      currentMode: "default",
+    };
+    const codexControls = {
+      models: [{ value: "gpt-5.4-codex", name: "Codex" }],
+      currentModel: "gpt-5.4-codex",
+      thoughtLevels: [],
+      currentThoughtLevel: null,
+      modes: [],
+      currentMode: "on-request",
+    };
+    useAgentStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        a: {
+          ...s.chats.a,
+          externalAgent: "codex",
+          externalConfig: codexControls,
+          externalModelId: "gpt-5.4-codex",
+          externalModeId: "on-request",
+        },
+      },
+    }));
+
+    let resolveStale!: (v: unknown) => void;
+    codexMock.setConfigOption.mockImplementationOnce(
+      () => new Promise((res) => { resolveStale = res; }),
+    );
+    const pending = useAgentStore.getState().setExternalConfig("model", "gpt-5.4", "a");
+    await vi.waitFor(() => expect(codexMock.setConfigOption).toHaveBeenCalledTimes(1));
+
+    // Switch to agy before codex resolves.
+    agyMock.getCachedControls.mockReturnValue(agyControls);
+    useAgentStore.getState().setExternalAgent("agy", "a");
+
+    resolveStale({ ...codexControls, currentModel: "gpt-5.4" });
+    await pending;
+
+    expect(useAgentStore.getState().chats.a.externalAgent).toBe("agy");
+    expect(useAgentStore.getState().chats.a.externalConfig).toEqual(agyControls);
+    expect(useAgentStore.getState().chats.a.externalModelId).toBeNull();
+
+    // Also verify stale rejection after switching back does not rollback new agent.
+    let rejectStale!: (e: unknown) => void;
+    agyMock.setConfigOption.mockImplementationOnce(
+      () => new Promise((_, rej) => { rejectStale = rej; }),
+    );
+    const pendingErr = useAgentStore.getState().setExternalConfig("model", "gemini-4-pro", "a");
+    await vi.waitFor(() => expect(agyMock.setConfigOption).toHaveBeenCalledTimes(1));
+
+    codexMock.getCachedControls.mockReturnValue(codexControls);
+    useAgentStore.getState().setExternalAgent("codex", "a");
+
+    rejectStale(new Error("stale failure"));
+    await pendingErr;
+
+    expect(useAgentStore.getState().chats.a.externalAgent).toBe("codex");
+    expect(useAgentStore.getState().chats.a.externalConfig).toEqual(codexControls);
+    expect(useAgentStore.getState().chats.a.externalModelId).toBeNull();
   });
 });

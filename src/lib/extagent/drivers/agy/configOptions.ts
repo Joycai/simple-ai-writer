@@ -1,23 +1,10 @@
 /**
- * Pure helpers for reading, grouping, updating, and displaying ACP
- * `configOptions` and `usage_update` values.
+ * Pure helpers for mapping ACP `configOptions` into `ExternalControlSet`
+ * and grouping agy models.
  */
 
-import type { AcpConfigOption, AcpConfigOptionValue } from "./protocol";
-
-interface AcpControls {
-  models: AcpConfigOptionValue[];
-  currentModel: string | null;
-  thoughtLevels: AcpConfigOptionValue[];
-  currentThoughtLevel: string | null;
-  modes: AcpConfigOptionValue[];
-  currentMode: string | null;
-}
-
-interface AgyModelGroup {
-  label: "Gemini" | "Orchestrator" | "Claude" | "Other";
-  items: AcpConfigOptionValue[];
-}
+import type { ExternalControlSet, ExternalModelGroup, ExternalOptionValue } from "../../types";
+import type { AcpConfigOption } from "./protocol";
 
 function findConfigOption(
   configOptions: readonly AcpConfigOption[] | null | undefined,
@@ -33,23 +20,27 @@ function findConfigOption(
 
 export function extractAcpControls(
   configOptions: readonly AcpConfigOption[] | null | undefined,
-): AcpControls {
+): ExternalControlSet {
   const modelOpt = findConfigOption(configOptions, "model", "model");
   const thoughtOpt = findConfigOption(configOptions, "thought_level", "thought_level");
   const modeOpt = findConfigOption(configOptions, "mode", "mode");
   return {
     models: Array.isArray(modelOpt?.options) ? modelOpt.options : [],
-    currentModel: typeof modelOpt?.currentValue === "string" && modelOpt.currentValue.length > 0
-      ? modelOpt.currentValue
-      : null,
+    currentModel:
+      typeof modelOpt?.currentValue === "string" && modelOpt.currentValue.length > 0
+        ? modelOpt.currentValue
+        : null,
     thoughtLevels: Array.isArray(thoughtOpt?.options) ? thoughtOpt.options : [],
-    currentThoughtLevel: typeof thoughtOpt?.currentValue === "string" && thoughtOpt.currentValue.length > 0
-      ? thoughtOpt.currentValue
-      : null,
+    currentThoughtLevel:
+      typeof thoughtOpt?.currentValue === "string" && thoughtOpt.currentValue.length > 0
+        ? thoughtOpt.currentValue
+        : null,
     modes: Array.isArray(modeOpt?.options) ? modeOpt.options : [],
-    currentMode: typeof modeOpt?.currentValue === "string" && modeOpt.currentValue.length > 0
-      ? modeOpt.currentValue
-      : null,
+    currentMode:
+      typeof modeOpt?.currentValue === "string" && modeOpt.currentValue.length > 0
+        ? modeOpt.currentValue
+        : null,
+    effortKeyLabel: "thought_level",
   };
 }
 
@@ -63,11 +54,11 @@ export function isElevatedAcpMode(modeId: string | null | undefined): boolean {
   return modeId !== "default" && modeId !== "plan";
 }
 
-export function groupAgyModels(options: readonly AcpConfigOptionValue[]): AgyModelGroup[] {
-  const gemini: AcpConfigOptionValue[] = [];
-  const orchestrator: AcpConfigOptionValue[] = [];
-  const claude: AcpConfigOptionValue[] = [];
-  const other: AcpConfigOptionValue[] = [];
+export function groupAgyModels(options: readonly ExternalOptionValue[]): ExternalModelGroup[] {
+  const gemini: ExternalOptionValue[] = [];
+  const orchestrator: ExternalOptionValue[] = [];
+  const claude: ExternalOptionValue[] = [];
+  const other: ExternalOptionValue[] = [];
 
   for (const item of options) {
     const id = item.value.toLowerCase();
@@ -82,36 +73,13 @@ export function groupAgyModels(options: readonly AcpConfigOptionValue[]): AgyMod
     }
   }
 
-  const groups: AgyModelGroup[] = [
+  const groups: ExternalModelGroup[] = [
     { label: "Gemini", items: gemini },
     { label: "Orchestrator", items: orchestrator },
     { label: "Claude", items: claude },
     { label: "Other", items: other },
   ];
   return groups.filter((g) => g.items.length > 0);
-}
-
-function formatTokenCount(n: number): string {
-  const safe = Math.max(0, Math.round(n));
-  if (safe >= 1_000_000) {
-    const m = safe / 1_000_000;
-    const rounded = m >= 10 || Math.abs(m - Math.round(m)) < 0.05
-      ? String(Math.round(m))
-      : m.toFixed(1);
-    return `${rounded}M`;
-  }
-  if (safe >= 1_000) {
-    const k = safe / 1_000;
-    const rounded = k >= 10 || Math.abs(k - Math.round(k)) < 0.05
-      ? String(Math.round(k))
-      : k.toFixed(1);
-    return `${rounded}k`;
-  }
-  return String(safe);
-}
-
-export function formatAcpUsage(used: number, size: number): string {
-  return `${formatTokenCount(used)} / ${formatTokenCount(size)}`;
 }
 
 export function patchConfigOptionValue(

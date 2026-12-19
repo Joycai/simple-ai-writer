@@ -4,9 +4,9 @@ import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { SessionPermissionsBand, SessionPermissionsMenu } from "./SessionPermissionsMenu";
 import { ExternalAgentBand } from "./ExternalAgentBand";
 import { ExternalPermissionCard } from "./ExternalPermissionCard";
-import { AgyModelPicker } from "./AgyModelPicker";
+import { ExternalAgentPicker } from "./ExternalAgentPicker";
 import { isCliEnabled } from "../../lib/cli/flag";
-import { acpReady } from "../../lib/acp/flag";
+import { getExternalAgent, readyExternalAgents } from "../../lib/extagent/registry";
 import { IS_TAURI } from "../../lib/platform";
 import { isSamePath } from "../../lib/paths";
 import { isSettingsRequest } from "../../lib/agent/slashCommands";
@@ -590,7 +590,7 @@ export function AgentChat() {
   // pasted or picked a moment before, and the chip would land in the emptied
   // composer.
   // hasMessage: words, or a picture on its own (chat-image-paste-plan §10).
-  const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && (externalAgent ? acpReady() : !!activeModel);
+  const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && (externalAgent ? getExternalAgent(externalAgent).isReady() : !!activeModel);
 
   const mcpSettings = isSettingsRequest(draft);
   const plannedTools = useMemo(
@@ -859,7 +859,7 @@ export function AgentChat() {
   const autoApproveGrant = useAgentStore((s) => s.autoApprove);
   const [attachOpen, setAttachOpen] = useState(false);
   const [tuneOpen, setTuneOpen] = useState(false);
-  const agyLocked = externalAgent && turns.length > 0;
+  const agyLocked = Boolean(externalAgent) && turns.length > 0;
   useEffect(() => {
     if (agyLocked && tuneOpen) setTuneOpen(false);
   }, [agyLocked, tuneOpen]);
@@ -937,7 +937,7 @@ export function AgentChat() {
 
   return (
     <div className={styles.chat} {...dropProps}>
-      {externalAgent && <ExternalAgentBand />}
+      {externalAgent && <ExternalAgentBand agentId={externalAgent} />}
       {IS_TAURI && isCliEnabled() && projectPath && codeGrant && isSamePath(codeGrant.projectPath, projectPath) && (
         <SessionPermissionsBand onDisable={() => setCodeDevelopment(false, projectPath, activeKey)} />
       )}
@@ -1281,7 +1281,9 @@ export function AgentChat() {
               <span className={styles.ctxPill}>{t("sessionPermissions.active")}</span>
             )}
             {externalAgent && (
-              <span className={`${styles.ctxPill} ${styles.ctxPillAccent}`}>{t("acp.pill")}</span>
+              <span className={`${styles.ctxPill} ${styles.ctxPillAccent}`}>
+                {getExternalAgent(externalAgent).meta.displayName}
+              </span>
             )}
           </div>
         )}
@@ -1299,7 +1301,7 @@ export function AgentChat() {
             <div className={styles.composerBar}>
               <div className={styles.composerBarLeft}>
                 {externalAgent ? (
-                  <AgyModelPicker chatKey={activeKey} disabled />
+                  <ExternalAgentPicker agentId={externalAgent} chatKey={activeKey} disabled />
                 ) : (
                   <>
                     <ModelSelector openUp compactPill disabled />
@@ -1331,7 +1333,7 @@ export function AgentChat() {
               onContextMenu={snippetSave.onTextareaContextMenu}
               {...ime.imeProps}
               {...slash.inputProps}
-              placeholder={`${externalAgent ? t("acp.placeholder") : activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
+              placeholder={`${externalAgent ? t("acp.placeholder", { agent: getExternalAgent(externalAgent).meta.displayName }) : activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
             />
             {slash.panel}
             {search.open && (
@@ -1353,7 +1355,11 @@ export function AgentChat() {
             <div className={styles.composerBar}>
               <div className={styles.composerBarLeft}>
                 {externalAgent ? (
-                  <AgyModelPicker chatKey={activeKey} disabled={waiting || chatRunning || chatQueued || !acpReady()} />
+                  <ExternalAgentPicker
+                    agentId={externalAgent}
+                    chatKey={activeKey}
+                    disabled={waiting || chatRunning || chatQueued || !getExternalAgent(externalAgent).isReady()}
+                  />
                 ) : (
                   <>
                     <ModelSelector openUp compactPill />
@@ -1456,12 +1462,14 @@ export function AgentChat() {
                         <div className={styles.tuneHeadRow}>
                           <div className={styles.popoverTitle}>{t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}</div>
                           {externalAgent && (
-                            <span className={styles.tuneNaBadge}>{t("acp.tuneNotApplicable")}</span>
+                            <span className={styles.tuneNaBadge}>
+                              {t("acp.tuneNotApplicable", { agent: getExternalAgent(externalAgent).meta.displayName })}
+                            </span>
                           )}
                         </div>
                         <div
                           className={`${styles.tuneItems} ${externalAgent ? styles.tuneInapplicable : ""}`}
-                          inert={externalAgent}
+                          inert={Boolean(externalAgent)}
                         >
                           <div className={styles.tuneSection}>
                             <ReasoningControls variant="row" />
@@ -1496,35 +1504,88 @@ export function AgentChat() {
                             </div>
                           )}
                         </div>
-                        {IS_TAURI && acpReady() && projectPath && (
-                          <div className={styles.tuneCliWrap}>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={externalAgent}
-                              disabled={turns.length > 0 || chatRunning}
-                              className={styles.tuneAgySwitch}
-                              onClick={() => setExternalAgent(!externalAgent, activeKey)}
-                            >
-                              <span className={styles.tuneAgyText}>
+                        {IS_TAURI && projectPath && (() => {
+                          const readyAgents = readyExternalAgents();
+                          if (readyAgents.length === 0) return null;
+                          if (readyAgents.length === 1) {
+                            const only = readyAgents[0];
+                            const isOn = externalAgent === only.meta.id;
+                            return (
+                              <div className={styles.tuneCliWrap}>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={isOn}
+                                  disabled={turns.length > 0 || chatRunning}
+                                  className={styles.tuneAgySwitch}
+                                  onClick={() => setExternalAgent(isOn ? null : only.meta.id, activeKey)}
+                                >
+                                  <span className={styles.tuneAgyText}>
+                                    <span className={styles.tuneAgyTitleRow}>
+                                      <span className={styles.tuneAgyTitle}>{t("acp.toggle", { agent: only.meta.displayName })}</span>
+                                      <span className={styles.tuneAgyMeta}>{t("acp.emptyOnly")}</span>
+                                    </span>
+                                    <span className={styles.tuneAgyHint}>
+                                      {turns.length > 0
+                                        ? t("acp.needNewChat")
+                                        : isOn
+                                          ? t("acp.toggleOnHint", { agent: only.meta.displayName })
+                                          : t("acp.toggleOffHint", { agent: only.meta.displayName })}
+                                    </span>
+                                  </span>
+                                  <span className={`${styles.tuneSwitchTrack} ${isOn ? styles.tuneSwitchTrackOn : ""}`} aria-hidden>
+                                    <i />
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className={styles.tuneCliWrap}>
+                              <div className={styles.tuneAgyText}>
                                 <span className={styles.tuneAgyTitleRow}>
-                                  <span className={styles.tuneAgyTitle}>{t("acp.toggle")}</span>
+                                  <span className={styles.tuneAgyTitle}>{t("acp.runnerLabel")}</span>
                                   <span className={styles.tuneAgyMeta}>{t("acp.emptyOnly")}</span>
                                 </span>
+                                <div className={styles.tuneRunnerRow} role="radiogroup" aria-label={t("acp.runnerLabel")}>
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={externalAgent === null}
+                                    disabled={turns.length > 0 || chatRunning}
+                                    className={`${styles.tuneRunnerBtn} ${externalAgent === null ? styles.tuneRunnerBtnActive : ""}`}
+                                    onClick={() => setExternalAgent(null, activeKey)}
+                                  >
+                                    {t("acp.runnerBuiltin")}
+                                  </button>
+                                  {readyAgents.map((agent) => {
+                                    const selected = externalAgent === agent.meta.id;
+                                    return (
+                                      <button
+                                        key={agent.meta.id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={selected}
+                                        disabled={turns.length > 0 || chatRunning}
+                                        className={`${styles.tuneRunnerBtn} ${selected ? styles.tuneRunnerBtnActive : ""}`}
+                                        onClick={() => setExternalAgent(agent.meta.id, activeKey)}
+                                      >
+                                        {agent.meta.displayName}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                                 <span className={styles.tuneAgyHint}>
                                   {turns.length > 0
                                     ? t("acp.needNewChat")
                                     : externalAgent
-                                      ? t("acp.toggleOnHint")
-                                      : t("acp.toggleOffHint")}
+                                      ? t("acp.toggleOnHint", { agent: getExternalAgent(externalAgent).meta.displayName })
+                                      : t("acp.runnerHint")}
                                 </span>
-                              </span>
-                              <span className={`${styles.tuneSwitchTrack} ${externalAgent ? styles.tuneSwitchTrackOn : ""}`} aria-hidden>
-                                <i />
-                              </span>
-                            </button>
-                          </div>
-                        )}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>

@@ -18,14 +18,14 @@ import {
 } from "../../../lib/agent/stateFlag";
 import { useAgentStore } from "../../../stores/agentStore";
 import { isCliEnabled, setCliEnabled } from "../../../lib/cli/flag";
-import { isAcpEnabled, setAcpEnabled } from "../../../lib/acp/flag";
-import { shutdownAcp } from "../../../lib/acp/client";
+import { isExternalAgentBetaEnabled, setExternalAgentBetaEnabled } from "../../../lib/extagent/flag";
+import { shutdownAllExternalAgents } from "../../../lib/extagent/registry";
 import { distributionAllows, terminalAvailable } from "../../../lib/distribution";
 import { cachedShellInfo, shellInfo, shellLabel, systemLabel, type ShellInfo } from "../../../lib/cli/shell";
 import { useGoogleSlidesStore } from "../../../stores/googleSlidesStore";
 import { GoogleSlidesLabControl } from "./GoogleSlidesLabControl";
 import { CliAllowlist } from "./CliAllowlist";
-import { AcpLabControl } from "./AcpLabControl";
+import { ExternalAgentLabControl } from "./ExternalAgentLabControl";
 import { Pane, PaneHeader, Section, Row, Toggle } from "./bits";
 import ui from "../settingsUi.module.css";
 import styles from "./Lab.module.css";
@@ -75,7 +75,7 @@ export function LabPane({ onDocxToggled, onNavigate }: Props) {
   const [comfyOn, setComfyOn] = useState(isComfyUiEnabled());
   const [asrOn, setAsrOn] = useState(isAsrEnabled());
   const [cliOn, setCliOn] = useState(isCliEnabled());
-  const [acpOn, setAcpOn] = useState(isAcpEnabled());
+  const [acpOn, setAcpOn] = useState(isExternalAgentBetaEnabled());
   // The shell is probed once per process (Rust side); this row only asks once
   // the switch is on, so an author who never opens the Beta never pays the
   // probe — and the browser dev server, which has no shell, answers null.
@@ -243,15 +243,15 @@ export function LabPane({ onDocxToggled, onNavigate }: Props) {
           top
           title={t("systemSettings.lab.acpLabel")}
           desc={t("systemSettings.lab.acpHint")}
-          foot={acpOn ? <AcpLabControl /> : <div className={ui.rowDesc}>{t("systemSettings.lab.acpOffHint")}</div>}
+          foot={acpOn ? <ExternalAgentLabControl /> : <div className={ui.rowDesc}>{t("systemSettings.lab.acpOffHint")}</div>}
           last
         >
           <Toggle
             on={acpOn}
             onChange={(next) => {
-              setAcpEnabled(next);
+              setExternalAgentBetaEnabled(next);
               setAcpOn(next);
-              if (!next) void shutdownAcp();
+              if (!next) void shutdownAllExternalAgents();
             }}
             label={t("systemSettings.lab.acpLabel")}
           />

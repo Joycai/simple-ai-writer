@@ -39,6 +39,16 @@
 - `src/stores/agent/externalJob.ts`：`executeExternalJob`、`buildExternalPrompt` 与权限取消工具；与 `chatJob.ts` 解耦。
 - `src/components/settings/panes/AcpLabControl.tsx`、`src/components/ai/ExternalAgentBand.tsx`、`src/components/ai/ExternalPermissionCard.tsx`、`src/components/ai/AgyModelPicker.tsx`。
 
+## 通用外部子代理重构与 Codex 原生支持（2026-12-19）
+
+- 前端已从 `src/lib/acp/` 重构为驱动可扩展的 `src/lib/extagent/`：
+  - 核心：`types.ts`（`ExternalAgentDriver` / `ExternalControlSet` / `ExternalTurnDelta` / `ExternalAccountQuota`）、`rpc.ts`（共用 JSON-RPC 2.0 NDJSON 客户端）、`flag.ts`（共享 Beta 开关与按代理偏好工厂）、`format.ts`（共用用量、配额重置、轮次投影）、`registry.ts`（`listExternalAgents` / `readyExternalAgents` / `getExternalAgent`）。
+  - `drivers/agy/`：保留原有 `agy acp` 全部能力（预热会话、图片收发、`agy usage --json`、`session/request_permission`、提升权限模式内存驻留）。
+  - `drivers/codex/`：直连官方原生 `codex app-server --stdio`（`initialize` → `initialized` → `model/list`、`thread/start` / `thread/resume`、`turn/start` / `turn/interrupt`、`account/rateLimits/read`、`item/commandExecution/requestApproval`、`item/fileChange/requestApproval`）；`on-request` / `read-only` / `untrusted` / `never`（提升权限，需确认且不持久化）。
+- Rust 端 `src-tauri/src/acp.rs` 增加 `AgentKind`（`agy` / `codex`），`build_agent_args` 按种类固定参数（`codex` 为 `["app-server", "--stdio"]`）；`acp_detect` 支持在 Windows 下自动定位 npm `@openai/codex-win32-*` 的原生 `codex.exe`。
+- 兼容既有偏好键（`app:acpBeta` / `app:acpAgyPath` / `app:acpSandbox`）及历史会话 `meta.externalAgent.acpSessionId`。新增 `app:extCodexPath` / `app:extCodexSandbox`。
+- 设置页（`ExternalAgentLabControl.tsx`）、对话调谐（单代理开关 / 多代理分段选择）、底栏选择器（`ExternalAgentPicker.tsx`）和 `ExternalAgentBand.tsx` 均由注册表元数据驱动。
+
 ## 本期未包含
 
 - 浏览或导入远端 `session/list`。

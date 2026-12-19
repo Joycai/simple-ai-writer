@@ -17,7 +17,7 @@
  *          composer reset → DB / workspace reset
  */
 
-import { shutdownAcp } from "../lib/acp/client";
+import { shutdownAllExternalAgents } from "../lib/extagent/registry";
 import { useAgentStore } from "./agentStore";
 import { useGoogleSlidesStore } from "./googleSlidesStore";
 import { useOutputRecoveryStore } from "./outputRecoveryStore";
@@ -31,7 +31,7 @@ const chatHooks: ProjectSwitchHooks = {
     await useOutputRecoveryStore.getState().load(projectPath);
     await useGoogleSlidesStore.getState().loadBindings(projectPath);
     await useAgentStore.getState().resetChatForProject(projectPath);
-    void shutdownAcp();
+    void shutdownAllExternalAgents();
   },
 };
 

@@ -22,7 +22,12 @@ import type { SubAgentConfig, SubAgentKind } from "../../lib/agent/subagentModel
 import type { RoundLimitDecision, TruncationDecision } from "../../lib/agent/runtime";
 import type { ApprovalDecision, AskAnswer, AskQuestion, Proposal, McpProposal } from "../../lib/agent/registry";
 import type { AttachedItem } from "../../lib/lore/aiTask";
-import type { AcpConfigOption, AcpPermissionOption } from "../../lib/acp/protocol";
+import type {
+  ExternalAgentId,
+  ExternalConfigKind,
+  ExternalControlSet,
+  ExternalPermissionOption,
+} from "../../lib/extagent/types";
 import type { MessageContent, StreamMessage } from "../../lib/ai/types";
 import type { ConnPair, ResolvedModelGroup } from "../../lib/ai/conn";
 
@@ -208,7 +213,7 @@ export interface ExternalPermission {
   toolTitle: string;
   kind?: string;
   locations: string[];
-  options: AcpPermissionOption[];
+  options: ExternalPermissionOption[];
   resolve: (optionId: string | null) => void;
   at: number;
 }
@@ -268,25 +273,25 @@ export interface LiveChat {
    * conversation starts back at off.
    */
   planMode: boolean;
-  /** True when this conversation is delegated to the external agy ACP agent. */
-  externalAgent: boolean;
-  /** Transient ACP `configOptions` reported by the active agy session (or cached). */
-  externalConfig: AcpConfigOption[] | null;
-  /** Transient context usage reported by agy `usage_update`. */
+  /** External subagent id when this conversation is delegated to an external CLI agent. */
+  externalAgent: ExternalAgentId | null;
+  /** Transient control set reported by the active external session (or cached). */
+  externalConfig: ExternalControlSet | null;
+  /** Transient context usage reported by the external agent. */
   externalUsage: { used: number; size: number } | null;
-  /** Selected agy model id for this conversation (persisted in `meta.externalAgent`). */
+  /** Selected model id for this external agent conversation (persisted in `meta.externalAgent`). */
   externalModelId: string | null;
-  /** Selected agy thought level for this conversation (persisted in `meta.externalAgent`). */
+  /** Selected thinking/effort level for this conversation (persisted in `meta.externalAgent`). */
   externalThoughtLevel: string | null;
-  /** Transient agy execution mode (`default` / `plan` / `accept-edits` / `auto`). Never persisted. */
+  /** Transient execution/approval mode. Never persisted. */
   externalModeId: string | null;
-  /** Transient pre-warmed `session/new` id for an empty agy chat. Never persisted. */
+  /** Transient pre-warmed session id for an empty external agent chat. Never persisted. */
   externalWarmSessionId?: string | null;
-  /** ACP client generation owning `externalWarmSessionId`. Never persisted. */
+  /** Driver client generation owning `externalWarmSessionId`. Never persisted. */
   externalWarmGeneration?: number | null;
-  /** Transient loading state while pre-warming agy `configOptions`. */
+  /** Transient loading state while pre-warming external controls. */
   externalConfigLoading?: boolean;
-  /** Transient error message when pre-warming agy `configOptions` fails. */
+  /** Transient error message when pre-warming external controls fails. */
   externalConfigError?: string | null;
   /** Explicit code execution trust. Memory only; never serialized or restored. */
   codeDevelopment: CodeDevelopmentGrant | null;
@@ -333,9 +338,10 @@ export interface ModelChatJob {
 
 export interface ExternalChatJob {
   kind: "external";
+  agentId: ExternalAgentId;
   key: string;
   projectPath: string;
-  /** Fully assembled prompt text sent to `session/prompt`. */
+  /** Fully assembled prompt text sent to the external agent. */
   message: string;
   /** Raw user text so dequeue can restore the composer cleanly. */
   rawMessage: string;
@@ -404,9 +410,9 @@ export interface AgentState {
   /** Per-conversation switches. `key` defaults to the active conversation. */
   toggleSubAgent: (kind: SubAgentKind, key?: string) => void;
   setPlanMode: (on: boolean, key?: string) => void;
-  setExternalAgent: (on: boolean, key?: string) => void;
+  setExternalAgent: (agentId: ExternalAgentId | null, key?: string) => void;
   refreshExternalConfig: (key?: string) => Promise<void>;
-  setExternalConfig: (configId: "model" | "thought_level" | "mode", value: string, key?: string) => Promise<void>;
+  setExternalConfig: (configId: ExternalConfigKind, value: string, key?: string) => Promise<void>;
   setCodeDevelopment: (on: boolean, projectPath: string, key?: string) => void;
   setStateMemory: (on: boolean, key?: string) => void;
   /**
