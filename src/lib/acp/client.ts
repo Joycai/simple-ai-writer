@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AcpConnection } from "./connection";
 import { patchConfigOptionValue } from "./configOptions";
 import { getAgyPath, isAcpEnabled, isAcpSandbox } from "./flag";
+import { parseAcpUsageJson, type AcpAccountQuota } from "./usage";
 import type {
   AcpAgentInfo,
   AcpConfigOption,
@@ -15,6 +16,7 @@ import type {
   AcpInitializeResult,
   AcpRequestPermissionParams,
   AcpRequestPermissionResult,
+  AcpSessionNewResult,
   AcpSessionUpdateParams,
   AcpSessionUpdatePayload,
   AcpSetConfigOptionResult,
@@ -49,6 +51,8 @@ let starting: Promise<ActiveClient> | null = null;
 let startingKey = "";
 let generation = 0;
 let cachedConfigOptions: AcpConfigOption[] | null = null;
+let cachedQuota: AcpAccountQuota | null = null;
+let inFlightQuota: Promise<AcpAccountQuota> | null = null;
 
 export function getCachedAcpConfigOptions(): AcpConfigOption[] | null {
   return cachedConfigOptions;
@@ -59,6 +63,72 @@ export function setCachedAcpConfigOptions(options: AcpConfigOption[] | null): vo
   cachedConfigOptions = options && options.length > 0
     ? patchConfigOptionValue(options, "mode", "default")
     : null;
+}
+
+export function isAcpGenerationCurrent(gen: number): boolean {
+  return gen === generation && active !== null && !active.conn.isClosed;
+}
+
+/**
+ * Start `agy acp` (if needed) and open a fresh session so model/thought/mode
+ * options are available before the author sends the first message.
+ */
+export async function warmAcpSession(projectPath: string): Promise<{
+  sessionId: string;
+  configOptions: AcpConfigOption[] | null;
+  generation: number;
+}> {
+  const { conn } = await ensureAcp(projectPath);
+  const myGen = generation;
+  const created = await conn.request<AcpSessionNewResult>("session/new", {
+    cwd: projectPath,
+    mcpServers: [],
+  });
+  if (myGen !== generation) {
+    throw new Error("ACP connection was shut down while warming session");
+  }
+  const configOptions = Array.isArray(created?.configOptions) ? created.configOptions : null;
+  if (configOptions && configOptions.length > 0) {
+    setCachedAcpConfigOptions(configOptions);
+  }
+  return {
+    sessionId: created.sessionId,
+    configOptions,
+    generation: myGen,
+  };
+}
+
+export function getCachedAcpQuota(): AcpAccountQuota | null {
+  return cachedQuota;
+}
+
+/** Fetch account quota via `agy usage --json` (cached; deduped in flight). */
+export async function fetchAcpQuota(
+  projectPath: string,
+  force = false,
+): Promise<AcpAccountQuota> {
+  if (!isAcpEnabled()) throw new Error("ACP external agent is disabled");
+  const exe = getAgyPath();
+  if (!exe) throw new Error("Missing agy executable path");
+  if (!force && cachedQuota) return cachedQuota;
+  if (inFlightQuota) return inFlightQuota;
+
+  const myGen = generation;
+  const run = (async () => {
+    const raw = await invoke<string>("acp_usage", { exe, cwd: projectPath });
+    const parsed = parseAcpUsageJson(raw);
+    if (myGen === generation) {
+      cachedQuota = parsed;
+    }
+    return parsed;
+  })();
+
+  inFlightQuota = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightQuota === run) inFlightQuota = null;
+  }
 }
 
 const updateListeners = new Map<string, Set<SessionUpdateListener>>();
@@ -141,15 +211,13 @@ export async function ensureAcp(projectPath: string): Promise<{
     return { conn: client.conn, init: client.init };
   }
 
-  const myGen = generation;
   if (active) {
+    generation += 1;
     const prev = active;
     active = null;
     await prev.conn.kill();
   }
-  if (myGen !== generation) {
-    throw new Error("ACP connection was shut down while restarting");
-  }
+  const myGen = generation;
 
   const run = (async () => {
     const conn = await AcpConnection.spawn({ exe, cwd: projectPath, sandbox });
@@ -159,7 +227,10 @@ export async function ensureAcp(projectPath: string): Promise<{
     }
     wireHandlers(conn);
     conn.onExit(() => {
-      if (active?.conn === conn) active = null;
+      if (active?.conn === conn) {
+        generation += 1;
+        active = null;
+      }
     });
     let init: AcpInitializeResult;
     try {
@@ -197,6 +268,8 @@ export async function shutdownAcp(): Promise<void> {
   starting = null;
   startingKey = "";
   cachedConfigOptions = null;
+  cachedQuota = null;
+  inFlightQuota = null;
   updateListeners.clear();
   permissionListeners.clear();
   if (prev) {

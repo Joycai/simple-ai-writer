@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAcpSessionUpdate } from "../updates";
+import { applyAcpSessionUpdate, extractAcpImageLocations, extractAcpImages } from "../updates";
 import { TOOL_ARGS_DETAIL_CHARS, TOOL_RESULT_DETAIL_CHARS } from "../../agent/logFormat";
 
 describe("applyAcpSessionUpdate", () => {
@@ -99,5 +99,105 @@ describe("applyAcpSessionUpdate", () => {
     const start = { text: "keep", log: [] };
     expect(applyAcpSessionUpdate(start, { sessionUpdate: "available_commands_update" })).toBe(start);
     expect(applyAcpSessionUpdate(start, { sessionUpdate: "usage_update", used: 10 })).toBe(start);
+  });
+});
+
+describe("extractAcpImages", () => {
+  it("extracts image block from agent_message_chunk and normalizes mime", () => {
+    expect(
+      extractAcpImages({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "image", data: "QUJD", mimeType: "IMAGE/PNG; charset=utf-8" },
+      }),
+    ).toEqual([{ data: "QUJD", mimeType: "image/png" }]);
+  });
+
+  it("extracts direct and wrapped image blocks from tool_call_update", () => {
+    expect(
+      extractAcpImages({
+        sessionUpdate: "tool_call_update",
+        content: [
+          { type: "image", data: "MQ==", mimeType: "image/webp" },
+          { type: "content", content: { type: "image", data: "Mg==" } },
+          { type: "content", content: { type: "text", text: "ok" } },
+        ],
+      }),
+    ).toEqual([
+      { data: "MQ==", mimeType: "image/webp" },
+      { data: "Mg==", mimeType: "image/png" },
+    ]);
+  });
+
+  it("ignores non-image MIME types and empty data", () => {
+    expect(
+      extractAcpImages({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "image", data: "QUJD", mimeType: "audio/mp3" },
+      }),
+    ).toEqual([]);
+    expect(
+      extractAcpImages({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "image", data: "   ", mimeType: "image/png" },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("extractAcpImageLocations", () => {
+  it("returns locations only for completed non-read updates without inline images", () => {
+    expect(
+      extractAcpImageLocations(
+        {
+          sessionUpdate: "tool_call_update",
+          status: "completed",
+          kind: "edit",
+          locations: [{ path: "assets/cover.png" }, { path: "  " }],
+        },
+        "read",
+      ),
+    ).toEqual(["assets/cover.png"]);
+
+    expect(
+      extractAcpImageLocations(
+        {
+          sessionUpdate: "tool_call_update",
+          status: "completed",
+          locations: [{ path: "assets/cover.png" }],
+        },
+        "execute",
+      ),
+    ).toEqual(["assets/cover.png"]);
+
+    expect(
+      extractAcpImageLocations(
+        {
+          sessionUpdate: "tool_call_update",
+          status: "completed",
+          kind: "read",
+          locations: [{ path: "assets/in.png" }],
+        },
+        "edit",
+      ),
+    ).toEqual([]);
+
+    expect(
+      extractAcpImageLocations({
+        sessionUpdate: "tool_call_update",
+        status: "in_progress",
+        kind: "edit",
+        locations: [{ path: "assets/cover.png" }],
+      }),
+    ).toEqual([]);
+
+    expect(
+      extractAcpImageLocations({
+        sessionUpdate: "tool_call_update",
+        status: "completed",
+        kind: "edit",
+        locations: [{ path: "assets/cover.png" }],
+        content: [{ type: "image", data: "QUJD", mimeType: "image/png" }],
+      }),
+    ).toEqual([]);
   });
 });

@@ -4,21 +4,36 @@
  */
 
 import i18n from "../../i18n";
-import { ensureAcp, registerSessionListeners, setCachedAcpConfigOptions } from "../../lib/acp/client";
+import {
+  ensureAcp,
+  getCachedAcpConfigOptions,
+  isAcpGenerationCurrent,
+  registerSessionListeners,
+  setCachedAcpConfigOptions,
+} from "../../lib/acp/client";
 import { extractAcpControls, isElevatedAcpMode, patchConfigOptionValue } from "../../lib/acp/configOptions";
 import { isAcpAuthError } from "../../lib/acp/connection";
 import type {
   AcpConfigOption,
+  AcpInitializeResult,
+  AcpPromptBlock,
   AcpRequestPermissionParams,
   AcpSessionLoadResult,
   AcpSessionNewResult,
   AcpSetConfigOptionResult,
 } from "../../lib/acp/protocol";
-import { applyAcpSessionUpdate } from "../../lib/acp/updates";
+import {
+  applyAcpSessionUpdate,
+  extractAcpImageLocations,
+  extractAcpImages,
+} from "../../lib/acp/updates";
+import { stashedFilePath, writeStashedFile } from "../../lib/agent/chatStash";
 import { appendAgentEventTo } from "../../lib/agent/events";
 import type { AttachedItem } from "../../lib/lore/aiTask";
 import { fileExists } from "../../lib/fs/fileio";
-import { relativePathFrom } from "../../lib/paths";
+import { dataUrlToBytes, isImagePath } from "../../lib/fs/images";
+import { imageForModel } from "../../lib/image/normalize";
+import { pathKey, relativePathFrom, resolveWorkspacePath } from "../../lib/paths";
 import { notify } from "../../lib/notify";
 import { useEditorStore } from "../editorStore";
 import type { AgentState, ChatTurn, ExternalChatJob, ExternalPermission, LiveChat } from "./types";
@@ -38,6 +53,47 @@ interface ExternalJobHelpers {
 }
 
 let extPermSeq = 0;
+const MAX_INLINE_IMAGE_BASE64_CHARS = 34 * 1024 * 1024;
+
+function supportsAcpPromptImages(init: AcpInitializeResult): boolean {
+  return Boolean(init.agentCapabilities?.promptCapabilities?.image);
+}
+
+function appendTurnImage(turn: ChatTurn, path: string): ChatTurn {
+  const key = pathKey(path);
+  const existing = turn.images ?? [];
+  if (existing.some((p) => pathKey(p) === key)) return turn;
+  return { ...turn, images: [...existing, path] };
+}
+
+/**
+ * Build ACP prompt content blocks: always starts with the text prompt, and
+ * appends resized `image` blocks when agy advertises `promptCapabilities.image`.
+ */
+export async function buildExternalPromptBlocks(
+  projectPath: string,
+  message: string,
+  refs: readonly AttachedItem[],
+  allowImages: boolean,
+): Promise<AcpPromptBlock[]> {
+  const blocks: AcpPromptBlock[] = [{ type: "text", text: message }];
+  if (!allowImages) return blocks;
+  for (const r of refs) {
+    if (r.kind !== "image" || !r.file?.path) continue;
+    try {
+      const img = await imageForModel(r.file.path, projectPath);
+      const comma = img.dataUrl.indexOf(",");
+      if (!img.dataUrl.startsWith("data:") || comma === -1) continue;
+      const mimeType = img.dataUrl.slice(5, comma).replace(";base64", "").trim() || "image/png";
+      const data = img.dataUrl.slice(comma + 1);
+      if (!data) continue;
+      blocks.push({ type: "image", data, mimeType });
+    } catch (err) {
+      console.warn("[acp] failed to encode attached image:", r.file.path, err);
+    }
+  }
+  return blocks;
+}
 
 /**
  * Assemble the prompt text delegated to agy. No app system prompt or lore
@@ -141,6 +197,11 @@ export async function executeExternalJob(
   let unregister: (() => void) | null = null;
   let sessionId: string | null = null;
   let connRef: Awaited<ReturnType<typeof ensureAcp>>["conn"] | null = null;
+  const pendingImageSaves: Promise<void>[] = [];
+  const toolCallKinds = new Map<string, string>();
+  const attachedImageKeys = new Set(
+    job.refs.flatMap((r) => (r.kind === "image" && r.file?.path ? [pathKey(r.file.path)] : [])),
+  );
 
   const onAbort = () => {
     if (connRef && sessionId) {
@@ -151,7 +212,7 @@ export async function executeExternalJob(
   controller.signal.addEventListener("abort", onAbort, { once: true });
 
   try {
-    const { conn } = await ensureAcp(projectPath);
+    const { conn, init } = await ensureAcp(projectPath);
     connRef = conn;
     if (!current()) return;
 
@@ -178,6 +239,33 @@ export async function executeExternalJob(
       }
     }
 
+    if (
+      !sessionId &&
+      existingChat?.externalWarmSessionId &&
+      existingChat.externalWarmGeneration != null &&
+      isAcpGenerationCurrent(existingChat.externalWarmGeneration)
+    ) {
+      sessionId = existingChat.externalWarmSessionId;
+      sessionConfig = existingChat.externalConfig ?? getCachedAcpConfigOptions();
+      patchChat(set, key, (c) => ({
+        externalWarmSessionId: null,
+        externalWarmGeneration: null,
+        ...(c.meta
+          ? {
+              meta: {
+                ...c.meta,
+                externalAgent: {
+                  kind: "agy",
+                  acpSessionId: sessionId,
+                  ...(c.externalModelId ? { modelId: c.externalModelId } : {}),
+                  ...(c.externalThoughtLevel ? { thoughtLevel: c.externalThoughtLevel } : {}),
+                },
+              },
+            }
+          : {}),
+      }));
+    }
+
     if (!sessionId) {
       const created = await conn.request<AcpSessionNewResult>("session/new", {
         cwd: projectPath,
@@ -191,6 +279,8 @@ export async function executeExternalJob(
       patchChat(set, key, (c) => {
         if (!c.meta) return {};
         return {
+          externalWarmSessionId: null,
+          externalWarmGeneration: null,
           meta: {
             ...c.meta,
             externalAgent: {
@@ -276,6 +366,54 @@ export async function executeExternalJob(
             externalUsage: { used: update.used, size: update.size },
           });
           return;
+        }
+        if (typeof update.toolCallId === "string" && typeof update.kind === "string" && update.kind.trim()) {
+          toolCallKinds.set(update.toolCallId, update.kind.trim());
+        }
+        const inlineImages = extractAcpImages(update);
+        if (inlineImages.length > 0) {
+          pendingImageSaves.push(
+            (async () => {
+              for (const img of inlineImages) {
+                if (!img.data || img.data.length > MAX_INLINE_IMAGE_BASE64_CHARS) continue;
+                try {
+                  const dataUrl = img.data.startsWith("data:")
+                    ? img.data
+                    : `data:${img.mimeType};base64,${img.data}`;
+                  const { bytes, ext } = dataUrlToBytes(dataUrl);
+                  const stashId = get().ensureChatStash(key);
+                  const path = await stashedFilePath(projectPath, stashId, bytes, ext);
+                  await writeStashedFile(path, bytes);
+                  if (current()) {
+                    patchAssistant((turn) => appendTurnImage(turn, path));
+                  }
+                } catch (err) {
+                  console.warn("[acp] failed to save inline image:", err);
+                }
+              }
+            })(),
+          );
+        } else {
+          const toolKind =
+            typeof update.toolCallId === "string" ? toolCallKinds.get(update.toolCallId) : undefined;
+          const locPaths = extractAcpImageLocations(update, toolKind);
+          if (locPaths.length > 0) {
+            pendingImageSaves.push(
+              (async () => {
+                for (const raw of locPaths) {
+                  const abs = resolveWorkspacePath(projectPath, raw);
+                  if (!abs || !isImagePath(abs) || attachedImageKeys.has(pathKey(abs))) continue;
+                  try {
+                    if ((await fileExists(abs)) && current()) {
+                      patchAssistant((turn) => appendTurnImage(turn, abs));
+                    }
+                  } catch (err) {
+                    console.warn("[acp] failed to verify image location:", abs, err);
+                  }
+                }
+              })(),
+            );
+          }
         }
         patchAssistant((turn) => {
           const next = applyAcpSessionUpdate({ text: turn.text, log: turn.log }, update);
@@ -375,10 +513,20 @@ export async function executeExternalJob(
       }),
     }));
 
+    const promptBlocks = await buildExternalPromptBlocks(
+      projectPath,
+      message,
+      job.refs,
+      supportsAcpPromptImages(init),
+    );
+    if (!current()) return;
+
     await conn.request("session/prompt", {
       sessionId,
-      prompt: [{ type: "text", text: message }],
+      prompt: promptBlocks,
     });
+
+    await Promise.allSettled(pendingImageSaves);
 
     if (!current()) return;
     patchAssistant((turn) => ({
@@ -402,6 +550,7 @@ export async function executeExternalJob(
   } finally {
     controller.signal.removeEventListener("abort", onAbort);
     unregister?.();
+    await Promise.allSettled(pendingImageSaves);
     cancelExternalPermissionsFor(set, get, key);
     await refreshWorkspaceAfterRun(refreshFileTree);
   }

@@ -468,6 +468,87 @@ pub async fn acp_detect() -> Result<Vec<String>, String> {
     .await
 }
 
+/// Timeout for one-shot `agy usage --json` queries.
+const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Hard cap for `agy usage --json` stdout payload (1 MiB).
+const MAX_USAGE_BYTES: u64 = 1024 * 1024;
+
+#[command]
+pub async fn acp_usage(exe: String, cwd: String) -> Result<String, String> {
+    blocking(move || {
+        let exe_path = validate_exe(&exe, cfg!(windows))?;
+        let mut cmd = Command::new(&exe_path);
+        cmd.args(["usage", "--json"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if !cwd.trim().is_empty() && Path::new(&cwd).is_dir() {
+            cmd.current_dir(&cwd);
+        }
+        crate::cmd::no_window(&mut cmd);
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed to start `{} usage`: {e}", exe_path.display()))?;
+
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        let out_handle = thread::spawn(move || {
+            let mut buf = String::new();
+            if let Some(s) = stdout.take() {
+                let _ = s.take(MAX_USAGE_BYTES).read_to_string(&mut buf);
+            }
+            buf
+        });
+        let err_handle = thread::spawn(move || {
+            let mut buf = String::new();
+            if let Some(s) = stderr.take() {
+                let _ = s
+                    .take(MAX_STDERR_TAIL_BYTES as u64)
+                    .read_to_string(&mut buf);
+            }
+            buf
+        });
+
+        let deadline = Instant::now() + USAGE_TIMEOUT;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break Ok(st),
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        force_kill_tree(child.id());
+                        let _ = child.wait();
+                        break Err("agy usage timed out".to_string());
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => {
+                    force_kill_tree(child.id());
+                    let _ = child.wait();
+                    break Err(format!("Failed waiting for agy usage: {e}"));
+                }
+            }
+        };
+
+        let out_str = out_handle.join().unwrap_or_default();
+        let err_str = err_handle.join().unwrap_or_default();
+        let exit = status?;
+        if exit.success() {
+            Ok(out_str)
+        } else {
+            let detail = err_str.trim();
+            if !detail.is_empty() {
+                Err(detail.to_string())
+            } else if !out_str.trim().is_empty() {
+                Err(out_str.trim().to_string())
+            } else {
+                Err(format!("agy usage exited with status {exit}"))
+            }
+        }
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
