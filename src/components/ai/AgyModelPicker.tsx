@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Cpu, Shield, ShieldAlert, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Cpu, Gauge, RefreshCw, Shield, ShieldAlert, Sparkles } from "lucide-react";
+import { fetchAcpQuota, getCachedAcpQuota } from "../../lib/acp/client";
 import {
   extractAcpControls,
   formatAcpUsage,
   groupAgyModels,
   isElevatedAcpMode,
 } from "../../lib/acp/configOptions";
+import { isAcpAuthError } from "../../lib/acp/connection";
+import {
+  formatQuotaPercent,
+  formatQuotaReset,
+  lowestQuotaFraction,
+  pickRelevantQuotaGroup,
+  type AcpAccountQuota,
+} from "../../lib/acp/usage";
 import { useImeGuard } from "../../lib/ime";
 import { useActiveChat, useAgentStore } from "../../stores/agentStore";
+import { useProjectStore } from "../../stores/projectStore";
 import { ModalShell, useModalClose } from "../common/ModalShell";
 import { usePopoverDismiss } from "./usePopoverDismiss";
 import styles from "./AgyModelPicker.module.css";
@@ -45,20 +55,73 @@ const MODE_DESC_KEYS: Readonly<Record<string, string>> = {
  * last options). Elevated modes require explicit confirmation and never persist.
  */
 export function AgyModelPicker({ chatKey, disabled = false }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.language.startsWith("zh");
+  const projectPath = useProjectStore((s) => s.projectPath);
   const externalConfig = useActiveChat((c) => c.externalConfig);
+  const externalConfigLoading = useActiveChat((c) => Boolean(c.externalConfigLoading));
+  const externalConfigError = useActiveChat((c) => c.externalConfigError ?? null);
   const externalUsage = useActiveChat((c) => c.externalUsage);
   const externalModelId = useActiveChat((c) => c.externalModelId);
   const externalThoughtLevel = useActiveChat((c) => c.externalThoughtLevel);
   const externalModeId = useActiveChat((c) => c.externalModeId);
   const setExternalConfig = useAgentStore((s) => s.setExternalConfig);
+  const refreshExternalConfig = useAgentStore((s) => s.refreshExternalConfig);
 
-  const [open, setOpen] = useState<"none" | "model" | "effort" | "mode">("none");
+  const [open, setOpen] = useState<"none" | "model" | "effort" | "mode" | "quota">("none");
   const [pendingMode, setPendingMode] = useState<{ value: string; name: string } | null>(null);
+  const [quota, setQuota] = useState<AcpAccountQuota | null>(() => getCachedAcpQuota());
+  const [quotaLoading, setQuotaLoading] = useState(false);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const modeTriggerRef = useRef<HTMLButtonElement>(null);
+  const autoQuotaTried = useRef(false);
+  const mountedRef = useRef(true);
   const close = useCallback(() => setOpen("none"), []);
   usePopoverDismiss(open !== "none", close, rootRef);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadQuota = useCallback(
+    async (force: boolean) => {
+      if (!projectPath) return;
+      setQuotaLoading(true);
+      setQuotaError(null);
+      try {
+        const res = await fetchAcpQuota(projectPath, force);
+        if (mountedRef.current) setQuota(res);
+      } catch (err) {
+        if (mountedRef.current) {
+          const msg = isAcpAuthError(err)
+            ? t("acp.authRequired")
+            : err instanceof Error
+              ? err.message
+              : String(err);
+          setQuotaError(msg);
+        }
+      } finally {
+        if (mountedRef.current) setQuotaLoading(false);
+      }
+    },
+    [projectPath, t],
+  );
+
+  useEffect(() => {
+    autoQuotaTried.current = false;
+    setQuota(getCachedAcpQuota());
+    setQuotaError(null);
+  }, [projectPath]);
+
+  useEffect(() => {
+    if (autoQuotaTried.current || quota || !projectPath) return;
+    autoQuotaTried.current = true;
+    void loadQuota(false);
+  }, [loadQuota, projectPath, quota]);
 
   useEffect(() => {
     setOpen("none");
@@ -106,6 +169,30 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
       ? formatAcpUsage(externalUsage.used, externalUsage.size)
       : null;
 
+  const activeQuotaGroup = useMemo(
+    () => pickRelevantQuotaGroup(quota, activeModelId),
+    [quota, activeModelId],
+  );
+  const activeQuotaMin = lowestQuotaFraction(activeQuotaGroup);
+  const quotaLow = activeQuotaMin !== null && activeQuotaMin <= 0.15;
+  const quotaPillText = activeQuotaMin !== null
+    ? t("acp.quotaPill", { percent: formatQuotaPercent(activeQuotaMin) })
+    : quotaLoading
+      ? t("acp.quotaLoading")
+      : t("acp.quotaPillEmpty");
+
+  const modelPillText =
+    controls.models.length === 0 && externalConfigLoading
+      ? t("acp.modelsLoading")
+      : activeModelName;
+
+  const formatWindowLabel = (windowId: string, fallback: string) => {
+    const w = windowId.toLowerCase();
+    if (w === "5h") return t("acp.quotaWindow5h");
+    if (w === "weekly") return t("acp.quotaWindowWeekly");
+    return fallback;
+  };
+
   return (
     <div className={styles.root} ref={rootRef}>
       <button
@@ -118,7 +205,7 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         onClick={() => setOpen((cur) => (cur === "model" ? "none" : "model"))}
       >
         <Cpu size={13} strokeWidth={1.8} className={styles.pillIcon} aria-hidden />
-        <span className={styles.pillModel}>{activeModelName}</span>
+        <span className={styles.pillModel}>{modelPillText}</span>
         <ChevronDown size={11} strokeWidth={2} className={styles.pillIcon} aria-hidden />
       </button>
 
@@ -167,6 +254,27 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         </>
       )}
 
+      <span className={styles.divider} aria-hidden />
+      <button
+        type="button"
+        className={`${styles.pill} ${quotaLow ? styles.pillLowQuota : ""} ${open === "quota" ? styles.pillActive : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={open === "quota"}
+        title={t("acp.quotaTooltip")}
+        onClick={() => {
+          setOpen((cur) => {
+            const next = cur === "quota" ? "none" : "quota";
+            if (next === "quota" && !quota && !quotaLoading) {
+              void loadQuota(false);
+            }
+            return next;
+          });
+        }}
+      >
+        <Gauge size={12} strokeWidth={1.8} className={styles.pillIcon} aria-hidden />
+        <span className={styles.pillEffort}>{quotaPillText}</span>
+      </button>
+
       {usageText && (
         <span className={styles.usage} title={t("acp.usageTooltip")}>
           {usageText}
@@ -174,13 +282,33 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
       )}
 
       {open === "model" && (
-        <div className={`${styles.popover} ${styles.modelPopover}`} role="listbox" aria-label={t("acp.modelsHeading")}>
+        <div
+          className={`${styles.popover} ${styles.modelPopover}`}
+          role={modelGroups.length > 0 ? "listbox" : "dialog"}
+          aria-label={t("acp.modelsHeading")}
+        >
           <div className={styles.popoverHead}>
             <span className={styles.popoverTitle}>{t("acp.modelsHeading")}</span>
             <span className={styles.popoverSource}>{t("acp.modelsSource")}</span>
           </div>
           {modelGroups.length === 0 ? (
-            <div className={styles.empty}>{t("acp.modelsEmpty")}</div>
+            <div className={styles.empty}>
+              <div>
+                {externalConfigLoading
+                  ? t("acp.modelsLoading")
+                  : externalConfigError ?? t("acp.modelsEmpty")}
+              </div>
+              {!externalConfigLoading && (
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  onClick={() => void refreshExternalConfig(chatKey)}
+                >
+                  <RefreshCw size={11} strokeWidth={2} aria-hidden />
+                  <span>{externalConfigError ? t("acp.retry") : t("acp.modelsLoadAction")}</span>
+                </button>
+              )}
+            </div>
           ) : (
             <div className={styles.modelList}>
               {modelGroups.map((group) => (
@@ -294,6 +422,92 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
             })}
           </div>
           <div className={styles.popoverFoot}>{t("acp.modeNote")}</div>
+        </div>
+      )}
+
+      {open === "quota" && (
+        <div className={`${styles.popover} ${styles.quotaPopover}`} role="dialog" aria-label={t("acp.quotaTitle")}>
+          <div className={styles.popoverHead}>
+            <span className={styles.popoverTitle}>{t("acp.quotaTitle")}</span>
+            <button
+              type="button"
+              className={styles.refreshBtn}
+              disabled={quotaLoading}
+              title={t("acp.quotaRefresh")}
+              aria-label={t("acp.quotaRefresh")}
+              onClick={() => void loadQuota(true)}
+            >
+              <RefreshCw
+                size={12}
+                strokeWidth={2}
+                className={quotaLoading ? styles.spin : undefined}
+                aria-hidden
+              />
+            </button>
+          </div>
+          {quotaError && !quota ? (
+            <div className={styles.empty}>
+              <div className={styles.errorText}>{quotaError}</div>
+              <button
+                type="button"
+                className={styles.inlineBtn}
+                disabled={quotaLoading}
+                onClick={() => void loadQuota(true)}
+              >
+                <RefreshCw size={11} strokeWidth={2} aria-hidden />
+                <span>{t("acp.retry")}</span>
+              </button>
+            </div>
+          ) : !quota ? (
+            <div className={styles.empty}>{t("acp.quotaLoading")}</div>
+          ) : (
+            <div className={styles.quotaList}>
+              {quotaError && <div className={styles.quotaInlineError}>{quotaError}</div>}
+              {quota.groups.map((group) => (
+                <div key={group.name} className={styles.quotaGroup}>
+                  <div className={styles.groupLabel}>{group.name}</div>
+                  {group.buckets.map((bucket) => {
+                    const pct = formatQuotaPercent(bucket.remainingFraction);
+                    const reset = formatQuotaReset(bucket.resetTime, isZh);
+                    const low = bucket.remainingFraction <= 0.15;
+                    return (
+                      <div key={bucket.id} className={styles.quotaRow}>
+                        <div className={styles.quotaRowHead}>
+                          <span className={styles.quotaLabel}>
+                            {formatWindowLabel(bucket.window, bucket.name)}
+                          </span>
+                          <span className={`${styles.quotaPct} ${low ? styles.quotaPctLow : ""}`}>
+                            {pct}
+                          </span>
+                        </div>
+                        <div className={styles.quotaTrack} aria-hidden>
+                          <div
+                            className={`${styles.quotaFill} ${low ? styles.quotaFillLow : ""}`}
+                            style={{ width: `${Math.round(bucket.remainingFraction * 100)}%` }}
+                          />
+                        </div>
+                        {reset && (
+                          <div className={styles.quotaReset}>
+                            {t("acp.quotaResetIn", { time: reset })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className={styles.popoverFoot}>
+            {quota
+              ? `${t("acp.quotaUpdatedAt", {
+                  time: new Date(quota.fetchedAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                })} · ${t("acp.quotaNote")}`
+              : t("acp.quotaNote")}
+          </div>
         </div>
       )}
 

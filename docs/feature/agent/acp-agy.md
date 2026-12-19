@@ -17,6 +17,10 @@
 - **续接**：持久化 `meta.externalAgent.acpSessionId`（以及 `modelId` / `thoughtLevel`）；恢复后首次发送先尝试 `session/load`，失败则静默退回 `session/new`，并在 `session/prompt` 前按需要重新同步目标模型和思考强度。
 - **模型、思考强度、执行模式与用量**：由 `session/new` / `session/load` 的 `configOptions` 与后续 `config_option_update` / `current_mode_update` 驱动（`AgyModelPicker.tsx`）；切换通过 `session/set_config_option` 下发（`model` / `thought_level` / `mode`），运行中禁用，出错回滚。`accept-edits`、`auto` 等提升权限的模式切换前必须经过确认框，且仅驻留内存、不随会话持久化（恢复会话时若 agy 仍处于提升权限模式，会自动降回 `default`）。上下文用量来自 `usage_update`（`used` / `size`）。进入 agy 会话后底栏左侧替换本应用模型选择器与上下文环，锁定后隐藏调谐入口。
 
+- **预热加载**：打开「交给 agy」且无窗口缓存时，后台会立即启动 `agy acp` 并调用 `session/new` 预热 `configOptions`（不锁定对话、不写历史），发送第一条消息前即可查看和切换模型、思考强度与执行模式；首次发送直接复用该预热会话。
+- **账号剩余额度**：底栏提供按需查询的额度指示与浮层，通过 Rust 端 `acp_usage` 调用官方 `agy usage --json`（带 15 秒超时保护），展示各模型组的 5 小时 / 每周剩余百分比及重置时间；仅在初次加载或用户点击刷新时查询，不做后台高频轮询。
+- **图片收发**：当 `initialize` 返回 `promptCapabilities.image` 时，发送的参考图会经 `imageForModel` 缩放后作为 ACP `image` 内容块附带；回复或工具更新中的内联 `image` 内容块会解码并暂存到 `.ai-writer/tmp/chat/<stashId>/`，已完成且非 `read` 工具更新的 `locations` 中落在工作区内的图片路径也会自动挂入助手轮次的 `images`，统一由 `TurnImages` 渲染缩略图与灯箱预览。
+
 ## 实测协议形状（2026-12-19，agy 1.6.0）
 
 - `initialize` 请求：`{protocolVersion:1, clientCapabilities:{fs:{readTextFile:false,writeTextFile:false},terminal:false}, clientInfo:{name,version}}`
@@ -30,14 +34,14 @@
 
 ## 架构
 
-- `src-tauri/src/acp.rs`：受 `#[cfg(not(feature = "app-store"))]` 门控，复用 `cmd.rs` 的 `no_window`、`terminate_tree`、`force_kill_tree`、`find_unix_shell`。参数固定为 `["acp"]` + 可选 `"--sandbox"`；提供 `acp_spawn`、`acp_write`、`acp_kill`、`acp_detect`。
-- `src/lib/acp/`：`flag.ts`（偏好与渠道门控）、`protocol.ts`（最小类型子集）、`configOptions.ts`（模型分组、选项提取与用量格式化）、`connection.ts`（可注入传输层的 JSON-RPC 2.0 客户端）、`client.ts`（窗口级单例、`configOptions` 缓存、`session/set_config_option` 与 `testAgy`/`detectAgy`）、`updates.ts`（`session/update` 到 `ChatTurn` 的纯映射）。
+- `src-tauri/src/acp.rs`：受 `#[cfg(not(feature = "app-store"))]` 门控，复用 `cmd.rs` 的 `no_window`、`terminate_tree`、`force_kill_tree`、`find_unix_shell`。参数固定为 `["acp"]` + 可选 `"--sandbox"`；提供 `acp_spawn`、`acp_write`、`acp_kill`、`acp_detect`、`acp_usage`。
+- `src/lib/acp/`：`flag.ts`（偏好与渠道门控）、`protocol.ts`（最小类型子集）、`configOptions.ts`（模型分组、选项提取与用量格式化）、`usage.ts`（`agy usage --json` 解析与格式化）、`connection.ts`（可注入传输层的 JSON-RPC 2.0 客户端）、`client.ts`（窗口级单例、预热会话、`configOptions` / 额度缓存、`session/set_config_option` 与 `testAgy`/`detectAgy`）、`updates.ts`（`session/update` 到 `ChatTurn` 的纯映射与图片提取）。
 - `src/stores/agent/externalJob.ts`：`executeExternalJob`、`buildExternalPrompt` 与权限取消工具；与 `chatJob.ts` 解耦。
 - `src/components/settings/panes/AcpLabControl.tsx`、`src/components/ai/ExternalAgentBand.tsx`、`src/components/ai/ExternalPermissionCard.tsx`、`src/components/ai/AgyModelPicker.tsx`。
 
 ## 本期未包含
 
 - 浏览或导入远端 `session/list`。
-- 将图片、音频或附件以 ACP 内容块直接发送（当前仅附加相对路径）。
+- 将音频或非图片附件以 ACP 内容块直接发送（当前仅图片支持 ACP `image` 块，其余附件仅附加相对路径）。
 - 外部子代理的自动批准策略。
 - `session/prompt` 期间 `tool_call`、`tool_call_update` 与 `session/request_permission` 的真实返回形状尚未实测（握手与 `session/new` 已实测）。

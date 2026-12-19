@@ -62,6 +62,71 @@ function findExistingStep(log: readonly AgentEvent[], toolCallId: string) {
   return undefined;
 }
 
+interface AcpExtractedImage {
+  data: string;
+  mimeType: string;
+}
+
+function normalizeImageMime(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return "image/png";
+  const mime = raw.trim().split(";")[0].trim().toLowerCase();
+  if (!mime) return "image/png";
+  return mime.startsWith("image/") ? mime : null;
+}
+
+function toExtractedImage(block: { type?: unknown; data?: unknown; mimeType?: unknown } | undefined): AcpExtractedImage | null {
+  if (!block || block.type !== "image") return null;
+  if (typeof block.data !== "string" || !block.data.trim()) return null;
+  const mimeType = normalizeImageMime(block.mimeType);
+  if (!mimeType) return null;
+  return { data: block.data.trim(), mimeType };
+}
+
+/** Extract inline base64 image blocks from an ACP `session/update` payload. */
+export function extractAcpImages(update: AcpSessionUpdatePayload): AcpExtractedImage[] {
+  const { content } = update;
+  if (!content) return [];
+  if (update.sessionUpdate === "agent_message_chunk") {
+    if (Array.isArray(content)) return [];
+    const img = toExtractedImage(content as AcpContentBlock);
+    return img ? [img] : [];
+  }
+  if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+    if (!Array.isArray(content)) return [];
+    const out: AcpExtractedImage[] = [];
+    for (const item of content as AcpToolCallContent[]) {
+      const direct = toExtractedImage(item);
+      if (direct) {
+        out.push(direct);
+        continue;
+      }
+      const wrapped = toExtractedImage(item.content);
+      if (wrapped) out.push(wrapped);
+    }
+    return out;
+  }
+  return [];
+}
+
+/**
+ * Return candidate image file paths from a completed non-read `tool_call_update`
+ * when no inline image blocks were provided in the same update.
+ */
+export function extractAcpImageLocations(
+  update: AcpSessionUpdatePayload,
+  toolKind?: string,
+): string[] {
+  if (update.sessionUpdate !== "tool_call_update") return [];
+  if (update.status !== "completed") return [];
+  const kind = (typeof update.kind === "string" && update.kind.trim()) || toolKind || "";
+  if (kind === "read") return [];
+  if (extractAcpImages(update).length > 0) return [];
+  if (!Array.isArray(update.locations)) return [];
+  return update.locations
+    .map((loc) => (typeof loc?.path === "string" ? loc.path.trim() : ""))
+    .filter(Boolean);
+}
+
 export function applyAcpSessionUpdate(
   turn: TurnProjection,
   update: AcpSessionUpdatePayload,

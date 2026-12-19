@@ -280,6 +280,14 @@ export interface LiveChat {
   externalThoughtLevel: string | null;
   /** Transient agy execution mode (`default` / `plan` / `accept-edits` / `auto`). Never persisted. */
   externalModeId: string | null;
+  /** Transient pre-warmed `session/new` id for an empty agy chat. Never persisted. */
+  externalWarmSessionId?: string | null;
+  /** ACP client generation owning `externalWarmSessionId`. Never persisted. */
+  externalWarmGeneration?: number | null;
+  /** Transient loading state while pre-warming agy `configOptions`. */
+  externalConfigLoading?: boolean;
+  /** Transient error message when pre-warming agy `configOptions` fails. */
+  externalConfigError?: string | null;
   /** Explicit code execution trust. Memory only; never serialized or restored. */
   codeDevelopment: CodeDevelopmentGrant | null;
   /**
@@ -397,6 +405,7 @@ export interface AgentState {
   toggleSubAgent: (kind: SubAgentKind, key?: string) => void;
   setPlanMode: (on: boolean, key?: string) => void;
   setExternalAgent: (on: boolean, key?: string) => void;
+  refreshExternalConfig: (key?: string) => Promise<void>;
   setExternalConfig: (configId: "model" | "thought_level" | "mode", value: string, key?: string) => Promise<void>;
   setCodeDevelopment: (on: boolean, projectPath: string, key?: string) => void;
   setStateMemory: (on: boolean, key?: string) => void;

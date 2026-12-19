@@ -179,6 +179,8 @@ pub fn run() {
             acp::acp_kill,
             #[cfg(not(feature = "app-store"))]
             acp::acp_detect,
+            #[cfg(not(feature = "app-store"))]
+            acp::acp_usage,
         ]);
 
     // The window menu is macOS-only. There, replacing Tauri's default menu is

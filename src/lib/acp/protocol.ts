@@ -16,7 +16,14 @@ export interface AcpAgentInfo {
 
 export interface AcpInitializeResult {
   protocolVersion: number;
-  agentCapabilities?: Record<string, unknown>;
+  agentCapabilities?: {
+    promptCapabilities?: {
+      image?: boolean;
+      audio?: boolean;
+      embeddedContext?: boolean;
+    };
+    [key: string]: unknown;
+  };
   agentInfo?: AcpAgentInfo;
   authMethods?: Array<{ id: string; name?: string; description?: string }>;
 }
@@ -64,9 +71,25 @@ export interface AcpSessionLoadResult {
   configOptions?: AcpConfigOption[];
 }
 
+interface AcpTextContentBlock {
+  type: "text";
+  text: string;
+}
+
+interface AcpImageContentBlock {
+  type: "image";
+  data: string;
+  mimeType: string;
+  uri?: string;
+}
+
+export type AcpPromptBlock = AcpTextContentBlock | AcpImageContentBlock;
+
 export interface AcpContentBlock {
   type: string;
   text?: string;
+  data?: string;
+  mimeType?: string;
   [key: string]: unknown;
 }
 
@@ -79,6 +102,8 @@ export interface AcpToolCallContent {
   type: string;
   content?: AcpContentBlock;
   text?: string;
+  data?: string;
+  mimeType?: string;
   [key: string]: unknown;
 }
 
