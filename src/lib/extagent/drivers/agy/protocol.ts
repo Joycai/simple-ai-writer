@@ -1,4 +1,4 @@
-/** Minimal ACP (Agent Client Protocol) types used by the agy integration. */
+/** Minimal ACP (Agent Client Protocol) wire types used by the agy driver. */
 
 export interface AcpInitializeParams {
   protocolVersion: number;
@@ -9,7 +9,7 @@ export interface AcpInitializeParams {
   clientInfo: { name: string; version: string };
 }
 
-export interface AcpAgentInfo {
+interface AcpAgentInfo {
   name: string;
   version: string;
 }
@@ -33,7 +33,7 @@ interface AcpModelInfo {
   name: string;
 }
 
-export interface AcpConfigOptionValue {
+interface AcpConfigOptionValue {
   value: string;
   name: string;
   description?: string;
@@ -141,7 +141,7 @@ export interface AcpSessionUpdateParams {
   update: AcpSessionUpdatePayload;
 }
 
-export interface AcpPermissionOption {
+interface AcpPermissionOption {
   optionId: string;
   name: string;
   kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" | string;
@@ -162,8 +162,3 @@ export interface AcpRequestPermissionParams {
 export type AcpRequestPermissionResult =
   | { outcome: { outcome: "selected"; optionId: string } }
   | { outcome: { outcome: "cancelled" } };
-
-export type AcpSpawnEvent =
-  | { type: "line"; text: string }
-  | { type: "stderr"; text: string }
-  | { type: "exit"; code: number | null };

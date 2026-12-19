@@ -21,6 +21,7 @@
 
 import { estimateMessagesTokens } from "../ai/tokenEstimate";
 import type { StreamMessage } from "../ai/types";
+import type { ExternalAgentId } from "../extagent/types";
 import type { LoreEntity, LoreIndex } from "../lore/model";
 import { facetKey, type LoreActivationReport } from "../context/loreSelect";
 import type { SkillState } from "./skillState";
@@ -231,12 +232,14 @@ export interface ChatSessionMeta {
    */
   state: SkillState | null;
   /**
-   * 外部子代理（ACP / agy）会话标记与远端 sessionId。缺席＝普通模型会话。
-   * 一旦会话由 agy 开启，就一直保留此标记，避免与模型的 seed/system 历史混用。
+   * 外部子代理会话标记与远端 sessionId。缺席＝普通模型会话。
+   * 一旦会话由某个外部子代理开启，就一直保留此标记，避免与模型的 seed/system 历史混用。
    */
   externalAgent?: {
-    kind: "agy";
-    acpSessionId: string | null;
+    kind: ExternalAgentId;
+    sessionId?: string | null;
+    /** Legacy field name kept for backward compatibility with agy v2.2/v2.3 chats. */
+    acpSessionId?: string | null;
     modelId?: string | null;
     thoughtLevel?: string | null;
   };

@@ -1,34 +1,30 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Cpu, Gauge, RefreshCw, Shield, ShieldAlert, Sparkles } from "lucide-react";
-import { fetchAcpQuota, getCachedAcpQuota } from "../../lib/acp/client";
 import {
-  extractAcpControls,
-  formatAcpUsage,
-  groupAgyModels,
-  isElevatedAcpMode,
-} from "../../lib/acp/configOptions";
-import { isAcpAuthError } from "../../lib/acp/connection";
-import {
+  formatExternalUsage,
   formatQuotaPercent,
   formatQuotaReset,
   lowestQuotaFraction,
-  pickRelevantQuotaGroup,
-  type AcpAccountQuota,
-} from "../../lib/acp/usage";
+} from "../../lib/extagent/format";
+import { getExternalAgent } from "../../lib/extagent/registry";
+import type { ExternalAccountQuota, ExternalAgentId } from "../../lib/extagent/types";
 import { useImeGuard } from "../../lib/ime";
 import { useActiveChat, useAgentStore } from "../../stores/agentStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { ModalShell, useModalClose } from "../common/ModalShell";
 import { usePopoverDismiss } from "./usePopoverDismiss";
-import styles from "./AgyModelPicker.module.css";
+import styles from "./ExternalAgentPicker.module.css";
 
 interface Props {
+  agentId: ExternalAgentId;
   chatKey: string;
   disabled?: boolean;
 }
 
 const EFFORT_KEYS: Readonly<Record<string, string>> = {
+  none: "acp.effortNone",
+  minimal: "acp.effortMinimal",
   low: "acp.effortLow",
   medium: "acp.effortMedium",
   high: "acp.effortHigh",
@@ -40,6 +36,10 @@ const MODE_LABEL_KEYS: Readonly<Record<string, string>> = {
   plan: "acp.modePlan",
   "accept-edits": "acp.modeAcceptEdits",
   auto: "acp.modeAuto",
+  "on-request": "acp.modeOnRequest",
+  "read-only": "acp.modeReadOnly",
+  untrusted: "acp.modeUntrusted",
+  never: "acp.modeNever",
 };
 
 const MODE_DESC_KEYS: Readonly<Record<string, string>> = {
@@ -47,16 +47,21 @@ const MODE_DESC_KEYS: Readonly<Record<string, string>> = {
   plan: "acp.modePlanDesc",
   "accept-edits": "acp.modeAcceptEditsDesc",
   auto: "acp.modeAutoDesc",
+  "on-request": "acp.modeOnRequestDesc",
+  "read-only": "acp.modeReadOnlyDesc",
+  untrusted: "acp.modeUntrustedDesc",
+  never: "acp.modeNeverDesc",
 };
 
 /**
- * Model, thinking-level, and execution-mode switcher for conversations handed
- * to `agy acp`. Driven entirely by the session's `configOptions` (or cached
- * last options). Elevated modes require explicit confirmation and never persist.
+ * Driver-agnostic model, effort/thinking, execution-mode, and quota switcher
+ * for conversations handed to an external subagent.
  */
-export function AgyModelPicker({ chatKey, disabled = false }: Props) {
+export function ExternalAgentPicker({ agentId, chatKey, disabled = false }: Props) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
+  const driver = getExternalAgent(agentId);
+  const agentName = driver.meta.displayName;
   const projectPath = useProjectStore((s) => s.projectPath);
   const externalConfig = useActiveChat((c) => c.externalConfig);
   const externalConfigLoading = useActiveChat((c) => Boolean(c.externalConfigLoading));
@@ -70,12 +75,13 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
 
   const [open, setOpen] = useState<"none" | "model" | "effort" | "mode" | "quota">("none");
   const [pendingMode, setPendingMode] = useState<{ value: string; name: string } | null>(null);
-  const [quota, setQuota] = useState<AcpAccountQuota | null>(() => getCachedAcpQuota());
+  const [quota, setQuota] = useState<ExternalAccountQuota | null>(() => driver.getCachedQuota());
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const modeTriggerRef = useRef<HTMLButtonElement>(null);
   const autoQuotaTried = useRef(false);
+  const quotaReqIdRef = useRef(0);
   const mountedRef = useRef(true);
   const close = useCallback(() => setOpen("none"), []);
   usePopoverDismiss(open !== "none", close, rootRef);
@@ -89,53 +95,71 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
 
   const loadQuota = useCallback(
     async (force: boolean) => {
-      if (!projectPath) return;
+      if (!projectPath || !driver.meta.supportsQuota) return;
+      const reqId = ++quotaReqIdRef.current;
       setQuotaLoading(true);
       setQuotaError(null);
       try {
-        const res = await fetchAcpQuota(projectPath, force);
-        if (mountedRef.current) setQuota(res);
+        const res = await driver.fetchQuota(projectPath, force);
+        if (mountedRef.current && quotaReqIdRef.current === reqId) setQuota(res);
       } catch (err) {
-        if (mountedRef.current) {
-          const msg = isAcpAuthError(err)
-            ? t("acp.authRequired")
+        if (mountedRef.current && quotaReqIdRef.current === reqId) {
+          const msg = driver.isAuthError(err)
+            ? t("acp.authRequired", { command: driver.meta.loginCommand })
             : err instanceof Error
               ? err.message
               : String(err);
           setQuotaError(msg);
         }
       } finally {
-        if (mountedRef.current) setQuotaLoading(false);
+        if (mountedRef.current && quotaReqIdRef.current === reqId) setQuotaLoading(false);
       }
     },
-    [projectPath, t],
+    [driver, projectPath, t],
   );
 
   useEffect(() => {
+    quotaReqIdRef.current += 1;
     autoQuotaTried.current = false;
-    setQuota(getCachedAcpQuota());
+    setQuota(driver.getCachedQuota());
+    setQuotaLoading(false);
     setQuotaError(null);
-  }, [projectPath]);
+  }, [driver, projectPath]);
 
   useEffect(() => {
-    if (autoQuotaTried.current || quota || !projectPath) return;
+    if (!driver.meta.supportsQuota || autoQuotaTried.current || quota || !projectPath) return;
     autoQuotaTried.current = true;
     void loadQuota(false);
-  }, [loadQuota, projectPath, quota]);
+  }, [driver.meta.supportsQuota, loadQuota, projectPath, quota]);
 
   useEffect(() => {
     setOpen("none");
     setPendingMode(null);
-  }, [chatKey, disabled]);
+  }, [agentId, chatKey, disabled]);
 
-  const controls = useMemo(() => extractAcpControls(externalConfig), [externalConfig]);
-  const modelGroups = useMemo(() => groupAgyModels(controls.models), [controls.models]);
+  const controls = useMemo(
+    () =>
+      externalConfig ?? {
+        models: [],
+        currentModel: null,
+        thoughtLevels: [],
+        currentThoughtLevel: null,
+        modes: [],
+        currentMode: null,
+        effortKeyLabel: undefined,
+      },
+    [externalConfig],
+  );
+  const modelGroups = useMemo(
+    () => driver.meta.groupModels(controls.models),
+    [controls.models, driver.meta],
+  );
 
   const activeModelId = externalModelId ?? controls.currentModel;
   const activeModelName =
     controls.models.find((m) => m.value === activeModelId)?.name ??
     activeModelId ??
-    "agy";
+    agentName;
 
   const effortLabel = (value: string, fallback: string) => {
     const key = EFFORT_KEYS[value.toLowerCase()];
@@ -157,29 +181,30 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
     const key = MODE_DESC_KEYS[value.toLowerCase()];
     return key ? t(key) : fallback ?? "";
   };
-  const activeModeValue = externalModeId ?? controls.currentMode ?? "default";
+  const activeModeValue = externalModeId ?? controls.currentMode ?? driver.meta.defaultModeId;
   const activeModeObj = controls.modes.find((m) => m.value === activeModeValue);
   const activeModeLabel = activeModeObj
     ? modeLabel(activeModeObj.value, activeModeObj.name)
     : modeLabel(activeModeValue, activeModeValue);
-  const elevated = isElevatedAcpMode(activeModeValue);
+  const elevated = driver.meta.isElevatedMode(activeModeValue);
 
   const usageText =
     externalUsage && externalUsage.size > 0
-      ? formatAcpUsage(externalUsage.used, externalUsage.size)
+      ? formatExternalUsage(externalUsage.used, externalUsage.size)
       : null;
 
   const activeQuotaGroup = useMemo(
-    () => pickRelevantQuotaGroup(quota, activeModelId),
-    [quota, activeModelId],
+    () => driver.meta.pickRelevantQuotaGroup(quota, activeModelId),
+    [activeModelId, driver.meta, quota],
   );
   const activeQuotaMin = lowestQuotaFraction(activeQuotaGroup);
   const quotaLow = activeQuotaMin !== null && activeQuotaMin <= 0.15;
-  const quotaPillText = activeQuotaMin !== null
-    ? t("acp.quotaPill", { percent: formatQuotaPercent(activeQuotaMin) })
-    : quotaLoading
-      ? t("acp.quotaLoading")
-      : t("acp.quotaPillEmpty");
+  const quotaPillText =
+    activeQuotaMin !== null
+      ? t("acp.quotaPill", { percent: formatQuotaPercent(activeQuotaMin) })
+      : quotaLoading
+        ? t("acp.quotaLoading")
+        : t("acp.quotaPillEmpty");
 
   const modelPillText =
     controls.models.length === 0 && externalConfigLoading
@@ -201,7 +226,7 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open === "model"}
-        title={t("acp.modelPickerTitle")}
+        title={t("acp.modelPickerTitle", { agent: agentName })}
         onClick={() => setOpen((cur) => (cur === "model" ? "none" : "model"))}
       >
         <Cpu size={13} strokeWidth={1.8} className={styles.pillIcon} aria-hidden />
@@ -241,7 +266,7 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
             disabled={disabled}
             aria-haspopup="listbox"
             aria-expanded={open === "mode"}
-            title={t("acp.modePickerTitle")}
+            title={t("acp.modePickerTitle", { agent: agentName })}
             onClick={() => setOpen((cur) => (cur === "mode" ? "none" : "mode"))}
           >
             {elevated ? (
@@ -254,29 +279,33 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         </>
       )}
 
-      <span className={styles.divider} aria-hidden />
-      <button
-        type="button"
-        className={`${styles.pill} ${quotaLow ? styles.pillLowQuota : ""} ${open === "quota" ? styles.pillActive : ""}`}
-        aria-haspopup="dialog"
-        aria-expanded={open === "quota"}
-        title={t("acp.quotaTooltip")}
-        onClick={() => {
-          setOpen((cur) => {
-            const next = cur === "quota" ? "none" : "quota";
-            if (next === "quota" && !quota && !quotaLoading) {
-              void loadQuota(false);
-            }
-            return next;
-          });
-        }}
-      >
-        <Gauge size={12} strokeWidth={1.8} className={styles.pillIcon} aria-hidden />
-        <span className={styles.pillEffort}>{quotaPillText}</span>
-      </button>
+      {driver.meta.supportsQuota && (
+        <>
+          <span className={styles.divider} aria-hidden />
+          <button
+            type="button"
+            className={`${styles.pill} ${quotaLow ? styles.pillLowQuota : ""} ${open === "quota" ? styles.pillActive : ""}`}
+            aria-haspopup="dialog"
+            aria-expanded={open === "quota"}
+            title={t("acp.quotaTooltip", { agent: agentName })}
+            onClick={() => {
+              setOpen((cur) => {
+                const next = cur === "quota" ? "none" : "quota";
+                if (next === "quota" && !quota && !quotaLoading) {
+                  void loadQuota(false);
+                }
+                return next;
+              });
+            }}
+          >
+            <Gauge size={12} strokeWidth={1.8} className={styles.pillIcon} aria-hidden />
+            <span className={styles.pillEffort}>{quotaPillText}</span>
+          </button>
+        </>
+      )}
 
       {usageText && (
-        <span className={styles.usage} title={t("acp.usageTooltip")}>
+        <span className={styles.usage} title={t("acp.usageTooltip", { agent: agentName })}>
           {usageText}
         </span>
       )}
@@ -285,11 +314,11 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         <div
           className={`${styles.popover} ${styles.modelPopover}`}
           role={modelGroups.length > 0 ? "listbox" : "dialog"}
-          aria-label={t("acp.modelsHeading")}
+          aria-label={t("acp.modelsHeading", { agent: agentName })}
         >
           <div className={styles.popoverHead}>
-            <span className={styles.popoverTitle}>{t("acp.modelsHeading")}</span>
-            <span className={styles.popoverSource}>{t("acp.modelsSource")}</span>
+            <span className={styles.popoverTitle}>{t("acp.modelsHeading", { agent: agentName })}</span>
+            <span className={styles.popoverSource}>{t("acp.modelsSource", { agent: agentName })}</span>
           </div>
           {modelGroups.length === 0 ? (
             <div className={styles.empty}>
@@ -350,11 +379,19 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         <div className={`${styles.popover} ${styles.effortPopover}`} role="dialog" aria-label={t("acp.effortTitle")}>
           <div className={styles.effortHead}>
             <span className={styles.popoverTitle}>{t("acp.effortTitle")}</span>
-            <span className={styles.effortKey}>thought_level</span>
+            <span className={styles.effortKey}>{controls.effortKeyLabel ?? "thought_level"}</span>
           </div>
           <div
-            className={styles.segGroup}
-            style={{ gridTemplateColumns: `repeat(${controls.thoughtLevels.length}, minmax(0, 1fr))` }}
+            className={
+              controls.thoughtLevels.length > 4
+                ? `${styles.segGroup} ${styles.segGroupWrap}`
+                : styles.segGroup
+            }
+            style={
+              controls.thoughtLevels.length <= 4
+                ? { gridTemplateColumns: `repeat(${controls.thoughtLevels.length}, minmax(0, 1fr))` }
+                : undefined
+            }
           >
             {controls.thoughtLevels.map((lvl) => {
               const selected = lvl.value === activeEffortValue;
@@ -374,7 +411,7 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
               );
             })}
           </div>
-          <div className={styles.effortNote}>{t("acp.effortNote")}</div>
+          <div className={styles.effortNote}>{t("acp.effortNote", { agent: agentName })}</div>
         </div>
       )}
 
@@ -387,7 +424,7 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
           <div className={styles.modeList}>
             {controls.modes.map((mode) => {
               const selected = mode.value === activeModeValue;
-              const isRisky = isElevatedAcpMode(mode.value);
+              const isRisky = driver.meta.isElevatedMode(mode.value);
               const label = modeLabel(mode.value, mode.name);
               const desc = modeDesc(mode.value, mode.description);
               return (
@@ -425,10 +462,10 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
         </div>
       )}
 
-      {open === "quota" && (
-        <div className={`${styles.popover} ${styles.quotaPopover}`} role="dialog" aria-label={t("acp.quotaTitle")}>
+      {open === "quota" && driver.meta.supportsQuota && (
+        <div className={`${styles.popover} ${styles.quotaPopover}`} role="dialog" aria-label={t("acp.quotaTitle", { agent: agentName })}>
           <div className={styles.popoverHead}>
-            <span className={styles.popoverTitle}>{t("acp.quotaTitle")}</span>
+            <span className={styles.popoverTitle}>{t("acp.quotaTitle", { agent: agentName })}</span>
             <button
               type="button"
               className={styles.refreshBtn}
@@ -505,8 +542,8 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
                     hour: "2-digit",
                     minute: "2-digit",
                   }),
-                })} · ${t("acp.quotaNote")}`
-              : t("acp.quotaNote")}
+                })} · ${t("acp.quotaNote", { agent: agentName })}`
+              : t("acp.quotaNote", { agent: agentName })}
           </div>
         </div>
       )}
@@ -520,6 +557,7 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
           }}
         >
           <ModeConfirmation
+            agentName={agentName}
             mode={pendingMode}
             onConfirm={() => {
               void setExternalConfig("mode", pendingMode.value, chatKey);
@@ -532,9 +570,11 @@ export function AgyModelPicker({ chatKey, disabled = false }: Props) {
 }
 
 function ModeConfirmation({
+  agentName,
   mode,
   onConfirm,
 }: {
+  agentName: string;
   mode: { value: string; name: string };
   onConfirm: () => void;
 }) {
@@ -551,11 +591,14 @@ function ModeConfirmation({
     cancelRef.current?.focus();
   }, []);
 
-  const detailKey = mode.value === "auto"
-    ? "acp.modeConfirmAuto"
-    : mode.value === "accept-edits"
-      ? "acp.modeConfirmAcceptEdits"
-      : "acp.modeConfirmGeneric";
+  const detailKey =
+    mode.value === "auto"
+      ? "acp.modeConfirmAuto"
+      : mode.value === "accept-edits"
+        ? "acp.modeConfirmAcceptEdits"
+        : mode.value === "never"
+          ? "acp.modeConfirmNever"
+          : "acp.modeConfirmGeneric";
 
   return (
     <div
@@ -586,8 +629,8 @@ function ModeConfirmation({
       <ShieldAlert className={styles.confirmIcon} size={22} aria-hidden="true" />
       <h2 id={titleId}>{t("acp.modeConfirmTitle", { mode: mode.name })}</h2>
       <div id={detailId} className={styles.details}>
-        <p>{t(detailKey)}</p>
-        <p className={styles.trust}>{t("acp.modeConfirmTrust")}</p>
+        <p>{t(detailKey, { agent: agentName })}</p>
+        <p className={styles.trust}>{t("acp.modeConfirmTrust", { agent: agentName })}</p>
         <p>{t("acp.modeConfirmLifetime")}</p>
       </div>
       <div className={styles.actions}>

@@ -731,9 +731,9 @@ markdown → .docx（Settings → AI 配置 → 实验室 的 Beta 开关，`fla
 
 命令行（Settings → AI 配置 → 实验室 的 Beta 开关，`flag.ts`）：让助手在这台电脑上跑一条命令——Windows 走 PowerShell（`pwsh` 优先，退 5.1），macOS / Linux 走 `$SHELL` 或系统 shell。设计：`docs/feature/agent/shell-command-plan.md`。
 
-### `src/lib/acp/`
+### `src/lib/extagent/`
 
-外部子代理（Beta，直销桌面版）：通过 ACP stdio JSON-RPC 调用本机官方 `agy`（`flag.ts`、`protocol.ts`、`connection.ts`、`client.ts`、`updates.ts`），配合 `src-tauri/src/acp.rs` 与 `stores/agent/externalJob.ts`。设计：`docs/feature/agent/acp-agy.md`。
+外部子代理（Beta，直销桌面版）：通过注册表（`registry.ts`）与统一驱动接口（`types.ts`、`rpc.ts`、`flag.ts`、`format.ts`）支持多个本机官方外部代理 CLI；当前内置 `agy`（ACP stdio JSON-RPC，`drivers/agy/`）与 `codex`（原生 `codex app-server --stdio`，`drivers/codex/`）。配合 `src-tauri/src/acp.rs`（按 `AgentKind` 固定参数）与 `stores/agent/externalJob.ts`。设计：`docs/feature/agent/acp-agy.md`。
 
 - **Rust 那一半**在 `src-tauri/src/cmd.rs`（`cmd_shell_info` / `cmd_run` / `cmd_kill` + 受管的句柄表），**不装** `tauri-plugin-shell`：它唯一的安全机制是静态允许清单，对模型现写的一行只能配成 `args: true`，而超时、杀进程组、输出封顶、编码检测、`FsScope` 的 `cwd` 围栏它一样都没有。
 - **前端四个纯模块**各答一个问题：`shell.ts` 识别真实 shell 和它所在的系统（`systemLabel`：系统名 + 版本 + 架构）；`command.ts` 以封闭白名单按 POSIX / PowerShell 判 `read | write`（未知、复合、危险参数默认写入；程序必须是裸名——`./cat` 按 basename 命中会跑项目里的文件；参数不许出项目——免审读取的输出不经作者直接进模型），并给审批卡算 `isCompound` / `looksDangerous`；`output.ts` 截出模型读回的头尾；`run.ts` 编排运行、中止、日志。

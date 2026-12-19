@@ -121,7 +121,7 @@
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-lg);
   transform-origin: bottom left;
-  animation: agyRiseIn 140ms var(--ease-out);
+  animation: extRiseIn 140ms var(--ease-out);
 }
 
 .modelPopover {
@@ -359,7 +359,7 @@
 }
 
 .spin {
-  animation: agySpin 800ms linear infinite;
+  animation: extSpin 800ms linear infinite;
 }
 
 .popoverFoot {
@@ -371,7 +371,7 @@
 }
 
 .effortPopover {
-  width: 264px;
+  width: min(320px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   padding: 10px 12px;
 }
@@ -398,6 +398,10 @@
   border-radius: var(--radius-control);
 }
 
+.segGroupWrap {
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+}
+
 .segBtn {
   padding: 5px 4px;
   border: 0;
@@ -405,6 +409,9 @@
   background: transparent;
   color: var(--color-text-secondary);
   font: 500 var(--font-size-xs)/1.2 var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
@@ -575,7 +582,7 @@
   background: var(--color-accent-hover);
 }
 
-@keyframes agyRiseIn {
+@keyframes extRiseIn {
   from {
     opacity: 0;
     transform: translateY(calc(4px * var(--motion-shift)));
@@ -586,7 +593,7 @@
   }
 }
 
-@keyframes agySpin {
+@keyframes extSpin {
   from {
     transform: rotate(0deg);
   }

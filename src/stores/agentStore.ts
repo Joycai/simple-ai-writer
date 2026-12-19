@@ -60,16 +60,8 @@ import { useShallow } from "zustand/react/shallow";
 import i18n from "../i18n";
 import { terminalAvailable } from "../lib/distribution";
 import { isCliEnabled } from "../lib/cli/flag";
-import { acpReady } from "../lib/acp/flag";
-import {
-  getCachedAcpConfigOptions,
-  isAcpGenerationCurrent,
-  setAcpSessionConfigOption,
-  shutdownAcp,
-  warmAcpSession,
-} from "../lib/acp/client";
-import { isAcpAuthError } from "../lib/acp/connection";
-import { extractAcpControls, patchConfigOptionValue } from "../lib/acp/configOptions";
+import { patchControlSetValue } from "../lib/extagent/format";
+import { getExternalAgent, shutdownAllExternalAgents } from "../lib/extagent/registry";
 import { createSessionMeta } from "../lib/agent/compact";
 import { buildExternalPrompt, cancelExternalPermissionsFor } from "./agent/externalJob";
 import { CodeDevelopmentRevokedError } from "../lib/cli/codeDevelopment";
@@ -637,26 +629,39 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }));
   },
   setPlanMode: (on, key) => patchChat(set, key ?? get().activeChatKey, { planMode: on }),
-  setExternalAgent: (on, key) => {
+  setExternalAgent: (agentId, key) => {
     const s = get();
     const k = key ?? s.activeChatKey;
     const chat = s.chats[k];
     if (!chat) return;
     if (chat.turns.length > 0 || ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
-    if (on && !acpReady()) return;
-    if (on) {
-      const cached = chat.externalConfig ?? getCachedAcpConfigOptions();
+    if (agentId && !getExternalAgent(agentId).isReady()) return;
+    if (agentId) {
+      const switched = chat.externalAgent !== agentId;
+      const driver = getExternalAgent(agentId);
+      const cached = switched ? driver.getCachedControls() : (chat.externalConfig ?? driver.getCachedControls());
       patchChat(set, k, {
-        externalAgent: true,
+        externalAgent: agentId,
         externalConfig: cached,
         externalConfigError: null,
+        ...(switched
+          ? {
+              externalUsage: null,
+              externalModelId: null,
+              externalThoughtLevel: null,
+              externalModeId: null,
+              externalWarmSessionId: null,
+              externalWarmGeneration: null,
+              externalConfigLoading: false,
+            }
+          : {}),
       });
       if (!cached) {
         void get().refreshExternalConfig(k);
       }
     } else {
       patchChat(set, k, {
-        externalAgent: false,
+        externalAgent: null,
         externalConfig: null,
         externalUsage: null,
         externalModelId: null,
@@ -673,7 +678,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const s = get();
     const k = key ?? s.activeChatKey;
     const chat = s.chats[k];
-    if (!chat || !chat.externalAgent || !acpReady()) return;
+    if (!chat || !chat.externalAgent) return;
+    const agentId = chat.externalAgent;
+    const driver = getExternalAgent(agentId);
+    if (!driver.isReady()) return;
     if (chat.externalConfigLoading) return;
     if (ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
 
@@ -685,13 +693,16 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
 
     try {
-      const warmed = await warmAcpSession(projectPath);
+      const warmed = await driver.warmSession(projectPath);
       const latest = get().chats[k];
-      if (!latest || !latest.externalAgent) return;
+      if (!latest || latest.externalAgent !== agentId) return;
+      const hasBoundSession = Boolean(
+        latest.meta?.externalAgent?.sessionId ?? latest.meta?.externalAgent?.acpSessionId,
+      );
       const canAdoptWarm =
-        latest.turns.length === 0 && !latest.meta?.externalAgent?.acpSessionId;
+        latest.turns.length === 0 && !hasBoundSession && Boolean(warmed.sessionId);
       patchChat(set, k, {
-        externalConfig: warmed.configOptions ?? latest.externalConfig,
+        externalConfig: warmed.controls ?? latest.externalConfig,
         externalConfigLoading: false,
         externalConfigError: null,
         ...(canAdoptWarm
@@ -703,9 +714,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       });
     } catch (err) {
       const latest = get().chats[k];
-      if (!latest || !latest.externalAgent) return;
-      const msg = isAcpAuthError(err)
-        ? i18n.t("acp.authRequired")
+      if (!latest || latest.externalAgent !== agentId) return;
+      const msg = driver.isAuthError(err)
+        ? i18n.t("acp.authRequired", { command: driver.meta.loginCommand })
         : err instanceof Error
           ? err.message
           : String(err);
@@ -722,12 +733,14 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (!chat || !chat.externalAgent) return;
     if (ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
 
+    const agentId = chat.externalAgent;
+    const driver = getExternalAgent(agentId);
     const prevConfig = chat.externalConfig;
     const prevModelId = chat.externalModelId;
     const prevThoughtLevel = chat.externalThoughtLevel;
     const prevModeId = chat.externalModeId;
     const prevMetaExt = chat.meta?.externalAgent ? { ...chat.meta.externalAgent } : undefined;
-    const nextConfig = prevConfig ? patchConfigOptionValue(prevConfig, configId, value) : null;
+    const nextConfig = prevConfig ? patchControlSetValue(prevConfig, configId, value) : null;
 
     patchChat(set, k, (c) => {
       // Execution mode is memory-only so elevated modes never persist across sessions.
@@ -754,13 +767,20 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const warmSessionId =
       chat.externalWarmSessionId &&
       chat.externalWarmGeneration != null &&
-      isAcpGenerationCurrent(chat.externalWarmGeneration)
+      driver.isGenerationCurrent(chat.externalWarmGeneration)
         ? chat.externalWarmSessionId
         : null;
-    const sessionId = chat.meta?.externalAgent?.acpSessionId ?? warmSessionId;
-    if (!sessionId) return;
+    const existingSessionId =
+      chat.meta?.externalAgent?.sessionId ?? chat.meta?.externalAgent?.acpSessionId ?? null;
+    const sessionId = existingSessionId ?? warmSessionId;
+
+    const stillSameAgent = () => {
+      const cur = get().chats[k];
+      return Boolean(cur && cur.externalAgent === agentId);
+    };
 
     const rollback = () => {
+      if (!stillSameAgent()) return;
       patchChat(set, k, (c) => ({
         externalConfig: prevConfig,
         externalModelId: prevModelId,
@@ -777,31 +797,31 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
 
     try {
-      const updated = await setAcpSessionConfigOption(projectPath, sessionId, configId, value);
+      const updated = await driver.setConfigOption(projectPath, sessionId, configId, value);
+      if (!stillSameAgent()) return;
       if (updated) {
-        const controls = extractAcpControls(updated);
         patchChat(set, k, (c) => ({
           externalConfig: updated,
-          externalModelId: controls.currentModel ?? c.externalModelId,
-          externalThoughtLevel: controls.currentThoughtLevel ?? c.externalThoughtLevel,
-          externalModeId: controls.currentMode ?? c.externalModeId,
-          meta: c.meta?.externalAgent
+          externalModelId: updated.currentModel ?? c.externalModelId,
+          externalThoughtLevel: updated.currentThoughtLevel ?? c.externalThoughtLevel,
+          externalModeId: updated.currentMode ?? c.externalModeId,
+          meta: configId !== "mode" && c.meta?.externalAgent
             ? {
                 ...c.meta,
                 externalAgent: {
                   ...c.meta.externalAgent,
-                  ...(controls.currentModel ? { modelId: controls.currentModel } : {}),
-                  ...(controls.currentThoughtLevel ? { thoughtLevel: controls.currentThoughtLevel } : {}),
+                  ...(updated.currentModel ? { modelId: updated.currentModel } : {}),
+                  ...(updated.currentThoughtLevel ? { thoughtLevel: updated.currentThoughtLevel } : {}),
                 },
               }
             : c.meta,
         }));
       }
-      if (configId !== "mode" && chat.meta?.externalAgent?.acpSessionId) {
+      if (configId !== "mode" && existingSessionId) {
         void get().persistChat(k, projectPath);
       }
     } catch (err) {
-      console.warn(`[acp] failed to set ${configId}:`, err);
+      console.warn(`[${agentId}] failed to set ${configId}:`, err);
       rollback();
     }
   },
@@ -1051,10 +1071,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const focus = getWritingFocus();
     if (!projectPath) { patchChat(set, key, { error: i18n.t("ai.errors.noProject") }); return; }
 
-    // External ACP agent (agy): branch before resolving any app LLM model.
+    // External subagent: branch before resolving any app LLM model.
     if (chat.externalAgent) {
-      if (!acpReady()) {
-        patchChat(set, key, { error: i18n.t("acp.unavailable") });
+      const agentId = chat.externalAgent;
+      const driver = getExternalAgent(agentId);
+      if (!driver.isReady()) {
+        patchChat(set, key, { error: i18n.t("acp.unavailable", { agent: driver.meta.displayName }) });
         return;
       }
       const promptText = buildExternalPrompt(projectPath, message, quoted, refs, focus.filePath);
@@ -1079,16 +1101,18 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         const meta = c.meta ?? {
           ...createSessionMeta(),
           externalAgent: {
-            kind: "agy" as const,
-            acpSessionId: null,
+            kind: agentId,
+            sessionId: null,
+            ...(agentId === "agy" ? { acpSessionId: null } : {}),
             ...(c.externalModelId ? { modelId: c.externalModelId } : {}),
             ...(c.externalThoughtLevel ? { thoughtLevel: c.externalThoughtLevel } : {}),
           },
         };
         if (!meta.externalAgent) {
           meta.externalAgent = {
-            kind: "agy",
-            acpSessionId: null,
+            kind: agentId,
+            sessionId: null,
+            ...(agentId === "agy" ? { acpSessionId: null } : {}),
             ...(c.externalModelId ? { modelId: c.externalModelId } : {}),
             ...(c.externalThoughtLevel ? { thoughtLevel: c.externalThoughtLevel } : {}),
           };
@@ -1103,6 +1127,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       set((s) => ({
         chatQueue: [...s.chatQueue, {
           kind: "external",
+          agentId,
           key,
           projectPath,
           message: promptText,
@@ -1620,7 +1645,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     set({ chatQueue: [] });
     for (const k of [...get().runningChats, ...Object.keys(compactAborts)]) get().stopChat(k);
     for (const p of [...get().externalPermissions]) p.resolve(null);
-    void shutdownAcp();
+    void shutdownAllExternalAgents();
     const key = newChatKey();
     set({
       chats: { [key]: freshChat(key) },

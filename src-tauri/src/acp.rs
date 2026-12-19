@@ -1,8 +1,11 @@
-//! External ACP subprocess bridge (direct distribution only).
+//! External agent subprocess bridge (direct distribution only).
 //!
-//! Spawns the author's unmodified `agy acp` binary over stdio NDJSON.
-//! Arguments are fixed here (`["acp"]` plus optional `"--sandbox"`); the
-//! frontend cannot pass arbitrary flags. Reuses process helpers from `cmd.rs`.
+//! Spawns unmodified external agent CLIs over stdio NDJSON:
+//! - `agy`: `["acp"]` (plus optional `"--sandbox"`)
+//! - `codex`: `["app-server", "--stdio"]` (sandbox policy is sent over JSON-RPC)
+//!
+//! Arguments are fixed per [`AgentKind`]; the frontend cannot pass arbitrary
+//! flags. Reuses process helpers from `cmd.rs`.
 
 use crate::blocking::blocking;
 use crate::cmd::{force_kill_tree, terminate_tree};
@@ -31,9 +34,19 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentKind {
+    #[default]
+    Agy,
+    Codex,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnReq {
+    #[serde(default)]
+    pub kind: AgentKind,
     pub exe: String,
     pub cwd: String,
     pub sandbox: bool,
@@ -57,19 +70,24 @@ struct AcpProc {
 #[derive(Default, Clone)]
 pub struct AcpProcs(Arc<Mutex<HashMap<String, Arc<AcpProc>>>>);
 
-/// Fixed CLI arguments passed to the external ACP binary.
-pub(crate) fn build_acp_args(sandbox: bool) -> Vec<&'static str> {
-    if sandbox {
-        vec!["acp", "--sandbox"]
-    } else {
-        vec!["acp"]
+/// Fixed CLI arguments passed to each supported external agent binary.
+pub(crate) fn build_agent_args(kind: AgentKind, sandbox: bool) -> Vec<&'static str> {
+    match kind {
+        AgentKind::Agy => {
+            if sandbox {
+                vec!["acp", "--sandbox"]
+            } else {
+                vec!["acp"]
+            }
+        }
+        AgentKind::Codex => vec!["app-server", "--stdio"],
     }
 }
 
 fn validate_exe(exe: &str, is_windows: bool) -> Result<PathBuf, String> {
     let trimmed = exe.trim();
     if trimmed.is_empty() {
-        return Err("Missing agy executable path".into());
+        return Err("Missing external agent executable path".into());
     }
     let path = PathBuf::from(trimmed);
     if !path.is_absolute() {
@@ -88,16 +106,16 @@ fn validate_exe(exe: &str, is_windows: bool) -> Result<PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn build_command(exe: &Path, cwd: &Path, sandbox: bool) -> Command {
+fn build_command(kind: AgentKind, exe: &Path, cwd: &Path, sandbox: bool) -> Command {
     let mut cmd = Command::new(exe);
-    cmd.args(build_acp_args(sandbox));
+    cmd.args(build_agent_args(kind, sandbox));
     crate::cmd::no_window(&mut cmd);
     cmd.current_dir(cwd);
     cmd
 }
 
 #[cfg(unix)]
-fn build_command(exe: &Path, cwd: &Path, sandbox: bool) -> Command {
+fn build_command(kind: AgentKind, exe: &Path, cwd: &Path, sandbox: bool) -> Command {
     use std::os::unix::process::CommandExt;
     let (_, shell_path) = crate::cmd::find_unix_shell();
     let mut cmd = Command::new(shell_path);
@@ -105,7 +123,7 @@ fn build_command(exe: &Path, cwd: &Path, sandbox: bool) -> Command {
         .arg("-c")
         .arg("exec \"$0\" \"$@\"")
         .arg(exe)
-        .args(build_acp_args(sandbox));
+        .args(build_agent_args(kind, sandbox));
     cmd.process_group(0);
     cmd.current_dir(cwd);
     cmd
@@ -286,7 +304,7 @@ pub async fn acp_spawn(
             return Err(format!("Working directory does not exist: {}", req.cwd));
         }
         let exe = validate_exe(&req.exe, cfg!(windows))?;
-        let mut cmd = build_command(&exe, &cwd, req.sandbox);
+        let mut cmd = build_command(req.kind, &exe, &cwd, req.sandbox);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -371,10 +389,111 @@ pub fn acp_kill(id: String, procs: State<'_, AcpProcs>) -> Result<(), String> {
     Ok(())
 }
 
-/// Build deduplicated candidate paths for `agy`. Pure for unit testing.
+/// Relative paths where npm-installed `@openai/codex` places its native Windows binary.
+const CODEX_WIN_NPM_SUFFIXES: &[&[&str]] = &[
+    // Current npm layout (verified against codex-cli 0.179.0).
+    &[
+        "node_modules",
+        "@openai",
+        "codex",
+        "node_modules",
+        "@openai",
+        "codex-win32-x64",
+        "vendor",
+        "x86_64-pc-windows-msvc",
+        "bin",
+        "codex.exe",
+    ],
+    &[
+        "node_modules",
+        "@openai",
+        "codex-win32-x64",
+        "vendor",
+        "x86_64-pc-windows-msvc",
+        "bin",
+        "codex.exe",
+    ],
+    &[
+        "node_modules",
+        "@openai",
+        "codex",
+        "node_modules",
+        "@openai",
+        "codex-win32-arm64",
+        "vendor",
+        "aarch64-pc-windows-msvc",
+        "bin",
+        "codex.exe",
+    ],
+    &[
+        "node_modules",
+        "@openai",
+        "codex-win32-arm64",
+        "vendor",
+        "aarch64-pc-windows-msvc",
+        "bin",
+        "codex.exe",
+    ],
+    // Older npm layout (`vendor/<triple>/codex/codex.exe`).
+    &[
+        "node_modules",
+        "@openai",
+        "codex",
+        "node_modules",
+        "@openai",
+        "codex-win32-x64",
+        "vendor",
+        "x86_64-pc-windows-msvc",
+        "codex",
+        "codex.exe",
+    ],
+    &[
+        "node_modules",
+        "@openai",
+        "codex-win32-x64",
+        "vendor",
+        "x86_64-pc-windows-msvc",
+        "codex",
+        "codex.exe",
+    ],
+    &[
+        "node_modules",
+        "@openai",
+        "codex",
+        "node_modules",
+        "@openai",
+        "codex-win32-arm64",
+        "vendor",
+        "aarch64-pc-windows-msvc",
+        "codex",
+        "codex.exe",
+    ],
+    &[
+        "node_modules",
+        "@openai",
+        "codex-win32-arm64",
+        "vendor",
+        "aarch64-pc-windows-msvc",
+        "codex",
+        "codex.exe",
+    ],
+];
+
+fn join_segments(base: &Path, segments: &[&str]) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for seg in segments {
+        out.push(seg);
+    }
+    out
+}
+
+/// Build deduplicated candidate executable paths for the requested agent.
+/// Pure for unit testing.
 pub(crate) fn detect_candidates(
+    kind: AgentKind,
     path_var: Option<&OsStr>,
     local_app_data: Option<&OsStr>,
+    app_data: Option<&OsStr>,
     home: Option<&OsStr>,
     shell_hit: Option<&str>,
     is_windows: bool,
@@ -395,40 +514,77 @@ pub(crate) fn detect_candidates(
         }
     };
 
+    let bin_name = match kind {
+        AgentKind::Agy => "agy",
+        AgentKind::Codex => "codex",
+    };
+
     if let Some(hit) = shell_hit.map(str::trim).filter(|s| !s.is_empty()) {
         push(PathBuf::from(hit));
     }
 
     if is_windows {
-        if let Some(local) = local_app_data {
-            push(PathBuf::from(local).join("agy").join("bin").join("agy.exe"));
-        }
-        if let Some(pv) = path_var {
-            for dir in std::env::split_paths(pv) {
-                push(dir.join("agy.exe"));
+        let exe_name = format!("{bin_name}.exe");
+        match kind {
+            AgentKind::Agy => {
+                if let Some(local) = local_app_data {
+                    push(PathBuf::from(local).join("agy").join("bin").join(&exe_name));
+                }
+                if let Some(pv) = path_var {
+                    for dir in std::env::split_paths(pv) {
+                        push(dir.join(&exe_name));
+                    }
+                }
+            }
+            AgentKind::Codex => {
+                let mut roots: Vec<PathBuf> = Vec::new();
+                if let Some(local) = local_app_data {
+                    push(
+                        PathBuf::from(local)
+                            .join("codex")
+                            .join("bin")
+                            .join(&exe_name),
+                    );
+                }
+                if let Some(pv) = path_var {
+                    roots.extend(std::env::split_paths(pv));
+                }
+                if let Some(ad) = app_data {
+                    roots.push(PathBuf::from(ad).join("npm"));
+                }
+                for dir in &roots {
+                    push(dir.join(&exe_name));
+                    for suffix in CODEX_WIN_NPM_SUFFIXES {
+                        push(join_segments(dir, suffix));
+                    }
+                }
             }
         }
     } else {
         if let Some(pv) = path_var {
             for dir in std::env::split_paths(pv) {
-                push(dir.join("agy"));
+                push(dir.join(bin_name));
             }
         }
         if let Some(h) = home {
-            push(PathBuf::from(h).join(".local").join("bin").join("agy"));
+            push(PathBuf::from(h).join(".local").join("bin").join(bin_name));
         }
-        push(PathBuf::from("/opt/homebrew/bin/agy"));
-        push(PathBuf::from("/usr/local/bin/agy"));
+        push(PathBuf::from("/opt/homebrew/bin").join(bin_name));
+        push(PathBuf::from("/usr/local/bin").join(bin_name));
     }
 
     out
 }
 
 #[cfg(unix)]
-fn unix_shell_which_agy() -> Option<String> {
+fn unix_shell_which(kind: AgentKind) -> Option<String> {
+    let cmd_str = match kind {
+        AgentKind::Agy => "command -v agy",
+        AgentKind::Codex => "command -v codex",
+    };
     let (_, shell_path) = crate::cmd::find_unix_shell();
     let out = Command::new(shell_path)
-        .args(["-l", "-c", "command -v agy"])
+        .args(["-l", "-c", cmd_str])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -441,20 +597,24 @@ fn unix_shell_which_agy() -> Option<String> {
 }
 
 #[cfg(not(unix))]
-fn unix_shell_which_agy() -> Option<String> {
+fn unix_shell_which(_kind: AgentKind) -> Option<String> {
     None
 }
 
 #[command]
-pub async fn acp_detect() -> Result<Vec<String>, String> {
-    blocking(|| {
+pub async fn acp_detect(kind: Option<AgentKind>) -> Result<Vec<String>, String> {
+    let kind = kind.unwrap_or_default();
+    blocking(move || {
         let path_var = std::env::var_os("PATH");
         let local_app_data = std::env::var_os("LOCALAPPDATA");
+        let app_data = std::env::var_os("APPDATA");
         let home = std::env::var_os("HOME");
-        let shell_hit = unix_shell_which_agy();
+        let shell_hit = unix_shell_which(kind);
         let candidates = detect_candidates(
+            kind,
             path_var.as_deref(),
             local_app_data.as_deref(),
+            app_data.as_deref(),
             home.as_deref(),
             shell_hit.as_deref(),
             cfg!(windows),
@@ -556,9 +716,20 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn acp_args_are_fixed() {
-        assert_eq!(build_acp_args(false), vec!["acp"]);
-        assert_eq!(build_acp_args(true), vec!["acp", "--sandbox"]);
+    fn agent_args_are_fixed() {
+        assert_eq!(build_agent_args(AgentKind::Agy, false), vec!["acp"]);
+        assert_eq!(
+            build_agent_args(AgentKind::Agy, true),
+            vec!["acp", "--sandbox"]
+        );
+        assert_eq!(
+            build_agent_args(AgentKind::Codex, false),
+            vec!["app-server", "--stdio"]
+        );
+        assert_eq!(
+            build_agent_args(AgentKind::Codex, true),
+            vec!["app-server", "--stdio"]
+        );
     }
 
     #[cfg(windows)]
@@ -566,7 +737,15 @@ mod tests {
     fn detect_candidates_windows_dedupes_and_orders() {
         let local = OsStr::new(r"C:\Users\me\AppData\Local");
         let path = OsStr::new(r"C:\Users\me\AppData\Local\agy\bin;C:\Tools");
-        let got = detect_candidates(Some(path), Some(local), None, None, true);
+        let got = detect_candidates(
+            AgentKind::Agy,
+            Some(path),
+            Some(local),
+            None,
+            None,
+            None,
+            true,
+        );
         let strs: Vec<String> = got
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
@@ -576,13 +755,48 @@ mod tests {
         assert!(strs[1].to_ascii_lowercase().ends_with(r"\tools\agy.exe"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn detect_candidates_windows_codex_includes_npm_vendor_paths() {
+        let local = OsStr::new(r"C:\Users\me\AppData\Local");
+        let app_data = OsStr::new(r"C:\Users\me\AppData\Roaming");
+        let path = OsStr::new(r"C:\Node");
+        let got = detect_candidates(
+            AgentKind::Codex,
+            Some(path),
+            Some(local),
+            Some(app_data),
+            None,
+            None,
+            true,
+        );
+        let lowered: Vec<String> = got
+            .iter()
+            .map(|p| p.to_string_lossy().to_ascii_lowercase())
+            .collect();
+        assert!(lowered.iter().any(|p| p.ends_with(
+            r"c:\node\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe"
+        )));
+        assert!(lowered.iter().any(|p| p.ends_with(
+            r"c:\node\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\codex\codex.exe"
+        )));
+        assert!(lowered
+            .iter()
+            .any(|p| p.ends_with(r"c:\users\me\appdata\roaming\npm\codex.exe")));
+        assert!(lowered
+            .iter()
+            .any(|p| p.ends_with(r"c:\users\me\appdata\local\codex\bin\codex.exe")));
+    }
+
     #[cfg(unix)]
     #[test]
     fn detect_candidates_unix_includes_defaults_and_shell_hit() {
         let home = OsStr::new("/Users/me");
         let path = OsStr::new("/usr/local/bin:/custom/bin");
         let got = detect_candidates(
+            AgentKind::Agy,
             Some(path),
+            None,
             None,
             Some(home),
             Some("/opt/homebrew/bin/agy"),
@@ -599,6 +813,35 @@ mod tests {
                 "/usr/local/bin/agy",
                 "/custom/bin/agy",
                 "/Users/me/.local/bin/agy",
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detect_candidates_unix_codex_includes_defaults() {
+        let home = OsStr::new("/Users/me");
+        let path = OsStr::new("/usr/local/bin:/custom/bin");
+        let got = detect_candidates(
+            AgentKind::Codex,
+            Some(path),
+            None,
+            None,
+            Some(home),
+            Some("/opt/homebrew/bin/codex"),
+            false,
+        );
+        let strs: Vec<String> = got
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            strs,
+            vec![
+                "/opt/homebrew/bin/codex",
+                "/usr/local/bin/codex",
+                "/custom/bin/codex",
+                "/Users/me/.local/bin/codex",
             ]
         );
     }

@@ -3,7 +3,7 @@ import { ShieldAlert } from "lucide-react";
 import { useAgentStore, type ExternalPermission } from "../../stores/agentStore";
 import styles from "./ExternalPermissionCard.module.css";
 
-/** Permission prompt emitted by the external `agy acp` process. */
+/** Permission prompt emitted by an external subagent process. */
 export function ExternalPermissionCard({ item }: { item: ExternalPermission }) {
   const { t } = useTranslation();
   const answer = useAgentStore((s) => s.answerExternalPermission);
