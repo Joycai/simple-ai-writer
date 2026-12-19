@@ -57,11 +57,11 @@
 }
 
 .pillLowQuota {
-  color: var(--color-danger);
+  color: var(--color-error);
 }
 
 .pillLowQuota .pillIcon {
-  color: var(--color-danger);
+  color: var(--color-error);
 }
 
 .pillIcon {
@@ -253,7 +253,7 @@
 }
 
 .errorText {
-  color: var(--color-danger);
+  color: var(--color-error);
 }
 
 .quotaPopover {
@@ -297,7 +297,7 @@
   padding: 5px 8px;
   border-radius: var(--radius-control);
   background: var(--color-bg-elevated);
-  color: var(--color-danger);
+  color: var(--color-error);
   font: 400 var(--font-size-2xs)/1.4 var(--font-sans);
 }
 
@@ -331,7 +331,7 @@
 }
 
 .quotaPctLow {
-  color: var(--color-danger);
+  color: var(--color-error);
 }
 
 .quotaTrack {
@@ -349,7 +349,7 @@
 }
 
 .quotaFillLow {
-  background: var(--color-danger);
+  background: var(--color-error);
 }
 
 .quotaReset {

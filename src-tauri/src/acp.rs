@@ -485,6 +485,7 @@ pub async fn acp_usage(exe: String, cwd: String) -> Result<String, String> {
         if !cwd.trim().is_empty() && Path::new(&cwd).is_dir() {
             cmd.current_dir(&cwd);
         }
+        #[cfg(windows)]
         crate::cmd::no_window(&mut cmd);
 
         let mut child = cmd
