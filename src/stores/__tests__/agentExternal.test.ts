@@ -177,4 +177,60 @@ describe("external agy agent chat wiring", () => {
     expect(useAgentStore.getState().chats.a.externalModelId).toBe("gemini-4-neon");
     expect(useAgentStore.getState().chats.a.externalConfig?.[0].currentValue).toBe("gemini-4-neon");
   });
+
+  it("keeps execution mode memory-only, ignores while running, and rolls back on RPC error", async () => {
+    const config = [
+      {
+        id: "mode",
+        name: "Mode",
+        category: "mode",
+        currentValue: "default",
+        options: [
+          { value: "default", name: "Default" },
+          { value: "plan", name: "Plan" },
+          { value: "auto", name: "Auto" },
+        ],
+      },
+    ];
+    const meta = createSessionMeta();
+    meta.externalAgent = { kind: "agy", acpSessionId: "sess-2", modelId: "gemini-4-neon" };
+    useAgentStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        a: {
+          ...s.chats.a,
+          externalAgent: true,
+          meta,
+          externalConfig: config,
+          externalModeId: "default",
+        },
+      },
+    }));
+
+    // Ignored while running.
+    useAgentStore.setState({ runningChats: ["a"] });
+    await useAgentStore.getState().setExternalConfig("mode", "auto", "a");
+    expect(useAgentStore.getState().chats.a.externalModeId).toBe("default");
+    expect(setAcpSessionConfigOption).not.toHaveBeenCalled();
+
+    // Success updates memory state without touching meta.externalAgent.
+    useAgentStore.setState({ runningChats: [] });
+    setAcpSessionConfigOption.mockResolvedValueOnce([
+      { ...config[0], currentValue: "plan" },
+    ]);
+    await useAgentStore.getState().setExternalConfig("mode", "plan", "a");
+    expect(setAcpSessionConfigOption).toHaveBeenCalledWith("/proj", "sess-2", "mode", "plan");
+    expect(useAgentStore.getState().chats.a.externalModeId).toBe("plan");
+    expect(useAgentStore.getState().chats.a.meta?.externalAgent).toEqual({
+      kind: "agy",
+      acpSessionId: "sess-2",
+      modelId: "gemini-4-neon",
+    });
+
+    // Failure rolls back externalModeId and externalConfig.
+    setAcpSessionConfigOption.mockRejectedValueOnce(new Error("mode failed"));
+    await useAgentStore.getState().setExternalConfig("mode", "auto", "a");
+    expect(useAgentStore.getState().chats.a.externalModeId).toBe("plan");
+    expect(useAgentStore.getState().chats.a.externalConfig?.[0].currentValue).toBe("plan");
+  });
 });

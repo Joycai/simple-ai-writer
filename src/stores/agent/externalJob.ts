@@ -5,7 +5,7 @@
 
 import i18n from "../../i18n";
 import { ensureAcp, registerSessionListeners, setCachedAcpConfigOptions } from "../../lib/acp/client";
-import { extractAcpControls } from "../../lib/acp/configOptions";
+import { extractAcpControls, isElevatedAcpMode, patchConfigOptionValue } from "../../lib/acp/configOptions";
 import { isAcpAuthError } from "../../lib/acp/connection";
 import type {
   AcpConfigOption,
@@ -209,15 +209,26 @@ export async function executeExternalJob(
       patchChat(set, key, { externalConfig: sessionConfig });
     }
 
-    // Re-apply author's desired model / thought_level if different from what agy reports.
+    // Re-apply author's desired model / thought_level / mode if different from what agy reports.
     const latestChat = get().chats[key];
     const desiredModel = latestChat?.externalModelId ?? latestChat?.meta?.externalAgent?.modelId ?? null;
     const desiredThought = latestChat?.externalThoughtLevel ?? latestChat?.meta?.externalAgent?.thoughtLevel ?? null;
-    const applyConfigIfNeeded = async (configId: "model" | "thought_level", desired: string | null) => {
+    const desiredMode = latestChat?.externalModeId ?? null;
+    const applyConfigIfNeeded = async (configId: "model" | "thought_level" | "mode", desired: string | null) => {
       if (!desired || !sessionId) return;
       const controls = extractAcpControls(sessionConfig);
-      const currentValue = configId === "model" ? controls.currentModel : controls.currentThoughtLevel;
-      const options = configId === "model" ? controls.models : controls.thoughtLevels;
+      const currentValue =
+        configId === "model"
+          ? controls.currentModel
+          : configId === "thought_level"
+            ? controls.currentThoughtLevel
+            : controls.currentMode;
+      const options =
+        configId === "model"
+          ? controls.models
+          : configId === "thought_level"
+            ? controls.thoughtLevels
+            : controls.modes;
       if (currentValue === desired) return;
       if (options.length > 0 && !options.some((o) => o.value === desired)) return;
       try {
@@ -239,6 +250,12 @@ export async function executeExternalJob(
 
     await applyConfigIfNeeded("model", desiredModel);
     await applyConfigIfNeeded("thought_level", desiredThought);
+    if (desiredMode) {
+      await applyConfigIfNeeded("mode", desiredMode);
+    } else if (isElevatedAcpMode(extractAcpControls(sessionConfig).currentMode)) {
+      // Never carry an elevated mode across session loads/restarts without explicit re-selection.
+      await applyConfigIfNeeded("mode", "default");
+    }
 
     if (!current()) return;
 
@@ -311,6 +328,7 @@ export async function executeExternalJob(
             externalConfig: opts,
             externalModelId: controls.currentModel ?? c.externalModelId,
             externalThoughtLevel: controls.currentThoughtLevel ?? c.externalThoughtLevel,
+            externalModeId: controls.currentMode ?? c.externalModeId,
             meta: c.meta?.externalAgent
               ? {
                   ...c.meta,
@@ -321,6 +339,16 @@ export async function executeExternalJob(
                   },
                 }
               : c.meta,
+          }));
+          return;
+        }
+        if (update.sessionUpdate === "current_mode_update" && typeof update.currentModeId === "string") {
+          const modeId = update.currentModeId;
+          patchChat(set, key, (c) => ({
+            externalModeId: modeId,
+            externalConfig: c.externalConfig
+              ? patchConfigOptionValue(c.externalConfig, "mode", modeId)
+              : c.externalConfig,
           }));
           return;
         }

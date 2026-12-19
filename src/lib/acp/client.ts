@@ -6,6 +6,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { AcpConnection } from "./connection";
+import { patchConfigOptionValue } from "./configOptions";
 import { getAgyPath, isAcpEnabled, isAcpSandbox } from "./flag";
 import type {
   AcpAgentInfo,
@@ -53,7 +54,10 @@ export function getCachedAcpConfigOptions(): AcpConfigOption[] | null {
 }
 
 export function setCachedAcpConfigOptions(options: AcpConfigOption[] | null): void {
-  cachedConfigOptions = options && options.length > 0 ? options : null;
+  // Never carry an elevated execution mode into a fresh chat via the window cache.
+  cachedConfigOptions = options && options.length > 0
+    ? patchConfigOptionValue(options, "mode", "default")
+    : null;
 }
 
 const updateListeners = new Map<string, Set<SessionUpdateListener>>();

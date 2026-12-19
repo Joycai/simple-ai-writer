@@ -649,6 +649,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         externalUsage: null,
         externalModelId: null,
         externalThoughtLevel: null,
+        externalModeId: null,
       });
     }
   },
@@ -662,11 +663,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const prevConfig = chat.externalConfig;
     const prevModelId = chat.externalModelId;
     const prevThoughtLevel = chat.externalThoughtLevel;
+    const prevModeId = chat.externalModeId;
     const prevMetaExt = chat.meta?.externalAgent ? { ...chat.meta.externalAgent } : undefined;
     const nextConfig = prevConfig ? patchConfigOptionValue(prevConfig, configId, value) : null;
 
     patchChat(set, k, (c) => {
-      const nextMeta = c.meta?.externalAgent
+      // Execution mode is memory-only so elevated modes never persist across sessions.
+      const nextMeta = configId !== "mode" && c.meta?.externalAgent
         ? {
             ...c.meta,
             externalAgent: {
@@ -677,7 +680,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         : c.meta;
       return {
         externalConfig: nextConfig,
-        ...(configId === "model" ? { externalModelId: value } : { externalThoughtLevel: value }),
+        ...(configId === "model"
+          ? { externalModelId: value }
+          : configId === "thought_level"
+            ? { externalThoughtLevel: value }
+            : { externalModeId: value }),
         meta: nextMeta,
       };
     });
@@ -685,14 +692,19 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const sessionId = chat.meta?.externalAgent?.acpSessionId;
     if (!sessionId) return;
 
-    const projectPath = await loadProjectPath();
-    if (!projectPath) {
+    const rollback = () => {
       patchChat(set, k, (c) => ({
         externalConfig: prevConfig,
         externalModelId: prevModelId,
         externalThoughtLevel: prevThoughtLevel,
+        externalModeId: prevModeId,
         meta: c.meta && prevMetaExt ? { ...c.meta, externalAgent: prevMetaExt } : c.meta,
       }));
+    };
+
+    const projectPath = await loadProjectPath();
+    if (!projectPath) {
+      rollback();
       return;
     }
 
@@ -701,15 +713,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       if (updated) {
         patchChat(set, k, { externalConfig: updated });
       }
-      void get().persistChat(k, projectPath);
+      if (configId !== "mode") {
+        void get().persistChat(k, projectPath);
+      }
     } catch (err) {
       console.warn(`[acp] failed to set ${configId}:`, err);
-      patchChat(set, k, (c) => ({
-        externalConfig: prevConfig,
-        externalModelId: prevModelId,
-        externalThoughtLevel: prevThoughtLevel,
-        meta: c.meta && prevMetaExt ? { ...c.meta, externalAgent: prevMetaExt } : c.meta,
-      }));
+      rollback();
     }
   },
   setCodeDevelopment: (on, projectPath, key) => {

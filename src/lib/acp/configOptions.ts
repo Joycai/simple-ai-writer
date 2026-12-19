@@ -10,6 +10,8 @@ interface AcpControls {
   currentModel: string | null;
   thoughtLevels: AcpConfigOptionValue[];
   currentThoughtLevel: string | null;
+  modes: AcpConfigOptionValue[];
+  currentMode: string | null;
 }
 
 interface AgyModelGroup {
@@ -34,6 +36,7 @@ export function extractAcpControls(
 ): AcpControls {
   const modelOpt = findConfigOption(configOptions, "model", "model");
   const thoughtOpt = findConfigOption(configOptions, "thought_level", "thought_level");
+  const modeOpt = findConfigOption(configOptions, "mode", "mode");
   return {
     models: Array.isArray(modelOpt?.options) ? modelOpt.options : [],
     currentModel: typeof modelOpt?.currentValue === "string" && modelOpt.currentValue.length > 0
@@ -43,7 +46,21 @@ export function extractAcpControls(
     currentThoughtLevel: typeof thoughtOpt?.currentValue === "string" && thoughtOpt.currentValue.length > 0
       ? thoughtOpt.currentValue
       : null,
+    modes: Array.isArray(modeOpt?.options) ? modeOpt.options : [],
+    currentMode: typeof modeOpt?.currentValue === "string" && modeOpt.currentValue.length > 0
+      ? modeOpt.currentValue
+      : null,
   };
+}
+
+/**
+ * Modes other than `default` and `plan` relax approval prompts (e.g.
+ * `accept-edits`, `auto`), so switching into them requires explicit confirmation
+ * and is never persisted across sessions.
+ */
+export function isElevatedAcpMode(modeId: string | null | undefined): boolean {
+  if (!modeId) return false;
+  return modeId !== "default" && modeId !== "plan";
 }
 
 export function groupAgyModels(options: readonly AcpConfigOptionValue[]): AgyModelGroup[] {

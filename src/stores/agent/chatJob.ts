@@ -110,7 +110,7 @@ export function emptyChat(key: string): LiveChat {
     key, sessionId: null, title: "", turns: [], history: null, meta: null, usage: null,
     contextVersion: 0, taskWorkspace: null, stashId: null, error: null,
     disabledSubAgents: [], planMode: false, externalAgent: false,
-    externalConfig: null, externalUsage: null, externalModelId: null, externalThoughtLevel: null,
+    externalConfig: null, externalUsage: null, externalModelId: null, externalThoughtLevel: null, externalModeId: null,
     codeDevelopment: null, stateMemory: false, unread: false,
   };
 }
@@ -147,6 +147,7 @@ export function chatFromSnapshot(
     externalConfig: null, externalUsage: null,
     externalModelId: snap.meta.externalAgent?.modelId ?? null,
     externalThoughtLevel: snap.meta.externalAgent?.thoughtLevel ?? null,
+    externalModeId: null,
     codeDevelopment: null, stateMemory: snap.meta.stateMode, unread: false,
   };
 }

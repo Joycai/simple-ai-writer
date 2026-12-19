@@ -278,6 +278,8 @@ export interface LiveChat {
   externalModelId: string | null;
   /** Selected agy thought level for this conversation (persisted in `meta.externalAgent`). */
   externalThoughtLevel: string | null;
+  /** Transient agy execution mode (`default` / `plan` / `accept-edits` / `auto`). Never persisted. */
+  externalModeId: string | null;
   /** Explicit code execution trust. Memory only; never serialized or restored. */
   codeDevelopment: CodeDevelopmentGrant | null;
   /**
@@ -395,7 +397,7 @@ export interface AgentState {
   toggleSubAgent: (kind: SubAgentKind, key?: string) => void;
   setPlanMode: (on: boolean, key?: string) => void;
   setExternalAgent: (on: boolean, key?: string) => void;
-  setExternalConfig: (configId: "model" | "thought_level", value: string, key?: string) => Promise<void>;
+  setExternalConfig: (configId: "model" | "thought_level" | "mode", value: string, key?: string) => Promise<void>;
   setCodeDevelopment: (on: boolean, projectPath: string, key?: string) => void;
   setStateMemory: (on: boolean, key?: string) => void;
   /**

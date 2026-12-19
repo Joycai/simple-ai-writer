@@ -3,8 +3,10 @@ import {
   extractAcpControls,
   formatAcpUsage,
   groupAgyModels,
+  isElevatedAcpMode,
   patchConfigOptionValue,
 } from "../configOptions";
+import { getCachedAcpConfigOptions, setCachedAcpConfigOptions } from "../client";
 import type { AcpConfigOption } from "../protocol";
 
 const SAMPLE_CONFIG: AcpConfigOption[] = [
@@ -35,15 +37,40 @@ const SAMPLE_CONFIG: AcpConfigOption[] = [
       { value: "xhigh", name: "Extra" },
     ],
   },
+  {
+    id: "mode",
+    name: "Mode",
+    category: "mode",
+    type: "select",
+    currentValue: "default",
+    options: [
+      { value: "default", name: "Default" },
+      { value: "accept-edits", name: "Accept edits" },
+      { value: "auto", name: "Auto" },
+      { value: "plan", name: "Plan" },
+    ],
+  },
 ];
 
 describe("acp/configOptions", () => {
-  it("extracts model and thought level controls", () => {
+  it("extracts model, thought level, and mode controls", () => {
     const controls = extractAcpControls(SAMPLE_CONFIG);
     expect(controls.currentModel).toBe("gemini-4-neon");
     expect(controls.models).toHaveLength(5);
     expect(controls.currentThoughtLevel).toBe("high");
     expect(controls.thoughtLevels.map((l) => l.value)).toEqual(["low", "medium", "high", "xhigh"]);
+    expect(controls.currentMode).toBe("default");
+    expect(controls.modes.map((m) => m.value)).toEqual(["default", "accept-edits", "auto", "plan"]);
+  });
+
+  it("classifies elevated execution modes conservatively", () => {
+    expect(isElevatedAcpMode(null)).toBe(false);
+    expect(isElevatedAcpMode(undefined)).toBe(false);
+    expect(isElevatedAcpMode("default")).toBe(false);
+    expect(isElevatedAcpMode("plan")).toBe(false);
+    expect(isElevatedAcpMode("accept-edits")).toBe(true);
+    expect(isElevatedAcpMode("auto")).toBe(true);
+    expect(isElevatedAcpMode("custom-mode")).toBe(true);
   });
 
   it("handles missing configOptions gracefully", () => {
@@ -52,6 +79,8 @@ describe("acp/configOptions", () => {
       currentModel: null,
       thoughtLevels: [],
       currentThoughtLevel: null,
+      modes: [],
+      currentMode: null,
     });
   });
 
@@ -75,5 +104,15 @@ describe("acp/configOptions", () => {
     expect(updated[0].currentValue).toBe("gemini-4-carbon");
     expect(updated[1].currentValue).toBe("high");
     expect(SAMPLE_CONFIG[0].currentValue).toBe("gemini-4-neon");
+  });
+
+  it("resets cached execution mode to default so elevated modes never leak into new chats", () => {
+    const elevated = patchConfigOptionValue(SAMPLE_CONFIG, "mode", "auto");
+    setCachedAcpConfigOptions(elevated);
+    const cached = getCachedAcpConfigOptions();
+    expect(extractAcpControls(cached).currentMode).toBe("default");
+    expect(extractAcpControls(elevated).currentMode).toBe("auto");
+    setCachedAcpConfigOptions(null);
+    expect(getCachedAcpConfigOptions()).toBeNull();
   });
 });

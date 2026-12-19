@@ -100,6 +100,7 @@ export interface AcpSessionUpdatePayload {
   configOptions?: AcpConfigOption[];
   used?: number;
   size?: number;
+  currentModeId?: string;
   toolCallId?: string;
   title?: string;
   kind?: string;

@@ -15,7 +15,7 @@
 - **进程模型**：每窗口最多一个 `agy acp` 子进程，首次发送时启动，cwd 为项目根目录；在 Beta 关闭、路径或 `--sandbox` 变更、切换/关闭项目、应用退出时终止进程树。
 - **计费**：外部额度应用无从得知，不写任何用量行（`run-done` 的 token 记 0）。
 - **续接**：持久化 `meta.externalAgent.acpSessionId`（以及 `modelId` / `thoughtLevel`）；恢复后首次发送先尝试 `session/load`，失败则静默退回 `session/new`，并在 `session/prompt` 前按需要重新同步目标模型和思考强度。
-- **模型、思考强度与用量**：由 `session/new` / `session/load` 的 `configOptions` 与后续 `config_option_update` 驱动（`AgyModelPicker.tsx`）；切换通过 `session/set_config_option` 下发（`model` / `thought_level`），运行中禁用，出错回滚。上下文用量来自 `usage_update`（`used` / `size`）。进入 agy 会话后底栏左侧替换本应用模型选择器与上下文环，锁定后隐藏调谐入口。
+- **模型、思考强度、执行模式与用量**：由 `session/new` / `session/load` 的 `configOptions` 与后续 `config_option_update` / `current_mode_update` 驱动（`AgyModelPicker.tsx`）；切换通过 `session/set_config_option` 下发（`model` / `thought_level` / `mode`），运行中禁用，出错回滚。`accept-edits`、`auto` 等提升权限的模式切换前必须经过确认框，且仅驻留内存、不随会话持久化（恢复会话时若 agy 仍处于提升权限模式，会自动降回 `default`）。上下文用量来自 `usage_update`（`used` / `size`）。进入 agy 会话后底栏左侧替换本应用模型选择器与上下文环，锁定后隐藏调谐入口。
 
 ## 实测协议形状（2026-12-19，agy 1.6.0）
 
@@ -37,7 +37,6 @@
 
 ## 本期未包含
 
-- 会话内切换 agy 执行模式（`plan` / `accept-edits` / `auto`；后两者需额外确认框）。
 - 浏览或导入远端 `session/list`。
 - 将图片、音频或附件以 ACP 内容块直接发送（当前仅附加相对路径）。
 - 外部子代理的自动批准策略。
