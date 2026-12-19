@@ -22,6 +22,7 @@ import type { SubAgentConfig, SubAgentKind } from "../../lib/agent/subagentModel
 import type { RoundLimitDecision, TruncationDecision } from "../../lib/agent/runtime";
 import type { ApprovalDecision, AskAnswer, AskQuestion, Proposal, McpProposal } from "../../lib/agent/registry";
 import type { AttachedItem } from "../../lib/lore/aiTask";
+import type { AcpConfigOption, AcpPermissionOption } from "../../lib/acp/protocol";
 import type { MessageContent, StreamMessage } from "../../lib/ai/types";
 import type { ConnPair, ResolvedModelGroup } from "../../lib/ai/conn";
 
@@ -201,6 +202,17 @@ interface ChatUsage {
  * of the history is rows (`chatSessions`). `key` is local and never reused;
  * `sessionId` arrives with the first persist.
  */
+export interface ExternalPermission {
+  id: string;
+  chatKey: string;
+  toolTitle: string;
+  kind?: string;
+  locations: string[];
+  options: AcpPermissionOption[];
+  resolve: (optionId: string | null) => void;
+  at: number;
+}
+
 export interface LiveChat {
   /** Transient on-demand retrieval feedback; never saved in chat history. */
   retrievalProgress?: RetrievalProgress | null;
@@ -256,6 +268,18 @@ export interface LiveChat {
    * conversation starts back at off.
    */
   planMode: boolean;
+  /** True when this conversation is delegated to the external agy ACP agent. */
+  externalAgent: boolean;
+  /** Transient ACP `configOptions` reported by the active agy session (or cached). */
+  externalConfig: AcpConfigOption[] | null;
+  /** Transient context usage reported by agy `usage_update`. */
+  externalUsage: { used: number; size: number } | null;
+  /** Selected agy model id for this conversation (persisted in `meta.externalAgent`). */
+  externalModelId: string | null;
+  /** Selected agy thought level for this conversation (persisted in `meta.externalAgent`). */
+  externalThoughtLevel: string | null;
+  /** Transient agy execution mode (`default` / `plan` / `accept-edits` / `auto`). Never persisted. */
+  externalModeId: string | null;
   /** Explicit code execution trust. Memory only; never serialized or restored. */
   codeDevelopment: CodeDevelopmentGrant | null;
   /**
@@ -275,7 +299,8 @@ export interface LiveChat {
  * A send waiting for (or holding) a slot. Everything decided at send time rides
  * here so the run does not re-read "the current" anything.
  */
-export interface ChatJob {
+export interface ModelChatJob {
+  kind?: undefined;
   key: string;
   projectPath: string;
   focus: WritingFocus;
@@ -298,6 +323,21 @@ export interface ChatJob {
   assistantTurnId: string;
 }
 
+export interface ExternalChatJob {
+  kind: "external";
+  key: string;
+  projectPath: string;
+  /** Fully assembled prompt text sent to `session/prompt`. */
+  message: string;
+  /** Raw user text so dequeue can restore the composer cleanly. */
+  rawMessage: string;
+  refs: AttachedItem[];
+  userTurnId: string;
+  assistantTurnId: string;
+}
+
+export type ChatJob = ModelChatJob | ExternalChatJob;
+
 /** 换项目 while conversations are busy: the question put to the author (设计稿 02b 屏 1j). */
 interface ProjectSwitchGuard {
   /** Where the author is going — a folder name, or null for "closing the project". */
@@ -315,6 +355,8 @@ export interface AgentState {
   pendingTruncations: PendingTruncation[];
   /** `ask_author` questions awaiting the author — each blocks its tool call. */
   pendingQuestions: PendingQuestion[];
+  /** Permission requests raised by the external agy ACP agent. */
+  externalPermissions: ExternalPermission[];
   /**
    * The one surface currently auto-approving, if any (lib/agent/autoApprove).
    * Null is the normal state: every card is asked.
@@ -354,6 +396,8 @@ export interface AgentState {
   /** Per-conversation switches. `key` defaults to the active conversation. */
   toggleSubAgent: (kind: SubAgentKind, key?: string) => void;
   setPlanMode: (on: boolean, key?: string) => void;
+  setExternalAgent: (on: boolean, key?: string) => void;
+  setExternalConfig: (configId: "model" | "thought_level" | "mode", value: string, key?: string) => Promise<void>;
   setCodeDevelopment: (on: boolean, projectPath: string, key?: string) => void;
   setStateMemory: (on: boolean, key?: string) => void;
   /**
@@ -421,6 +465,8 @@ export interface AgentState {
   ) => Promise<AskAnswer>;
   /** Author answered a question card: an option, or free text. */
   resolveQuestion: (id: string, answer: AskAnswer) => void;
+  /** Author answered an external ACP permission card (`null` = cancelled). */
+  answerExternalPermission: (id: string, optionId: string | null) => void;
 
   /** Called by propose_lore_plan (via ToolContext.requestPlanApproval). */
   requestPlanApproval: (

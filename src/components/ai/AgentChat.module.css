@@ -826,6 +826,121 @@
   border-top: 1px solid var(--color-border-hairline);
 }
 
+.tuneHeadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tuneNaBadge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-muted);
+  font: 500 var(--font-size-2xs)/1.3 var(--font-sans);
+  white-space: nowrap;
+}
+
+.tuneItems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.tuneInapplicable {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.tuneAgySwitch {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.tuneAgySwitch:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.tuneAgySwitch:disabled {
+  cursor: not-allowed;
+}
+
+.tuneAgyText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tuneAgyTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tuneAgyTitle {
+  font: 500 var(--font-size-xs)/1.3 var(--font-sans);
+  color: var(--color-text-primary);
+}
+
+.tuneAgyMeta {
+  font: 400 var(--font-size-2xs)/1.3 var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+.tuneAgyHint {
+  font: 400 var(--font-size-2xs)/1.45 var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+.tuneSwitchTrack {
+  flex-shrink: 0;
+  width: 34px;
+  height: 18px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-chrome);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.tuneSwitchTrack i {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-text-muted);
+  transition: transform var(--transition-fast), background var(--transition-fast);
+}
+
+.tuneSwitchTrackOn {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.tuneSwitchTrackOn i {
+  background: var(--color-on-accent);
+  transform: translateX(16px);
+}
+
+.tuneAgySwitch:disabled .tuneSwitchTrack {
+  opacity: 0.45;
+}
+
 .inputHint {
   font: 400 10.5px/1.4 var(--font-mono);
   color: var(--color-text-kbd);

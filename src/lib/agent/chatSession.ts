@@ -164,6 +164,13 @@ interface SerializedChat {
      */
     stateMode?: boolean;
     state?: SkillState | null;
+    /** Additive — external ACP agent session metadata (lib/acp). */
+    externalAgent?: {
+      kind: "agy";
+      acpSessionId: string | null;
+      modelId?: string | null;
+      thoughtLevel?: string | null;
+    };
   };
   usage: PersistedUsage | null;
   /** Additive since 1.16 — older rows simply lack it, older readers ignore it. */
@@ -204,6 +211,7 @@ export function serializeChatSession(snap: ChatSnapshot): string {
       briefingTier: snap.meta.briefingTier,
       ...(snap.meta.stateMode ? { stateMode: true } : {}),
       ...(snap.meta.state ? { state: snap.meta.state } : {}),
+      ...(snap.meta.externalAgent ? { externalAgent: snap.meta.externalAgent } : {}),
     },
     usage: snap.usage,
     ...(snap.taskId ? { taskId: snap.taskId } : {}),
@@ -311,6 +319,19 @@ export function deserializeChatSession(json: string): ChatSnapshot | null {
   if (data.meta.state) {
     const checked = validateSkillState(data.meta.state);
     meta.state = checked.ok ? checked.state : null;
+  }
+  const ext = data.meta.externalAgent as unknown;
+  if (ext && typeof ext === "object" && (ext as { kind?: unknown }).kind === "agy") {
+    const rawExt = ext as { acpSessionId?: unknown; modelId?: unknown; thoughtLevel?: unknown };
+    const sid = rawExt.acpSessionId;
+    const modelId = rawExt.modelId;
+    const thoughtLevel = rawExt.thoughtLevel;
+    meta.externalAgent = {
+      kind: "agy",
+      acpSessionId: typeof sid === "string" && sid.length > 0 ? sid : null,
+      ...(typeof modelId === "string" && modelId.length > 0 ? { modelId } : {}),
+      ...(typeof thoughtLevel === "string" && thoughtLevel.length > 0 ? { thoughtLevel } : {}),
+    };
   }
 
   return {

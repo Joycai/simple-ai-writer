@@ -60,6 +60,11 @@ import { useShallow } from "zustand/react/shallow";
 import i18n from "../i18n";
 import { terminalAvailable } from "../lib/distribution";
 import { isCliEnabled } from "../lib/cli/flag";
+import { acpReady } from "../lib/acp/flag";
+import { getCachedAcpConfigOptions, setAcpSessionConfigOption, shutdownAcp } from "../lib/acp/client";
+import { patchConfigOptionValue } from "../lib/acp/configOptions";
+import { createSessionMeta } from "../lib/agent/compact";
+import { buildExternalPrompt, cancelExternalPermissionsFor } from "./agent/externalJob";
 import { CodeDevelopmentRevokedError } from "../lib/cli/codeDevelopment";
 import { grantsCodeDevelopment } from "../lib/agent/codeDevelopmentGrant";
 import { planFold } from "../lib/agent/compact";
@@ -128,6 +133,11 @@ const compactAborts: Record<string, AbortController> = {};
  * What `applyProposal` reads from the app (lib/agent/proposalApply). projectStore
  * stays a lazy import here for the reason the module doc gives.
  */
+async function loadProjectPath(): Promise<string | null> {
+  const { useProjectStore } = await import("./projectStore");
+  return useProjectStore.getState().projectPath;
+}
+
 async function proposalApplyDeps(): Promise<ProposalApplyDeps> {
   const { useProjectStore } = await import("./projectStore");
   return {
@@ -259,6 +269,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   pendingRoundLimits: [],
   pendingTruncations: [],
   pendingQuestions: [],
+  externalPermissions: [],
   autoApprove: null,
 
   chats: { c0: freshChat("c0") },
@@ -514,6 +525,15 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     item.resolve(answer);
   },
 
+  answerExternalPermission: (id, optionId) => {
+    const item = get().externalPermissions.find((p) => p.id === id);
+    if (!item) return;
+    set((s) => ({
+      externalPermissions: s.externalPermissions.filter((p) => p.id !== id),
+    }));
+    item.resolve(optionId);
+  },
+
   rejectAll: (reason, runId) => {
     // A panel task's grant is scoped to its run, and this is the one place
     // every finish/abort path already goes through. A chat conversation's
@@ -610,6 +630,97 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }));
   },
   setPlanMode: (on, key) => patchChat(set, key ?? get().activeChatKey, { planMode: on }),
+  setExternalAgent: (on, key) => {
+    const s = get();
+    const k = key ?? s.activeChatKey;
+    const chat = s.chats[k];
+    if (!chat) return;
+    if (chat.turns.length > 0 || ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
+    if (on && !acpReady()) return;
+    if (on) {
+      patchChat(set, k, {
+        externalAgent: true,
+        externalConfig: chat.externalConfig ?? getCachedAcpConfigOptions(),
+      });
+    } else {
+      patchChat(set, k, {
+        externalAgent: false,
+        externalConfig: null,
+        externalUsage: null,
+        externalModelId: null,
+        externalThoughtLevel: null,
+        externalModeId: null,
+      });
+    }
+  },
+  setExternalConfig: async (configId, value, key) => {
+    const s = get();
+    const k = key ?? s.activeChatKey;
+    const chat = s.chats[k];
+    if (!chat || !chat.externalAgent) return;
+    if (ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
+
+    const prevConfig = chat.externalConfig;
+    const prevModelId = chat.externalModelId;
+    const prevThoughtLevel = chat.externalThoughtLevel;
+    const prevModeId = chat.externalModeId;
+    const prevMetaExt = chat.meta?.externalAgent ? { ...chat.meta.externalAgent } : undefined;
+    const nextConfig = prevConfig ? patchConfigOptionValue(prevConfig, configId, value) : null;
+
+    patchChat(set, k, (c) => {
+      // Execution mode is memory-only so elevated modes never persist across sessions.
+      const nextMeta = configId !== "mode" && c.meta?.externalAgent
+        ? {
+            ...c.meta,
+            externalAgent: {
+              ...c.meta.externalAgent,
+              ...(configId === "model" ? { modelId: value } : { thoughtLevel: value }),
+            },
+          }
+        : c.meta;
+      return {
+        externalConfig: nextConfig,
+        ...(configId === "model"
+          ? { externalModelId: value }
+          : configId === "thought_level"
+            ? { externalThoughtLevel: value }
+            : { externalModeId: value }),
+        meta: nextMeta,
+      };
+    });
+
+    const sessionId = chat.meta?.externalAgent?.acpSessionId;
+    if (!sessionId) return;
+
+    const rollback = () => {
+      patchChat(set, k, (c) => ({
+        externalConfig: prevConfig,
+        externalModelId: prevModelId,
+        externalThoughtLevel: prevThoughtLevel,
+        externalModeId: prevModeId,
+        meta: c.meta && prevMetaExt ? { ...c.meta, externalAgent: prevMetaExt } : c.meta,
+      }));
+    };
+
+    const projectPath = await loadProjectPath();
+    if (!projectPath) {
+      rollback();
+      return;
+    }
+
+    try {
+      const updated = await setAcpSessionConfigOption(projectPath, sessionId, configId, value);
+      if (updated) {
+        patchChat(set, k, { externalConfig: updated });
+      }
+      if (configId !== "mode") {
+        void get().persistChat(k, projectPath);
+      }
+    } catch (err) {
+      console.warn(`[acp] failed to set ${configId}:`, err);
+      rollback();
+    }
+  },
   setCodeDevelopment: (on, projectPath, key) => {
     if (on && (!projectPath || !isCliEnabled())) return;
     patchChat(set, key ?? get().activeChatKey, { codeDevelopment: on ? { projectPath } : null });
@@ -693,6 +804,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       "",
     );
     endGrantFor(set, get, key);
+    cancelExternalPermissionsFor(set, get, key);
     useComposerStore.getState().clearChatComposer(key);
     set((st) => {
       const { [key]: _gone, ...chats } = st.chats;
@@ -726,8 +838,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // conversation has a row yet (plan §3.2); the first persist carries it.
     patchChat(set, k, { title: clean });
     if (chat.sessionId === null) return;
-    const { useProjectStore } = await import("./projectStore");
-    const { projectPath } = useProjectStore.getState();
+    const projectPath = await loadProjectPath();
     if (!projectPath) return;
     try {
       await setChatSessionTitle(projectPath, chat.sessionId, clean);
@@ -775,6 +886,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       // Same tab bookkeeping as closeChat, minus the persist — the row is
       // gone on purpose, and saving would resurrect it.
       endGrantFor(set, get, openKey);
+      cancelExternalPermissionsFor(set, get, openKey);
       set((st) => {
         const { [openKey]: _gone, ...chats } = st.chats;
         const order = st.chatOrder.filter((k) => k !== openKey);
@@ -854,6 +966,73 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // they were looking at when they pressed Enter.
     const focus = getWritingFocus();
     if (!projectPath) { patchChat(set, key, { error: i18n.t("ai.errors.noProject") }); return; }
+
+    // External ACP agent (agy): branch before resolving any app LLM model.
+    if (chat.externalAgent) {
+      if (!acpReady()) {
+        patchChat(set, key, { error: i18n.t("acp.unavailable") });
+        return;
+      }
+      const promptText = buildExternalPrompt(projectPath, message, quoted, refs, focus.filePath);
+      const attachedImages = refs.flatMap((r) => (r.kind === "image" ? [r.file.path] : []));
+      const userTurn: ChatTurn = {
+        id: `t${++turnCounter}`,
+        role: "user",
+        text: opts?.displayText ?? message,
+        log: [],
+        at: Date.now(),
+        quote: quoted,
+        images: attachedImages.length ? attachedImages : undefined,
+      };
+      const assistantTurn: ChatTurn = {
+        id: `t${++turnCounter}`,
+        role: "assistant",
+        text: "",
+        log: [],
+        at: Date.now(),
+      };
+      patchChat(set, key, (c) => {
+        const meta = c.meta ?? {
+          ...createSessionMeta(),
+          externalAgent: {
+            kind: "agy" as const,
+            acpSessionId: null,
+            ...(c.externalModelId ? { modelId: c.externalModelId } : {}),
+            ...(c.externalThoughtLevel ? { thoughtLevel: c.externalThoughtLevel } : {}),
+          },
+        };
+        if (!meta.externalAgent) {
+          meta.externalAgent = {
+            kind: "agy",
+            acpSessionId: null,
+            ...(c.externalModelId ? { modelId: c.externalModelId } : {}),
+            ...(c.externalThoughtLevel ? { thoughtLevel: c.externalThoughtLevel } : {}),
+          };
+        }
+        return {
+          history: c.history ?? [],
+          meta,
+          turns: [...c.turns, userTurn, assistantTurn],
+          error: null,
+        };
+      });
+      set((s) => ({
+        chatQueue: [...s.chatQueue, {
+          kind: "external",
+          key,
+          projectPath,
+          message: promptText,
+          rawMessage: message,
+          refs,
+          userTurnId: userTurn.id,
+          assistantTurnId: assistantTurn.id,
+        }],
+        lastClosedLabel: null,
+      }));
+      pump(set, get);
+      return;
+    }
+
     if (!resolved.ok) { patchChat(set, key, { error: resolved.error }); return; }
     const { model, provider } = resolved;
 
@@ -969,7 +1148,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     patchChat(set, key, (c) => ({ turns: c.turns.filter((tn) => !gone.has(tn.id)) }));
     // The chips too, not just the words: a picture sent on its own has no
     // words, and handing back only the text would drop the whole message.
-    return { text: mine[0].message, refs: mine[0].refs };
+    const first = mine[0];
+    return { text: first.kind === "external" ? first.rawMessage : first.message, refs: first.refs };
   },
 
   promoteChat: (key) => {
@@ -1355,6 +1535,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // would otherwise start against the project that just closed.
     set({ chatQueue: [] });
     for (const k of [...get().runningChats, ...Object.keys(compactAborts)]) get().stopChat(k);
+    for (const p of [...get().externalPermissions]) p.resolve(null);
+    void shutdownAcp();
     const key = newChatKey();
     set({
       chats: { [key]: freshChat(key) },
@@ -1364,6 +1546,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       compactingChats: [],
       chatQueue: [],
       chatAborts: {},
+      externalPermissions: [],
       lastClosedLabel: null,
       chatSessions: [],
       autoApprove: isChatAutoApproveKey(get().autoApprove?.key) ? null : get().autoApprove,
@@ -1411,4 +1594,4 @@ export function useChatStateInputs(): ChatStateInputs {
 export { buildResumeSeed, chatSurface, emptyChat } from "./agent/chatJob";
 export { activeChat, chatQueuePosition, chatStateOf, chatWaitingSince, isChatBusy, mostUrgentChatState, pickChatStateInputs } from "./agent/selectors";
 export type { ChatStateInputs } from "./agent/selectors";
-export type { ChatTurn, LiveChat, PendingApproval, PendingPlan, PendingQuestion, PendingRoundLimit, PendingTruncation } from "./agent/types";
+export type { ChatTurn, ExternalPermission, LiveChat, PendingApproval, PendingPlan, PendingQuestion, PendingRoundLimit, PendingTruncation } from "./agent/types";

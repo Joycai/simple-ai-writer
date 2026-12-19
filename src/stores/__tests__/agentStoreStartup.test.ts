@@ -4,7 +4,7 @@ import { loadApiKey } from "../../lib/keyStore";
 import { MAX_CONCURRENT_RUNS } from "../../lib/agent/scheduler";
 import { runAgent } from "../../lib/agent/runtime";
 import { pump } from "../agent/chatJob";
-import type { ChatJob } from "../agent/types";
+import type { ModelChatJob } from "../agent/types";
 import { emptyChat, useAgentStore } from "../agentStore";
 import { useAiStore } from "../aiStore";
 import { useProjectStore } from "../projectStore";
@@ -48,11 +48,11 @@ function deferred<T>() {
 }
 
 function queue(key: string, message = key) {
-  const job: ChatJob = {
+  const job: ModelChatJob = {
     key, projectPath: "/old", message, wireMessage: message, matchText: message, composed: message,
     focus: { filePath: "/old/doc.md", text: "", settled: true, pendingPath: null },
-    model: { id: "model", name: "Test", modelId: "test" } as ChatJob["model"],
-    provider: { id: "provider", baseUrl: "https://model.example/v1", apiStandard: "openai_compat" } as ChatJob["provider"],
+    model: { id: "model", name: "Test", modelId: "test" } as ModelChatJob["model"],
+    provider: { id: "provider", baseUrl: "https://model.example/v1", apiStandard: "openai_compat" } as ModelChatJob["provider"],
     effectiveSubs: useAiStore.getState().subAgents,
     quoted: undefined, refs: [], opts: undefined, imagePaths: [],
     userTurnId: `user-${message}`, assistantTurnId: `assistant-${message}`,

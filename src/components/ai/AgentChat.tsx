@@ -2,7 +2,11 @@ import { useActiveChatModel } from "./useActiveChatModel";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { SessionPermissionsBand, SessionPermissionsMenu } from "./SessionPermissionsMenu";
+import { ExternalAgentBand } from "./ExternalAgentBand";
+import { ExternalPermissionCard } from "./ExternalPermissionCard";
+import { AgyModelPicker } from "./AgyModelPicker";
 import { isCliEnabled } from "../../lib/cli/flag";
+import { acpReady } from "../../lib/acp/flag";
 import { IS_TAURI } from "../../lib/platform";
 import { isSamePath } from "../../lib/paths";
 import { isSettingsRequest } from "../../lib/agent/slashCommands";
@@ -136,6 +140,9 @@ export function AgentChat() {
   const activeKey = useAgentStore((s) => s.activeChatKey);
   const codeGrant = useAgentStore((s) => s.chats[s.activeChatKey]?.codeDevelopment);
   const setCodeDevelopment = useAgentStore((s) => s.setCodeDevelopment);
+  const externalAgent = useActiveChat((c) => c.externalAgent);
+  const setExternalAgent = useAgentStore((s) => s.setExternalAgent);
+  const allExternalPermissions = useAgentStore((s) => s.externalPermissions);
   const turns = useActiveChat((c) => c.turns);
   const chatRunning = useAgentStore((s) => s.runningChats.includes(s.activeChatKey));
   // Waiting for a slot (three conversations already generating): busy like
@@ -188,10 +195,14 @@ export function AgentChat() {
   const pendingRoundLimits = cardsForSurface(allRoundLimits, surface);
   const pendingTruncations = cardsForSurface(allTruncations, surface);
   const pendingQuestions = cardsForSurface(allQuestions, surface);
+  const externalPermissions = useMemo(
+    () => allExternalPermissions.filter((p) => p.chatKey === activeKey),
+    [allExternalPermissions, activeKey],
+  );
   // Stopped at a card (设计稿 02b 屏 1i): the transcript steps back, the card is
   // the one thing with a top line, and the composer becomes a sentence.
   const waiting = pending.length + pendingPlans.length + pendingRoundLimits.length
-    + pendingTruncations.length + pendingQuestions.length > 0;
+    + pendingTruncations.length + pendingQuestions.length + externalPermissions.length > 0;
   const activeModel = useActiveChatModel();
   const contextWindow = usePlannedLimits(activeModel).contextSize;
   const subAgents = useAiStore((s) => s.subAgents);
@@ -507,7 +518,7 @@ export function AgentChat() {
   const rewindExchanges = rewindIndex < 0
     ? 0
     : turns.slice(rewindIndex).filter((tn) => tn.role === "user").length;
-  const canRewind = !chatRunning && !chatCompacting && rewindTo === null;
+  const canRewind = !externalAgent && !chatRunning && !chatCompacting && rewindTo === null;
   const askRewind = useCallback((id: string) => setRewindTo(id), []);
   const confirmRewind = () => {
     const id = rewindTo;
@@ -579,7 +590,7 @@ export function AgentChat() {
   // pasted or picked a moment before, and the chip would land in the emptied
   // composer.
   // hasMessage: words, or a picture on its own (chat-image-paste-plan §10).
-  const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && !!activeModel;
+  const canSend = hasMessage(draft, refs) && !chatRunning && !chatQueued && !chatCompacting && !pasting && !reading && (externalAgent ? acpReady() : !!activeModel);
 
   const mcpSettings = isSettingsRequest(draft);
   const plannedTools = useMemo(
@@ -848,6 +859,10 @@ export function AgentChat() {
   const autoApproveGrant = useAgentStore((s) => s.autoApprove);
   const [attachOpen, setAttachOpen] = useState(false);
   const [tuneOpen, setTuneOpen] = useState(false);
+  const agyLocked = externalAgent && turns.length > 0;
+  useEffect(() => {
+    if (agyLocked && tuneOpen) setTuneOpen(false);
+  }, [agyLocked, tuneOpen]);
   const attachWrapRef = useRef<HTMLDivElement>(null);
   const tuneWrapRef = useRef<HTMLDivElement>(null);
 
@@ -922,6 +937,7 @@ export function AgentChat() {
 
   return (
     <div className={styles.chat} {...dropProps}>
+      {externalAgent && <ExternalAgentBand />}
       {IS_TAURI && isCliEnabled() && projectPath && codeGrant && isSamePath(codeGrant.projectPath, projectPath) && (
         <SessionPermissionsBand onDisable={() => setCodeDevelopment(false, projectPath, activeKey)} />
       )}
@@ -1124,8 +1140,11 @@ export function AgentChat() {
 
       {/* Lore plans + manuscript edits + questions + round-cap cards — the loop is blocked on these */}
       {(pendingPlans.length > 0 || pending.length > 0 || pendingRoundLimits.length > 0
-        || pendingTruncations.length > 0 || pendingQuestions.length > 0) && (
+        || pendingTruncations.length > 0 || pendingQuestions.length > 0 || externalPermissions.length > 0) && (
         <div className={styles.approvals}>
+          {externalPermissions.map((p) => (
+            <ExternalPermissionCard key={p.id} item={p} />
+          ))}
           {pendingPlans.map((p) => (
             <PlanCard key={p.plan.id} item={p} />
           ))}
@@ -1261,6 +1280,9 @@ export function AgentChat() {
             {cliActive && (
               <span className={styles.ctxPill}>{t("sessionPermissions.active")}</span>
             )}
+            {externalAgent && (
+              <span className={`${styles.ctxPill} ${styles.ctxPillAccent}`}>{t("acp.pill")}</span>
+            )}
           </div>
         )}
 
@@ -1276,8 +1298,14 @@ export function AgentChat() {
             </div>
             <div className={styles.composerBar}>
               <div className={styles.composerBarLeft}>
-                <ModelSelector openUp compactPill disabled />
-                {contextRing}
+                {externalAgent ? (
+                  <AgyModelPicker chatKey={activeKey} disabled />
+                ) : (
+                  <>
+                    <ModelSelector openUp compactPill disabled />
+                    {contextRing}
+                  </>
+                )}
               </div>
               <div className={styles.composerBarRight}>
                 <AutoApproveChip owner={autoOwner} absent variant="footer" />
@@ -1303,7 +1331,7 @@ export function AgentChat() {
               onContextMenu={snippetSave.onTextareaContextMenu}
               {...ime.imeProps}
               {...slash.inputProps}
-              placeholder={`${activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
+              placeholder={`${externalAgent ? t("acp.placeholder") : activeModel ? t("ai.chat.placeholder", { kb: terms.kb }) : t("ai.errors.noModel")} · ${t("slash.placeholder")}`}
             />
             {slash.panel}
             {search.open && (
@@ -1324,8 +1352,14 @@ export function AgentChat() {
             )}
             <div className={styles.composerBar}>
               <div className={styles.composerBarLeft}>
-                <ModelSelector openUp compactPill />
-                {contextRing}
+                {externalAgent ? (
+                  <AgyModelPicker chatKey={activeKey} disabled={waiting || chatRunning || chatQueued || !acpReady()} />
+                ) : (
+                  <>
+                    <ModelSelector openUp compactPill />
+                    {contextRing}
+                  </>
+                )}
               </div>
               <div className={styles.composerBarRight}>
                 {chatRunning && !retrievalProgress && (
@@ -1403,57 +1437,98 @@ export function AgentChat() {
                   alignEnd
                 />
 
-                <div className={styles.popoverWrap} ref={tuneWrapRef}>
-                  <button
-                    type="button"
-                    className={`${styles.miniPillBtn} ${tuneOpen ? styles.miniPillBtnOpen : ""}`}
-                    aria-label={t("ai.chat.tuneTitle", { defaultValue: "调谐" })}
-                    title={t("ai.chat.tuneMenuHint", { defaultValue: "会话调谐（思考深度、计划门控、能力、取材范围）" })}
-                    aria-haspopup="dialog"
-                    aria-expanded={tuneOpen}
-                    onClick={() => { setTuneOpen((v) => !v); setAttachOpen(false); setScopeMenu(null); }}
-                  >
-                    <SlidersHorizontal size={14} strokeWidth={1.85} />
-                    {activeTuneCount > 0 && <span className={styles.tuneBadge}>{activeTuneCount}</span>}
-                  </button>
-                  {tuneOpen && (
-                    <div className={styles.tunePopover} role="dialog" aria-label={t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}>
-                      <div className={styles.popoverTitle}>{t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}</div>
-                      <div className={styles.tuneSection}>
-                        <ReasoningControls variant="row" />
-                      </div>
-                      <div className={styles.tuneRow}>
-                        <PlanModeChip />
-                        <AutoApproveChip owner={autoOwner} absent variant="chip" />
-                      </div>
-                      <CapabilityMenu stateMemory variant="panel" />
-                      {projectPath && (
-                        <button
-                          type="button"
-                          data-lore-menu-trigger="true"
-                          className={styles.tuneScopeBtn}
-                          onClick={(e) => {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            setScopeMenu((cur) => (cur ? null : { x: rect.left, y: rect.top - 6, above: true }));
-                          }}
-                        >
-                          <BookOpen size={13} strokeWidth={1.8} />
-                          <span className={styles.tuneScopeName}>{t("lore.collections.scope.label")}</span>
-                          <span className={styles.tuneScopeVal}>{scopeLabel}</span>
-                          <ChevronDown size={11} />
-                        </button>
-                      )}
-                      {IS_TAURI && isCliEnabled() && projectPath && (
-                        <div className={styles.tuneCliWrap}>
-                          <SessionPermissionsMenu
-                            enabled={cliActive}
-                            onChange={(on) => setCodeDevelopment(on, projectPath, activeKey)}
-                          />
+                {!agyLocked && (
+                  <div className={styles.popoverWrap} ref={tuneWrapRef}>
+                    <button
+                      type="button"
+                      className={`${styles.miniPillBtn} ${tuneOpen ? styles.miniPillBtnOpen : ""}`}
+                      aria-label={t("ai.chat.tuneTitle", { defaultValue: "调谐" })}
+                      title={t("ai.chat.tuneMenuHint", { defaultValue: "会话调谐（思考深度、计划门控、能力、取材范围）" })}
+                      aria-haspopup="dialog"
+                      aria-expanded={tuneOpen}
+                      onClick={() => { setTuneOpen((v) => !v); setAttachOpen(false); setScopeMenu(null); }}
+                    >
+                      <SlidersHorizontal size={14} strokeWidth={1.85} />
+                      {!externalAgent && activeTuneCount > 0 && <span className={styles.tuneBadge}>{activeTuneCount}</span>}
+                    </button>
+                    {tuneOpen && (
+                      <div className={styles.tunePopover} role="dialog" aria-label={t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}>
+                        <div className={styles.tuneHeadRow}>
+                          <div className={styles.popoverTitle}>{t("ai.chat.tuneTitle", { defaultValue: "会话调谐" })}</div>
+                          {externalAgent && (
+                            <span className={styles.tuneNaBadge}>{t("acp.tuneNotApplicable")}</span>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                        <div
+                          className={`${styles.tuneItems} ${externalAgent ? styles.tuneInapplicable : ""}`}
+                          inert={externalAgent}
+                        >
+                          <div className={styles.tuneSection}>
+                            <ReasoningControls variant="row" />
+                          </div>
+                          <div className={styles.tuneRow}>
+                            <PlanModeChip />
+                            <AutoApproveChip owner={autoOwner} absent variant="chip" />
+                          </div>
+                          <CapabilityMenu stateMemory variant="panel" />
+                          {projectPath && (
+                            <button
+                              type="button"
+                              data-lore-menu-trigger="true"
+                              className={styles.tuneScopeBtn}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                setScopeMenu((cur) => (cur ? null : { x: rect.left, y: rect.top - 6, above: true }));
+                              }}
+                            >
+                              <BookOpen size={13} strokeWidth={1.8} />
+                              <span className={styles.tuneScopeName}>{t("lore.collections.scope.label")}</span>
+                              <span className={styles.tuneScopeVal}>{scopeLabel}</span>
+                              <ChevronDown size={11} />
+                            </button>
+                          )}
+                          {IS_TAURI && isCliEnabled() && projectPath && (
+                            <div className={styles.tuneCliWrap}>
+                              <SessionPermissionsMenu
+                                enabled={cliActive}
+                                onChange={(on) => setCodeDevelopment(on, projectPath, activeKey)}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        {IS_TAURI && acpReady() && projectPath && (
+                          <div className={styles.tuneCliWrap}>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={externalAgent}
+                              disabled={turns.length > 0 || chatRunning}
+                              className={styles.tuneAgySwitch}
+                              onClick={() => setExternalAgent(!externalAgent, activeKey)}
+                            >
+                              <span className={styles.tuneAgyText}>
+                                <span className={styles.tuneAgyTitleRow}>
+                                  <span className={styles.tuneAgyTitle}>{t("acp.toggle")}</span>
+                                  <span className={styles.tuneAgyMeta}>{t("acp.emptyOnly")}</span>
+                                </span>
+                                <span className={styles.tuneAgyHint}>
+                                  {turns.length > 0
+                                    ? t("acp.needNewChat")
+                                    : externalAgent
+                                      ? t("acp.toggleOnHint")
+                                      : t("acp.toggleOffHint")}
+                                </span>
+                              </span>
+                              <span className={`${styles.tuneSwitchTrack} ${externalAgent ? styles.tuneSwitchTrackOn : ""}`} aria-hidden>
+                                <i />
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {chatRunning ? (
                   <button type="button" className={`${styles.sendBtn} ${styles.stopBtn}`} onClick={handleStop} title={t("ai.chat.stop")}>

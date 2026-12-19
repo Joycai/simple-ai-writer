@@ -39,7 +39,7 @@ export type ChatStateInputs = Pick<
   AgentState,
   | "chats" | "chatOrder" | "activeChatKey" | "chatSessions"
   | "runningChats" | "compactingChats" | "chatQueue"
-  | "pending" | "pendingPlans" | "pendingQuestions" | "pendingRoundLimits" | "pendingTruncations"
+  | "pending" | "pendingPlans" | "pendingQuestions" | "pendingRoundLimits" | "pendingTruncations" | "externalPermissions"
 >;
 
 export const pickChatStateInputs = (s: AgentState): ChatStateInputs => ({
@@ -47,17 +47,19 @@ export const pickChatStateInputs = (s: AgentState): ChatStateInputs => ({
   runningChats: s.runningChats, compactingChats: s.compactingChats, chatQueue: s.chatQueue,
   pending: s.pending, pendingPlans: s.pendingPlans, pendingQuestions: s.pendingQuestions,
   pendingRoundLimits: s.pendingRoundLimits, pendingTruncations: s.pendingTruncations,
+  externalPermissions: s.externalPermissions,
 });
 
 
-/** Whether a card is blocking this conversation's run (any of the five kinds). */
+/** Whether a card is blocking this conversation's run (any of the card kinds). */
 function chatWaiting(s: ChatStateInputs, key: string): boolean {
   const surface = chatSurface(key);
   return s.pending.some((p) => p.surface === surface)
     || s.pendingPlans.some((p) => p.surface === surface)
     || s.pendingQuestions.some((p) => p.surface === surface)
     || s.pendingRoundLimits.some((p) => p.surface === surface)
-    || s.pendingTruncations.some((p) => p.surface === surface);
+    || s.pendingTruncations.some((p) => p.surface === surface)
+    || s.externalPermissions.some((p) => p.chatKey === key);
 }
 
 /** When the oldest card blocking this conversation landed, or null. */
@@ -67,6 +69,9 @@ export function chatWaitingSince(s: ChatStateInputs, key: string): number | null
     ...s.pending, ...s.pendingPlans, ...s.pendingQuestions,
     ...s.pendingRoundLimits, ...s.pendingTruncations,
   ].filter((p) => p.surface === surface).map((p) => p.at);
+  for (const p of s.externalPermissions) {
+    if (p.chatKey === key) ats.push(p.at);
+  }
   return ats.length ? Math.min(...ats) : null;
 }
 
@@ -99,7 +104,7 @@ export const isChatBusy = (s: ChatStateInputs, key: string) =>
 /** Only a failed latest run can be continued; unrelated UI errors cannot. */
 export function canRetryChat(s: AgentState, key: string): boolean {
   const chat = s.chats[key];
-  if (!chat?.error || !chat.history?.length || ownerBusy(key, s.runningChats, s.compactingChats, s.chatQueue)) return false;
+  if (!chat?.error || chat.externalAgent || !chat.history?.length || ownerBusy(key, s.runningChats, s.compactingChats, s.chatQueue)) return false;
   const last = chat.turns[chat.turns.length - 1];
   return last?.role === "assistant" && last.log.some(
     (event) => event.kind === "run-error" && event.message === chat.error,

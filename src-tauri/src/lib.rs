@@ -1,3 +1,5 @@
+#[cfg(not(feature = "app-store"))]
+mod acp;
 mod ai_task_badge;
 mod blocking;
 #[cfg(all(target_os = "macos", feature = "app-store"))]
@@ -67,6 +69,9 @@ pub fn run() {
             // its id (see cmd.rs).
             #[cfg(not(feature = "app-store"))]
             app.manage(cmd::Running::default());
+            // External ACP subprocesses (agy acp) — direct channel only.
+            #[cfg(not(feature = "app-store"))]
+            app.manage(acp::AcpProcs::default());
 
             app.manage(oauth::OAuthPending::default());
 
@@ -166,6 +171,14 @@ pub fn run() {
             cmd::cmd_run,
             #[cfg(not(feature = "app-store"))]
             cmd::cmd_kill,
+            #[cfg(not(feature = "app-store"))]
+            acp::acp_spawn,
+            #[cfg(not(feature = "app-store"))]
+            acp::acp_write,
+            #[cfg(not(feature = "app-store"))]
+            acp::acp_kill,
+            #[cfg(not(feature = "app-store"))]
+            acp::acp_detect,
         ]);
 
     // The window menu is macOS-only. There, replacing Tauri's default menu is
@@ -197,6 +210,8 @@ pub fn run() {
         // frontend cannot be trusted to get there (window.destroy() skips it).
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                #[cfg(not(feature = "app-store"))]
+                acp::kill_all(app);
                 instance::release_all_locks(app);
                 instance::retire_instance(app);
                 #[cfg(all(target_os = "macos", feature = "app-store"))]
