@@ -479,6 +479,7 @@ mod tests {
         assert_eq!(build_acp_args(true), vec!["acp", "--sandbox"]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn detect_candidates_windows_dedupes_and_orders() {
         let local = OsStr::new(r"C:\Users\me\AppData\Local");
@@ -493,6 +494,7 @@ mod tests {
         assert!(strs[1].to_ascii_lowercase().ends_with(r"\tools\agy.exe"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn detect_candidates_unix_includes_defaults_and_shell_hit() {
         let home = OsStr::new("/Users/me");

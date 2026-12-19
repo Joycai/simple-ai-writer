@@ -434,7 +434,7 @@
 @keyframes agyRiseIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(calc(4px * var(--motion-shift)));
   }
   to {
     opacity: 1;
