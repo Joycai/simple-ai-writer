@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { appDataDir } from "@tauri-apps/api/path";
 import { detectAgy, shutdownAcp, testAgy } from "../../../lib/acp/client";
 import { getAgyPath, isAcpSandbox, setAcpSandbox, setAgyPath } from "../../../lib/acp/flag";
+import { useImeGuard } from "../../../lib/ime";
 import { useProjectStore } from "../../../stores/projectStore";
 import styles from "./Lab.module.css";
 
@@ -19,6 +20,7 @@ export function AcpLabControl() {
   const [detected, setDetected] = useState<string[] | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const ime = useImeGuard();
 
   const commitPath = (next: string) => {
     const trimmed = next.trim();
@@ -89,7 +91,9 @@ export function AcpLabControl() {
           autoCorrect="off"
           onChange={(e) => setPathDraft(e.target.value)}
           onBlur={() => commitPath(pathDraft)}
+          {...ime.imeProps}
           onKeyDown={(e) => {
+            if (ime.isComposing(e)) return;
             if (e.key === "Enter") {
               e.preventDefault();
               commitPath(pathDraft);
@@ -108,7 +112,7 @@ export function AcpLabControl() {
         <div className={styles.allowDesc}>{t("systemSettings.lab.acpDetectNone")}</div>
       )}
       {detected && detected.length > 1 && (
-        <div className={styles.allowChips} role="list" aria-label={t("systemSettings.lab.acpDetectPick")}>
+        <div className={styles.allowChips} role="group" aria-label={t("systemSettings.lab.acpDetectPick")}>
           {detected.map((cand) => (
             <button
               key={cand}

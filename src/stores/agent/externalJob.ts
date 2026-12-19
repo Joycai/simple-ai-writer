@@ -204,6 +204,88 @@ export async function executeExternalJob(
       });
     }
 
+    if (!current()) return;
+
+    const onPermission = (params: AcpRequestPermissionParams): Promise<string | null> => {
+      if (!current()) return Promise.resolve(null);
+      return new Promise<string | null>((resolve) => {
+        const id = `extp-${++extPermSeq}`;
+        const locations = (params.toolCall?.locations ?? [])
+          .map((loc) => (typeof loc?.path === "string" ? loc.path : ""))
+          .filter(Boolean);
+        const item: ExternalPermission = {
+          id,
+          chatKey: key,
+          toolTitle: params.toolCall?.title || params.toolCall?.kind || "tool",
+          kind: params.toolCall?.kind,
+          locations,
+          options: params.options,
+          resolve,
+          at: Date.now(),
+        };
+        set((s) => ({ externalPermissions: [...s.externalPermissions, item] }));
+        noteCardFor(set, get, chatSurface(key));
+        notify("approval", i18n.t("notify.approvalTitle"), i18n.t("notify.externalPermission", { tool: item.toolTitle }));
+      });
+    };
+
+    // Register before config sync so early `usage_update` / `config_option_update` notifications are never missed.
+    unregister = registerSessionListeners(
+      sessionId,
+      (update) => {
+        if (!current()) return;
+        if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
+          const opts = update.configOptions;
+          setCachedAcpConfigOptions(opts);
+          const controls = extractAcpControls(opts);
+          patchChat(set, key, (c) => ({
+            externalConfig: opts,
+            externalModelId: controls.currentModel ?? c.externalModelId,
+            externalThoughtLevel: controls.currentThoughtLevel ?? c.externalThoughtLevel,
+            externalModeId: controls.currentMode ?? c.externalModeId,
+            meta: c.meta?.externalAgent
+              ? {
+                  ...c.meta,
+                  externalAgent: {
+                    ...c.meta.externalAgent,
+                    ...(controls.currentModel ? { modelId: controls.currentModel } : {}),
+                    ...(controls.currentThoughtLevel ? { thoughtLevel: controls.currentThoughtLevel } : {}),
+                  },
+                }
+              : c.meta,
+          }));
+          return;
+        }
+        if (update.sessionUpdate === "current_mode_update" && typeof update.currentModeId === "string") {
+          const modeId = update.currentModeId;
+          patchChat(set, key, (c) => ({
+            externalModeId: modeId,
+            externalConfig: c.externalConfig
+              ? patchConfigOptionValue(c.externalConfig, "mode", modeId)
+              : c.externalConfig,
+          }));
+          return;
+        }
+        if (
+          update.sessionUpdate === "usage_update" &&
+          typeof update.used === "number" &&
+          typeof update.size === "number" &&
+          update.size > 0
+        ) {
+          patchChat(set, key, {
+            externalUsage: { used: update.used, size: update.size },
+          });
+          return;
+        }
+        patchAssistant((turn) => {
+          const next = applyAcpSessionUpdate({ text: turn.text, log: turn.log }, update);
+          if (next.text === turn.text && next.log === turn.log) return turn;
+          return { ...turn, text: next.text, log: next.log };
+        });
+      },
+      onPermission,
+    );
+
     if (sessionConfig) {
       setCachedAcpConfigOptions(sessionConfig);
       patchChat(set, key, { externalConfig: sessionConfig });
@@ -292,85 +374,6 @@ export async function executeExternalJob(
         at: Date.now(),
       }),
     }));
-
-    const onPermission = (params: AcpRequestPermissionParams): Promise<string | null> => {
-      if (!current()) return Promise.resolve(null);
-      return new Promise<string | null>((resolve) => {
-        const id = `extp-${++extPermSeq}`;
-        const locations = (params.toolCall?.locations ?? [])
-          .map((loc) => (typeof loc?.path === "string" ? loc.path : ""))
-          .filter(Boolean);
-        const item: ExternalPermission = {
-          id,
-          chatKey: key,
-          toolTitle: params.toolCall?.title || params.toolCall?.kind || "tool",
-          kind: params.toolCall?.kind,
-          locations,
-          options: params.options,
-          resolve,
-          at: Date.now(),
-        };
-        set((s) => ({ externalPermissions: [...s.externalPermissions, item] }));
-        noteCardFor(set, get, chatSurface(key));
-        notify("approval", i18n.t("notify.approvalTitle"), i18n.t("notify.externalPermission", { tool: item.toolTitle }));
-      });
-    };
-
-    unregister = registerSessionListeners(
-      sessionId,
-      (update) => {
-        if (!current()) return;
-        if (update.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
-          const opts = update.configOptions;
-          setCachedAcpConfigOptions(opts);
-          const controls = extractAcpControls(opts);
-          patchChat(set, key, (c) => ({
-            externalConfig: opts,
-            externalModelId: controls.currentModel ?? c.externalModelId,
-            externalThoughtLevel: controls.currentThoughtLevel ?? c.externalThoughtLevel,
-            externalModeId: controls.currentMode ?? c.externalModeId,
-            meta: c.meta?.externalAgent
-              ? {
-                  ...c.meta,
-                  externalAgent: {
-                    ...c.meta.externalAgent,
-                    ...(controls.currentModel ? { modelId: controls.currentModel } : {}),
-                    ...(controls.currentThoughtLevel ? { thoughtLevel: controls.currentThoughtLevel } : {}),
-                  },
-                }
-              : c.meta,
-          }));
-          return;
-        }
-        if (update.sessionUpdate === "current_mode_update" && typeof update.currentModeId === "string") {
-          const modeId = update.currentModeId;
-          patchChat(set, key, (c) => ({
-            externalModeId: modeId,
-            externalConfig: c.externalConfig
-              ? patchConfigOptionValue(c.externalConfig, "mode", modeId)
-              : c.externalConfig,
-          }));
-          return;
-        }
-        if (
-          update.sessionUpdate === "usage_update" &&
-          typeof update.used === "number" &&
-          typeof update.size === "number" &&
-          update.size > 0
-        ) {
-          patchChat(set, key, {
-            externalUsage: { used: update.used, size: update.size },
-          });
-          return;
-        }
-        patchAssistant((turn) => {
-          const next = applyAcpSessionUpdate({ text: turn.text, log: turn.log }, update);
-          if (next.text === turn.text && next.log === turn.log) return turn;
-          return { ...turn, text: next.text, log: next.log };
-        });
-      },
-      onPermission,
-    );
 
     await conn.request("session/prompt", {
       sessionId,

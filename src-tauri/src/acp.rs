@@ -26,6 +26,8 @@ const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_STDERR_TAIL_BYTES: usize = 64 * 1024;
 /// Grace period between polite termination and forced tree kill.
 const TERM_GRACE: Duration = Duration::from_secs(2);
+/// Grace period after child exit to let stdout/stderr readers flush before `Exit`.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -157,7 +159,12 @@ fn strip_cr(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-fn spawn_stdout_reader<R: Read + Send + 'static>(stdout: R, on_event: Channel<AcpEvent>) {
+fn spawn_stdout_reader<R: Read + Send + 'static>(
+    stdout: R,
+    on_event: Channel<AcpEvent>,
+) -> Arc<AtomicBool> {
+    let done = Arc::new(AtomicBool::new(false));
+    let worker_done = done.clone();
     thread::spawn(move || {
         let mut reader = BufReader::with_capacity(64 * 1024, stdout);
         loop {
@@ -178,26 +185,19 @@ fn spawn_stdout_reader<R: Read + Send + 'static>(stdout: R, on_event: Channel<Ac
                 }
             }
         }
+        worker_done.store(true, Ordering::SeqCst);
     });
+    done
 }
 
-fn append_tail(tail: &mut Vec<u8>, bytes: &[u8]) {
-    if bytes.len() >= MAX_STDERR_TAIL_BYTES {
-        tail.clear();
-        tail.extend_from_slice(&bytes[bytes.len() - MAX_STDERR_TAIL_BYTES..]);
-        return;
-    }
-    let overflow = (tail.len() + bytes.len()).saturating_sub(MAX_STDERR_TAIL_BYTES);
-    if overflow > 0 {
-        tail.drain(..overflow);
-    }
-    tail.extend_from_slice(bytes);
-}
-
-fn spawn_stderr_reader<R: Read + Send + 'static>(stderr: R, on_event: Channel<AcpEvent>) {
+fn spawn_stderr_reader<R: Read + Send + 'static>(
+    stderr: R,
+    on_event: Channel<AcpEvent>,
+) -> Arc<AtomicBool> {
+    let done = Arc::new(AtomicBool::new(false));
+    let worker_done = done.clone();
     thread::spawn(move || {
         let mut reader = BufReader::with_capacity(16 * 1024, stderr);
-        let mut tail = Vec::new();
         loop {
             match read_bounded_line(&mut reader, MAX_STDERR_TAIL_BYTES) {
                 Ok(None) | Err(_) => break,
@@ -211,14 +211,21 @@ fn spawn_stderr_reader<R: Read + Send + 'static>(stderr: R, on_event: Channel<Ac
                     if cleaned.is_empty() {
                         continue;
                     }
-                    append_tail(&mut tail, &cleaned);
-                    append_tail(&mut tail, b"\n");
                     let text = String::from_utf8_lossy(&cleaned).into_owned();
                     let _ = on_event.send(AcpEvent::Stderr { text });
                 }
             }
         }
+        worker_done.store(true, Ordering::SeqCst);
     });
+    done
+}
+
+fn wait_for_drain(flags: &[Arc<AtomicBool>]) {
+    let deadline = Instant::now() + DRAIN_GRACE;
+    while flags.iter().any(|f| !f.load(Ordering::SeqCst)) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn kill_proc(proc_entry: Arc<AcpProc>) {
@@ -300,11 +307,12 @@ pub async fn acp_spawn(
         });
         procs.0.lock().unwrap().insert(id.clone(), entry.clone());
 
+        let mut drain_flags = Vec::with_capacity(2);
         if let Some(out) = stdout {
-            spawn_stdout_reader(out, on_event.clone());
+            drain_flags.push(spawn_stdout_reader(out, on_event.clone()));
         }
         if let Some(err) = stderr {
-            spawn_stderr_reader(err, on_event.clone());
+            drain_flags.push(spawn_stderr_reader(err, on_event.clone()));
         }
 
         let wait_id = id.clone();
@@ -316,6 +324,8 @@ pub async fn acp_spawn(
                 guard.take();
             }
             wait_procs.0.lock().unwrap().remove(&wait_id);
+            // Let reader threads flush trailing lines/stderr before signalling exit.
+            wait_for_drain(&drain_flags);
             let _ = on_event.send(AcpEvent::Exit {
                 code: status.and_then(|s| s.code()),
             });

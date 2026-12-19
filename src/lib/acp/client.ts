@@ -47,6 +47,7 @@ interface ActiveClient {
 let active: ActiveClient | null = null;
 let starting: Promise<ActiveClient> | null = null;
 let startingKey = "";
+let generation = 0;
 let cachedConfigOptions: AcpConfigOption[] | null = null;
 
 export function getCachedAcpConfigOptions(): AcpConfigOption[] | null {
@@ -140,14 +141,22 @@ export async function ensureAcp(projectPath: string): Promise<{
     return { conn: client.conn, init: client.init };
   }
 
+  const myGen = generation;
   if (active) {
     const prev = active;
     active = null;
     await prev.conn.kill();
   }
+  if (myGen !== generation) {
+    throw new Error("ACP connection was shut down while restarting");
+  }
 
   const run = (async () => {
     const conn = await AcpConnection.spawn({ exe, cwd: projectPath, sandbox });
+    if (myGen !== generation) {
+      await conn.kill();
+      throw new Error("ACP connection was shut down while starting");
+    }
     wireHandlers(conn);
     conn.onExit(() => {
       if (active?.conn === conn) active = null;
@@ -158,6 +167,10 @@ export async function ensureAcp(projectPath: string): Promise<{
     } catch (err) {
       await conn.kill();
       throw err;
+    }
+    if (myGen !== generation) {
+      await conn.kill();
+      throw new Error("ACP connection was shut down while initializing");
     }
     const client: ActiveClient = { exe, projectPath, sandbox, conn, init };
     active = client;
@@ -178,6 +191,7 @@ export async function ensureAcp(projectPath: string): Promise<{
 }
 
 export async function shutdownAcp(): Promise<void> {
+  generation += 1;
   const prev = active;
   active = null;
   starting = null;
