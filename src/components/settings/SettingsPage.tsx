@@ -541,7 +541,7 @@ export function SettingsPage({ onClose, initialTab = "general" }: Props) {
               {activeTab === "general" && (
                 <GeneralPane onEscapeInterceptChange={setEscIntercept} />
               )}
-              {activeTab === "appearance" && <AppearancePane />}
+              {activeTab === "appearance" && <AppearancePane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "docx-format" && docxOn && <DocFormatPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "providers-models" && <ProvidersModelsPane onEscapeInterceptChange={setEscIntercept} />}
               {activeTab === "subagents" && <SubAgentsPane />}

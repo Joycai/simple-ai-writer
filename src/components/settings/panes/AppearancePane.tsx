@@ -11,12 +11,14 @@
  * states are 05i's and live in `AppearanceThemes.tsx`.
  */
 import { ContentColors } from "./ContentColors";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { FONT_PACK_FALLBACK, useAppStore, type ThemeMode, type FontScheme } from "../../../stores/appStore";
 import { FONT_PACK_LICENSE, isFontPackId, type FontPackId } from "../../../lib/theme/fontPacks";
+import type { CatalogUpdateSummary } from "../../../lib/theme/catalog";
 import { FontPackCard } from "./FontPackCard";
+import { ThemeCatalogDrawer, type CatalogFilter } from "./ThemeCatalogDrawer";
 import { SegmentedControl } from "../../common/SegmentedControl";
 import { Pane, PaneHeader, Section, Row } from "./bits";
 import {
@@ -24,6 +26,7 @@ import {
   type AppearanceAxis,
 } from "./AppearanceThemes";
 import ui from "../settingsUi.module.css";
+import hub from "./ProvidersModels.module.css";
 import a from "./Appearance.module.css";
 import bands from "./ThemeCards.module.css";
 
@@ -53,11 +56,35 @@ const PACK_FONTS: { value: FontPackId; labelKey: string; previewFont: string }[]
 const ALL_FONTS = [...SYSTEM_FONTS, ...PACK_FONTS];
 const labelKeyOf = (scheme: FontScheme) => (ALL_FONTS.find((f) => f.value === scheme) ?? SYSTEM_FONTS[0]).labelKey;
 
-export function AppearancePane() {
+interface Props {
+  onEscapeInterceptChange?: (handler: (() => void) | null) => void;
+}
+
+export function AppearancePane({ onEscapeInterceptChange }: Props = {}) {
   const { t } = useTranslation();
   const { theme, setTheme, fontScheme, setFontScheme } = useAppStore();
   const chosenPack = useAppStore((st) => (isFontPackId(st.fontScheme) ? st.fontPacks[st.fontScheme].status : null));
   const refreshFontPacks = useAppStore((st) => st.refreshFontPacks);
+  const [catalogDrawer, setCatalogDrawer] = useState<{ open: boolean; filter: CatalogFilter }>({
+    open: false,
+    filter: "all",
+  });
+  const [catalogSummary, setCatalogSummary] = useState<CatalogUpdateSummary | null>(null);
+
+  const closeCatalog = useCallback(() => {
+    setCatalogDrawer((cur) => ({ ...cur, open: false }));
+  }, []);
+
+  const openCatalog = useCallback((filter: CatalogFilter = "all") => {
+    setCatalogDrawer({ open: true, filter });
+  }, []);
+
+  useEffect(() => {
+    if (!onEscapeInterceptChange) return;
+    if (catalogDrawer.open) onEscapeInterceptChange(() => closeCatalog);
+    else onEscapeInterceptChange(null);
+    return () => onEscapeInterceptChange(null);
+  }, [catalogDrawer.open, closeCatalog, onEscapeInterceptChange]);
   // Another window may have downloaded or deleted a pack since startup — the
   // cards should say what is on disk now, not what was there at launch.
   useEffect(() => refreshFontPacks(), [refreshFontPacks]);
@@ -83,13 +110,25 @@ export function AppearancePane() {
     : chosenName;
 
   return (
-    <Pane>
+    <Pane
+      drawer={catalogDrawer.open ? (
+        <>
+          <div className={hub.scrim} onClick={closeCatalog} />
+          <ThemeCatalogDrawer
+            initialFilter={catalogDrawer.filter}
+            initialSummary={catalogSummary}
+            onSummaryChange={setCatalogSummary}
+            onClose={closeCatalog}
+          />
+        </>
+      ) : undefined}
+    >
       <PaneHeader title={t("systemSettings.tabs.appearance")} sub={t("systemSettings.appearance.paneSub")} />
 
       <NowSpecimen fontName={fontName} onJump={jump} />
 
       <div ref={refs.ui} className={a.anchor}>
-        <Section label={t("systemSettings.appearance.uiThemeLabel")} action={<UiThemeCount />}>
+        <Section label={t("systemSettings.appearance.uiThemeLabel")} action={<UiThemeCount onOpenCatalog={openCatalog} />}>
           {/* 明暗 decides whether one band grows below or two (05i A1), so it
               is this section's first row rather than a section of its own.
               Three mutually exclusive options: a segmented control, not a
@@ -181,12 +220,16 @@ export function AppearancePane() {
       </div>
       <div ref={refs.md} className={a.anchor}>
         <Section label={t("systemSettings.appearance.mdThemeLabel")} action={<MdThemeCount />}>
-          <MarkdownThemeGrid />
+          <MarkdownThemeGrid onOpenCatalog={openCatalog} />
         </Section>
       </div>
 
       <Section label={t("systemSettings.appearance.filesSection")}>
-        <ThemeFiles />
+        <ThemeFiles
+          catalogSummary={catalogSummary}
+          onCatalogSummaryChange={setCatalogSummary}
+          onOpenCatalog={openCatalog}
+        />
       </Section>
     </Pane>
   );

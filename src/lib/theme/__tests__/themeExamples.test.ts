@@ -19,7 +19,8 @@
  * differently-coloured ground reads as a bug), and its accent and body text
  * clear the contrast its own header claims.
  */
-import { CONTENT_TOKENS } from "../contentColors";
+import { CONTENT_IDS, CONTENT_TOKENS } from "../contentColors";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -244,6 +245,77 @@ describe("themes/ — the shipped examples", () => {
 
         it("keeps every rule inside the .md-body fence", () => {
           expect(bad).toEqual([]);
+        });
+      }
+    });
+  }
+});
+
+describe("themes/index.json — the downloadable catalog manifest", () => {
+  interface CatalogIndexFile {
+    schemaVersion: number;
+    themes: Array<{
+      id: string;
+      file: string;
+      kind: string;
+      scheme?: string;
+      extends: string;
+      name: string;
+      desc: { zh: string; en: string };
+      version: string;
+      author?: string;
+      sha256: string;
+      size: number;
+      preview?: { bg: string; surface: string; text: string; accent: string; border: string };
+    }>;
+  }
+
+  const index = JSON.parse(readFileSync(THEMES_DIR + "index.json", "utf-8")) as CatalogIndexFile;
+  const expectedFiles = files.filter((f) => {
+    const id = themeIdFromFileName(f);
+    if (!id) return false;
+    const css = readFileSync(THEMES_DIR + f, "utf-8");
+    const kind = readThemeMeta(metaOf(css)).meta?.kind;
+    if (kind === "ui") return !BUILTIN_UI_IDS.includes(id);
+    if (kind === "markdown-color") return !CONTENT_IDS.includes(id);
+    return !BUILTIN_MARKDOWN_IDS.includes(id);
+  });
+
+  it("uses schemaVersion 1 with unique ids matching non-reserved theme files", () => {
+    expect(index.schemaVersion).toBe(1);
+    expect(index.themes.length).toBeGreaterThan(0);
+    const ids = index.themes.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const expectedIds = expectedFiles.map((f) => themeIdFromFileName(f)!).sort();
+    expect([...ids].sort()).toEqual(expectedIds);
+  });
+
+  for (const entry of index.themes) {
+    it(`${entry.file} matches on-disk metadata, size, sha256 and preview`, () => {
+      const buf = readFileSync(THEMES_DIR + entry.file);
+      const css = buf.toString("utf-8");
+      const reading = readThemeMeta(metaOf(css));
+      expect(reading.meta).toBeDefined();
+      const meta = reading.meta!;
+      expect(entry.file).toBe(`${entry.id}${THEME_FILE_EXT}`);
+      expect(entry.kind).toBe(meta.kind);
+      expect(entry.scheme).toBe(meta.scheme);
+      expect(entry.extends).toBe(meta.extends);
+      expect(entry.name).toBe(meta.name);
+      expect(entry.version).toBe(meta.version ?? "1");
+      if (meta.author !== undefined) expect(entry.author).toBe(meta.author);
+      expect(entry.desc.zh.trim().length).toBeGreaterThan(0);
+      expect(entry.desc.en.trim().length).toBeGreaterThan(0);
+      expect(entry.size).toBe(buf.length);
+      expect(entry.sha256).toBe(createHash("sha256").update(buf).digest("hex"));
+      if (meta.kind === "ui") {
+        const { tokens } = uiViolations(css, entry.id);
+        expect(entry.preview).toEqual({
+          bg: tokens["--color-bg-base"],
+          surface: tokens["--color-bg-surface"],
+          text: tokens["--color-text-primary"],
+          accent: tokens["--color-sienna"],
+          border: tokens["--color-border"],
         });
       }
     });

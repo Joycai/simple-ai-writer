@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "themes": [
+    {
+      "id": "journal",
+      "file": "journal.css",
+      "kind": "markdown",
+      "extends": "clean",
+      "name": "学报",
+      "desc": {
+        "zh": "章节自动编号、两端对齐、三线表与居中篇名，适合报告、标书与论文式长文",
+        "en": "Auto-numbered sections, justified body, booktabs tables and centred titles"
+      },
+      "version": "3",
+      "author": "simple-ai-writer",
+      "sha256": "95ed1c2630a8e2ecf8f18a60ea85e965c02778b4e72206096f9cd00f079e11f1",
+      "size": 11131
+    },
+    {
+      "id": "phycat",
+      "file": "phycat.css",
+      "kind": "markdown",
+      "extends": "clean",
+      "name": "物理猫 · 气泡",
+      "desc": {
+        "zh": "居中篇名配渐变横杠，药丸二级标题与气泡引文，随浅色外观变色",
+        "en": "Centred title over a gradient bar, pill headings and bubble quotes"
+      },
+      "version": "3",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "c5cfe490a3721449e045043806d4eee1bc00d461c01fe749b247ad62e4e879af",
+      "size": 14441
+    },
+    {
+      "id": "phycat-neon",
+      "file": "phycat-neon.css",
+      "kind": "markdown",
+      "extends": "clean",
+      "name": "物理猫 · 灯带",
+      "desc": {
+        "zh": "标题旁发光灯带、玻璃引文与单边亮灯代码块，适合搭配深色外观",
+        "en": "Glowing strips beside headings, glass quotes and edge-lit code blocks"
+      },
+      "version": "3",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "b1ab94ffbab00024c2ef6443c390a32a0f0aafb58315ccc4946bf9f745f5e470",
+      "size": 10865
+    },
+    {
+      "id": "morandi-garden",
+      "file": "morandi-garden.css",
+      "kind": "markdown",
+      "extends": "clean",
+      "name": "莫兰迪花园 · 排版",
+      "desc": {
+        "zh": "豆绿与暖棕莫兰迪风格排版，可搭配浅色或深色莫兰迪花园外观",
+        "en": "Sage and warm brown Morandi typography for light or dark Morandi Garden"
+      },
+      "version": "3",
+      "author": "Codex / Kitsunee-CN (design inspiration)",
+      "sha256": "59ef4bad81256daa6dd8cf9cbacb17056c1d8fccc1dbe596fc627512452c1297",
+      "size": 7343
+    },
+    {
+      "id": "phycat-cherry",
+      "file": "phycat-cherry.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 樱桃红",
+      "desc": {
+        "zh": "淡粉纸上的樱桃红",
+        "en": "Cherry on blush paper"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "46280dc297621c5d34284f1fa977aa9dc056b6fb5b05a677958f2540accc2007",
+      "size": 6204,
+      "preview": {
+        "bg": "#FCEDEE",
+        "surface": "#FFF8F8",
+        "text": "#2A1C1E",
+        "accent": "#BC4059",
+        "border": "#ECDADB"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-caramel",
+      "file": "phycat-caramel.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 焦糖橙",
+      "desc": {
+        "zh": "奶油纸上的焦糖",
+        "en": "Caramel on cream"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "86cc0c4282dc5bbea627fad567413d92bf6d8db4a556142c1933e9be36e172ad",
+      "size": 6208,
+      "preview": {
+        "bg": "#FBEEE8",
+        "surface": "#FFF8F5",
+        "text": "#291D17",
+        "accent": "#B15002",
+        "border": "#EBDBD4"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-forest",
+      "file": "phycat-forest.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 森绿",
+      "desc": {
+        "zh": "淡绿纸上的森绿",
+        "en": "Forest on pale green"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "752429b7f75c0faadf0166c8cd44a6c5ab21ac05fd900c06374f5a0c1d6fe3bc",
+      "size": 6192,
+      "preview": {
+        "bg": "#E9F4EC",
+        "surface": "#F6FBF7",
+        "text": "#18241B",
+        "accent": "#007E38",
+        "border": "#D6E3D9"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-mint",
+      "file": "phycat-mint.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 薄荷青",
+      "desc": {
+        "zh": "薄荷纸上的青",
+        "en": "Teal on mint paper"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "ce42c3ec5cd4c20893261bcbde8bddd4d616b887442d70e2268ca783814a02b0",
+      "size": 6196,
+      "preview": {
+        "bg": "#E5F5F6",
+        "surface": "#F4FBFC",
+        "text": "#132425",
+        "accent": "#007981",
+        "border": "#D1E3E4"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-sky",
+      "file": "phycat-sky.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 天蓝",
+      "desc": {
+        "zh": "淡蓝纸上的天蓝",
+        "en": "Sky on pale blue"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "a89e07af96d76d14c75c16deee834b511c1553d5529d1f6e0010de3349608507",
+      "size": 6180,
+      "preview": {
+        "bg": "#E8F3FB",
+        "surface": "#F5FBFF",
+        "text": "#17222A",
+        "accent": "#1572AA",
+        "border": "#D4E1EB"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-prussian",
+      "file": "phycat-prussian.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 普鲁士蓝",
+      "desc": {
+        "zh": "冷白纸上的普鲁士蓝",
+        "en": "Prussian on cool white"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "a28819fa3ef4abf483d70c0aaa1734c297e2cc012370d32d008f8dd6e020be3c",
+      "size": 6224,
+      "preview": {
+        "bg": "#EAF2FC",
+        "surface": "#F6FAFF",
+        "text": "#19212B",
+        "accent": "#3D6EAC",
+        "border": "#D6E0EC"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-sakura",
+      "file": "phycat-sakura.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 樱花粉",
+      "desc": {
+        "zh": "樱花纸上的桃红",
+        "en": "Sakura on blush"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "d98d6ca0897b1a534d0def974413a30e3f52d8087c6c48754ae3db634af2d13f",
+      "size": 6204,
+      "preview": {
+        "bg": "#FCEDEF",
+        "surface": "#FFF8F8",
+        "text": "#2A1C1E",
+        "accent": "#BB3F5D",
+        "border": "#ECDADC"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "phycat-mauve",
+      "file": "phycat-mauve.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "物理猫 · 淡紫",
+      "desc": {
+        "zh": "丁香纸上的淡紫",
+        "en": "Mauve on lilac"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "8304f9cb6d3326a221dfc1ff9b25b1798ff151305cd4ae8775d22589c52efb6d",
+      "size": 6188,
+      "preview": {
+        "bg": "#F5EEF9",
+        "surface": "#FCF8FD",
+        "text": "#251D28",
+        "accent": "#885B99",
+        "border": "#E4DBE8"
+      },
+      "pair": "phycat"
+    },
+    {
+      "id": "morandi-garden-light",
+      "file": "morandi-garden-light.css",
+      "kind": "ui",
+      "scheme": "light",
+      "extends": "paper",
+      "name": "莫兰迪花园 · 豆绿",
+      "desc": {
+        "zh": "豆绿纸面与暖棕点缀",
+        "en": "Sage paper with warm brown accents"
+      },
+      "version": "2",
+      "author": "Codex / Kitsunee-CN (palette inspiration)",
+      "sha256": "cd51562227953b362e824fb1225e935a269e7c74a8bac345ae5c15eb9676cf45",
+      "size": 5610,
+      "preview": {
+        "bg": "#EEF2EC",
+        "surface": "#F9FBF8",
+        "text": "#403C3C",
+        "accent": "#506956",
+        "border": "#D6DED3"
+      },
+      "pair": "morandi-garden"
+    },
+    {
+      "id": "phycat-vampire",
+      "file": "phycat-vampire.css",
+      "kind": "ui",
+      "scheme": "dark",
+      "extends": "night",
+      "name": "物理猫 · 吸血鬼",
+      "desc": {
+        "zh": "石板灰底上的玫瑰绯红与紫",
+        "en": "Rose crimson and violet on slate"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "f754e5481e78ad52cfe2c6d830f55ac352561c21420def0c7ff1bd57f5fcfa0a",
+      "size": 6325,
+      "preview": {
+        "bg": "#1E202B",
+        "surface": "#262936",
+        "text": "#F8F8F2",
+        "accent": "#E06B8B",
+        "border": "#404459"
+      },
+      "pair": "phycat-neon"
+    },
+    {
+      "id": "phycat-radiation",
+      "file": "phycat-radiation.css",
+      "kind": "ui",
+      "scheme": "dark",
+      "extends": "night",
+      "name": "物理猫 · 辐射",
+      "desc": {
+        "zh": "暗岩绿底上的生化绿与琥珀",
+        "en": "Mint neon and amber on dark rock"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "9a89c6a62e3c79deec312ab08a6e700f51339155e1cca850ac8f1ab756fafadb",
+      "size": 6319,
+      "preview": {
+        "bg": "#131613",
+        "surface": "#1B1F1B",
+        "text": "#E6E6E6",
+        "accent": "#5CC870",
+        "border": "#323932"
+      },
+      "pair": "phycat-neon"
+    },
+    {
+      "id": "phycat-abyss",
+      "file": "phycat-abyss.css",
+      "kind": "ui",
+      "scheme": "dark",
+      "extends": "night",
+      "name": "物理猫 · 深渊",
+      "desc": {
+        "zh": "午夜蓝底上的电光青",
+        "en": "Electric cyan on midnight blue"
+      },
+      "version": "1",
+      "author": "Phycat (sumruler) · simple-ai-writer",
+      "sha256": "87701c2e7e91518b8aa92856434c56a946a1a6648ce97ee2156b01c6c1270253",
+      "size": 6305,
+      "preview": {
+        "bg": "#0B0D16",
+        "surface": "#131624",
+        "text": "#D6DEEB",
+        "accent": "#38C9D6",
+        "border": "#2B314A"
+      },
+      "pair": "phycat-neon"
+    },
+    {
+      "id": "morandi-garden-dark",
+      "file": "morandi-garden-dark.css",
+      "kind": "ui",
+      "scheme": "dark",
+      "extends": "night",
+      "name": "莫兰迪花园 · 暮色",
+      "desc": {
+        "zh": "炭灰绿、雾豆绿与灰陶棕",
+        "en": "Charcoal sage with mist green accents"
+      },
+      "version": "2",
+      "author": "Codex / Kitsunee-CN (palette inspiration)",
+      "sha256": "7bfd67673ad0dd0982bd3492d164ff94704bc2698ec4df4c70bbe12f1deb2a38",
+      "size": 5776,
+      "preview": {
+        "bg": "#1C201C",
+        "surface": "#242924",
+        "text": "#E3E8E3",
+        "accent": "#A5B5A0",
+        "border": "#434C42"
+      },
+      "pair": "morandi-garden"
+    }
+  ]
+}
