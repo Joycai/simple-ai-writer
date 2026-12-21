@@ -21,6 +21,7 @@ import {
   createSyncClient,
   manifestHashes,
   probeHealth,
+  SyncHttpError,
   type RemoteKb,
   type RemoteSyncRecord,
   type SyncClient,
@@ -48,6 +49,11 @@ import { runSync, type SyncRunResult } from "../lib/sync/run";
 import { clearBinding, loadBinding, saveBinding } from "../lib/sync/store";
 import { useLoreStore } from "./loreStore";
 import { readPref, writePref } from "../lib/prefs";
+
+/** Entering the Knowledge Base page skips a re-check within this window. */
+export const WALL_RECHECK_COOLDOWN_MS = 30_000;
+/** Dense local knowledge-base edits coalesce into one silent check after this quiet window. */
+export const LOCAL_CHANGE_DEBOUNCE_MS = 2_000;
 
 type ConnectionState = "disconnected" | "connecting" | "connected" | "error";
 
@@ -87,6 +93,10 @@ interface SyncState {
    *  (disconnected, or the manifest could not be fetched). */
   freshness: Freshness | null;
   comparing: boolean;
+  /** Silent background re-check in flight; keeps the previous verdict visible. */
+  refreshing: boolean;
+  /** Timestamp (ms epoch) of the last completed comparison for the current project. */
+  lastCheckedAt: number | null;
   comparisonError: string | null;
   /** Recent sync runs from the server's per-base log, newest first — every
    *  machine's, which is what a local record could never show. */
@@ -111,19 +121,28 @@ interface SyncState {
 
   setServerUrlDraft: (url: string) => void;
   setTokenDraft: (token: string) => void;
-  hydrate: (projectPath: string) => Promise<void>;
+  hydrate: (projectPath: string, opts?: { skipRefresh?: boolean }) => Promise<void>;
   /**
    * The wall widget's entry point: hydrate once per project, quietly connect
    * when a binding and a saved token exist, refresh the comparison. Unlike
    * `hydrate` it never knocks a live connection back to "disconnected".
    */
-  ensureReady: (projectPath: string) => Promise<void>;
+  ensureReady: (
+    projectPath: string,
+    opts?: { minIntervalMs?: number; silent?: boolean; retryOnError?: boolean },
+  ) => Promise<void>;
   connect: () => Promise<void>;
   disconnect: () => void;
   createKb: (name: string) => Promise<RemoteKb | null>;
   bind: (projectPath: string, kb: RemoteKb) => Promise<void>;
   unbind: (projectPath: string) => Promise<void>;
-  refreshCounts: (projectPath: string) => Promise<void>;
+  refreshCounts: (projectPath: string, opts?: { silent?: boolean; force?: boolean }) => Promise<void>;
+  /**
+   * Record that the local knowledge base changed. Coalesces dense edits into
+   * one silent check; if a check is already running, defers a single debounced
+   * follow-up until it finishes instead of firing back-to-back.
+   */
+  notifyLocalChange: (projectPath: string) => void;
 
   startPreview: (projectPath: string, direction: SyncDirection) => Promise<void>;
   /** Turn the named steps on or off in the plan on screen. */
@@ -167,12 +186,34 @@ function bindingServerMismatch(binding: SyncBinding): string | null {
  * just because the previous project's hashing is still in flight. */
 let comparisonEpoch = 0;
 let comparisonFlight: { epoch: number; promise: Promise<void> } | null = null;
+let readyFlight: { projectPath: string; epoch: number; promise: Promise<void> } | null = null;
 let hydrationEpoch = 0;
 let connectionEpoch = 0;
+/** True after an auth failure (401/403) so automatic retries wait for new credentials or manual connect. */
+let reconnectSuppressed = false;
+/** True when local knowledge-base edits happened since the last comparison started. */
+let localDirty = false;
+/** True when an edit arrived while a comparison was in flight; triggers one debounced follow-up. */
+let pendingLocalRecheck = false;
+let localChangeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelLocalCheckTimer() {
+  if (localChangeTimer !== null) {
+    clearTimeout(localChangeTimer);
+    localChangeTimer = null;
+  }
+}
+
+function clearLocalCheckSchedule() {
+  cancelLocalCheckTimer();
+  pendingLocalRecheck = false;
+}
 
 const emptyComparison = {
   freshness: null,
   comparing: false,
+  refreshing: false,
+  lastCheckedAt: null,
   comparisonError: null,
   checking: null,
   localCount: -1,
@@ -194,6 +235,8 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   remoteCount: -1,
   freshness: null,
   comparing: false,
+  refreshing: false,
+  lastCheckedAt: null,
   comparisonError: null,
   records: [],
   checking: null,
@@ -208,8 +251,14 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   acknowledged: false,
   busy: false,
 
-  setServerUrlDraft: (url) => set({ serverUrl: url, error: null }),
-  setTokenDraft: (token) => set({ token, error: null }),
+  setServerUrlDraft: (url) => {
+    reconnectSuppressed = false;
+    set({ serverUrl: url, error: null });
+  },
+  setTokenDraft: (token) => {
+    reconnectSuppressed = false;
+    set({ token, error: null });
+  },
 
   /**
    * Load what is already known for this project: the saved address, its token,
@@ -221,11 +270,17 @@ export const useSyncStore = create<SyncState>((set, get) => ({
    * `client` outlives any one surface, and re-opening settings while the wall
    * widget is happily synced must not repaint everything as disconnected.
    */
-  hydrate: async (projectPath) => {
+  hydrate: async (projectPath, opts) => {
     const hydration = ++hydrationEpoch;
     comparisonEpoch++;
+    readyFlight = null;
+    clearLocalCheckSchedule();
+    localDirty = false;
     set({ hydratedFor: null, binding: null, ...emptyComparison });
     const serverUrl = getServerUrl();
+    if (normalizeServerUrl(serverUrl) !== normalizeServerUrl(get().serverUrl)) {
+      reconnectSuppressed = false;
+    }
     const binding = projectPath ? await loadBinding(projectPath) : null;
     let token = "";
     if (serverUrl) {
@@ -237,6 +292,7 @@ export const useSyncStore = create<SyncState>((set, get) => ({
         if (hydration === hydrationEpoch) set({ error: e instanceof Error ? e.message : String(e) });
       }
     }
+    if (token !== get().token) reconnectSuppressed = false;
     let device = get().device;
     try {
       device = await deviceLabel();
@@ -258,16 +314,39 @@ export const useSyncStore = create<SyncState>((set, get) => ({
       freshness: null,
       records: [],
     });
-    if (binding) await get().refreshCounts(projectPath);
+    if (binding && !opts?.skipRefresh) await get().refreshCounts(projectPath);
   },
 
-  ensureReady: async (projectPath) => {
-    if (get().hydratedFor !== projectPath) await get().hydrate(projectPath);
+  ensureReady: async (projectPath, opts) => {
+    if (get().hydratedFor !== projectPath) {
+      await get().hydrate(projectPath, { skipRefresh: true });
+    }
     if (get().hydratedFor !== projectPath) return;
-    const { binding, token, connection } = get();
+    const { binding, token, connection, freshness, lastCheckedAt } = get();
     if (!binding) return;
-    const wantsConnect = connection === "disconnected" && Boolean(token);
+    if (connection === "connected") {
+      if (comparisonFlight?.epoch === comparisonEpoch) {
+        return comparisonFlight.promise;
+      }
+      if (
+        opts?.minIntervalMs &&
+        opts.minIntervalMs > 0 &&
+        freshness !== null &&
+        !localDirty &&
+        lastCheckedAt !== null &&
+        Date.now() - lastCheckedAt <= opts.minIntervalMs
+      ) {
+        return;
+      }
+    }
+    const wantsConnect =
+      Boolean(token) &&
+      (connection === "disconnected" ||
+        (Boolean(opts?.retryOnError) && connection === "error" && !reconnectSuppressed));
     if (!wantsConnect && connection !== "connected") return;
+    if (readyFlight && readyFlight.projectPath === projectPath && readyFlight.epoch === comparisonEpoch) {
+      return readyFlight.promise;
+    }
     // Fast liveness gate for this automatic path only: a dead server becomes
     // one bounded /health probe instead of a full API call riding into the
     // OS's TCP timeout — and nothing downstream (hashing the whole local
@@ -275,25 +354,39 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     // this and makes the real attempt, whose error can tell a bad token
     // from a dead server.
     const epoch = comparisonEpoch;
-    const healthy = await probeHealth(get().serverUrl);
-    if (epoch !== comparisonEpoch) return;
-    if (!healthy) {
-      comparisonEpoch++;
-      client = null;
-      clientUrl = null;
-      set({ connection: "error", error: "服务器无响应（/health 超时或不可达）", kbs: [], ...emptyComparison });
-      return;
-    }
-    if (wantsConnect) {
-      // Quiet by design: the author bound this project to this server, so a
-      // bound project reaching for its server is expected — the rule that
-      // opening *settings* must not dial out (see hydrate) is about surfaces
-      // that merely display configuration. A failure lands in `connection:
-      // "error"` and the widget shows 连不上 with a manual 重连.
-      await get().connect();
-    } else {
-      await get().refreshCounts(projectPath);
-    }
+    const prevCheckedAt = get().lastCheckedAt;
+    const promise = (async () => {
+      try {
+        const healthy = await probeHealth(get().serverUrl);
+        if (epoch !== comparisonEpoch) return;
+        if (!healthy) {
+          clearLocalCheckSchedule();
+          comparisonEpoch++;
+          client = null;
+          clientUrl = null;
+          set({ connection: "error", error: "服务器无响应（/health 超时或不可达）", kbs: [], ...emptyComparison });
+          return;
+        }
+        if (wantsConnect) {
+          // Quiet by design: the author bound this project to this server, so a
+          // bound project reaching for its server is expected — the rule that
+          // opening *settings* must not dial out (see hydrate) is about surfaces
+          // that merely display configuration. A failure lands in `connection:
+          // "error"` and the widget shows 连不上 with a manual 重连.
+          await get().connect();
+        } else {
+          // A debounced local check may have completed while /health was in flight.
+          if (get().lastCheckedAt !== prevCheckedAt && !localDirty) return;
+          await get().refreshCounts(projectPath, {
+            silent: Boolean(opts?.silent && get().freshness !== null),
+          });
+        }
+      } finally {
+        if (readyFlight?.epoch === epoch) readyFlight = null;
+      }
+    })();
+    readyFlight = { projectPath, epoch, promise };
+    await promise;
   },
 
   connect: async () => {
@@ -305,6 +398,8 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     }
     const attempt = ++connectionEpoch;
     comparisonEpoch++;
+    clearLocalCheckSchedule();
+    reconnectSuppressed = false;
     client = null;
     clientUrl = null;
     set({ connection: "connecting", error: null, ...emptyComparison });
@@ -324,6 +419,9 @@ export const useSyncStore = create<SyncState>((set, get) => ({
       if (projectPath && get().binding) await get().refreshCounts(projectPath);
     } catch (e) {
       if (attempt !== connectionEpoch) return;
+      if (e instanceof SyncHttpError && (e.status === 401 || e.status === 403)) {
+        reconnectSuppressed = true;
+      }
       client = null;
       clientUrl = null;
       set({ connection: "error", error: e instanceof Error ? e.message : String(e), kbs: [] });
@@ -333,6 +431,10 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   disconnect: () => {
     connectionEpoch++;
     comparisonEpoch++;
+    readyFlight = null;
+    clearLocalCheckSchedule();
+    localDirty = false;
+    reconnectSuppressed = false;
     client = null;
     clientUrl = null;
     set({ connection: "disconnected", kbs: [], error: null, ...emptyComparison });
@@ -371,6 +473,9 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     await saveBinding(projectPath, binding);
     hydrationEpoch++;
     comparisonEpoch++;
+    readyFlight = null;
+    clearLocalCheckSchedule();
+    localDirty = false;
     set({ binding, hydratedFor: projectPath, ...emptyComparison });
     await get().refreshCounts(projectPath);
   },
@@ -379,40 +484,104 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     await clearBinding(projectPath);
     hydrationEpoch++;
     comparisonEpoch++;
+    readyFlight = null;
+    clearLocalCheckSchedule();
+    localDirty = false;
     set({ binding: null, ...emptyComparison });
   },
 
-  refreshCounts: async (projectPath) => {
+  notifyLocalChange: (projectPath) => {
+    const phase = get().phase;
+    if (!projectPath || get().hydratedFor !== projectPath || !get().binding || phase === "running" || phase === "done") {
+      return;
+    }
+    localDirty = true;
+    if (get().connection !== "connected" || phase !== "idle") return;
+    if (comparisonFlight !== null) {
+      pendingLocalRecheck = true;
+      return;
+    }
+    cancelLocalCheckTimer();
+    localChangeTimer = setTimeout(() => {
+      localChangeTimer = null;
+      const cur = get();
+      if (cur.hydratedFor !== projectPath || !cur.binding || cur.connection !== "connected" || cur.phase !== "idle") {
+        return;
+      }
+      if (comparisonFlight !== null) {
+        pendingLocalRecheck = true;
+        return;
+      }
+      void cur.refreshCounts(projectPath, { silent: true });
+    }, LOCAL_CHANGE_DEBOUNCE_MS);
+  },
+
+  refreshCounts: async (projectPath, opts) => {
     const { binding, hydratedFor } = get();
     const activeClient = client;
     if (!binding || !activeClient || hydratedFor !== projectPath) return;
     const mismatch = bindingServerMismatch(binding);
     if (mismatch) {
+      clearLocalCheckSchedule();
       set({ ...emptyComparison, comparisonError: mismatch });
       return;
     }
+    if (comparisonFlight?.epoch === comparisonEpoch && !opts?.force) {
+      return comparisonFlight.promise;
+    }
+    if (opts?.force && comparisonFlight?.epoch === comparisonEpoch) {
+      comparisonEpoch++;
+      clearLocalCheckSchedule();
+    }
     const epoch = comparisonEpoch;
-    if (comparisonFlight?.epoch === epoch) return comparisonFlight.promise;
     const current = () => comparisonEpoch === epoch && client === activeClient;
-    set({ comparing: true, comparisonError: null, freshness: null, checking: null, localCount: -1, remoteCount: -1 });
+    cancelLocalCheckTimer();
+    localDirty = false;
+    const silent = Boolean(
+      opts?.silent &&
+      !opts?.force &&
+      get().freshness !== null &&
+      get().comparisonError === null,
+    );
+    if (silent) {
+      set({ refreshing: true });
+    } else {
+      set({
+        comparing: true,
+        refreshing: false,
+        comparisonError: null,
+        freshness: null,
+        checking: null,
+        localCount: -1,
+        remoteCount: -1,
+      });
+    }
     const promise = (async () => {
       try {
         const manifest = await activeClient.manifest(binding.kbId);
         if (!current()) return;
-        set({ remoteCount: manifest.entries.length, checking: { done: 0, total: 0, path: "" } });
-        const local = await localEntryHashes(projectPath, undefined, (p) => {
-          if (current()) set({ checking: p });
-        });
+        if (!silent) {
+          set({ remoteCount: manifest.entries.length, checking: { done: 0, total: 0, path: "" } });
+        }
+        const local = await localEntryHashes(
+          projectPath,
+          undefined,
+          silent ? undefined : (p) => { if (current()) set({ checking: p }); },
+        );
         if (!current()) return;
         const schema = await prepareSchema(projectPath, manifest);
         const localSchemaHash = await schemaHash(schema.local), remoteSchemaHash = await schemaHash(schema.remote);
         if (!current()) return;
         set({
           localCount: Object.keys(local).length,
+          remoteCount: manifest.entries.length,
           binding: { ...binding, kbName: manifest.kb.name },
           freshness: compareFreshness({ ...local, [SCHEMA_PATH]: localSchemaHash }, { ...manifestHashes(manifest), [SCHEMA_PATH]: remoteSchemaHash }, binding.snapshot),
+          comparisonError: null,
           comparing: false,
+          refreshing: false,
           checking: null,
+          lastCheckedAt: Date.now(),
         });
         // History is optional: an older server may not implement this endpoint.
         try {
@@ -429,8 +598,16 @@ export const useSyncStore = create<SyncState>((set, get) => ({
           });
         }
       } finally {
-        if (current()) set({ comparing: false, checking: null });
+        if (current()) set({ comparing: false, refreshing: false, checking: null });
         if (comparisonFlight?.epoch === epoch) comparisonFlight = null;
+        if (pendingLocalRecheck && current()) {
+          pendingLocalRecheck = false;
+          if (get().comparisonError !== null) {
+            localDirty = true;
+          } else {
+            get().notifyLocalChange(projectPath);
+          }
+        }
       }
     })();
     comparisonFlight = { epoch, promise };
@@ -562,14 +739,23 @@ export const useSyncStore = create<SyncState>((set, get) => ({
         await useProjectStore.getState().reloadCategoryDefinitions(projectPath);
         await useLoreStore.getState().scanProject(projectPath);
       }
+      clearLocalCheckSchedule();
+      localDirty = false;
       await get().refreshCounts(projectPath);
     } catch (e) {
       set({ phase: "preview", error: e instanceof Error ? e.message : String(e), progress: null });
     }
   },
 
-  closeModal: () =>
-    set({ phase: "idle", plan: null, result: null, progress: null, acknowledged: false, modalHidden: false }),
+  closeModal: () => {
+    set({ phase: "idle", plan: null, result: null, progress: null, acknowledged: false, modalHidden: false });
+    if (localDirty) {
+      const p = get().hydratedFor;
+      if (p && get().binding && get().connection === "connected") {
+        get().notifyLocalChange(p);
+      }
+    }
+  },
   hideModal: () => set({ modalHidden: true }),
   showModal: () => set({ modalHidden: false }),
 }));

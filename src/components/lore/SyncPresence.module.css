@@ -9,21 +9,41 @@
 .chip {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
   border: 1px solid var(--color-border);
   background: var(--color-card);
   cursor: pointer;
   user-select: none;
+  min-width: 0;
 }
 .chipRisk {
   border: none;
-  padding: 8px 10px 8px 8px;
+  padding: 8px 9px 8px 7px;
   background: var(--sync-risk-bg);
   box-shadow: inset 3px 0 0 var(--color-sienna);
 }
 .chipOffline { background: var(--color-bg-tinted); }
+.chipRunning {
+  cursor: default;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+.statusRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.actionRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
 
 .dot {
   flex: none;
@@ -52,15 +72,23 @@
   }
 }
 
-.label { font: 500 12.5px/1 var(--font-serif); color: var(--color-text-primary); }
+.label {
+  font: 500 12.5px/1 var(--font-serif);
+  color: var(--color-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .labelRisk { color: var(--sync-risk-text); }
 .labelDim { color: var(--color-text-muted); }
-.count { font: 400 11px/1 var(--font-mono); color: var(--color-text-muted); }
+.count { flex: none; font: 400 11px/1 var(--font-mono); color: var(--color-text-muted); }
 .countRisk { color: var(--sync-risk-text); }
-.sep { width: 1px; height: 14px; background: var(--color-border); }
-.sepRisk { background: var(--sync-risk-line); }
+.sep { flex: none; width: 1px; height: 14px; background: var(--color-border); }
 
 .action {
+  flex: none;
+  white-space: nowrap;
   font: 500 11.5px/1 var(--font-sans);
   color: var(--color-text-muted);
   cursor: pointer;
@@ -73,6 +101,32 @@
 .actionOn { color: var(--color-sienna); }
 .actionRisk { color: var(--sync-risk-text); }
 .action:disabled { color: var(--color-text-faint); cursor: default; }
+
+.refreshBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+.refreshBtn:hover:not(:disabled) { color: var(--color-sienna); }
+.refreshBtn:disabled { color: var(--color-text-faint); cursor: default; }
+
+.spinIcon {
+  animation: spin 800ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinIcon {
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
 
 /* 执行中:件底压一根 2px 进度线,宽度不变。 */
 .progress {
@@ -89,8 +143,8 @@
    赭石只给「去设置改地址 →」那一枚能点的;错误文字本身是中性墨。 */
 .errLine {
   position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
   z-index: var(--z-drawer);
   width: 330px;
   display: flex;
@@ -124,8 +178,8 @@
 /* ── 点开的浮层:锚点卡的缩略版 ─────────────────────────────────────────── */
 .pop {
   position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
   z-index: var(--z-drawer);
   width: 330px;
   background: var(--color-bg-surface);
@@ -136,6 +190,22 @@
 .popHead { padding: 13px 15px 11px; border-bottom: 1px solid var(--color-border-soft); }
 .popVerdict { display: flex; align-items: center; gap: 9px; }
 .popVerdictText { font: 500 13.5px/1 var(--font-serif); color: var(--color-text-primary); }
+.popRefresh {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: 500 11px/1 var(--font-sans);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+.popRefresh:hover:not(:disabled) { color: var(--color-sienna); }
+.popRefresh:disabled { color: var(--color-text-faint); cursor: default; }
 .popBand {
   margin-top: 10px;
   display: grid;

@@ -59,7 +59,7 @@ import { LoreGenerator } from "./LoreGenerator";
 import { NewEntryTabs, type NewEntryMode } from "./ai/NewEntryTabs";
 import { LoreDetail } from "./LoreDetail";
 import { SyncPresence } from "./SyncPresence";
-import { useSyncStore } from "../../stores/syncStore";
+import { useSyncStore, WALL_RECHECK_COOLDOWN_MS } from "../../stores/syncStore";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { ModalShell } from "../common/ModalShell";
 import { fillLayer, pushBackdrop, pushForward, springScreen, useMotionPreset } from "../../lib/motion";
@@ -84,7 +84,6 @@ export function LoreWall() {
   const fileIntoCollections = useProjectStore((s) => s.fileIntoCollections);
   const customCategories = useProjectStore((s) => s.customCategories);
   const setCustomCategories = useProjectStore((s) => s.setCustomCategories);
-  const syncBinding = useSyncStore((s) => s.binding);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const terms = useTerms();
   const bookmarkKey = projectPath ? toPosixPath(projectPath).replace(/\/+$/, "") : "";
@@ -101,6 +100,18 @@ export function LoreWall() {
   useEffect(() => {
     if (projectPath) void scanProject(projectPath);
   }, [projectPath, scanProject]);
+
+  // Entering the Knowledge Base page is the trigger for sync checks (with a
+  // >30s cooldown when already fresh). Lives here rather than inside
+  // SyncPresence so it runs even on cold start or with the sidebar collapsed.
+  useEffect(() => {
+    if (!projectPath) return;
+    void useSyncStore.getState().ensureReady(projectPath, {
+      minIntervalMs: WALL_RECHECK_COOLDOWN_MS,
+      silent: true,
+      retryOnError: true,
+    });
+  }, [projectPath]);
 
   const [filter, setFilter] = useState<string>("all");
   const cachedNote = useLoreStore((s) => (filter === "all" ? null : s.categoryNotes[filter]));
@@ -548,6 +559,7 @@ export function LoreWall() {
       await useProjectStore.getState().reloadCategoryDefinitions(projectPath);
       setImportStaged(null);
       await scanProject(projectPath);
+      useLoreStore.getState().markMutated();
       let msg = t("lore.transfer.importDone", { imported: summary.imported, skipped: summary.skipped });
       if (summary.hiddenCategories.length > 0) {
         msg += `\n${t("lore.transfer.hiddenCategories", { categories: summary.hiddenCategories.join(", ") })}`;
@@ -557,6 +569,7 @@ export function LoreWall() {
       setImportStaged(null);
       await useProjectStore.getState().reloadCategoryDefinitions(projectPath);
       await scanProject(projectPath);
+      useLoreStore.getState().markMutated();
       window.alert(`${t("lore.transfer.importFailed", { kb: terms.kb })}\n${err}`);
     }
   };
@@ -846,7 +859,7 @@ export function LoreWall() {
               open={openMenu?.kind === "scope" && openMenu.source === "scope"}
               onOpen={(anchor) => toggleMenu("scope", "scope", anchor)}
             />
-            {projectPath && syncBinding && <SyncPresence />}
+            {projectPath && <SyncPresence />}
           </div>
         </aside>
       )}

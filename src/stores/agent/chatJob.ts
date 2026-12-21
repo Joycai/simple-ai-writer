@@ -944,7 +944,10 @@ async function executeChatJob(
           const lore = useLoreStore.getState();
           if (Array.isArray(changed)) await lore.refreshEntities(projectPath, changed);
           else if (changed) await lore.refreshEntity(projectPath, changed);
-          else await lore.scanProject(projectPath);
+          else {
+            await lore.scanProject(projectPath);
+            lore.markMutated();
+          }
           requireCurrent();
           // Re-read rather than returning scanProject's own result: if a
           // later scan won the store's queue, that is the one we want.

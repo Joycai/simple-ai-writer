@@ -240,7 +240,10 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
       // 建议里可能含改名或换分类——那两样会把文件夹搬走，索引里的位置也跟着变，
       // 只有落点没动时才重读一个文件夹。
       if (moved.dirPath === entity.dirPath) await refreshEntity(projectPath, moved);
-      else await scanProject(projectPath);
+      else {
+        await scanProject(projectPath);
+        useLoreStore.getState().markMutated();
+      }
       requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

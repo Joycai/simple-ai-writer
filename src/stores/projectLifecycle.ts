@@ -22,6 +22,7 @@ import { useAgentStore } from "./agentStore";
 import { useGoogleSlidesStore } from "./googleSlidesStore";
 import { useOutputRecoveryStore } from "./outputRecoveryStore";
 import { useProjectStore, type OpenProjectOutcome, type ProjectSwitchHooks } from "./projectStore";
+import { useSyncStore } from "./syncStore";
 
 const chatHooks: ProjectSwitchHooks = {
   confirmLeave: (name) => useAgentStore.getState().confirmProjectSwitch(name),
@@ -30,6 +31,9 @@ const chatHooks: ProjectSwitchHooks = {
     // unmounted while a long document is generating in the background.
     await useOutputRecoveryStore.getState().load(projectPath);
     await useGoogleSlidesStore.getState().loadBindings(projectPath);
+    // Pure local read/clear: never dials out on project open; clears the
+    // previous project's stale binding/freshness immediately.
+    void useSyncStore.getState().hydrate(projectPath ?? "", { skipRefresh: true });
     await useAgentStore.getState().resetChatForProject(projectPath);
     void shutdownAllExternalAgents();
   },

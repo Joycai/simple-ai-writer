@@ -83,6 +83,13 @@ interface LoreState {
    * 就得过 `selectLore`，而那条不变量是只读特征 frontmatter（folder-note-plan.md §4.2）。
    */
   categoryNotes: Record<string, string | null>;
+  /**
+   * Monotonic counter incremented on local knowledge-base writes (never on
+   * read-only scans or pulls). Consumers such as sync invalidation subscribe
+   * to it without creating a store import cycle.
+   */
+  mutationSeq: number;
+  markMutated: () => void;
 
   scanProject: (projectPath: string) => Promise<void>;
   /** 读一次这个分类的说明摘要进 `categoryNotes`；已读过就不再读盘。 */
@@ -230,6 +237,9 @@ export const useLoreStore = create<LoreState>((set, get) => ({
   pendingExtract: null,
   scope: null,
   categoryNotes: {},
+  mutationSeq: 0,
+
+  markMutated: () => set((s) => ({ mutationSeq: s.mutationSeq + 1 })),
 
   loadCategoryNote: async (projectPath, categoryId) => {
     if (!projectPath || get().categoryNotes[categoryId] !== undefined) return;
@@ -304,7 +314,11 @@ export const useLoreStore = create<LoreState>((set, get) => ({
       // ahead of us in the chain would otherwise be patched with the previous
       // project's entity. And `walkProject` directly rather than `scanProject`
       // — scheduling behind `chain` from inside it would wait on itself.
-      if (scannedPath !== projectPath) return walkProject(projectPath);
+      if (scannedPath !== projectPath) {
+        await walkProject(projectPath);
+        set((s) => ({ mutationSeq: s.mutationSeq + 1 }));
+        return;
+      }
       // 全部读完再动索引，`get().index` 才只在 await 之后读一次——和单条版本
       // 一样的理由，只是这里有 N 个 await 要跨过去。
       const fresh: { target: LoreEntityAddress; entity: LoreEntity }[] = [];
@@ -317,14 +331,22 @@ export const useLoreStore = create<LoreState>((set, get) => ({
         const list = patched[target.category] ?? index[target.category];
         // The run's snapshot and the index disagree on where this entity is:
         // one more walk is cheaper than being wrong about a folder.
-        if (!list) return walkProject(projectPath);
+        if (!list) {
+          await walkProject(projectPath);
+          set((s) => ({ mutationSeq: s.mutationSeq + 1 }));
+          return;
+        }
         const at = list.findIndex((e) => e.dirPath === target.dirPath);
-        if (at < 0) return walkProject(projectPath);
+        if (at < 0) {
+          await walkProject(projectPath);
+          set((s) => ({ mutationSeq: s.mutationSeq + 1 }));
+          return;
+        }
         const next = patched[target.category] ?? list.slice();
         next[at] = entity;
         patched[target.category] = next;
       }
-      set({ index: { ...index, ...patched } });
+      set((s) => ({ index: { ...index, ...patched }, mutationSeq: s.mutationSeq + 1 }));
     };
 
     const promise = chain.then(patch, patch);
@@ -425,10 +447,11 @@ export const useLoreStore = create<LoreState>((set, get) => ({
       // keystroke and its undo) could only write the same text again, later.
       // Clean means no live timer — as in editorStore.saveNow.
       if (wroteWhatIsThere && cur.saveTimer && cur.saveTimer !== saveTimer) clearTimeout(cur.saveTimer);
-      set({
+      set((s) => ({
         isDirty: cur.isDirty && !wroteWhatIsThere,
         saveTimer: wroteWhatIsThere ? null : settle(),
-      });
+        mutationSeq: s.mutationSeq + 1,
+      }));
     } catch (e) {
       // Keep isDirty true so the unsaved indicator stays truthful and the next
       // edit/flush retries the write — clearing it would silently drop the draft.
@@ -445,6 +468,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     const { scope } = get();
     await createEntity(projectPath, category, id, name, concreteScopeCollections(scope));
     await get().scanProject(projectPath);
+    get().markMutated();
     const entity = get().index[category]?.find((e) => e.id === id);
     if (entity) get().selectEntity(entity);
   },
@@ -457,6 +481,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     await makeDir(backups);
     await relocateLoreEntry(entity.dirPath, `${backups}/lore-${Date.now()}-${entity.category}-${entity.id}`);
     await get().scanProject(projectPath);
+    get().markMutated();
     if (get().selectedEntity?.id === entity.id) {
       set({ selectedEntity: null, selectedFile: null, fileContent: "" });
     }
@@ -475,6 +500,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
       );
     }
     await get().scanProject(projectPath);
+    get().markMutated();
     const deletedDirs = new Set(entities.map((e) => e.dirPath));
     const { selectedEntity, detailPath } = get();
     if (selectedEntity && deletedDirs.has(selectedEntity.dirPath)) {
@@ -494,6 +520,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
       savePinnedLore(projectPath, repointPins(loadPinnedLore(projectPath), moves, before));
     }
     await get().scanProject(projectPath);
+    if (moves.length > 0) get().markMutated();
     // 详情页握的是 dirPath，被搬走的那一条得跟过去而不是被关掉——作者看的还是同一条
     // 条目，关掉它等于说「你刚才那下把它弄丢了」。编辑区的 selectedEntity 同理。
     const relocate = (dir: string | null | undefined) =>

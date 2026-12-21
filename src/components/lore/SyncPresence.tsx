@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { RotateCw } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSyncStore } from "../../stores/syncStore";
 import { useAppStore } from "../../stores/appStore";
@@ -28,13 +29,6 @@ export function SyncPresence() {
   const [reconnectFailed, setReconnectFailed] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // 一次静默准备:补水、必要时连一次、刷新对比。失败落在 connection:"error",
-  // 界面上就是「连不上」+ 手动重连 —— 不重试、不打扰。
-  useEffect(() => {
-    if (projectPath) void sync.ensureReady(projectPath);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectPath]);
-
   useEffect(() => {
     if (!open) return;
     const onDown = (ev: MouseEvent) => {
@@ -49,10 +43,14 @@ export function SyncPresence() {
 
   const connected = sync.connection === "connected";
   const running = sync.phase === "running";
+  const busyChecking = sync.comparing || sync.refreshing || sync.phase !== "idle";
   const verdict = syncVerdict(sync);
   const risk = verdict === "diverged";
   const f = sync.freshness;
 
+  const checkNow = () => {
+    void sync.refreshCounts(projectPath, { force: true });
+  };
   const startPreview = (direction: "push" | "pull") => {
     setOpen(false);
     void sync.startPreview(projectPath, direction);
@@ -67,7 +65,7 @@ export function SyncPresence() {
     const p = sync.progress;
     const pct = p && p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
     return (
-      <div className={s.chip} style={{ cursor: "default" }}>
+      <div className={`${s.chip} ${s.chipRunning}`}>
         <span className={`${s.dot} ${s.dotSpin}`} />
         <span className={s.label}>
           {t(sync.direction === "push" ? "sync.wRunningPush" : "sync.wRunningPull")}
@@ -140,58 +138,81 @@ export function SyncPresence() {
       className={`${s.chip} ${risk ? s.chipRisk : ""} ${verdict === "offline" ? s.chipOffline : ""}`}
       onClick={() => setOpen((v) => !v)}
     >
-      <span className={`${s.dot} ${dotClass}`} />
-      <span className={`${s.label} ${risk ? s.labelRisk : verdict === "offline" || verdict === "first-sync" ? s.labelDim : ""}`}>
-        {label}
-      </span>
-      {count && <span className={`${s.count} ${risk ? s.countRisk : ""}`}>{count}</span>}
-      <span className={`${s.sep} ${risk ? s.sepRisk : ""}`} />
-      <button
-        className={`${s.action} ${risk ? s.actionRisk : pushHot ? s.actionOn : ""}`}
-        disabled={!connected}
-        onClick={(ev) => {
-          ev.stopPropagation();
-          startPreview("push");
-        }}
-      >
-        {t("sync.wPush")}
-      </button>
-      <button
-        className={`${s.action} ${risk ? s.actionRisk : pullHot ? s.actionOn : ""}`}
-        disabled={!connected}
-        onClick={(ev) => {
-          ev.stopPropagation();
-          startPreview("pull");
-        }}
-      >
-        {t("sync.wPull")}
-      </button>
-      {(verdict === "error" || verdict === "unknown") && (
-        <button
-          className={s.action}
-          title={sync.comparisonError ?? undefined}
-          onClick={(ev) => {
-            ev.stopPropagation();
-            void sync.refreshCounts(projectPath);
-          }}
-        >
-          {t("sync.vRetryComparison")}
-        </button>
-      )}
-      {!connected && (
-        <>
-          <span className={s.sep} />
+      <div className={s.statusRow}>
+        <span className={`${s.dot} ${dotClass}`} />
+        <span className={`${s.label} ${risk ? s.labelRisk : verdict === "offline" || verdict === "first-sync" ? s.labelDim : ""}`}>
+          {label}
+        </span>
+        {count && <span className={`${s.count} ${risk ? s.countRisk : ""}`}>{count}</span>}
+        {connected && verdict !== "error" && verdict !== "unknown" && (
           <button
-            className={`${s.action} ${s.actionOn}`}
+            type="button"
+            className={s.refreshBtn}
+            disabled={busyChecking}
+            title={t("sync.checkNow")}
+            aria-label={t("sync.checkNow")}
             onClick={(ev) => {
               ev.stopPropagation();
-              void reconnect();
+              checkNow();
             }}
           >
-            {t("sync.wReconnect")}
+            <RotateCw
+              size={11}
+              strokeWidth={1.9}
+              className={sync.refreshing || sync.comparing ? s.spinIcon : undefined}
+            />
           </button>
-        </>
-      )}
+        )}
+      </div>
+      <div className={s.actionRow}>
+        <button
+          className={`${s.action} ${risk ? s.actionRisk : pushHot ? s.actionOn : ""}`}
+          disabled={!connected}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            startPreview("push");
+          }}
+        >
+          {t("sync.wPush")}
+        </button>
+        <button
+          className={`${s.action} ${risk ? s.actionRisk : pullHot ? s.actionOn : ""}`}
+          disabled={!connected}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            startPreview("pull");
+          }}
+        >
+          {t("sync.wPull")}
+        </button>
+        {(verdict === "error" || verdict === "unknown") && (
+          <button
+            className={s.action}
+            disabled={busyChecking}
+            title={sync.comparisonError ?? undefined}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              checkNow();
+            }}
+          >
+            {t("sync.vRetryComparison")}
+          </button>
+        )}
+        {!connected && (
+          <>
+            <span className={s.sep} />
+            <button
+              className={`${s.action} ${s.actionOn}`}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                void reconnect();
+              }}
+            >
+              {t("sync.wReconnect")}
+            </button>
+          </>
+        )}
+      </div>
 
       {/* 重连失败：浮出一行错误并给「去设置改地址 →」（设计稿 03d 屏 1k）。成功则就地
           变回判定态，这一行随 connected 一起消失。 */}
@@ -219,6 +240,21 @@ export function SyncPresence() {
                 {label}
                 {count ? ` · ${count}` : ""}
               </span>
+              {connected && (
+                <button
+                  type="button"
+                  className={s.popRefresh}
+                  disabled={busyChecking}
+                  onClick={checkNow}
+                >
+                  <RotateCw
+                    size={11}
+                    strokeWidth={1.9}
+                    className={sync.refreshing || sync.comparing ? s.spinIcon : undefined}
+                  />
+                  <span>{t("sync.checkNow")}</span>
+                </button>
+              )}
             </div>
             <div className={s.popBand}>
               <div className={s.popSide}>

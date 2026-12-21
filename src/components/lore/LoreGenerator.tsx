@@ -209,6 +209,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
         await writeBinaryFile(`${dirPath}/avatar.${ext}`, bytes);
       }
       await scanProject(projectPath);
+      useLoreStore.getState().markMutated();
       requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

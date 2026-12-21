@@ -56,6 +56,7 @@ export interface ProposalApplyDeps {
     index: LoreIndex;
     refreshEntity: (projectPath: string, target: LoreEntityAddress) => Promise<void>;
     scanProject: (projectPath: string) => Promise<void>;
+    markMutated?: () => void;
   };
 }
 
@@ -518,7 +519,10 @@ async function applyApprovedProposal(
           const dir = proposal.dest.entityDir;
           const entity = Object.values(lore.index).flat().find((e) => e.dirPath === dir);
           if (entity) await lore.refreshEntity(root, entity);
-          else await lore.scanProject(root);
+          else {
+            await lore.scanProject(root);
+            lore.markMutated?.();
+          }
         }
       } else {
         // Same reason the pptx case below refreshes: the picture is written

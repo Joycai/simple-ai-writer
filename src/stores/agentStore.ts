@@ -1423,6 +1423,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // next turn resolves a name against it.
     if (paths.some((p) => p.startsWith(".ai-writer/lore/"))) {
       await useLoreStore.getState().scanProject(projectPath);
+      useLoreStore.getState().markMutated();
     }
     // A document: the tree shows what was restored or removed, and the open
     // buffer becomes the file as it now stands, not the text just undone.
