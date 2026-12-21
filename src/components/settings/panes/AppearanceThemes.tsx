@@ -625,6 +625,11 @@ export function ThemeFiles({
   const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
   useEffect(() => clearTimers, []);
 
+  useEffect(() => {
+    if (!catalogSummary || catalogSummary.updateCount > 0 || catalogSummary.modifiedCount > 0) return;
+    setTrace((cur) => (cur?.kind === "catalog" && cur.openCatalog ? null : cur));
+  }, [catalogSummary]);
+
   /** The reload trace is the one that fades: success usually changes nothing (1z C2). */
   const showFading = (next: Trace) => {
     clearTimers();
@@ -786,7 +791,7 @@ export function ThemeFiles({
           desc={t("systemSettings.appearance.catalog.rowHint")}
         >
           {catalogSummary && catalogSummary.updateCount > 0 && (
-            <span className={s.note}>
+            <span className={s.catalogBadge}>
               {t("systemSettings.appearance.catalog.updatesFound", { count: catalogSummary.updateCount })}
             </span>
           )}

@@ -6,7 +6,7 @@
  * `appDataDir/themes/`; after install / update / remove the registry reloads
  * immediately so the Appearance grids and active window repaint in place.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, RefreshCw, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -28,7 +28,6 @@ import { useAppStore } from "../../../stores/appStore";
 import { useThemeStore } from "../../../stores/themeStore";
 import { SegmentedControl } from "../../common/SegmentedControl";
 import hub from "./ProvidersModels.module.css";
-import tc from "./ThemeCards.module.css";
 import s from "./ThemeCatalogDrawer.module.css";
 
 export type CatalogFilter = "all" | "ui-light" | "ui-dark" | "markdown";
@@ -80,6 +79,18 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
   const [confirmOverwriteId, setConfirmOverwriteId] = useState<string | null>(null);
   const [trace, setTrace] = useState<DrawerTrace | null>(null);
 
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const summarize = useCallback((list: CatalogTheme[], nextStates: Record<string, CatalogItemState>): CatalogUpdateSummary => {
     let updateCount = 0;
     let modifiedCount = 0;
@@ -103,25 +114,30 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
     e instanceof ThemeCatalogError ? e.code : "network";
 
   const loadInitial = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const catalog = await fetchThemeCatalog();
       const nextStates = await inspectCatalogStates(catalog.themes);
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setItems(catalog.themes);
       setStates(nextStates);
       onSummaryChange?.(summarize(catalog.themes, nextStates));
     } catch (e) {
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setLoadError(toErrorCode(e));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) setLoading(false);
     }
   }, [onSummaryChange, summarize]);
 
   useEffect(() => {
     if (initialSummary) {
+      const seq = ++loadSeqRef.current;
       // Re-inspect local disk state in case files changed since the last check.
       void inspectCatalogStates(initialSummary.catalog.themes).then((nextStates) => {
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
         setStates(nextStates);
         onSummaryChange?.(summarize(initialSummary.catalog.themes, nextStates));
       });
@@ -133,10 +149,14 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
 
   const handleCheckUpdates = async () => {
     if (checking) return;
+    const seq = ++loadSeqRef.current;
+    setConfirmRemoveId(null);
+    setConfirmOverwriteId(null);
     setChecking(true);
     setLoadError(null);
     try {
       const summary = await checkCatalogUpdates();
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setItems(summary.catalog.themes);
       setStates(summary.states);
       onSummaryChange?.(summary);
@@ -162,19 +182,22 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
         setTrace({ kind: "info", text: t("systemSettings.appearance.catalog.upToDate") });
       }
     } catch (e) {
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       const code = toErrorCode(e);
-      if (items.length === 0) setLoadError(code);
+      if (itemsRef.current.length === 0) setLoadError(code);
       else setTrace({ kind: "error", text: t(errorTextKey(code)) });
     } finally {
-      setChecking(false);
+      if (mountedRef.current && seq === loadSeqRef.current) setChecking(false);
     }
   };
 
-  const refreshStatesAndRegistry = async (list = items) => {
+  const refreshStatesAndRegistry = async (list?: CatalogTheme[]) => {
+    const targetList = list ?? itemsRef.current;
     await reloadThemes(isZh);
-    const nextStates = await inspectCatalogStates(list);
+    const nextStates = await inspectCatalogStates(targetList);
+    if (!mountedRef.current) return;
     setStates(nextStates);
-    onSummaryChange?.(summarize(list, nextStates));
+    onSummaryChange?.(summarize(targetList, nextStates));
   };
 
   const isThemeActive = (item: CatalogTheme): boolean => {
@@ -225,6 +248,7 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
     try {
       await installCatalogTheme(item);
       await refreshStatesAndRegistry();
+      if (!mountedRef.current) return;
       setTrace({
         kind: "info",
         text: t(isUpdate ? "systemSettings.appearance.catalog.traceUpdated" : "systemSettings.appearance.catalog.traceInstalled", {
@@ -233,11 +257,12 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
         useTheme: isThemeActive(item) ? undefined : item,
       });
     } catch (e) {
+      if (!mountedRef.current) return;
       const code = toErrorCode(e);
       setItemErrors((m) => ({ ...m, [item.id]: code }));
       setTrace({ kind: "error", text: t(errorTextKey(code)) });
     } finally {
-      setBusyIds((m) => ({ ...m, [item.id]: false }));
+      if (mountedRef.current) setBusyIds((m) => ({ ...m, [item.id]: false }));
     }
   };
 
@@ -252,16 +277,18 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
     try {
       await removeCatalogTheme(item.id);
       await refreshStatesAndRegistry();
+      if (!mountedRef.current) return;
       setTrace({
         kind: "info",
         text: t("systemSettings.appearance.catalog.traceRemoved", { name: item.name }),
       });
     } catch (e) {
+      if (!mountedRef.current) return;
       const code = toErrorCode(e);
       setItemErrors((m) => ({ ...m, [item.id]: code }));
       setTrace({ kind: "error", text: t(errorTextKey(code)) });
     } finally {
-      setBusyIds((m) => ({ ...m, [item.id]: false }));
+      if (mountedRef.current) setBusyIds((m) => ({ ...m, [item.id]: false }));
     }
   };
 
@@ -275,23 +302,31 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
     [items, states],
   );
 
+  const anyBusy = useMemo(
+    () => updatingAll || Object.values(busyIds).some(Boolean),
+    [updatingAll, busyIds],
+  );
+
   const handleUpdateAll = async () => {
     if (updatingAll || cleanUpdates.length === 0) return;
+    setConfirmRemoveId(null);
+    setConfirmOverwriteId(null);
     setUpdatingAll(true);
     let updated = 0;
     try {
       for (const item of cleanUpdates) {
-        setBusyIds((m) => ({ ...m, [item.id]: true }));
+        if (mountedRef.current) setBusyIds((m) => ({ ...m, [item.id]: true }));
         try {
           await installCatalogTheme(item);
           updated++;
         } catch (e) {
-          setItemErrors((m) => ({ ...m, [item.id]: toErrorCode(e) }));
+          if (mountedRef.current) setItemErrors((m) => ({ ...m, [item.id]: toErrorCode(e) }));
         } finally {
-          setBusyIds((m) => ({ ...m, [item.id]: false }));
+          if (mountedRef.current) setBusyIds((m) => ({ ...m, [item.id]: false }));
         }
       }
       await refreshStatesAndRegistry();
+      if (!mountedRef.current) return;
       setTrace({
         kind: updated > 0 ? "info" : "error",
         text: updated > 0
@@ -299,7 +334,7 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
           : t("systemSettings.appearance.catalog.errNetwork"),
       });
     } finally {
-      setUpdatingAll(false);
+      if (mountedRef.current) setUpdatingAll(false);
     }
   };
 
@@ -342,7 +377,7 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
             type="button"
             className={s.headBtn}
             onClick={() => void handleCheckUpdates()}
-            disabled={checking || loading}
+            disabled={checking || loading || anyBusy}
           >
             <RefreshCw size={12} className={checking ? s.spin : undefined} />
             <span>{t(checking ? "systemSettings.appearance.catalog.checking" : "systemSettings.appearance.catalog.checkUpdates")}</span>
@@ -379,9 +414,9 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
         {cleanUpdates.length > 0 && (
           <button
             type="button"
-            className={`${tc.btnAccent} ${s.actionBtn}`}
+            className={`${s.actionBtn} ${s.actionAccent}`}
             onClick={() => void handleUpdateAll()}
-            disabled={updatingAll}
+            disabled={anyBusy}
           >
             {updatingAll
               ? t("systemSettings.appearance.catalog.updatingAll")
@@ -412,7 +447,7 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
             {filtered.map((item) => {
               const st = states[item.id] ?? { status: "available" as const };
               const active = isThemeActive(item);
-              const busy = !!busyIds[item.id];
+              const busy = !!busyIds[item.id] || updatingAll;
               const itemErr = itemErrors[item.id];
               const confirmingRemove = confirmRemoveId === item.id;
               const confirmingOverwrite = confirmOverwriteId === item.id;
@@ -573,16 +608,36 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
                           </>
                         )}
                         {st.status === "update" && (
-                          <button
-                            type="button"
-                            className={`${s.actionBtn} ${s.actionAccent}`}
-                            onClick={() => void handleInstall(item, true)}
-                            disabled={busy}
-                          >
-                            {busy
-                              ? t("systemSettings.appearance.catalog.downloading")
-                              : t("systemSettings.appearance.catalog.update")}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className={`${s.actionBtn} ${s.actionAccent}`}
+                              onClick={() => void handleInstall(item, true)}
+                              disabled={busy}
+                            >
+                              {busy
+                                ? t("systemSettings.appearance.catalog.downloading")
+                                : t("systemSettings.appearance.catalog.update")}
+                            </button>
+                            {!active && (
+                              <button
+                                type="button"
+                                className={s.actionBtn}
+                                onClick={() => applyTheme(item)}
+                                disabled={busy}
+                              >
+                                {t("systemSettings.appearance.catalog.use")}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={`${s.actionBtn} ${s.actionDanger}`}
+                              onClick={() => (active ? setConfirmRemoveId(item.id) : void handleRemove(item))}
+                              disabled={busy}
+                            >
+                              {t("systemSettings.appearance.catalog.remove")}
+                            </button>
+                          </>
                         )}
                         {st.status === "modified" && (
                           <>
@@ -594,6 +649,16 @@ export function ThemeCatalogDrawer({ initialFilter, initialSummary, onSummaryCha
                             >
                               {t("systemSettings.appearance.catalog.overwrite")}
                             </button>
+                            {!active && (
+                              <button
+                                type="button"
+                                className={s.actionBtn}
+                                onClick={() => applyTheme(item)}
+                                disabled={busy}
+                              >
+                                {t("systemSettings.appearance.catalog.use")}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className={`${s.actionBtn} ${s.actionDanger}`}

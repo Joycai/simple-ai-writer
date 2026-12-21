@@ -178,4 +178,34 @@ describe("theme catalog", () => {
     const record = JSON.parse(files.get(`/app-data/themes/${CATALOG_RECORD_FILE}`)!);
     expect(record[theme.id]).toBeUndefined();
   });
+
+  it("parseCatalogIndex rejects entries whose file does not match id", async () => {
+    const mismatched = await makeTheme({ id: "alpha", file: "beta.css" });
+    const valid = await makeTheme({ id: "gamma", file: "gamma.css" });
+    const parsed = parseCatalogIndex({ schemaVersion: 1, themes: [mismatched, valid] });
+    expect(parsed.themes.map((t) => t.id)).toEqual(["gamma"]);
+  });
+
+  it("concurrent installCatalogTheme calls preserve both entries in catalog records", async () => {
+    const first = await makeTheme({ id: "alpha", file: "alpha.css" });
+    const second = await makeTheme({ id: "beta", file: "beta.css" });
+    mockFetch.mockImplementation(async () => new Response(sampleBytes, { status: 200 }));
+
+    await Promise.all([installCatalogTheme(first), installCatalogTheme(second)]);
+
+    const record = JSON.parse(files.get(`/app-data/themes/${CATALOG_RECORD_FILE}`)!);
+    expect(Object.keys(record).sort()).toEqual(["alpha", "beta"]);
+    expect(record.alpha.sha256).toBe(first.sha256);
+    expect(record.beta.sha256).toBe(second.sha256);
+  });
+
+  it("installCatalogTheme cleans up temp .part file when renamePath fails", async () => {
+    const theme = await makeTheme();
+    mockFetch.mockResolvedValueOnce(new Response(sampleBytes, { status: 200 }));
+    mockFileio.renamePath.mockRejectedValueOnce(new Error("rename failed"));
+
+    await expect(installCatalogTheme(theme)).rejects.toMatchObject({ code: "disk" });
+    expect([...files.keys()].filter((k) => k.endsWith(".part"))).toEqual([]);
+    expect(files.has("/app-data/themes/sample-theme.css")).toBe(false);
+  });
 });

@@ -81,7 +81,7 @@ export function AppearancePane({ onEscapeInterceptChange }: Props = {}) {
 
   useEffect(() => {
     if (!onEscapeInterceptChange) return;
-    if (catalogDrawer.open) onEscapeInterceptChange(() => closeCatalog);
+    if (catalogDrawer.open) onEscapeInterceptChange(closeCatalog);
     else onEscapeInterceptChange(null);
     return () => onEscapeInterceptChange(null);
   }, [catalogDrawer.open, closeCatalog, onEscapeInterceptChange]);

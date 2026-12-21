@@ -158,6 +158,7 @@ function isCatalogTheme(value: unknown): value is CatalogTheme {
   const v = value as Record<string, unknown>;
   if (typeof v.id !== "string" || !isSafeThemeId(v.id)) return false;
   if (typeof v.file !== "string" || !isSafeThemeFileName(v.file)) return false;
+  if (v.file !== `${v.id}${THEME_FILE_EXT}`) return false;
   if (v.kind !== "ui" && v.kind !== "markdown" && v.kind !== "markdown-color") return false;
   if (v.scheme !== undefined && v.scheme !== "light" && v.scheme !== "dark") return false;
   if ((v.kind === "ui" || v.kind === "markdown-color") && !v.scheme) return false;
@@ -286,7 +287,12 @@ async function writeAside(path: string, content: string): Promise<void> {
     : Math.random().toString(36).slice(2, 10);
   const tmp = `${path}.${suffix}.part`;
   await writeFile(tmp, content);
-  await renamePath(tmp, path);
+  try {
+    await renamePath(tmp, path);
+  } catch (error) {
+    await removeFile(tmp).catch(() => {});
+    throw error;
+  }
 }
 
 /** Fetch `themes/index.json`, using the session cache unless `bypassCache` is true. */
@@ -330,6 +336,26 @@ async function writeCatalogRecords(records: Record<string, InstalledCatalogRecor
   const path = joinPath(dir, CATALOG_RECORD_FILE);
   const text = JSON.stringify(records, null, 2) + "\n";
   await onDisk(CATALOG_RECORD_FILE, () => writeAside(path, text));
+}
+
+let recordQueue: Promise<void> = Promise.resolve();
+
+async function mutateCatalogRecords(
+  mutator: (records: Record<string, InstalledCatalogRecord>) => boolean | void,
+): Promise<void> {
+  let runError: unknown;
+  const next = recordQueue.then(async () => {
+    try {
+      const records = await readCatalogRecords();
+      if (mutator(records) === false) return;
+      await writeCatalogRecords(records);
+    } catch (error) {
+      runError = error;
+    }
+  });
+  recordQueue = next;
+  await next;
+  if (runError !== undefined) throw runError;
 }
 
 export async function inspectCatalogStates(items: CatalogTheme[]): Promise<Record<string, CatalogItemState>> {
@@ -389,7 +415,7 @@ export async function checkCatalogUpdates(): Promise<CatalogUpdateSummary> {
 
 /** Download, verify integrity + validity, write atomically and record install metadata. */
 export async function installCatalogTheme(item: CatalogTheme): Promise<void> {
-  if (!isSafeThemeId(item.id) || !isSafeThemeFileName(item.file)) {
+  if (!isSafeThemeId(item.id) || !isSafeThemeFileName(item.file) || item.file !== `${item.id}${THEME_FILE_EXT}`) {
     throw new ThemeCatalogError("invalid", `unsafe theme identifier: ${item.id}`);
   }
   if (isReservedThemeId(item.id, item.kind)) {
@@ -411,13 +437,13 @@ export async function installCatalogTheme(item: CatalogTheme): Promise<void> {
   const dir = await ensureThemesDir();
   const dest = joinPath(dir, `${item.id}${THEME_FILE_EXT}`);
   await onDisk(item.file, () => writeAside(dest, text));
-  const records = await readCatalogRecords();
-  records[item.id] = {
-    version: item.version,
-    sha256: expectedSha,
-    installedAt: new Date().toISOString(),
-  };
-  await writeCatalogRecords(records);
+  await mutateCatalogRecords((records) => {
+    records[item.id] = {
+      version: item.version,
+      sha256: expectedSha,
+      installedAt: new Date().toISOString(),
+    };
+  });
 }
 
 /** Remove a theme CSS file from `themesDir()` and drop its record from `.catalog-installed.json`. */
@@ -430,9 +456,9 @@ export async function removeCatalogTheme(id: string): Promise<void> {
   if (await fileExists(dest)) {
     await onDisk(`${id}${THEME_FILE_EXT}`, () => removeFile(dest));
   }
-  const records = await readCatalogRecords();
-  if (id in records) {
+  await mutateCatalogRecords((records) => {
+    if (!(id in records)) return false;
     delete records[id];
-    await writeCatalogRecords(records);
-  }
+    return true;
+  });
 }
