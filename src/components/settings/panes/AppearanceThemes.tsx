@@ -35,6 +35,13 @@ import { isFontPackId } from "../../../lib/theme/fontPacks";
 import { sampleDocument, type SampleSize } from "../../../lib/theme/sample";
 import { PROJECT_THEMES_DIR } from "../../../lib/theme/scan";
 import type { ThemeProblem } from "../../../lib/theme/manifest";
+import {
+  CATALOG_GITHUB_URL,
+  ThemeCatalogError,
+  checkCatalogUpdates,
+  type CatalogUpdateSummary,
+} from "../../../lib/theme/catalog";
+import type { CatalogFilter } from "./ThemeCatalogDrawer";
 import { openWithDefaultApp } from "../../../lib/fs/fileio";
 import { baseName } from "../../../lib/paths";
 import { Row } from "./bits";
@@ -58,10 +65,24 @@ function shortPath(entry: ThemeEntry): string {
 // ─── The appearance grid ─────────────────────────────────────────────────────
 
 /** 「3 个可用」 — the count the 外观主题 section head carries on its right. */
-export function UiThemeCount() {
+export function UiThemeCount({ onOpenCatalog }: { onOpenCatalog?: (filter: CatalogFilter) => void } = {}) {
   const { t } = useTranslation();
   const entries = useThemeStore((st) => st.ui);
-  return <span className={s.tag}>{t("systemSettings.appearance.uiThemeCount", { count: usableCount(entries) })}</span>;
+  const scheme = useScheme();
+  return (
+    <span style={{ display: "inline-flex", alignItems: "baseline", gap: "10px" }}>
+      <span className={s.tag}>{t("systemSettings.appearance.uiThemeCount", { count: usableCount(entries) })}</span>
+      {onOpenCatalog && (
+        <button
+          type="button"
+          className={`${s.tag} ${s.noteLink}`}
+          onClick={() => onOpenCatalog(scheme === "dark" ? "ui-dark" : "ui-light")}
+        >
+          {t("systemSettings.appearance.catalog.getMore")}
+        </button>
+      )}
+    </span>
+  );
 }
 
 /** 「7 个」 — the typography section's count. */
@@ -123,9 +144,9 @@ export function AppearanceThemeGrid() {
 // ─── The typography grid ─────────────────────────────────────────────────────
 
 /** The downloadable examples + the author's guide (`themes/README.md` in the repo). */
-const THEMES_EXAMPLES_URL = "https://github.com/Joycai/simple-ai-writer/tree/main/themes";
+const THEMES_EXAMPLES_URL = CATALOG_GITHUB_URL;
 
-export function MarkdownThemeGrid() {
+export function MarkdownThemeGrid({ onOpenCatalog }: { onOpenCatalog?: (filter: CatalogFilter) => void } = {}) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const markdownTheme = useAppStore((st) => st.markdownTheme);
@@ -152,9 +173,13 @@ export function MarkdownThemeGrid() {
         <a
           className={s.noteLink}
           href={THEMES_EXAMPLES_URL}
-          onClick={(e) => { e.preventDefault(); openUrl(THEMES_EXAMPLES_URL).catch(() => { /* best-effort */ }); }}
+          onClick={(e) => {
+            e.preventDefault();
+            if (onOpenCatalog) onOpenCatalog("markdown");
+            else openUrl(THEMES_EXAMPLES_URL).catch(() => { /* best-effort */ });
+          }}
         >
-          {t("systemSettings.appearance.mdThemeExamples")} ↗
+          {t("systemSettings.appearance.mdThemeExamples")}{onOpenCatalog ? "" : " ↗"}
         </a>
       </div>
       <div className={`${s.grid} ${s.gridMd}`}>
@@ -562,6 +587,8 @@ function ReloadLink() {
 
 type Trace =
   | { kind: "reloaded"; text: string }
+  /** Explicit catalog update check result. */
+  | { kind: "catalog"; text: string; openCatalog?: boolean }
   /** `revealError`: the file was written, only 「打开文件夹」 failed — said on the same trace. */
   | { kind: "exported"; fileName: string; dir: string; path: string; revealError?: string }
   /**
@@ -571,7 +598,15 @@ type Trace =
    */
   | { kind: "error"; source: "reload" | "action"; text: string };
 
-export function ThemeFiles() {
+export function ThemeFiles({
+  catalogSummary,
+  onCatalogSummaryChange,
+  onOpenCatalog,
+}: {
+  catalogSummary?: CatalogUpdateSummary | null;
+  onCatalogSummaryChange?: (summary: CatalogUpdateSummary) => void;
+  onOpenCatalog?: (filter: CatalogFilter) => void;
+} = {}) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const reload = useThemeStore((st) => st.reload);
@@ -583,11 +618,17 @@ export function ThemeFiles() {
   const themeDark = useAppStore((st) => st.themeDark);
   const scheme = useScheme();
   const [trace, setTrace] = useState<Trace | null>(null);
+  const [checkingCatalog, setCheckingCatalog] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const timers = useRef<number[]>([]);
 
   const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
   useEffect(() => clearTimers, []);
+
+  useEffect(() => {
+    if (!catalogSummary || catalogSummary.updateCount > 0 || catalogSummary.modifiedCount > 0) return;
+    setTrace((cur) => (cur?.kind === "catalog" && cur.openCatalog ? null : cur));
+  }, [catalogSummary]);
 
   /** The reload trace is the one that fades: success usually changes nothing (1z C2). */
   const showFading = (next: Trace) => {
@@ -635,7 +676,7 @@ export function ThemeFiles() {
     if (!autoReload || autoReload.seq === lastAuto.current) return;
     lastAuto.current = autoReload.seq;
     setTrace((cur) => {
-      if (cur?.kind === "exported" || (cur?.kind === "error" && cur.source === "action")) return cur;
+      if (cur?.kind === "exported" || cur?.kind === "catalog" || (cur?.kind === "error" && cur.source === "action")) return cur;
       clearTimers();
       setLeaving(false);
       timers.current.push(
@@ -695,8 +736,78 @@ export function ThemeFiles() {
   // kinds of file and the export writes the *appearance* theme. The folder
   // row names the folder; the export row names what it exports. 05i C1's
   // weights still hold — two neutral buttons, the export ochre-outlined.
+  const doCheckCatalogUpdates = async () => {
+    if (checkingCatalog) return;
+    setCheckingCatalog(true);
+    try {
+      const summary = await checkCatalogUpdates();
+      onCatalogSummaryChange?.(summary);
+      if (summary.updateCount > 0 && summary.modifiedCount > 0) {
+        showSticky({
+          kind: "catalog",
+          text: t("systemSettings.appearance.catalog.updatesAndModified", {
+            updates: summary.updateCount,
+            modified: summary.modifiedCount,
+          }),
+          openCatalog: true,
+        });
+      } else if (summary.updateCount > 0) {
+        showSticky({
+          kind: "catalog",
+          text: t("systemSettings.appearance.catalog.updatesFound", { count: summary.updateCount }),
+          openCatalog: true,
+        });
+      } else if (summary.modifiedCount > 0) {
+        showSticky({
+          kind: "catalog",
+          text: t("systemSettings.appearance.catalog.modifiedOnly", { count: summary.modifiedCount }),
+          openCatalog: true,
+        });
+      } else {
+        showFading({ kind: "catalog", text: t("systemSettings.appearance.catalog.upToDate") });
+      }
+    } catch (e) {
+      const code = e instanceof ThemeCatalogError ? e.code : "network";
+      const key = code === "integrity"
+        ? "systemSettings.appearance.catalog.errIntegrity"
+        : code === "invalid"
+          ? "systemSettings.appearance.catalog.errInvalid"
+          : code === "disk"
+            ? "systemSettings.appearance.catalog.errDisk"
+            : code === "privacy"
+              ? "systemSettings.appearance.catalog.errPrivacy"
+              : "systemSettings.appearance.catalog.errNetwork";
+      showSticky({ kind: "error", source: "action", text: t(key) });
+    } finally {
+      setCheckingCatalog(false);
+    }
+  };
+
   return (
     <>
+      {onOpenCatalog && (
+        <Row
+          title={t("systemSettings.appearance.catalog.rowLabel")}
+          desc={t("systemSettings.appearance.catalog.rowHint")}
+        >
+          {catalogSummary && catalogSummary.updateCount > 0 && (
+            <span className={s.catalogBadge}>
+              {t("systemSettings.appearance.catalog.updatesFound", { count: catalogSummary.updateCount })}
+            </span>
+          )}
+          <button
+            type="button"
+            className={ui.rowBtn}
+            onClick={() => void doCheckCatalogUpdates()}
+            disabled={checkingCatalog}
+          >
+            {t(checkingCatalog ? "systemSettings.appearance.catalog.checking" : "systemSettings.appearance.catalog.checkUpdates")}
+          </button>
+          <button type="button" className={s.btnAccent} onClick={() => onOpenCatalog("all")}>
+            {t("systemSettings.appearance.catalog.openButton")}
+          </button>
+        </Row>
+      )}
       <Row
         title={t("systemSettings.appearance.folderLabel")}
         desc={t("systemSettings.appearance.folderHint")}
@@ -720,6 +831,16 @@ export function ThemeFiles() {
       {trace && (
         <div className={`${s.trace} ${leaving ? s.traceLeaving : ""} ${trace.kind === "error" ? s.traceError : ""}`}>
           {trace.kind === "reloaded" && <span>{trace.text}</span>}
+          {trace.kind === "catalog" && (
+            <>
+              <span>{trace.text}</span>
+              {trace.openCatalog && onOpenCatalog && (
+                <button type="button" className={s.traceLink} onClick={() => onOpenCatalog("all")}>
+                  {t("systemSettings.appearance.catalog.openCatalog")}
+                </button>
+              )}
+            </>
+          )}
           {trace.kind === "error" && <span>{trace.text}</span>}
           {trace.kind === "exported" && (
             <>

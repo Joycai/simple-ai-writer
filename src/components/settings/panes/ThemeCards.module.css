@@ -221,6 +221,14 @@
   line-height: 1.6;
   color: var(--stg-text-warm);
 }
+/* 行内徽记（主题库可更新计数）：同 .note 色值，去掉上边距以在 Row 内与按钮垂直居中对齐。 */
+.catalogBadge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--stg-text-warm);
+  white-space: nowrap;
+}
 .noteLink {
   font: inherit;
   color: inherit;
