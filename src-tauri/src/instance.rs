@@ -534,6 +534,10 @@ pub fn set_window_title(
     workspace: Option<String>,
 ) -> Result<(), String> {
     window.set_title(&title).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    if window.label() == "main" {
+        crate::traffic_lights::schedule_apply(&window.as_ref().window());
+    }
     announce_instance(window.app_handle(), &title, workspace.as_deref());
     Ok(())
 }

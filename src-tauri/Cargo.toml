@@ -131,6 +131,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "objc2-core-foundation",
     "NSApplication",
     "NSDockTile",
+    "NSButton",
+    "NSControl",
     "NSImage",
     "NSImageView",
     "NSResponder",
