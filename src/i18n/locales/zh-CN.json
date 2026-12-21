@@ -5415,6 +5415,7 @@
     "vCompareFailed": "对比失败",
     "vUnknown": "尚未对比",
     "vRetryComparison": "重新对比",
+    "checkNow": "检查状态",
     "vLoading": "正在对比…",
     "aRiskBody": "同步是单向镜像，没有合并：无论推还是拉，都会丢掉一侧的那几处修改。",
     "aRiskAdvice": "先出预览，逐条看清楚是哪几条，再决定方向。",

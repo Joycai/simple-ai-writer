@@ -36,6 +36,7 @@ import { openProject } from "./stores/projectLifecycle";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { useWindowCloseFlush } from "./useWindowCloseFlush";
 import { useExternalFileRefresh } from "./useExternalFileRefresh";
+import { useLoreSyncInvalidation } from "./useLoreSyncInvalidation";
 import { usePrefsFocusSync } from "./usePrefsFocusSync";
 import { useWindowTitle } from "./useWindowTitle";
 import { launchProjectPath } from "./lib/instance";
@@ -268,6 +269,8 @@ export default function App() {
   useExternalFileRefresh();
   // Preferences another app instance changed appear on return, the same way.
   usePrefsFocusSync();
+  // Local knowledge-base edits coalesce into one silent sync check.
+  useLoreSyncInvalidation();
   // …and this window names itself, so the other instances can list it.
   useWindowTitle();
 

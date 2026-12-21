@@ -598,7 +598,10 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
         dict: dDict,
       }, dBody);
       if (moved.dirPath === entity.dirPath) await refreshEntity(projectPath, moved);
-      else await scanProject(projectPath);
+      else {
+        await scanProject(projectPath);
+        useLoreStore.getState().markMutated();
+      }
       setLoc({ category: moved.category, id: moved.id });
       replaceLocation(() => useLoreStore.getState().openDetail(moved.dirPath, editingOverride));
       draftBaseRef.current = {

@@ -59,8 +59,15 @@ export function SyncPane({
   useEffect(() => {
     // Without a project this still has to run: it is what loads the saved
     // address and its token, which the anchor card needs from a cold start.
-    void sync.hydrate(projectPath ?? "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // When already hydrated for this project and connected, refresh silently
+    // so the anchor card does not flash blank on re-entry.
+    const target = projectPath ?? "";
+    const cur = useSyncStore.getState();
+    if (cur.hydratedFor === target && cur.connection === "connected") {
+      if (target && cur.binding) void cur.refreshCounts(target, { silent: true });
+      return;
+    }
+    void cur.hydrate(target);
   }, [projectPath]);
 
   // A cold start opens the form itself — with nothing saved there is no strip
@@ -110,6 +117,15 @@ export function SyncPane({
               <span className={sp.stripHost}>{hostOf(sync.serverUrl)}</span>
               <span className={sp.stripNote}>{t("sync.aConnected")}</span>
               <span className={sp.stripSpacer} />
+              {bound && projectPath && (
+                <button
+                  className={ui.rowBtn}
+                  disabled={sync.comparing || sync.refreshing || sync.phase !== "idle"}
+                  onClick={() => void sync.refreshCounts(projectPath, { force: true })}
+                >
+                  {t("sync.checkNow")}
+                </button>
+              )}
               <button className={ui.rowBtn} onClick={() => setEditConn((v) => !v)}>
                 {t("sync.aManage")}
               </button>

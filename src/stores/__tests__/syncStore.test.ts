@@ -34,7 +34,8 @@ vi.mock("../../lib/profile/transferSchema", async original => ({
 }));
 vi.mock("../projectStore", () => ({ useProjectStore: { getState: () => ({ reloadCategoryDefinitions: async () => {} }) } }));
 
-const { useSyncStore } = await import("../syncStore");
+const { useSyncStore, WALL_RECHECK_COOLDOWN_MS, LOCAL_CHANGE_DEBOUNCE_MS } = await import("../syncStore");
+const { SyncHttpError } = await import("../../lib/sync/client");
 const state = () => useSyncStore.getState();
 const binding: SyncBinding = {
   serverUrl: "http://server", kbId: "kb", kbName: "Library", snapshot: {}, lastSyncAt: null,
@@ -281,6 +282,198 @@ describe("sync comparison lifecycle", () => {
     expect(state().error).toContain("http://server-b");
     expect(state().error).toContain("http://server");
     expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it("enforces the 30s cooldown on entering the wall, bypasses on force, and refreshes silently", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      await state().ensureReady("/project", { minIntervalMs: WALL_RECHECK_COOLDOWN_MS, silent: true, retryOnError: true });
+      expect(mocks.manifest).toHaveBeenCalledTimes(1);
+      expect(syncVerdict(state())).toBe("in-sync");
+      expect(state().lastCheckedAt).toBe(Date.now());
+
+      // Within 30s: skipped completely.
+      vi.advanceTimersByTime(WALL_RECHECK_COOLDOWN_MS - 1);
+      await state().ensureReady("/project", { minIntervalMs: WALL_RECHECK_COOLDOWN_MS, silent: true, retryOnError: true });
+      expect(mocks.manifest).toHaveBeenCalledTimes(1);
+
+      // Past 30s: runs a silent refresh that keeps the previous verdict visible.
+      vi.advanceTimersByTime(2);
+      const pending = deferred<RemoteManifest>();
+      mocks.manifest.mockReturnValueOnce(pending.promise);
+      const recheck = state().ensureReady("/project", { minIntervalMs: WALL_RECHECK_COOLDOWN_MS, silent: true, retryOnError: true });
+      await vi.waitFor(() => expect(state().refreshing).toBe(true));
+      expect(state().comparing).toBe(false);
+      expect(syncVerdict(state())).toBe("in-sync");
+      mocks.hashes.mockResolvedValue({ "people/new": "h1" });
+      pending.resolve(manifest);
+      await recheck;
+      expect(mocks.manifest).toHaveBeenCalledTimes(2);
+      expect(state().refreshing).toBe(false);
+      expect(syncVerdict(state())).toBe("first-sync");
+      expect(state().localCount).toBe(1);
+
+      // Manual force check bypasses the 30s cooldown immediately.
+      await state().refreshCounts("/project", { force: true });
+      expect(mocks.manifest).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hashes only once when switching projects while already connected", async () => {
+    await connected();
+    expect(mocks.hashes).toHaveBeenCalledTimes(1);
+    mocks.loadBinding.mockResolvedValue({ ...binding, kbId: "second" });
+    mocks.manifest.mockResolvedValue({ ...manifest, kb: { ...manifest.kb, id: "second", name: "Second" } });
+    await state().ensureReady("/second", { minIntervalMs: WALL_RECHECK_COOLDOWN_MS, silent: true });
+    expect(mocks.hashes).toHaveBeenCalledTimes(2);
+    expect(state().binding?.kbId).toBe("second");
+  });
+
+  it("clears project state on close while preserving a live connection", async () => {
+    await connected();
+    expect(state().connection).toBe("connected");
+    expect(state().binding).not.toBeNull();
+    await state().hydrate("", { skipRefresh: true });
+    expect(state().connection).toBe("connected");
+    expect(state().binding).toBeNull();
+    expect(state().freshness).toBeNull();
+    expect(state().lastCheckedAt).toBeNull();
+    expect(state().records).toEqual([]);
+  });
+
+  it("auto-recovers after a transient /health failure, but never retries a 401 auth failure", async () => {
+    mocks.probe.mockResolvedValueOnce(false);
+    await state().ensureReady("/project", { retryOnError: true });
+    expect(state().connection).toBe("error");
+
+    mocks.probe.mockResolvedValueOnce(true);
+    await state().ensureReady("/project", { retryOnError: true });
+    expect(state().connection).toBe("connected");
+    expect(syncVerdict(state())).toBe("in-sync");
+
+    // Simulate auth failure on reconnect.
+    state().disconnect();
+    mocks.listKbs.mockRejectedValueOnce(new SyncHttpError(401, "unauthorized", "bad token"));
+    await state().connect();
+    expect(state().connection).toBe("error");
+
+    mocks.listKbs.mockClear();
+    mocks.probe.mockClear();
+    await state().ensureReady("/project", { retryOnError: true });
+    expect(mocks.probe).not.toHaveBeenCalled();
+    expect(mocks.listKbs).not.toHaveBeenCalled();
+
+    // Updating token draft clears suppression.
+    state().setTokenDraft("new-token");
+    await state().ensureReady("/project", { retryOnError: true });
+    expect(state().connection).toBe("connected");
+  });
+
+  it("coalesces dense local changes and defers one follow-up if a check is in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      await connected();
+      expect(mocks.manifest).toHaveBeenCalledTimes(1);
+
+      // Five rapid edits coalesce into one silent check after the debounce window.
+      for (let i = 0; i < 5; i++) {
+        state().notifyLocalChange("/project");
+        vi.advanceTimersByTime(LOCAL_CHANGE_DEBOUNCE_MS / 4);
+      }
+      expect(mocks.manifest).toHaveBeenCalledTimes(1);
+
+      const pending = deferred<RemoteManifest>();
+      mocks.manifest.mockReturnValueOnce(pending.promise);
+      await vi.advanceTimersByTimeAsync(LOCAL_CHANGE_DEBOUNCE_MS);
+      expect(mocks.manifest).toHaveBeenCalledTimes(2);
+
+      // Edits arriving while the check is in flight must NOT fire concurrently or back-to-back.
+      state().notifyLocalChange("/project");
+      state().notifyLocalChange("/project");
+      pending.resolve(manifest);
+      while (state().refreshing) {
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect(mocks.manifest).toHaveBeenCalledTimes(2);
+
+      // After one fresh debounce window, exactly one follow-up check runs.
+      await vi.advanceTimersByTimeAsync(LOCAL_CHANGE_DEBOUNCE_MS - 10);
+      expect(mocks.manifest).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(mocks.manifest).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not auto-connect on local change when disconnected, but marks dirty for next wall entry", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      await state().hydrate("/project", { skipRefresh: true });
+      state().notifyLocalChange("/project");
+      await vi.advanceTimersByTimeAsync(LOCAL_CHANGE_DEBOUNCE_MS * 2);
+      expect(mocks.manifest).not.toHaveBeenCalled();
+
+      // After connecting and completing a check, a local edit invalidates the 30s cooldown.
+      await state().connect();
+      expect(mocks.manifest).toHaveBeenCalledTimes(1);
+      state().disconnect();
+      // When disconnected during a change, re-entering checks immediately; also verify
+      // connected + localDirty bypasses the 30s cooldown without waiting for the timer.
+      await state().connect();
+      expect(mocks.manifest).toHaveBeenCalledTimes(2);
+      state().notifyLocalChange("/project");
+      await state().ensureReady("/project", { minIntervalMs: WALL_RECHECK_COOLDOWN_MS, silent: true });
+      expect(mocks.manifest).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("coalesces concurrent ensureReady calls into one /health probe and one check", async () => {
+    await connected();
+    mocks.probe.mockClear();
+    mocks.manifest.mockClear();
+
+    const probe = deferred<boolean>();
+    mocks.probe.mockReturnValueOnce(probe.promise);
+    const first = state().ensureReady("/project", { silent: true, retryOnError: true });
+    const second = state().ensureReady("/project", { silent: true, retryOnError: true });
+    probe.resolve(true);
+    await Promise.all([first, second]);
+
+    expect(mocks.probe).toHaveBeenCalledTimes(1);
+    expect(mocks.manifest).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks localDirty during preview and runs one debounced check after closeModal", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      await connected();
+      mocks.hashes.mockResolvedValue({ "people/new": "hash" });
+      await state().startPreview("/project", "push");
+      expect(state().phase).toBe("preview");
+      mocks.manifest.mockClear();
+
+      state().notifyLocalChange("/project");
+      await vi.advanceTimersByTimeAsync(LOCAL_CHANGE_DEBOUNCE_MS * 2);
+      expect(mocks.manifest).not.toHaveBeenCalled();
+
+      state().closeModal();
+      expect(mocks.manifest).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(LOCAL_CHANGE_DEBOUNCE_MS - 10);
+      expect(mocks.manifest).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(mocks.manifest).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 });

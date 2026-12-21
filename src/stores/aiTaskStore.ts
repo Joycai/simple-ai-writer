@@ -996,7 +996,10 @@ const createTaskState = (
               const lore = useLoreStore.getState();
               if (Array.isArray(changed)) await lore.refreshEntities(projectPath, changed);
               else if (changed) await lore.refreshEntity(projectPath, changed);
-              else await lore.scanProject(projectPath);
+              else {
+                await lore.scanProject(projectPath);
+                lore.markMutated();
+              }
               return useLoreStore.getState().index;
             },
             onMemoryChanged: () => {

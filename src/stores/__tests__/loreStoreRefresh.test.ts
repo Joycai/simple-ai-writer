@@ -254,4 +254,29 @@ describe("loreStore.refreshEntities", () => {
     await done;
     expect(summaries()).toEqual(["z:别的项目"]);
   });
+
+  it("increments mutationSeq on refreshEntities/create/save but not on plain scanProject", async () => {
+    useLoreStore.setState({ mutationSeq: 0 });
+    await scanned(entity("a", "旧"));
+    expect(useLoreStore.getState().mutationSeq).toBe(0);
+
+    const done = useLoreStore.getState().refreshEntity("/p", address("a"));
+    await tick();
+    read(0).resolve(entity("a", "新"));
+    await done;
+    expect(useLoreStore.getState().mutationSeq).toBe(1);
+
+    // Empty refresh does not bump mutationSeq.
+    await useLoreStore.getState().refreshEntities("/p", []);
+    expect(useLoreStore.getState().mutationSeq).toBe(1);
+
+    // Fallback full walk triggered by refreshEntity still counts as a mutation.
+    const fallback = useLoreStore.getState().refreshEntity("/p", address("missing"));
+    await tick();
+    read(1).resolve(entity("missing", "新"));
+    await tick();
+    scan(0).resolve(indexOf(entity("a", "新"), entity("missing", "新")));
+    await fallback;
+    expect(useLoreStore.getState().mutationSeq).toBe(2);
+  });
 });
