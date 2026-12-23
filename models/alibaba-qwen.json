@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "alibaba-qwen",
+    "vendor": "Alibaba Cloud",
+    "family": "Qwen",
+    "name": "Alibaba Cloud Qwen",
+    "desc": {
+      "zh": "Qwen 3.7 至 Qwen 4 对话模型、思考档位与预算上限、严格 Schema 以及 Qwen Image / Wan 2.7 出图方言。",
+      "en": "Qwen 3.7 to Qwen 4 models, thinking effort/budget caps, strict schema flags, and Qwen Image / Wan 2.7 dialects."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-11-23",
+    "docsUrl": "https://www.alibabacloud.com/help/en/model-studio/models"
+  },
+  "defaults": {
+    "type": "multimodal",
+    "modalities": {
+      "input": ["text", "image"],
+      "output": ["text"]
+    },
+    "limits": {
+      "contextSize": 1000000,
+      "maxOutput": 131072
+    },
+    "thinking": {
+      "categoryPrefix": "qwen"
+    }
+  },
+  "models": [
+    {
+      "id": "qwen4-max",
+      "match": { "exact": ["qwen4-max"] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "qwen3.8-max",
+      "aliases": ["qwen3.8-max-0902"],
+      "match": { "prefix": ["qwen3.8-max"] },
+      "limits": { "prefillOnly": true },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "qwen3.8-flash",
+      "match": { "prefix": ["qwen3.8-flash"] },
+      "limits": { "prefillOnly": ["contextSize"] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "qwen3.7-max",
+      "type": "text",
+      "modalities": {
+        "input": ["text"],
+        "output": ["text"]
+      },
+      "aliases": ["qwen3.7-max-2026-05-20"],
+      "match": { "prefix": ["qwen3.7-max"] },
+      "limits": { "prefillOnly": true },
+      "thinking": { "mode": "budget", "maxBudget": 262144 },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "qwen3.7-plus",
+      "aliases": ["qwen3.7-plus-2026-05-26"],
+      "match": { "prefix": ["qwen3.7-plus"] },
+      "limits": { "prefillOnly": true },
+      "thinking": { "mode": "budget", "maxBudget": 262144 },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "qwen3.7-flash",
+      "aliases": ["qwen3.7-flash-2026-07-15"],
+      "match": { "prefix": ["qwen3.7-flash"] },
+      "limits": { "prefillOnly": ["contextSize"] },
+      "thinking": { "mode": "budget", "maxBudget": 131072 },
+      "tools": { "strictJsonSchema": true }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "qwen3.8-effort",
+      "match": { "boundaryPrefix": ["qwen3.8-max", "qwen3.8-flash", "qwen3.8-27b"] },
+      "limits": { "prefillOnly": true },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "openai",
+        "effortCategory": "qwen-effort",
+        "levels": ["off", "low", "medium", "xhigh"]
+      }
+    },
+    {
+      "id": "qwen-legacy-max",
+      "match": { "prefix": ["qwen-max", "qwen-plus", "qwen-turbo"] },
+      "limits": { "maxOutput": 8192, "prefillOnly": ["contextSize"] }
+    },
+    {
+      "id": "qwen3-vl-plus-prefix",
+      "match": { "prefix": ["qwen3-vl-plus"] },
+      "limits": { "maxOutput": 32768, "prefillOnly": ["contextSize"] }
+    },
+    {
+      "id": "qwen-image-dialect",
+      "type": "image",
+      "match": { "prefix": ["qwen-image-2.0", "qwen-image-3.0", "qwen-image-2-0", "qwen-image-3-0"] },
+      "limits": { "prefillOnly": true },
+      "image": { "dialect": "qwen-image", "route": "dashscope", "edit": true }
+    },
+    {
+      "id": "wan-2.7-image-dialect",
+      "type": "image",
+      "match": { "prefix": ["wan2.7-image", "wan2-7-image"] },
+      "limits": { "prefillOnly": true },
+      "image": { "dialect": "wan2.7", "route": "dashscope", "edit": true }
+    }
+  ]
+}

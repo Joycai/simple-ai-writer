@@ -43,22 +43,22 @@ function resolvedThinking(modelId: string, provider: Provider, canonicalModelId?
   }).value;
 }
 
-// A first-party preset declares thinking only on that vendor's own protocols.
-// Qwen is the exception: its native categories can resolve on compatible wires.
-const PRESET_THINKING_FAMILIES: Record<Exclude<ModelPreset["vendor"], "Alibaba Cloud">, readonly ProtocolFamily[]> = {
-  OpenAI: ["openai", "responses"],
-  Anthropic: ["anthropic"],
-  Google: ["gemini", "gemini_interactions"],
-};
-
+// A preset declares thinking only on protocols listed in its JSON pack metadata:
+// explicit `thinkingCategoryByProtocol`, prefix-gated `thinkingCategoryPrefix`,
+// or `nativeThinkingProtocols`.
 function presetCategory(preset: ModelPreset | undefined, provider: Provider): ThinkingCategoryId | undefined {
-  if (!preset || (preset.vendor === "OpenAI" && preset.type === "image")) return undefined;
-  if (preset.vendor === "Alibaba Cloud") {
+  if (!preset) return undefined;
+  const proto = familyOf(provider.apiStandard);
+  const mapped = preset.thinkingCategoryByProtocol?.[proto];
+  if (mapped) return mapped;
+  if (preset.thinkingCategoryPrefix) {
     const { id } = resolvedThinking(preset.id, provider);
-    return id.startsWith("qwen") ? id : undefined;
+    return id.startsWith(preset.thinkingCategoryPrefix) ? id : undefined;
   }
-  if (!PRESET_THINKING_FAMILIES[preset.vendor].includes(familyOf(provider.apiStandard))) return undefined;
-  return preset.vendor === "Anthropic" ? "claude-adaptive" : resolvedThinking(preset.id, provider).id;
+  if (preset.nativeThinkingProtocols?.includes(proto)) {
+    return resolvedThinking(preset.id, provider).id;
+  }
+  return undefined;
 }
 
 export function selectDrawerPreset(selection: string, currentId: string, relay?: RelayLookup) {

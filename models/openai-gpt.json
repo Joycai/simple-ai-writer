@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "openai-gpt",
+    "vendor": "OpenAI",
+    "family": "GPT",
+    "name": "OpenAI GPT",
+    "desc": {
+      "zh": "GPT-5.6 至 GPT-6.2 对话模型及历史 GPT / o 系列输出上限与严格 Schema 参数。",
+      "en": "GPT-5.6 to GPT-6.2 chat models plus legacy GPT / o-series output caps and strict schema flags."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-11-23",
+    "docsUrl": "https://developers.openai.com/api/docs/models"
+  },
+  "defaults": {
+    "type": "multimodal",
+    "modalities": {
+      "input": ["text", "image", "pdf"],
+      "output": ["text"]
+    },
+    "limits": {
+      "contextSize": 1050000,
+      "maxOutput": 128000
+    },
+    "thinking": {
+      "effortFamily": "openai",
+      "nativeProtocols": ["openai", "responses"]
+    },
+    "tools": {
+      "strictJsonSchema": true
+    }
+  },
+  "models": [
+    {
+      "id": "gpt-6.2-astra",
+      "match": { "boundaryPrefix": ["gpt-6.2-astra"] },
+      "thinking": {
+        "mode": "required",
+        "canDisable": false,
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "match": { "boundaryPrefix": ["gpt-6.2-sol"] },
+      "thinking": {
+        "mode": "required",
+        "canDisable": false,
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "match": { "boundaryPrefix": ["gpt-6.1-sol"] },
+      "thinking": {
+        "mode": "required",
+        "canDisable": false,
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "match": { "boundaryPrefix": ["gpt-6.1-terra"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6-astra",
+      "match": { "boundaryPrefix": ["gpt-6-astra"] },
+      "thinking": {
+        "mode": "required",
+        "canDisable": false,
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6-sol",
+      "match": { "boundaryPrefix": ["gpt-6-sol"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6-luna",
+      "match": { "boundaryPrefix": ["gpt-6-luna"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "aliases": ["gpt-5.6"],
+      "match": { "boundaryPrefix": ["gpt-5.6-sol"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "match": { "boundaryPrefix": ["gpt-5.6-terra"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "match": { "boundaryPrefix": ["gpt-5.6-luna"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "gpt-5.6-family",
+      "match": { "boundaryPrefix": ["gpt-5.6"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "gpt-6-prefix",
+      "match": { "prefix": ["gpt-6"] },
+      "limits": { "maxOutput": 128000, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "gpt-5-prefix",
+      "match": { "prefix": ["gpt-5"] },
+      "limits": { "maxOutput": 128000, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "gpt-4.1-prefix",
+      "match": { "prefix": ["gpt-4.1"] },
+      "limits": { "maxOutput": 32768, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "gpt-4o-prefix",
+      "match": { "prefix": ["gpt-4o"] },
+      "limits": { "maxOutput": 16384, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "gpt-4-turbo-prefix",
+      "match": { "prefix": ["gpt-4-turbo"] },
+      "limits": { "maxOutput": 4096, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": false }
+    },
+    {
+      "id": "gpt-4-prefix",
+      "match": { "prefix": ["gpt-4"] },
+      "limits": { "maxOutput": 8192, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": false }
+    },
+    {
+      "id": "gpt-3.5-prefix",
+      "match": { "prefix": ["gpt-3.5"] },
+      "limits": { "maxOutput": 4096, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": false }
+    },
+    {
+      "id": "o4-mini-prefix",
+      "match": { "prefix": ["o4-mini"] },
+      "limits": { "maxOutput": 100000, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": false }
+    },
+    {
+      "id": "o3-prefix",
+      "match": { "prefix": ["o3"] },
+      "limits": { "maxOutput": 100000, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": false }
+    },
+    {
+      "id": "o1-prefix",
+      "match": { "prefix": ["o1"] },
+      "limits": { "maxOutput": 100000, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": false }
+    }
+  ]
+}

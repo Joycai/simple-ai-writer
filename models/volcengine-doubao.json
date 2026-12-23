@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "volcengine-doubao",
+    "vendor": "ByteDance",
+    "family": "Doubao & Seedream",
+    "name": "ByteDance Doubao & Seedream",
+    "desc": {
+      "zh": "豆包 Seed 2.0 / 2.1 原生思考档位、严格 Schema 与 Seedream 4 / 5 出图方言。",
+      "en": "Doubao Seed 2.0 / 2.1 effort ladders, strict schema flags, and Seedream 4 / 5 image dialects."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-10-26",
+    "docsUrl": "https://www.volcengine.com/docs/82379"
+  },
+  "models": [
+    {
+      "id": "doubao-seed-2.1-pro",
+      "preset": false,
+      "match": { "boundaryPrefix": ["doubao-seed-2.1-pro", "doubao-seed-2-1-pro"] },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "openai",
+        "effortCategory": "doubao",
+        "levels": ["off", "low", "medium", "high"]
+      }
+    },
+    {
+      "id": "doubao-seed-2-0-pro",
+      "preset": false,
+      "match": { "boundaryPrefix": ["doubao-seed-2-0-pro", "doubao-seed-2.0-pro"] },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "openai",
+        "effortCategory": "doubao",
+        "levels": ["off", "low", "medium", "high"]
+      }
+    },
+    {
+      "id": "doubao-seed-2-0-lite",
+      "preset": false,
+      "match": { "boundaryPrefix": ["doubao-seed-2-0-lite", "doubao-seed-2.0-lite"] },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "openai",
+        "effortCategory": "doubao",
+        "levels": ["off", "low", "medium", "high"]
+      }
+    },
+    {
+      "id": "seedream-5-pro",
+      "preset": false,
+      "type": "image",
+      "match": { "prefix": ["doubao-seedream-5.0-pro", "doubao-seedream-5-0-pro", "doubao-seedream-5.0-flash", "doubao-seedream-5-0-flash", "seedream-5.0-pro", "seedream-5-0-pro", "seedream-5.0-flash", "seedream-5-0-flash"] },
+      "image": { "dialect": "seedream-5-pro", "route": "ark", "edit": true, "maxRefs": 10 }
+    },
+    {
+      "id": "seedream-5-lite",
+      "preset": false,
+      "type": "image",
+      "match": { "prefix": ["doubao-seedream-5.0-lite", "doubao-seedream-5-0-lite", "seedream-5.0-lite", "seedream-5-0-lite"] },
+      "image": { "dialect": "seedream-5-lite", "route": "ark", "edit": true, "maxRefs": 14 }
+    },
+    {
+      "id": "seedream-4",
+      "preset": false,
+      "type": "image",
+      "match": { "prefix": ["doubao-seedream-4.5", "doubao-seedream-4-5", "doubao-seedream-4.0", "doubao-seedream-4-0", "seedream-4.5", "seedream-4-5", "seedream-4.0", "seedream-4-0"] },
+      "image": { "dialect": "seedream-4", "route": "ark", "edit": true, "maxRefs": 14 }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "doubao-seed-2.1-strict",
+      "match": { "prefix": ["doubao-seed-2.1", "doubao-seed-2-1"] },
+      "tools": { "strictJsonSchema": true }
+    }
+  ]
+}

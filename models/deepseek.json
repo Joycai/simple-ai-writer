@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "deepseek",
+    "vendor": "DeepSeek",
+    "family": "DeepSeek",
+    "name": "DeepSeek",
+    "desc": {
+      "zh": "DeepSeek Chat / Reasoner / V4 系列输出上限与原生思考档位。",
+      "en": "DeepSeek Chat, Reasoner, and V4 output caps and native effort ladders."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-11-18",
+    "docsUrl": "https://api-docs.deepseek.com/"
+  },
+  "models": [
+    {
+      "id": "deepseek-flash",
+      "preset": false,
+      "match": { "boundaryPrefix": ["deepseek-flash"] },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "openai",
+        "effortCategory": "deepseek",
+        "levels": ["off", "low", "high", "max"]
+      }
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "preset": false,
+      "match": { "boundaryPrefix": ["deepseek-v4-flash"] },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "openai",
+        "effortCategory": "deepseek",
+        "levels": ["off", "low", "high", "max"]
+      }
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "preset": false,
+      "match": { "prefix": ["deepseek-v4-pro"] },
+      "limits": { "maxOutput": 393216 }
+    },
+    {
+      "id": "deepseek-reasoner",
+      "preset": false,
+      "match": { "prefix": ["deepseek-reasoner"] },
+      "limits": { "maxOutput": 32768 }
+    },
+    {
+      "id": "deepseek-chat",
+      "preset": false,
+      "match": { "prefix": ["deepseek-chat"] },
+      "limits": { "maxOutput": 8192 }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "deepseek-flash-cap",
+      "match": { "prefix": ["deepseek-flash"] },
+      "limits": { "maxOutput": 393216 }
+    }
+  ]
+}

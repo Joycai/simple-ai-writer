@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "packs": [
+    {
+      "id": "alibaba-qwen",
+      "file": "alibaba-qwen.json",
+      "vendor": "Alibaba Cloud",
+      "family": "Qwen",
+      "name": "Alibaba Cloud Qwen",
+      "desc": {
+        "zh": "Qwen 3.7 至 Qwen 4 对话模型、思考档位与预算上限、严格 Schema 以及 Qwen Image / Wan 2.7 出图方言。",
+        "en": "Qwen 3.7 to Qwen 4 models, thinking effort/budget caps, strict schema flags, and Qwen Image / Wan 2.7 dialects."
+      },
+      "version": "1.0.0",
+      "modelCount": 6,
+      "checkedAt": "2026-11-23",
+      "size": 3609,
+      "sha256": "32d8833322c07b7713c722446ed148af20ca791d852c39ae13845ccdd10549cc"
+    },
+    {
+      "id": "anthropic-claude",
+      "file": "anthropic-claude.json",
+      "vendor": "Anthropic",
+      "family": "Claude",
+      "name": "Anthropic Claude",
+      "desc": {
+        "zh": "Claude 4.6 至 5.5 系列上下文、思考档位、强制工具调用限制与严格 Schema 支持。",
+        "en": "Claude 4.6 to 5.5 context limits, effort ladders, forced tool_choice rules, and strict schema flags."
+      },
+      "version": "1.0.0",
+      "modelCount": 10,
+      "checkedAt": "2026-11-23",
+      "size": 4240,
+      "sha256": "6917aa5654c175e87c313217173911c8c9ed7921f26609a8bb8190e2d486149a"
+    },
+    {
+      "id": "deepseek",
+      "file": "deepseek.json",
+      "vendor": "DeepSeek",
+      "family": "DeepSeek",
+      "name": "DeepSeek",
+      "desc": {
+        "zh": "DeepSeek Chat / Reasoner / V4 系列输出上限与原生思考档位。",
+        "en": "DeepSeek Chat, Reasoner, and V4 output caps and native effort ladders."
+      },
+      "version": "1.0.0",
+      "modelCount": 5,
+      "checkedAt": "2026-11-18",
+      "size": 1689,
+      "sha256": "7b70bb2f494876871207c5ad53de03615d368fe48f159c1bdde1b5f0a2090863"
+    },
+    {
+      "id": "google-gemini",
+      "file": "google-gemini.json",
+      "vendor": "Google",
+      "family": "Gemini",
+      "name": "Google Gemini",
+      "desc": {
+        "zh": "Gemini 3.8 至 Gemini 4 对话模型、原生协议超时与温度限制，以及历史输出上限。",
+        "en": "Gemini 3.8 to Gemini 4 chat models, native protocol timeout/temperature profiles, and legacy output caps."
+      },
+      "version": "1.0.0",
+      "modelCount": 5,
+      "checkedAt": "2026-12-11",
+      "size": 4538,
+      "sha256": "4a3e371b42b509a3708443c0954b64b47f90dbfb2ca4326504fb99ef8a42774a"
+    },
+    {
+      "id": "google-gemma",
+      "file": "google-gemma.json",
+      "vendor": "Google",
+      "family": "Gemma 4",
+      "name": "Google Gemma 4",
+      "desc": {
+        "zh": "Gemma 4 开放权重多模态模型上下文窗口、两档思考开关（minimal / high）与严格 Schema。",
+        "en": "Gemma 4 open-weight multimodal models with context windows, two-stop thinking, and strict schema support."
+      },
+      "version": "1.0.0",
+      "modelCount": 5,
+      "checkedAt": "2026-12-23",
+      "size": 2426,
+      "sha256": "9c157291b2df8fc401b88c9a6fa554eaab497df2991791b0c551b4543818310c"
+    },
+    {
+      "id": "google-nanobanana",
+      "file": "google-nanobanana.json",
+      "vendor": "Google",
+      "family": "Nano Banana",
+      "name": "Google Nano Banana",
+      "desc": {
+        "zh": "Nano Banana / Gemini Image 系列出图方言与思考档位。",
+        "en": "Nano Banana / Gemini Image dialects and thinking levels."
+      },
+      "version": "1.0.0",
+      "modelCount": 4,
+      "checkedAt": "2026-12-11",
+      "size": 1921,
+      "sha256": "e92fa02b74e57e0513312e717beb1a98e80a4419f1b1ed3b86f5833e770f510b"
+    },
+    {
+      "id": "moonshot-kimi",
+      "file": "moonshot-kimi.json",
+      "vendor": "Moonshot",
+      "family": "Kimi",
+      "name": "Moonshot Kimi",
+      "desc": {
+        "zh": "Kimi K3 输出上限与 K3.1 Pro 原生思考档位及严格 Schema 参数。",
+        "en": "Kimi K3 output cap and K3.1 Pro native effort ladder and strict schema flags."
+      },
+      "version": "1.0.0",
+      "modelCount": 2,
+      "checkedAt": "2026-10-26",
+      "size": 961,
+      "sha256": "161af10345e94ea6429ea0d5df8282ac516078b5570a531a62de285873f575f6"
+    },
+    {
+      "id": "openai-gpt",
+      "file": "openai-gpt.json",
+      "vendor": "OpenAI",
+      "family": "GPT",
+      "name": "OpenAI GPT",
+      "desc": {
+        "zh": "GPT-5.6 至 GPT-6.2 对话模型及历史 GPT / o 系列输出上限与严格 Schema 参数。",
+        "en": "GPT-5.6 to GPT-6.2 chat models plus legacy GPT / o-series output caps and strict schema flags."
+      },
+      "version": "1.0.0",
+      "modelCount": 10,
+      "checkedAt": "2026-11-23",
+      "size": 5780,
+      "sha256": "039b844e6944613c4208536ae87f3e402c9dbe0c6784fdc31effb267ceb1d961"
+    },
+    {
+      "id": "openai-image",
+      "file": "openai-image.json",
+      "vendor": "OpenAI",
+      "family": "GPT Image",
+      "name": "OpenAI GPT Image",
+      "desc": {
+        "zh": "GPT Image 2 / 2.5 / 2.6 出图模型方言、参考图上限与复杂度档位。",
+        "en": "GPT Image 2 / 2.5 / 2.6 image dialects, reference limits, and complexity levels."
+      },
+      "version": "1.0.0",
+      "modelCount": 5,
+      "checkedAt": "2026-11-23",
+      "size": 1551,
+      "sha256": "a774579a6cf111fbdab530b3c2e56f5d518a95f4c30738a03ac187e713118cd5"
+    },
+    {
+      "id": "others",
+      "file": "others.json",
+      "vendor": "Other",
+      "name": "Other Providers",
+      "desc": {
+        "zh": "MiniMax 与 xAI Grok 等其他厂商的内在参数规则。",
+        "en": "Intrinsic rules for MiniMax, xAI Grok, and other providers."
+      },
+      "version": "1.0.0",
+      "modelCount": 3,
+      "checkedAt": "2026-10-26",
+      "size": 922,
+      "sha256": "e38e74e59ee3a000adae0bb2b388ca65e4ed14b554c0363a1a41aa1b29006338"
+    },
+    {
+      "id": "volcengine-doubao",
+      "file": "volcengine-doubao.json",
+      "vendor": "ByteDance",
+      "family": "Doubao & Seedream",
+      "name": "ByteDance Doubao & Seedream",
+      "desc": {
+        "zh": "豆包 Seed 2.0 / 2.1 原生思考档位、严格 Schema 与 Seedream 4 / 5 出图方言。",
+        "en": "Doubao Seed 2.0 / 2.1 effort ladders, strict schema flags, and Seedream 4 / 5 image dialects."
+      },
+      "version": "1.0.0",
+      "modelCount": 6,
+      "checkedAt": "2026-10-26",
+      "size": 2814,
+      "sha256": "d482dd0282d4849e62a9a6aff0255f0508aed86f50fd8623f416008220f77e5a"
+    },
+    {
+      "id": "zhipu-glm",
+      "file": "zhipu-glm.json",
+      "vendor": "Zhipu",
+      "family": "GLM",
+      "name": "Zhipu GLM",
+      "desc": {
+        "zh": "智谱 GLM-4.5 至 GLM-5.2 系列最大输出上限参数。",
+        "en": "Zhipu GLM-4.5 to GLM-5.2 output cap specifications."
+      },
+      "version": "1.0.0",
+      "modelCount": 7,
+      "checkedAt": "2026-09-26",
+      "size": 1397,
+      "sha256": "68078441547518aa20430cfb41fa4cf7597ef5bd2eab716c699c57daeeebff0f"
+    }
+  ]
+}

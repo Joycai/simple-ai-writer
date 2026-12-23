@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "anthropic-claude",
+    "vendor": "Anthropic",
+    "family": "Claude",
+    "name": "Anthropic Claude",
+    "desc": {
+      "zh": "Claude 4.6 至 5.5 系列上下文、思考档位、强制工具调用限制与严格 Schema 支持。",
+      "en": "Claude 4.6 to 5.5 context limits, effort ladders, forced tool_choice rules, and strict schema flags."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-11-23",
+    "docsUrl": "https://platform.claude.com/docs/en/about-claude/models"
+  },
+  "defaults": {
+    "type": "multimodal",
+    "modalities": {
+      "input": ["text", "image", "pdf"],
+      "output": ["text"]
+    },
+    "limits": {
+      "contextSize": 1000000,
+      "maxOutput": 128000,
+      "prefillOnly": true
+    },
+    "thinking": {
+      "effortFamily": "anthropic",
+      "nativeProtocols": ["anthropic"],
+      "categoryByProtocol": {
+        "anthropic": "claude-adaptive"
+      }
+    }
+  },
+  "models": [
+    {
+      "id": "claude-opus-5-5",
+      "match": { "boundaryPrefix": ["claude-opus-5-5", "claude-opus-5.5"] },
+      "thinking": {
+        "mode": "required",
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      },
+      "tools": { "forcedToolChoice": false, "strictJsonSchema": true }
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "match": { "boundaryPrefix": ["claude-sonnet-5-5", "claude-sonnet-5.5"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      },
+      "tools": { "forcedToolChoice": false, "strictJsonSchema": true }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "match": { "boundaryPrefix": ["claude-haiku-5-5", "claude-haiku-5.5"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "claude-opus-5",
+      "match": { "boundaryPrefix": ["claude-opus-5"] },
+      "thinking": {
+        "mode": "required",
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "claude-sonnet-5",
+      "match": { "boundaryPrefix": ["claude-sonnet-5"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "claude-fable-5",
+      "match": { "boundaryPrefix": ["claude-fable-5"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "claude-opus-4-8",
+      "match": { "boundaryPrefix": ["claude-opus-4-8", "claude-opus-4.8"] },
+      "thinking": {
+        "mode": "required",
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "claude-opus-4-7",
+      "match": { "boundaryPrefix": ["claude-opus-4-7", "claude-opus-4.7"] },
+      "thinking": {
+        "mode": "required",
+        "levels": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "id": "claude-opus-4-6",
+      "match": { "boundaryPrefix": ["claude-opus-4-6", "claude-opus-4.6"] },
+      "thinking": {
+        "mode": "required",
+        "levels": ["low", "medium", "high", "max"]
+      }
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "match": { "boundaryPrefix": ["claude-sonnet-4-6", "claude-sonnet-4.6"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "max"]
+      }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "claude-strict-schema",
+      "match": {
+        "prefix": [
+          "claude-fable-5",
+          "claude-mythos-5",
+          "claude-opus-5",
+          "claude-sonnet-5",
+          "claude-opus-4-5",
+          "claude-opus-4.5",
+          "claude-opus-4-6",
+          "claude-opus-4.6",
+          "claude-opus-4-7",
+          "claude-opus-4.7",
+          "claude-opus-4-8",
+          "claude-opus-4.8",
+          "claude-sonnet-4-5",
+          "claude-sonnet-4.5",
+          "claude-sonnet-4-6",
+          "claude-sonnet-4.6",
+          "claude-haiku-4-5",
+          "claude-haiku-4.5"
+        ]
+      },
+      "limits": { "prefillOnly": true },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    }
+  ]
+}
