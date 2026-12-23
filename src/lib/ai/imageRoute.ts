@@ -70,6 +70,10 @@ interface ImageRouteDecl {
  */
 export function effectiveImageRoute(standard: ApiStandard, decl?: ImageRouteDecl): ImageRoute {
   if (decl?.route) return decl.route;
+  if (!decl?.dialect && decl?.modelId) {
+    const catalogRoute = currentModelRegistry().findImageSpec(decl.modelId)?.route;
+    if (catalogRoute) return catalogRoute;
+  }
   const dialect = decl?.dialect ?? inferImageFamily(decl?.modelId ?? "");
   if (dialect?.startsWith("seedream-")) return "ark";
   if (dialect === "wan2.7" || dialect === "qwen-image") return "dashscope";

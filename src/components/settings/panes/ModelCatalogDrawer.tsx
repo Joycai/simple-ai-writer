@@ -159,6 +159,7 @@ export function ModelCatalogDrawer({ onClose }: Props) {
       const dir = await ensureModelsDir();
       await revealItemInDir(dir);
     } catch (e) {
+      if (!mountedRef.current) return;
       setTrace({ kind: "error", text: e instanceof Error ? e.message : String(e) });
     }
   };
@@ -308,6 +309,7 @@ export function ModelCatalogDrawer({ onClose }: Props) {
     if (updatingAll || cleanUpdates.length === 0) return;
     setUpdatingAll(true);
     let updated = 0;
+    let lastError: ModelCatalogErrorCode | null = null;
     try {
       for (const item of cleanUpdates) {
         if (!mountedRef.current) break;
@@ -316,7 +318,10 @@ export function ModelCatalogDrawer({ onClose }: Props) {
           await installCatalogModelPack(item);
           updated++;
         } catch (e) {
-          if (mountedRef.current) setItemErrors((m) => ({ ...m, [item.id]: toErrorCode(e) }));
+          const code = toErrorCode(e);
+          lastError = code;
+          if (mountedRef.current) setItemErrors((m) => ({ ...m, [item.id]: code }));
+          if (code === "privacy") break;
         } finally {
           if (mountedRef.current) setBusyIds((m) => ({ ...m, [item.id]: false }));
         }
@@ -327,7 +332,7 @@ export function ModelCatalogDrawer({ onClose }: Props) {
         kind: updated > 0 ? "info" : "error",
         text: updated > 0
           ? t("aiConfig.modelCatalog.traceUpdatedBatch", { count: updated })
-          : t("aiConfig.modelCatalog.errNetwork"),
+          : t(errorTextKey(lastError ?? "network")),
       });
     } finally {
       if (mountedRef.current) setUpdatingAll(false);

@@ -167,6 +167,16 @@ function toPreset(
 ): CompiledModelPreset | null {
   if (spec.preset === false) return null;
   if (!spec.type) return null;
+  const thinkingCategoryByProtocol: NonNullable<CompiledModelPreset["thinkingCategoryByProtocol"]> = {
+    ...spec.thinking?.categoryByProtocol,
+  };
+  if (spec.byProtocol) {
+    for (const [proto, override] of Object.entries(spec.byProtocol)) {
+      const cat = override?.thinking?.category;
+      if (cat) thinkingCategoryByProtocol[proto as ProtocolFamily] = cat;
+    }
+  }
+  const hasCategoryByProtocol = Object.keys(thinkingCategoryByProtocol).length > 0;
   const preset: CompiledModelPreset = {
     id: spec.id,
     vendor: pack.pack.vendor,
@@ -176,7 +186,7 @@ function toPreset(
     ...(spec.limits?.maxOutput !== undefined ? { maxOutput: spec.limits.maxOutput } : {}),
     ...(spec.aliases?.length ? { aliases: spec.aliases } : {}),
     ...(spec.image?.thinkingLevels !== undefined ? { imageThinking: spec.image.thinkingLevels } : {}),
-    ...(spec.thinking?.categoryByProtocol ? { thinkingCategoryByProtocol: spec.thinking.categoryByProtocol } : {}),
+    ...(hasCategoryByProtocol ? { thinkingCategoryByProtocol } : {}),
     ...(spec.thinking?.nativeProtocols?.length ? { nativeThinkingProtocols: spec.thinking.nativeProtocols } : {}),
     ...(spec.thinking?.categoryPrefix ? { thinkingCategoryPrefix: spec.thinking.categoryPrefix } : {}),
     packId: pack.pack.id,
@@ -301,6 +311,7 @@ export function compileModelRegistry(
   // Deduplicate user packs by pack.id (first valid wins, warn on duplicate).
   const userPackById = new Map<string, ValidatedPack>();
   const activeUserPacks: ValidatedPack[] = [];
+  const skippedDuplicateFiles = new Set<string>();
   const extraProblems: ModelConfigProblem[] = [];
 
   for (const up of userLoaded.valid) {
@@ -315,6 +326,7 @@ export function compileModelRegistry(
       };
       up.problems.push(dup);
       extraProblems.push(dup);
+      skippedDuplicateFiles.add(up.input.fileName);
       continue;
     }
     userPackById.set(pid, up);
@@ -469,36 +481,55 @@ export function compileModelRegistry(
   const protocolProfiles: CompiledProtocolProfileRow[] = protocolSortable.map(({ order: _o, ...row }) => row);
   const imageRules: CompiledImageRule[] = imageSortable.map(({ order: _o, ...row }) => row);
 
-  // Build preset lookup map (exact id + aliases).
+  // Build preset lookup map: exact IDs beat aliases, and user entries beat built-in ones.
   const presetLookup = new Map<string, CompiledModelPreset>();
+  const userExactIds = new Set<string>();
   for (const preset of mergedPresets) {
-    if (!presetLookup.has(preset.id)) presetLookup.set(preset.id, preset);
+    if (preset.source !== "user" && !presetLookup.has(preset.id)) presetLookup.set(preset.id, preset);
+  }
+  for (const preset of mergedPresets) {
+    if (preset.source === "user") {
+      presetLookup.set(preset.id, preset);
+      userExactIds.add(preset.id);
+    }
+  }
+  for (const preset of mergedPresets) {
+    if (preset.source === "user") continue;
     for (const alias of preset.aliases ?? []) {
       if (!presetLookup.has(alias)) presetLookup.set(alias, preset);
     }
   }
+  for (const preset of mergedPresets) {
+    if (preset.source !== "user") continue;
+    for (const alias of preset.aliases ?? []) {
+      if (!userExactIds.has(alias)) presetLookup.set(alias, preset);
+    }
+  }
 
   // Build pack summaries.
-  const summarize = (vp: ValidatedPack): ModelPackSummary => ({
-    id: vp.pack.pack.id,
-    fileName: vp.input.fileName,
-    vendor: vp.pack.pack.vendor,
-    ...(vp.pack.pack.family ? { family: vp.pack.pack.family } : {}),
-    name: vp.pack.pack.name,
-    ...(vp.pack.pack.desc ? { desc: vp.pack.pack.desc } : {}),
-    version: vp.pack.pack.version,
-    ...(vp.pack.pack.author ? { author: vp.pack.pack.author } : {}),
-    ...(vp.pack.pack.checkedAt ? { checkedAt: vp.pack.pack.checkedAt } : {}),
-    ...(vp.pack.pack.docsUrl ? { docsUrl: vp.pack.pack.docsUrl } : {}),
-    source: vp.source,
-    overridesBuiltin: vp.source === "user" && userPackOverrides.has(vp.pack.pack.id),
-    supersededByUser: vp.source === "builtin" && supersededPackIds.has(vp.pack.pack.id),
-    modelCount: vp.pack.models.length,
-    fallbackCount: vp.pack.familyFallback?.length ?? 0,
-    modelIds: vp.pack.models.map((m) => m.id),
-    problems: vp.problems,
-    failed: false,
-  });
+  const summarize = (vp: ValidatedPack): ModelPackSummary => {
+    const isDuplicate = vp.source === "user" && skippedDuplicateFiles.has(vp.input.fileName);
+    return {
+      id: vp.pack.pack.id,
+      fileName: vp.input.fileName,
+      vendor: vp.pack.pack.vendor,
+      ...(vp.pack.pack.family ? { family: vp.pack.pack.family } : {}),
+      name: vp.pack.pack.name,
+      ...(vp.pack.pack.desc ? { desc: vp.pack.pack.desc } : {}),
+      version: vp.pack.pack.version,
+      ...(vp.pack.pack.author ? { author: vp.pack.pack.author } : {}),
+      ...(vp.pack.pack.checkedAt ? { checkedAt: vp.pack.pack.checkedAt } : {}),
+      ...(vp.pack.pack.docsUrl ? { docsUrl: vp.pack.pack.docsUrl } : {}),
+      source: vp.source,
+      overridesBuiltin: vp.source === "user" && !isDuplicate && userPackOverrides.has(vp.pack.pack.id),
+      supersededByUser: vp.source === "builtin" && supersededPackIds.has(vp.pack.pack.id),
+      modelCount: vp.pack.models.length,
+      fallbackCount: vp.pack.familyFallback?.length ?? 0,
+      modelIds: vp.pack.models.map((m) => m.id),
+      problems: vp.problems,
+      failed: isDuplicate,
+    };
+  };
 
   const packs: ModelPackSummary[] = [
     ...builtinLoaded.valid.map(summarize),

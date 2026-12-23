@@ -295,4 +295,91 @@ describe("compileModelRegistry", () => {
     resetModelRegistryForTest();
     expect(listener).toHaveBeenCalledTimes(1);
   });
+
+  it("marks duplicate user pack.id files failed and not overriding built-ins", () => {
+    const builtin = [{
+      fileName: "pack-a.json",
+      text: JSON.stringify({
+        schemaVersion: 1,
+        pack: { id: "pack-a", vendor: "VA", name: "Pack A", version: "1.0" },
+        models: [{ id: "m-a1", type: "text" }],
+      }),
+    }];
+    const user = [
+      {
+        fileName: "a-first.json",
+        text: JSON.stringify({
+          schemaVersion: 1,
+          pack: { id: "pack-a", vendor: "VA", name: "First", version: "2.0" },
+          models: [{ id: "m-a1", type: "multimodal" }],
+        }),
+      },
+      {
+        fileName: "a-second.json",
+        text: JSON.stringify({
+          schemaVersion: 1,
+          pack: { id: "pack-a", vendor: "VA", name: "Second", version: "3.0" },
+          models: [{ id: "m-a1", type: "vision" }],
+        }),
+      },
+    ];
+    const reg = compileModelRegistry(builtin, user);
+    expect(reg.findPreset("m-a1")?.type).toBe("multimodal");
+    expect(reg.packs.find((p) => p.fileName === "a-first.json")).toMatchObject({ overridesBuiltin: true, failed: false });
+    expect(reg.packs.find((p) => p.fileName === "a-second.json")).toMatchObject({ overridesBuiltin: false, failed: true });
+    expect(reg.problems.some((p) => p.fileName === "a-second.json" && p.code === "duplicate-model-id")).toBe(true);
+  });
+
+  it("gives exact IDs precedence over aliases and user aliases precedence over built-in aliases", () => {
+    const builtin = [{
+      fileName: "builtin.json",
+      text: JSON.stringify({
+        schemaVersion: 1,
+        pack: { id: "builtin", vendor: "VB", name: "Builtin", version: "1.0" },
+        models: [
+          { id: "b-one", type: "text", aliases: ["shared-alias", "b-exact-clash"] },
+        ],
+      }),
+    }];
+    const user = [{
+      fileName: "user.json",
+      text: JSON.stringify({
+        schemaVersion: 1,
+        pack: { id: "user", vendor: "VU", name: "User", version: "1.0" },
+        models: [
+          { id: "u-one", type: "text", aliases: ["shared-alias"] },
+          { id: "b-exact-clash", type: "multimodal" },
+          { id: "u-other", type: "text", aliases: ["b-exact-clash"] },
+        ],
+      }),
+    }];
+    const reg = compileModelRegistry(builtin, user);
+    expect(reg.findPreset("shared-alias")?.id).toBe("u-one");
+    expect(reg.findPreset("b-exact-clash")?.id).toBe("b-exact-clash");
+    expect(reg.findPreset("b-exact-clash")?.source).toBe("user");
+  });
+
+  it("merges byProtocol thinking.category into preset thinkingCategoryByProtocol", () => {
+    const reg = compileModelRegistry([{
+      fileName: "proto.json",
+      text: JSON.stringify({
+        schemaVersion: 1,
+        pack: { id: "proto", vendor: "VP", name: "Proto", version: "1.0" },
+        models: [{
+          id: "proto-m1",
+          type: "text",
+          thinking: { categoryByProtocol: { openai: "deepseek", anthropic: "claude-budget" } },
+          byProtocol: {
+            anthropic: { thinking: { category: "claude-adaptive" } },
+            responses: { thinking: { category: "responses-effort" } },
+          },
+        }],
+      }),
+    }]);
+    expect(reg.findPreset("proto-m1")?.thinkingCategoryByProtocol).toEqual({
+      openai: "deepseek",
+      anthropic: "claude-adaptive",
+      responses: "responses-effort",
+    });
+  });
 });
