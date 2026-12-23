@@ -6576,6 +6576,7 @@
       "backup": "App configuration backup",
       "fonts": "Font download",
       "themes": "Online theme catalog",
+      "models": "Online model catalog",
       "googleSlides": "Google Slides and Drive"
     },
     "data": {
@@ -6588,6 +6589,7 @@
       "backup": "Provider/model/prompt settings, portable preferences and backup metadata. API keys are included only when explicitly selected and the payload is encrypted with a password. Server authentication and visible envelope metadata are also transmitted.",
       "fonts": "Requested font package/version/file and normal connection metadata such as your IP address. No manuscript or AI API keys are included. Permission covers this font host; fallback hosts ask separately.",
       "themes": "Requested theme catalog/CSS file and normal connection metadata such as your IP address. No manuscript, knowledge base or AI API keys are included. Permission covers this host; fallback hosts ask separately.",
+      "models": "Requested model catalog/JSON file and normal connection metadata such as your IP address. No manuscript, knowledge base or AI API keys are included. Permission covers this host; fallback hosts ask separately.",
       "googleSlides": "OAuth authorization codes and refresh tokens, approved PPTX presentation files you upload, and presentation titles, outlines, text edits and revision checks."
     },
     "publicPolicyTitle": "Complete privacy policy",

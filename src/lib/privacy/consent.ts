@@ -2,7 +2,7 @@
 import { requiresPrivacyConsent } from "../distribution";
 
 const NOTICE_VERSION = 1;
-export type PrivacyPurpose = "ai" | "probe" | "retrieval" | "audio" | "mcp" | "sync" | "backup" | "fonts" | "themes" | "googleSlides";
+export type PrivacyPurpose = "ai" | "probe" | "retrieval" | "audio" | "mcp" | "sync" | "backup" | "fonts" | "themes" | "models" | "googleSlides";
 interface Recipient { endpoint: string; scope: string; purpose: PrivacyPurpose; key: string }
 export interface Decision { version: number; allowed: boolean; at: string; epoch: string }
 export interface ConsentState { epoch: string; paused: boolean; decision?: Decision }
@@ -30,7 +30,7 @@ export function recipientOf(raw: string, purpose: PrivacyPurpose): Recipient {
   // Never persist query credentials, fragments or bodies. Exact path is deliberately conservative.
   const endpoint = url.origin + url.pathname;
   let path = url.pathname;
-  if (purpose === "fonts" || purpose === "themes") path = "/"; // Pinned public static assets; never project data.
+  if (purpose === "fonts" || purpose === "themes" || purpose === "models") path = "/"; // Pinned public static assets; never project data.
   if (purpose === "sync") path = path.replace(/\/v1\/kbs(?:\/.*)?$/, "/v1/kbs");
   if (purpose === "backup") path = path.replace(/\/v1\/configs(?:\/.*)?$/, "/v1/configs");
   if (purpose === "googleSlides") {
