@@ -31,6 +31,7 @@ import {
   type CatalogModelPack,
   type ModelCatalogErrorCode,
   type ModelCatalogItemState,
+  type ModelConfigReasonCode,
   type ModelPackSummary,
 } from "../../../lib/ai/modelCatalog";
 import { writeFile } from "../../../lib/fs/fileio";
@@ -58,6 +59,21 @@ function errorTextKey(code: ModelCatalogErrorCode): string {
     default: return "aiConfig.modelCatalog.errNetwork";
   }
 }
+
+const REASON_KEY: Record<ModelConfigReasonCode, string> = {
+  "file-read-error": "aiConfig.modelCatalog.reasons.file-read-error",
+  "invalid-json": "aiConfig.modelCatalog.reasons.invalid-json",
+  "unsupported-schema": "aiConfig.modelCatalog.reasons.unsupported-schema",
+  "missing-pack-meta": "aiConfig.modelCatalog.reasons.missing-pack-meta",
+  "invalid-pack-id": "aiConfig.modelCatalog.reasons.invalid-pack-id",
+  "missing-models": "aiConfig.modelCatalog.reasons.missing-models",
+  "invalid-model-entry": "aiConfig.modelCatalog.reasons.invalid-model-entry",
+  "duplicate-model-id": "aiConfig.modelCatalog.reasons.duplicate-model-id",
+  "invalid-field": "aiConfig.modelCatalog.reasons.invalid-field",
+  "invalid-enum": "aiConfig.modelCatalog.reasons.invalid-enum",
+  "invalid-limit": "aiConfig.modelCatalog.reasons.invalid-limit",
+  "empty-match": "aiConfig.modelCatalog.reasons.empty-match",
+};
 
 export function ModelCatalogDrawer({ onClose }: Props) {
   const { t, i18n } = useTranslation();
@@ -543,7 +559,7 @@ export function ModelCatalogDrawer({ onClose }: Props) {
                       p.fileName,
                       p.modelId,
                       p.field,
-                      t(`aiConfig.modelCatalog.reasons.${p.code}`),
+                      t(REASON_KEY[p.code]),
                       p.detail,
                     ].filter(Boolean).join(" · ")}
                   </div>
