@@ -12,9 +12,12 @@
  */
 
 import type { ImageDialect } from "./imageDialects";
+import { currentModelRegistry } from "./modelCatalog";
 import { familyOf, type ApiStandard, type ImageRoute, type ProtocolFamily } from "./types";
 
 export function inferImageFamily(modelId: string): ImageDialect | undefined {
+  const fromCatalog = currentModelRegistry().findImageSpec(modelId)?.dialect;
+  if (fromCatalog) return fromCatalog;
   const id = modelId.toLowerCase();
   if (/gpt[-_. ]image[-_. ]2[.-][56](?:\b|_)/.test(id)) return "gpt-image-2.5";
   if (/gpt[-_. ]image[-_. ]2(?:\b|_)/.test(id)) return "gpt-image-2";
@@ -67,6 +70,10 @@ interface ImageRouteDecl {
  */
 export function effectiveImageRoute(standard: ApiStandard, decl?: ImageRouteDecl): ImageRoute {
   if (decl?.route) return decl.route;
+  if (!decl?.dialect && decl?.modelId) {
+    const catalogRoute = currentModelRegistry().findImageSpec(decl.modelId)?.route;
+    if (catalogRoute) return catalogRoute;
+  }
   const dialect = decl?.dialect ?? inferImageFamily(decl?.modelId ?? "");
   if (dialect?.startsWith("seedream-")) return "ark";
   if (dialect === "wan2.7" || dialect === "qwen-image") return "dashscope";

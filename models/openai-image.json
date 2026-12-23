@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "openai-image",
+    "vendor": "OpenAI",
+    "family": "GPT Image",
+    "name": "OpenAI GPT Image",
+    "desc": {
+      "zh": "GPT Image 2 / 2.5 / 2.6 出图模型方言、参考图上限与复杂度档位。",
+      "en": "GPT Image 2 / 2.5 / 2.6 image dialects, reference limits, and complexity levels."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-11-23",
+    "docsUrl": "https://developers.openai.com/api/docs/guides/image-generation"
+  },
+  "defaults": {
+    "type": "image",
+    "modalities": {
+      "input": ["text", "image"],
+      "output": ["image"]
+    }
+  },
+  "models": [
+    {
+      "id": "gpt-image-2.6-sunburst",
+      "image": {
+        "dialect": "gpt-image-2.5",
+        "edit": true,
+        "thinkingLevels": ["low", "medium", "high"]
+      }
+    },
+    {
+      "id": "gpt-image-2.6-flare",
+      "image": {
+        "dialect": "gpt-image-2.5",
+        "edit": true,
+        "thinkingLevels": ["low", "medium", "high"]
+      }
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "aliases": ["gpt-image-2.5-sunburst-2026-09-08"],
+      "image": {
+        "dialect": "gpt-image-2.5",
+        "edit": true
+      }
+    },
+    {
+      "id": "gpt-image-2.5-flare",
+      "aliases": ["gpt-image-2.5-flare-2026-09-08"],
+      "image": {
+        "dialect": "gpt-image-2.5",
+        "edit": true
+      }
+    },
+    {
+      "id": "gpt-image-2",
+      "aliases": ["gpt-image-2-2026-04-21"],
+      "image": {
+        "dialect": "gpt-image-2",
+        "edit": true
+      }
+    }
+  ]
+}

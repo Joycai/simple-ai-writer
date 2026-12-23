@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "google-nanobanana",
+    "vendor": "Google",
+    "family": "Nano Banana",
+    "name": "Google Nano Banana",
+    "desc": {
+      "zh": "Nano Banana / Gemini Image 系列出图方言与思考档位。",
+      "en": "Nano Banana / Gemini Image dialects and thinking levels."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-12-11",
+    "docsUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+  },
+  "defaults": {
+    "type": "image",
+    "modalities": {
+      "input": ["text", "image"],
+      "output": ["image"]
+    },
+    "limits": {
+      "maxOutput": 32768,
+      "prefillOnly": true
+    },
+    "thinking": {
+      "nativeProtocols": ["gemini", "gemini_interactions"]
+    }
+  },
+  "models": [
+    {
+      "id": "gemini-nano-banana-3",
+      "name": "Nano Banana 3",
+      "limits": { "contextSize": 131072 },
+      "image": {
+        "dialect": "nanobanana-3",
+        "edit": true,
+        "thinkingLevels": ["minimal", "medium", "high"]
+      }
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "name": "Nano Banana 2.1",
+      "limits": { "contextSize": 131072 },
+      "image": {
+        "dialect": "nanobanana-2",
+        "edit": true,
+        "maxRefs": 14,
+        "thinkingLevels": ["minimal", "medium", "high"]
+      }
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "name": "Nano Banana 2",
+      "aliases": ["gemini-3.1-flash-image-preview"],
+      "limits": { "contextSize": 131072 },
+      "image": {
+        "dialect": "nanobanana-2",
+        "edit": true,
+        "maxRefs": 14,
+        "thinkingLevels": ["minimal", "high"]
+      }
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "name": "Nano Banana Pro",
+      "aliases": ["gemini-3-pro-image-preview"],
+      "limits": { "contextSize": 65536 },
+      "image": {
+        "dialect": "nanobanana",
+        "edit": true,
+        "thinkingLevels": []
+      }
+    }
+  ]
+}

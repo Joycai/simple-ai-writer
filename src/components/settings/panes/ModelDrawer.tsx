@@ -37,7 +37,8 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useAiStore } from "../../../stores/aiStore";
-import { findModelPreset, MODEL_PRESETS } from "../../../lib/ai/modelPresets";
+import { findModelPreset, getModelPresets } from "../../../lib/ai/modelPresets";
+import { modelRegistryVersion, subscribeModelRegistry } from "../../../lib/ai/modelCatalog";
 import { feeSummary } from "../../../lib/ai/feeGroupLabel";
 import { feeGroupOptions } from "../../../lib/ai/feeGroupList";
 import { costReportingPlatform, reportsCostFor } from "../../../lib/ai/reportedCost";
@@ -271,6 +272,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
   // Re-render when the learned store changes — a probe run from this drawer
   // forgets what the endpoint refused, and the note and the matrix read it.
   useSyncExternalStore(subscribeLearned, learnedVersion);
+  useSyncExternalStore(subscribeModelRegistry, modelRegistryVersion);
   const existing = modelId ? models.find((m) => m.id === modelId) : undefined;
   /**
    * 新建时预填渠道的默认计费组（`initialFeeGroupId`；编辑时不填）。只是预填：
@@ -1371,7 +1373,7 @@ export function ModelDrawer({ providerId, modelId, comfy, onClose, projectPath, 
                   value=""
                   placeholder={t("aiConfig.models.prefill")}
                   ariaLabel={t("aiConfig.models.prefill")}
-                  options={MODEL_PRESETS.filter((p) => (!vertexExpress || p.vendor === "Google")
+                  options={getModelPresets().filter((p) => (!vertexExpress || p.vendor === "Google")
                     && (!vertexNanoUnavailable || !isNanoBanana3(p.id)))
                     .map((p) => ({ value: p.id, label: p.name ?? p.id, group: p.vendor }))}
                   searchable

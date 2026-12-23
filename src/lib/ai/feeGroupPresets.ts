@@ -91,18 +91,18 @@ interface FeeGroupPreset {
   draft: FeeDraft;
 }
 
-const SOURCES = {
+const SOURCES: Readonly<Record<string, string>> = {
   OpenAI: "https://developers.openai.com/api/docs/pricing",
   Anthropic: "https://platform.claude.com/docs/en/about-claude/pricing",
   Google: "https://ai.google.dev/gemini-api/docs/pricing",
   "Alibaba Cloud": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-} satisfies Record<ModelPreset["vendor"], string>;
+};
 
 /** Published standard USD token rates, checked 2026-11-23. Alibaba Cloud uses Singapore International. */
 export const FEE_GROUP_PRESETS: readonly FeeGroupPreset[] = MODEL_PRESETS.flatMap((model) => {
   const name = model.name ? `${model.name} (${model.id})` : model.id;
   const region = model.vendor === "Alibaba Cloud" ? " · Singapore" : "";
-  const source = SOURCES[model.vendor];
+  const source = SOURCES[model.vendor] ?? "";
   const image = model.vendor === "OpenAI" && model.type === "image" ? GPT_IMAGE_PRICES : IMAGE_PRICES[model.id];
   if (image) {
     const [input, cache, output] = image.image;

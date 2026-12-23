@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "google-gemini",
+    "vendor": "Google",
+    "family": "Gemini",
+    "name": "Google Gemini",
+    "desc": {
+      "zh": "Gemini 3.8 至 Gemini 4 对话模型、原生协议超时与温度限制，以及历史输出上限。",
+      "en": "Gemini 3.8 to Gemini 4 chat models, native protocol timeout/temperature profiles, and legacy output caps."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-12-11",
+    "docsUrl": "https://ai.google.dev/gemini-api/docs/models"
+  },
+  "defaults": {
+    "type": "multimodal",
+    "modalities": {
+      "input": ["text", "image", "video", "audio", "pdf"],
+      "output": ["text"]
+    },
+    "limits": {
+      "contextSize": 1048576,
+      "maxOutput": 65536
+    },
+    "thinking": {
+      "effortFamily": "gemini",
+      "nativeProtocols": ["gemini", "gemini_interactions"]
+    }
+  },
+  "models": [
+    {
+      "id": "gemini-4-carbon",
+      "match": { "boundaryPrefix": ["gemini-4-carbon"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high"]
+      },
+      "tools": { "strictJsonSchema": true },
+      "byProtocol": {
+        "gemini": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        },
+        "gemini_interactions": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        }
+      }
+    },
+    {
+      "id": "gemini-4-argon",
+      "match": { "boundaryPrefix": ["gemini-4-argon"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high"]
+      },
+      "tools": { "strictJsonSchema": true },
+      "byProtocol": {
+        "gemini": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        },
+        "gemini_interactions": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        }
+      }
+    },
+    {
+      "id": "gemini-4-neon",
+      "match": { "boundaryPrefix": ["gemini-4-neon"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh"],
+        "wireMap": { "xhigh": "XHIGH", "max": "XHIGH" }
+      },
+      "tools": { "strictJsonSchema": true },
+      "byProtocol": {
+        "gemini": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        },
+        "gemini_interactions": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        }
+      }
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "match": { "boundaryPrefix": ["gemini-4-hydrogen"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high", "xhigh"],
+        "wireMap": { "xhigh": "XHIGH", "max": "XHIGH" }
+      },
+      "tools": { "strictJsonSchema": true },
+      "byProtocol": {
+        "gemini": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        },
+        "gemini_interactions": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        }
+      }
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "match": { "exact": ["gemini-3.8-flash"] },
+      "limits": { "prefillOnly": true },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["off", "low", "medium", "high"]
+      }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "gemini-3-prefix",
+      "match": { "prefix": ["gemini-3"] },
+      "limits": { "maxOutput": 65536, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "gemini-2.5-prefix",
+      "match": { "prefix": ["gemini-2.5"] },
+      "limits": { "maxOutput": 65536, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "gemini-2.0-prefix",
+      "match": { "prefix": ["gemini-2.0"] },
+      "limits": { "maxOutput": 8192, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] }
+    },
+    {
+      "id": "gemini-1.5-prefix",
+      "match": { "prefix": ["gemini-1.5"] },
+      "limits": { "maxOutput": 8192, "prefillOnly": ["contextSize"] },
+      "thinking": { "levels": [] }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "others",
+    "vendor": "Other",
+    "name": "Other Providers",
+    "desc": {
+      "zh": "MiniMax 与 xAI Grok 等其他厂商的内在参数规则。",
+      "en": "Intrinsic rules for MiniMax, xAI Grok, and other providers."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-10-26"
+  },
+  "models": [
+    {
+      "id": "minimax-m2.5",
+      "preset": false,
+      "match": { "prefix": ["minimax-m2.5"] },
+      "limits": { "maxOutput": 32768 }
+    },
+    {
+      "id": "xai-non-reasoning",
+      "preset": false,
+      "match": { "contains": ["non-reasoning"] },
+      "thinking": { "encryptableReasoning": false }
+    },
+    {
+      "id": "grok-imagine-image",
+      "preset": false,
+      "type": "image",
+      "match": { "prefix": ["grok-imagine-image"] },
+      "image": { "dialect": "grok-imagine", "route": "images-api", "edit": true, "maxRefs": 3 }
+    }
+  ]
+}

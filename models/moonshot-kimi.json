@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "moonshot-kimi",
+    "vendor": "Moonshot",
+    "family": "Kimi",
+    "name": "Moonshot Kimi",
+    "desc": {
+      "zh": "Kimi K3 输出上限与 K3.1 Pro 原生思考档位及严格 Schema 参数。",
+      "en": "Kimi K3 output cap and K3.1 Pro native effort ladder and strict schema flags."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-10-26",
+    "docsUrl": "https://platform.moonshot.cn/docs"
+  },
+  "models": [
+    {
+      "id": "kimi-k3.1-pro",
+      "preset": false,
+      "match": { "boundaryPrefix": ["kimi-k3.1-pro", "kimi-k3-1-pro"] },
+      "thinking": {
+        "mode": "required",
+        "canDisable": false,
+        "effortFamily": "openai",
+        "levels": ["low", "high", "max"]
+      },
+      "tools": { "strictJsonSchema": true }
+    },
+    {
+      "id": "kimi-k3",
+      "preset": false,
+      "match": { "prefix": ["kimi-k3"] },
+      "limits": { "maxOutput": 1000000 }
+    }
+  ]
+}

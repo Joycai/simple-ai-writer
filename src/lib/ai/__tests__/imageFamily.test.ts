@@ -4,6 +4,7 @@ import { effectiveImageRoute } from "../imageRoute";
 import { parseImageCaps } from "../configDb";
 import { imageRequestParams } from "../../image";
 import { draftRoute, imageCapsToSave, draftFromCaps } from "../../../components/settings/panes/imageCapsDraft";
+import { resetModelRegistryForTest, setUserModelPackTextsForTest } from "../modelCatalog";
 
 describe("image model families", () => {
   it.each([
@@ -52,5 +53,26 @@ describe("image model families", () => {
   it("Nano Banana 2 supports its own resolution menu", () => {
     expect(imageRequestParams({ dialect: "nanobanana-2" }, { resolution: "512", aspect: "1:4" })).toEqual({ imageSize: "512", aspect: "1:4" });
     expect(() => imageRequestParams({ dialect: "nanobanana-2" }, { sizingMode: "exact", size: "1024x1024" })).toThrow();
+  });
+
+  it("honors catalog image.route for user-defined image packs without explicit caps", () => {
+    try {
+      setUserModelPackTextsForTest([{
+        fileName: "custom-img.json",
+        text: JSON.stringify({
+          schemaVersion: 1,
+          pack: { id: "custom-img", vendor: "MiniMax", name: "Custom Img", version: "1.0" },
+          models: [{
+            id: "my-minimax-img",
+            type: "image",
+            image: { dialect: "generic", route: "minimax" },
+          }],
+        }),
+      }]);
+      expect(effectiveImageRoute("openai_compat", { modelId: "my-minimax-img" })).toBe("minimax");
+      expect(effectiveImageRoute("openai_compat", { modelId: "my-minimax-img", route: "chat" })).toBe("chat");
+    } finally {
+      resetModelRegistryForTest();
+    }
   });
 });

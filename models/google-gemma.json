@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "id": "google-gemma",
+    "vendor": "Google",
+    "family": "Gemma 4",
+    "name": "Google Gemma 4",
+    "desc": {
+      "zh": "Gemma 4 开放权重多模态模型上下文窗口、两档思考开关（minimal / high）与严格 Schema。",
+      "en": "Gemma 4 open-weight multimodal models with context windows, two-stop thinking, and strict schema support."
+    },
+    "version": "1.0.0",
+    "checkedAt": "2026-12-23",
+    "docsUrl": "https://ai.google.dev/gemma/docs"
+  },
+  "defaults": {
+    "type": "multimodal",
+    "modalities": {
+      "input": ["text", "image"],
+      "output": ["text"]
+    },
+    "limits": {
+      "maxOutput": 32768
+    },
+    "thinking": {
+      "nativeProtocols": ["gemini", "gemini_interactions"]
+    },
+    "tools": {
+      "strictJsonSchema": true
+    }
+  },
+  "models": [
+    {
+      "id": "gemma-4-31b-it",
+      "aliases": ["gemma-4-31b", "gemma4:31b"],
+      "match": { "prefix": ["gemma-4-31b", "gemma4:31b"] },
+      "limits": { "contextSize": 262144 }
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "aliases": ["gemma-4-26b-a4b", "gemma4:26b"],
+      "match": { "prefix": ["gemma-4-26b", "gemma4:26b"] },
+      "limits": { "contextSize": 262144 }
+    },
+    {
+      "id": "gemma-4-12b-it",
+      "aliases": ["gemma-4-12b", "gemma4:12b"],
+      "match": { "prefix": ["gemma-4-12b", "gemma4:12b"] },
+      "limits": { "contextSize": 262144 }
+    },
+    {
+      "id": "gemma-4-e4b-it",
+      "aliases": ["gemma-4-e4b", "gemma4:e4b"],
+      "match": { "prefix": ["gemma-4-e4b", "gemma4:e4b"] },
+      "limits": { "contextSize": 131072 }
+    },
+    {
+      "id": "gemma-4-e2b-it",
+      "aliases": ["gemma-4-e2b", "gemma4:e2b"],
+      "match": { "prefix": ["gemma-4-e2b", "gemma4:e2b"] },
+      "limits": { "contextSize": 131072 }
+    }
+  ],
+  "familyFallback": [
+    {
+      "id": "gemma-4-fallback",
+      "match": { "boundaryPrefix": ["gemma-4", "gemma4"] },
+      "limits": { "maxOutput": 32768 },
+      "thinking": {
+        "mode": "optional",
+        "effortFamily": "gemini",
+        "levels": ["off", "high"],
+        "offSpelling": "disable",
+        "wireMap": {
+          "off": "MINIMAL",
+          "minimal": "MINIMAL",
+          "low": "MINIMAL",
+          "medium": "HIGH",
+          "high": "HIGH",
+          "xhigh": "HIGH",
+          "max": "HIGH"
+        }
+      },
+      "tools": { "strictJsonSchema": true }
+    }
+  ]
+}

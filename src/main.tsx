@@ -7,6 +7,7 @@ import { IS_MAC, IS_TAURI, IS_WINDOWS } from "./lib/platform";
 import { applyFontFaces, preloadSelectedThemes } from "./lib/theme/install";
 import { isFontPackId, packFacesCss, readInstalled } from "./lib/theme/fontPacks";
 import { installMarkdownThemeStyles } from "./lib/theme/markdownThemes";
+import { reloadUserModelPacks } from "./lib/ai/modelCatalog";
 
 // Markdown typography themes are generated (the same generator feeds exported
 // HTML), so they arrive as one injected stylesheet rather than a .css import.
@@ -71,6 +72,14 @@ async function boot() {
     if (isFontPackId(scheme) && (await readInstalled(scheme))) applyFontFaces(scheme, await packFacesCss([scheme]));
   } catch (e) {
     console.warn("[boot] font pack unavailable; using the fallback fonts:", e);
+  }
+
+  // Load any user-installed or synced model parameter packs from `<appDataDir>/models/`
+  // before App mounts so pickers and capability resolution see them on first render.
+  try {
+    await reloadUserModelPacks();
+  } catch (e) {
+    console.warn("[boot] user model packs unavailable; using built-in models:", e);
   }
 
   await import("./i18n");
