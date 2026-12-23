@@ -20,6 +20,7 @@ import { MOD_KEY } from "../../../lib/platform";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { ProviderDrawer } from "./ProviderDrawer";
 import { ModelDrawer } from "./ModelDrawer";
+import { ModelCatalogDrawer } from "./ModelCatalogDrawer";
 import { Chip } from "./bits";
 import styles from "../settingsCommon.module.css";
 import ui from "../settingsUi.module.css";
@@ -43,6 +44,7 @@ type Drawer =
   /** `comfy` seeds a brand-new model row as a ComfyUI one — set only by the
    *  provider drawer's hand-off, never persisted. */
   | { kind: "model"; providerId: string; modelId: string | null; comfy?: boolean }
+  | { kind: "catalog" }
   | null;
 
 /** A pending deletion or merge, held until the author confirms it. */
@@ -373,6 +375,9 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
             </div>
           </div>
           <span className={hub.headSpacer} />
+          <button className={styles.btnSecondary} onClick={() => openDrawer({ kind: "catalog" })}>
+            {t("aiConfig.modelCatalog.openBtn")}
+          </button>
           <button className={ui.primaryBtn} onClick={() => openProviderDrawer(null)}>
             + {t("aiConfig.providers.add")}
           </button>
@@ -733,6 +738,8 @@ export function ProvidersModelsPane({ onEscapeInterceptChange }: Props) {
               // import is the real step, so go straight there.
               onComfyCreated={(id) => openDrawer({ kind: "model", providerId: id, modelId: null, comfy: true })}
             />
+          ) : drawer.kind === "catalog" ? (
+            <ModelCatalogDrawer onClose={closeDrawer} />
           ) : (
             <ModelDrawer
               key={drawer.modelId ?? `new:${drawer.providerId}`}

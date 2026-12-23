@@ -432,20 +432,26 @@ export async function installCatalogModelPack(item: CatalogModelPack): Promise<v
 
 /** Remove a user model pack file (restoring built-in if one exists), clear its sync record, and refresh registry. */
 export async function removeCatalogModelPack(id: string, fileName?: string): Promise<void> {
-  if (!isSafePackId(id)) {
+  if (fileName) {
+    if (!isSafeModelFileName(fileName)) {
+      throw new ModelCatalogError("invalid", `unsafe model pack file name: ${fileName}`);
+    }
+  } else if (!isSafePackId(id)) {
     throw new ModelCatalogError("invalid", `unsafe model pack identifier: ${id}`);
   }
-  const targetName = fileName && isSafeModelFileName(fileName) ? fileName : `${id}${MODEL_FILE_EXT}`;
+  const targetName = fileName ?? `${id}${MODEL_FILE_EXT}`;
   const dir = await modelsDir();
   const dest = joinPath(dir, targetName);
   if (await fileExists(dest)) {
     await onDisk(targetName, () => removeFile(dest));
   }
-  await mutateCatalogRecords((records) => {
-    if (!(id in records)) return false;
-    delete records[id];
-    return true;
-  });
+  if (isSafePackId(id)) {
+    await mutateCatalogRecords((records) => {
+      if (!(id in records)) return false;
+      delete records[id];
+      return true;
+    });
+  }
   await reloadUserModelPacks();
 }
 

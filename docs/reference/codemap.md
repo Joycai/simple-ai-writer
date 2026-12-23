@@ -321,6 +321,13 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 
 ### `src/lib/ai/`
 
+#### 模型配置库（`models/` + `modelCatalog/`）
+
+- 两级加载：仓库根目录 `models/*.json`（Vite eager raw 打包，内置 12 个家族包，`models/index.json` 由 `pnpm models:index` 生成）+ 安装级 `<appDataDir>/models/*.json`（不设项目级目录）。定价（`feeGroupPresets.ts`）与平台实测格（`capability/cells/platform.ts` / `upstream.ts`）继续留在 TS。
+- 覆盖规则：用户包的 `pack.id` 与内置包相同时整包替代；不同 `pack.id` 但模型 `id` 相同时单条覆盖并保留内置槽位顺序；删除本地文件自动恢复内置。
+- 模块拆分：`types.ts`（含 `ModelConfigReasonCode`）· `validate.ts`（逐字段校验与降级）· `compile.ts`（`defaults` 合并、安全匹配器 `exact > boundaryPrefix > prefix > contains`、构建 `ModelRegistry`）· `scan.ts`（磁盘扫描，忽略点文件与 `index.json`/`schema.json`）· `builtins.ts` · `store.ts`（同步单例 + `useSyncExternalStore` 订阅 + `reloadSeq` 防竞态）· `remoteCatalog.ts`（镜像下载、`size` + `sha256` 校验、隐私目的 `"models"`、五态同步、`exportModelPackTemplate`）。
+- 消费入口：`modelPresets.ts`（`MODEL_PRESETS` 仅含内置 45 条以守 1:1 定价不变量，`getModelPresets()` 与 `findModelPreset()` 读合并结果）· `capability/cells/catalog.ts` · `capability/cells/gemini.ts` · `imageRoute.ts` / `imageFamily.ts` · `modelDrawerCalibration.ts`（数据驱动思考协议族判定）。
+
 #### 模型组
 
 - `modelGroups.ts` 用 `group:<id>` 把组选项存进现有选择字段，按成员顺序解析实际可用模型。缺失、停用和能力不匹配的成员不参与请求。
