@@ -133,7 +133,12 @@ function modelEffortCategory(category: ThinkingCategory, modelId: string | undef
     : category.id === "gemini3" || category.id === "gemini-interactions" ? "gemini"
     : "openai";
   return profile?.family === nativeFamily
-    ? { ...category, menu: [...profile.levels], effortWire: profile.wire ?? category.effortWire }
+    ? {
+        ...category,
+        menu: [...profile.levels],
+        effortWire: profile.wire ?? category.effortWire,
+        ...(profile.offSpelling ? { offSpelling: profile.offSpelling } : {}),
+      }
     : category;
 }
 

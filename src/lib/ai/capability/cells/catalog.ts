@@ -44,6 +44,7 @@ interface IntrinsicFacts {
     levels: readonly ReasoningEffort[];
     category?: "deepseek" | "qwen-effort" | "doubao";
     wire?: ThinkingCategory["effortWire"];
+    offSpelling?: ThinkingCategory["offSpelling"];
   };
 }
 
@@ -66,6 +67,22 @@ const ALWAYS_LEVELS = GPT_LEVELS.filter((e) => e !== "off");
 const CLAUDE_LEVELS = ["low", "medium", "high", "max"] as const;
 // "off" is the existing alias for the lowest level, used by the thinking guard.
 const GEMINI_LEVELS = ["off", "low", "medium", "high"] as const;
+// Gemma 4 accepts only minimal (thinking off) and high (thinking on) on Gemini API;
+// low and medium return 400 INVALID_ARGUMENT (docs/api/gemini-plan.md §12).
+const GEMMA4_EFFORT: NonNullable<IntrinsicFacts["effortProfile"]> = {
+  family: "gemini",
+  levels: ["off", "high"],
+  offSpelling: "disable",
+  wire: {
+    off: "MINIMAL",
+    minimal: "MINIMAL",
+    low: "MINIMAL",
+    medium: "HIGH",
+    high: "HIGH",
+    xhigh: "HIGH",
+    max: "HIGH",
+  },
+};
 const GPT_LIMITS = { contextSize: 1_050_000, maxOutput: 128_000, ...STRICT };
 const GPT_OPTIONAL_REASONING = {
   ...GPT_LIMITS, effortProfile: { family: "openai", levels: GPT_LEVELS },
@@ -134,6 +151,12 @@ const MODEL_CATALOG: readonly CatalogRow[] = bySpecificity<CatalogRow>([
   row("gemini-2.5", { maxOutput: 65_536, ...STRICT }),
   row("gemini-2.0", { maxOutput: 8_192 }),
   row("gemini-1.5", { maxOutput: 8_192 }),
+  // ── Gemma 4 (official specs checked 2026-12-23, docs/api/gemini-plan.md §12) ──
+  ...["gemma-4-31b", "gemma-4-26b", "gemma-4-12b", "gemma4:31b", "gemma4:26b", "gemma4:12b"]
+    .map((p) => row(p, { contextSize: 262_144, maxOutput: 32_768, ...STRICT })),
+  ...["gemma-4-e4b", "gemma-4-e2b", "gemma4:e4b", "gemma4:e2b"]
+    .map((p) => row(p, { contextSize: 131_072, maxOutput: 32_768, ...STRICT })),
+  { match: /^gemma-?4(?:$|[:.-])/, set: { maxOutput: 32_768, ...STRICT, effortProfile: GEMMA4_EFFORT } },
   // ── DeepSeek ──
   row("deepseek-reasoner", { maxOutput: 32_768 }),
   row("deepseek-chat", { maxOutput: 8_192 }),

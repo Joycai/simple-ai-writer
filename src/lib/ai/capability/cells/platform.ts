@@ -226,6 +226,8 @@ const MULTIMODAL = { type: "multimodal" } as const;
 const MULTIMODAL_PDF = { type: "multimodal", pdfInput: true } as const;
 const GEMINI_4_CALS = ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]
   .map((id) => cal(id, {}, MULTIMODAL_PDF));
+const GEMMA_4_CALS = ["gemma-4-31b-it", "gemma-4-26b-a4b-it"]
+  .map((id) => cal(id, {}, MULTIMODAL));
 
 /**
  * 智谱's eleven chat models, all measured 2026-09-19 (landscape.md §7 第十四个样本
@@ -398,11 +400,11 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
         jsonSchema: true,
         // Official model page, 2026-10-27 (not a paid route measurement).
         // Prefill only: declarations still belong to the author; limits are catalog facts.
-        models: GEMINI_4_CALS,
+        models: [...GEMINI_4_CALS, ...GEMMA_4_CALS],
       },
       gemini_interactions: {
         jsonSchema: true,
-        models: GEMINI_4_CALS,
+        models: [...GEMINI_4_CALS, ...GEMMA_4_CALS],
       },
     },
   },
@@ -517,11 +519,11 @@ export const PLATFORM_CELLS: Record<PlatformId, PlatformCells> = {
     families: {
       gemini: {
         jsonSchema: true, pdfInput: true, web_search: true, web_extractor: true, code_interpreter: true,
-        models: GEMINI_4_CALS,
+        models: [...GEMINI_4_CALS, ...GEMMA_4_CALS],
       },
       gemini_interactions: {
         jsonSchema: true, pdfInput: true, web_search: true, web_extractor: true, code_interpreter: true,
-        models: GEMINI_4_CALS,
+        models: [...GEMINI_4_CALS, ...GEMMA_4_CALS],
       },
     },
   },

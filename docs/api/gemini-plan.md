@@ -382,3 +382,36 @@ Nano Banana 3 要的是第三种：档位 `1K/2K/4K/8K`（无 `512`），比例 
 
 结论：Express 只有 GenerateContent 族；「测试连接」不能沿用服务账号的模型目录，可改用 `countTokens`。
 
+## 12. Gemma 4（2026-12-23）
+
+**状态：已按官方文档与社区资料核对并接入，单元测试覆盖；未发起真实 API 请求。**
+
+### 12.1 型号与规格
+
+| 型号 ID | 架构 / 定位 | 上下文窗口 | 最大输出 | 模态 |
+| --- | --- | --- | --- | --- |
+| `gemma-4-31b-it` | 31B Dense（云端 / 工作站） | 262,144 (256K) | 32,768 (32K) | 文本、图像、视频 |
+| `gemma-4-26b-a4b-it` | 26B MoE, 4B active（云端 / 本地） | 262,144 (256K) | 32,768 (32K) | 文本、图像、视频 |
+| `gemma-4-12b-it` | 12B（本地 / 工作站） | 262,144 (256K) | 32,768 (32K) | 文本、图像、视频、音频 |
+| `gemma-4-e4b-it` | E4B（边缘 / 本地） | 131,072 (128K) | 32,768 (32K) | 文本、图像、视频、音频 |
+| `gemma-4-e2b-it` | E2B（边缘 / 移动端） | 131,072 (128K) | 32,768 (32K) | 文本、图像、视频、音频 |
+
+- Gemini API / Vertex AI 托管 `gemma-4-31b-it` 与 `gemma-4-26b-a4b-it`；仅预填 `multimodal`，**不预填** `pdfInput`。
+- 支持原生 `systemInstruction`、`responseMimeType: "application/json"` + `responseJsonSchema`（严格 Schema），以及 `temperature` / `topP` / `topK`（不列入 Gemini 4 的禁温度画像）。
+- 开源协议 Apache 2.0；Google AI Studio 免费层级按 `$0 / $0 / $0` 预置计费组草稿（第三方托管按实际报价自行调整）。
+
+### 12.2 思考档位与序列化
+
+- Gemini API（`gemini` / `gemini_interactions`）上，Gemma 4 **仅接受** `minimal`（关闭思考）与 `high`（开启思考）两档；传 `low` / `medium` 会返回 `400 INVALID_ARGUMENT`。
+- 省略 `thinkingConfig` 时默认开启思考；传 `MINIMAL` / `minimal` 可真正关闭思考，因此 `effortProfile` 覆盖 `offSpelling: "disable"`，菜单收敛为 `["off", "high"]`：
+  - `off` / `minimal` / `low` → `MINIMAL`（Interactions 为 `minimal`），且省略 `includeThoughts` / `thinking_summaries`。
+  - `medium` / `high` / `xhigh` / `max` → `HIGH`（Interactions 为 `high`），并附带 `includeThoughts: true` / `thinking_summaries: "auto"`。
+- OpenAI 兼容线路（Ollama / vLLM / OpenRouter）保持标准 `openai-generic`（`reasoning_effort` 与 `reasoning` / `reasoning_content` 读取），不注入 Gemini 私有字段。
+
+### 12.3 工具调用
+
+- 原生支持 `functionDeclarations` 与 `toolConfig.functionCallingConfig`（`AUTO` / `ANY` / `NONE` + `allowedFunctionNames`）。
+- 多轮工具调用需原样回传 `thoughtSignature`，复用现有 `_geminiModelParts`（GenerateContent）与 `_interactionSteps`（Interactions）原样回传机制。
+- OpenAI 兼容端点沿用标准 `tools` / `tool_choice` 与 `message.tool_calls`。
+
+
