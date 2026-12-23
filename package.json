@@ -15,7 +15,8 @@
     "prototypes:build": "pnpm prototypes:check && vite build --config prototypes/vite.config.mjs",
     "prototypes:preview": "vite preview --config prototypes/vite.config.mjs",
     "audit:appstore": "node scripts/audit-appstore.mjs",
-    "tauri:macos:release": "node scripts/build-macos-release.mjs"
+    "tauri:macos:release": "node scripts/build-macos-release.mjs",
+    "models:index": "node scripts/gen-model-index.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",

@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Joycai/simple-ai-writer/models/schema.json",
+  "title": "Simple AI Writer Model Pack",
+  "description": "Schema v1 for built-in and user-installed AI model parameter packs (models/*.json).",
+  "type": "object",
+  "required": ["schemaVersion", "pack", "models"],
+  "additionalProperties": true,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "pack": {
+      "type": "object",
+      "required": ["id", "vendor", "name", "version"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
+        },
+        "vendor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "desc": {
+          "type": "object",
+          "required": ["zh", "en"],
+          "properties": {
+            "zh": { "type": "string" },
+            "en": { "type": "string" }
+          }
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "author": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "type": "string"
+        },
+        "docsUrl": {
+          "type": "string"
+        }
+      }
+    },
+    "defaults": {
+      "$ref": "#/$defs/modelDefaults"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/modelSpec"
+      }
+    },
+    "familyFallback": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/modelSpec"
+      }
+    }
+  },
+  "$defs": {
+    "modality": {
+      "enum": ["text", "image", "video", "audio", "pdf"]
+    },
+    "modelType": {
+      "enum": ["text", "multimodal", "vision", "image", "video", "asr", "embedding", "rerank"]
+    },
+    "reasoningEffort": {
+      "enum": ["default", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    },
+    "effortFamily": {
+      "enum": ["openai", "anthropic", "gemini"]
+    },
+    "effortCategory": {
+      "enum": ["deepseek", "qwen-effort", "doubao"]
+    },
+    "thinkingCategoryId": {
+      "enum": [
+        "off",
+        "openai-generic",
+        "deepseek",
+        "qwen-budget",
+        "qwen-effort",
+        "glm",
+        "glm-effort",
+        "glm-switch",
+        "doubao",
+        "qwen4-chat",
+        "qwen4-responses",
+        "qwen4-anthropic",
+        "responses-effort",
+        "gemini3",
+        "gemini-interactions",
+        "claude-adaptive",
+        "claude-budget",
+        "minimax",
+        "doubao-switch"
+      ]
+    },
+    "protocolFamily": {
+      "enum": ["openai", "responses", "gemini", "gemini_interactions", "anthropic", "dashscope"]
+    },
+    "serverToolId": {
+      "enum": ["web_search", "web_extractor", "web_search_image", "image_search", "code_interpreter"]
+    },
+    "imageDialect": {
+      "enum": [
+        "generic",
+        "nanobanana-3",
+        "nanobanana-2",
+        "nanobanana",
+        "gpt-image-2",
+        "gpt-image-2.5",
+        "grok-imagine",
+        "wan2.7",
+        "qwen-image",
+        "seedream-5-pro",
+        "seedream-5-lite",
+        "seedream-4"
+      ]
+    },
+    "imageRoute": {
+      "enum": ["images-api", "chat", "gemini", "dashscope", "comfyui", "ark", "responses", "minimax", "midjourney"]
+    },
+    "imageThinkingLevel": {
+      "enum": ["minimal", "low", "medium", "high"]
+    },
+    "matchRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exact": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "boundaryPrefix": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "prefix": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "contains": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contextSize": { "type": "integer", "minimum": 1 },
+        "maxOutput": { "type": "integer", "minimum": 1 },
+        "readTimeoutMs": { "type": "integer", "minimum": 1 },
+        "prefillOnly": {
+          "oneOf": [
+            { "type": "boolean" },
+            { "type": "array", "items": { "enum": ["contextSize", "maxOutput"] } }
+          ]
+        }
+      }
+    },
+    "modalities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": { "type": "array", "items": { "$ref": "#/$defs/modality" } },
+        "output": { "type": "array", "items": { "$ref": "#/$defs/modality" } }
+      }
+    },
+    "thinking": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["none", "optional", "required", "budget", "switch"] },
+        "effortFamily": { "$ref": "#/$defs/effortFamily" },
+        "effortCategory": { "$ref": "#/$defs/effortCategory" },
+        "levels": { "type": "array", "items": { "$ref": "#/$defs/reasoningEffort" } },
+        "canDisable": { "type": "boolean" },
+        "offSpelling": { "enum": ["disable", "lowest"] },
+        "wireMap": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "maxBudget": { "type": "integer", "minimum": 1 },
+        "encryptableReasoning": { "type": "boolean" },
+        "nativeProtocols": { "type": "array", "items": { "$ref": "#/$defs/protocolFamily" } },
+        "categoryByProtocol": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/thinkingCategoryId" }
+        },
+        "categoryPrefix": { "type": "string", "minLength": 1 }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "functionCalling": { "type": "boolean" },
+        "forcedToolChoice": { "type": "boolean" },
+        "effortWithTools": { "type": "boolean" },
+        "strictJsonSchema": { "type": "boolean" },
+        "serverTools": { "type": "array", "items": { "$ref": "#/$defs/serverToolId" } }
+      }
+    },
+    "sampling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": { "type": "boolean" },
+        "samplingWithReasoning": { "type": "boolean" },
+        "textVerbosity": { "type": "boolean" }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dialect": { "$ref": "#/$defs/imageDialect" },
+        "route": { "$ref": "#/$defs/imageRoute" },
+        "edit": { "type": "boolean" },
+        "maxRefs": { "type": "integer", "minimum": 1 },
+        "thinkingLevels": { "type": "array", "items": { "$ref": "#/$defs/imageThinkingLevel" } }
+      }
+    },
+    "byProtocolEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxOutput": { "type": "integer", "minimum": 1 },
+            "readTimeoutMs": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "temperature": { "type": "boolean" }
+          }
+        },
+        "thinking": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "category": { "$ref": "#/$defs/thinkingCategoryId" }
+          }
+        }
+      }
+    },
+    "modelDefaults": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "type": { "$ref": "#/$defs/modelType" },
+        "modalities": { "$ref": "#/$defs/modalities" },
+        "limits": { "$ref": "#/$defs/limits" },
+        "thinking": { "$ref": "#/$defs/thinking" },
+        "tools": { "$ref": "#/$defs/tools" },
+        "sampling": { "$ref": "#/$defs/sampling" },
+        "image": { "$ref": "#/$defs/image" },
+        "byProtocol": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/byProtocolEntry" }
+        }
+      }
+    },
+    "modelSpec": {
+      "allOf": [
+        { "$ref": "#/$defs/modelDefaults" },
+        {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "name": { "type": "string" },
+            "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "preset": { "type": "boolean" },
+            "match": { "$ref": "#/$defs/matchRule" }
+          }
+        }
+      ]
+    }
+  }
+}
