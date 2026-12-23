@@ -712,26 +712,32 @@ export function reasoningBody(
             reasoning_effort: effortWire(category, eff, OPENAI_EFFORT),
           };
       }
-    case "gemini":
+    case "gemini": {
+      const thinkingLevel = effortWire(category, eff, GEMINI_LEVEL);
+      const disabled = category.offSpelling === "disable" && (!on || thinkingLevel === "MINIMAL");
       return {
         generationConfig: {
           thinkingConfig: {
-            thinkingLevel: effortWire(category, eff, GEMINI_LEVEL),
-            // Paired with the level on purpose. Thinking runs either way and is
-            // billed either way; this only decides whether the reasoning comes
-            // back with the answer. Setting a depth while leaving it off would
-            // pay for thinking nobody can see.
-            includeThoughts: true,
+            thinkingLevel,
+            // Paired with the level on purpose for models that cannot stop:
+            // thinking runs either way and is billed either way; this only
+            // decides whether the reasoning comes back with the answer. When
+            // thinking is genuinely disabled (e.g. Gemma 4 at MINIMAL), omit it.
+            ...(disabled ? {} : { includeThoughts: true }),
           },
         },
       };
-    case "gemini_interactions":
+    }
+    case "gemini_interactions": {
+      const thinking_level = effortWire(category, eff, GEMINI_INTERACTIONS_LEVEL).toLowerCase();
+      const disabled = category.offSpelling === "disable" && (!on || thinking_level === "minimal");
       return {
         generation_config: {
-          thinking_level: effortWire(category, eff, GEMINI_INTERACTIONS_LEVEL).toLowerCase(),
-          thinking_summaries: "auto",
+          thinking_level,
+          ...(disabled ? {} : { thinking_summaries: "auto" }),
         },
       };
+    }
     case "anthropic":
       // The `switch` (MiniMax) and `budget` (extended) categories have no
       // `output_config` — depth there is carried by `thinking` alone

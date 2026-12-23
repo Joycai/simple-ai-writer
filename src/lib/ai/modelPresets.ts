@@ -27,6 +27,8 @@ const gemini = (id: string): ModelPreset =>
 const banana = (
   id: string, name: string, contextSize: number, imageThinking: readonly ImageThinkingLevel[], ...aliases: string[]
 ): ModelPreset => ({ id, name, vendor: "Google", type: "image", contextSize, maxOutput: 32_768, aliases, imageThinking });
+const gemma4 = (id: string, contextSize: number, ...aliases: string[]): ModelPreset =>
+  ({ id, vendor: "Google", type: "multimodal", contextSize, maxOutput: 32_768, aliases });
 const qwen = (id: string, type: ModelType, ...aliases: string[]): ModelPreset =>
   ({ id, vendor: "Alibaba Cloud", type, contextSize: 1_000_000, maxOutput: 131_072, aliases });
 
@@ -51,6 +53,11 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
   banana("gemini-nano-banana-2.1", "Nano Banana 2.1", 131_072, ["minimal", "medium", "high"]),
   banana("gemini-3.1-flash-image", "Nano Banana 2", 131_072, ["minimal", "high"], "gemini-3.1-flash-image-preview"),
   banana("gemini-3-pro-image", "Nano Banana Pro", 65_536, [], "gemini-3-pro-image-preview"),
+  gemma4("gemma-4-31b-it", 262_144, "gemma-4-31b", "gemma4:31b"),
+  gemma4("gemma-4-26b-a4b-it", 262_144, "gemma-4-26b-a4b", "gemma4:26b"),
+  gemma4("gemma-4-12b-it", 262_144, "gemma-4-12b", "gemma4:12b"),
+  gemma4("gemma-4-e4b-it", 131_072, "gemma-4-e4b", "gemma4:e4b"),
+  gemma4("gemma-4-e2b-it", 131_072, "gemma-4-e2b", "gemma4:e2b"),
   qwen("qwen4-max", "multimodal"),
   qwen("qwen3.8-max", "multimodal", "qwen3.8-max-0902"),
   qwen("qwen3.8-flash", "multimodal"),
