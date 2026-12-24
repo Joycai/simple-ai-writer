@@ -369,3 +369,31 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+.subSelectRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.subSelectLabel {
+  font-size: var(--font-size-sm);
+  color: var(--stg-text);
+}
+
+.subSelect {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--stg-border-mid);
+  border-radius: var(--radius-control);
+  background: var(--stg-bg-input);
+  color: var(--stg-text);
+  font-size: var(--font-size-sm);
+  outline: none;
+  cursor: pointer;
+}
+
+.subSelect:focus {
+  border-color: var(--stg-accent);
+}

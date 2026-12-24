@@ -114,6 +114,7 @@ interface ExternalAgentMeta {
   supportsSandboxToggle: boolean;
   supportsQuota: boolean;
   defaultModeId: string;
+  defaultModeChoices: readonly ExternalOptionValue[];
   isElevatedMode: (modeId: string | null | undefined) => boolean;
   groupModels: (options: readonly ExternalOptionValue[]) => ExternalModelGroup[];
   pickRelevantQuotaGroup: (
@@ -129,6 +130,8 @@ export interface ExternalAgentDriver {
   setExePath(path: string): void;
   isSandbox(): boolean;
   setSandbox(on: boolean): void;
+  getDefaultMode(): string;
+  setDefaultMode(modeId: string): void;
   detect(): Promise<string[]>;
   test(exePath: string, cwd: string): Promise<ExternalAgentInfo>;
   getCachedControls(): ExternalControlSet | null;

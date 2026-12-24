@@ -482,6 +482,8 @@ export interface AgentState {
   resolveQuestion: (id: string, answer: AskAnswer) => void;
   /** Author answered an external ACP permission card (`null` = cancelled). */
   answerExternalPermission: (id: string, optionId: string | null) => void;
+  /** Auto-approve all queued and future external permission requests for a chat session. */
+  allowAllExternalPermissions: (chatKey: string) => void;
 
   /** Called by propose_lore_plan (via ToolContext.requestPlanApproval). */
   requestPlanApproval: (

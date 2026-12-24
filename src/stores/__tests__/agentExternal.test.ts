@@ -10,6 +10,9 @@ const makeMockDriver = vi.hoisted(() => (id: "agy" | "codex", displayName: strin
     supportsSandboxToggle: true,
     supportsQuota: true,
     defaultModeId: id === "agy" ? "default" : "on-request",
+    defaultModeChoices: id === "agy"
+      ? [{ value: "default", name: "Default" }, { value: "auto", name: "Auto" }]
+      : [{ value: "on-request", name: "On request" }, { value: "never", name: "Never" }],
     isElevatedMode: (m: string | null | undefined) => (id === "agy" ? m === "auto" || m === "accept-edits" : m === "never"),
     groupModels: (opts: unknown[]) => (opts.length ? [{ label: displayName, items: opts }] : []),
     pickRelevantQuotaGroup: () => null,
@@ -19,6 +22,8 @@ const makeMockDriver = vi.hoisted(() => (id: "agy" | "codex", displayName: strin
   setExePath: vi.fn(),
   isSandbox: vi.fn(() => true),
   setSandbox: vi.fn(),
+  getDefaultMode: vi.fn(() => (id === "agy" ? "default" : "on-request")),
+  setDefaultMode: vi.fn(),
   detect: vi.fn(async () => [`/bin/${id}`]),
   test: vi.fn(async () => ({ name: displayName, version: "1.0" })),
   getCachedControls: vi.fn(() => null as unknown),
@@ -29,6 +34,7 @@ const makeMockDriver = vi.hoisted(() => (id: "agy" | "codex", displayName: strin
     onSessionBound: (sid: string, c: unknown) => void;
     onRunStart: (m: string) => void;
     onDelta: (d: unknown) => void;
+    onPermission?: (req: unknown) => Promise<string | null>;
   }): Promise<unknown> => new Promise(() => {})),
   getCachedQuota: vi.fn(() => null),
   fetchQuota: vi.fn(),
@@ -95,6 +101,7 @@ describe("external agent chat wiring (agy + codex)", () => {
       chatQueue: [],
       chatAborts: {},
       externalPermissions: [],
+      autoApprove: null,
     });
   });
 
@@ -431,5 +438,218 @@ describe("external agent chat wiring (agy + codex)", () => {
     expect(useAgentStore.getState().chats.a.externalAgent).toBe("codex");
     expect(useAgentStore.getState().chats.a.externalConfig).toEqual(codexControls);
     expect(useAgentStore.getState().chats.a.externalModelId).toBeNull();
+  });
+
+  it("allowAllExternalPermissions drains matching chat queue, leaves other chats untouched, and sets autoApprove", () => {
+    const resolveA1 = vi.fn();
+    const resolveA2 = vi.fn();
+    const resolveANoAllow = vi.fn();
+    const resolveB = vi.fn();
+
+    useAgentStore.setState({
+      externalPermissions: [
+        {
+          id: "p-a1",
+          chatKey: "a",
+          toolTitle: "cmd 1",
+          kind: "execute",
+          locations: [],
+          options: [
+            { optionId: "once", name: "Allow", kind: "allow_once" },
+            { optionId: "deny", name: "Deny", kind: "reject_once" },
+          ],
+          resolve: resolveA1,
+          at: 1,
+        },
+        {
+          id: "p-a2",
+          chatKey: "a",
+          toolTitle: "cmd 2",
+          kind: "execute",
+          locations: [],
+          options: [
+            { optionId: "once", name: "Allow once", kind: "allow_once" },
+            { optionId: "always", name: "Allow always", kind: "allow_always" },
+          ],
+          resolve: resolveA2,
+          at: 2,
+        },
+        {
+          id: "p-a-no-allow",
+          chatKey: "a",
+          toolTitle: "cmd 3",
+          kind: "execute",
+          locations: [],
+          options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
+          resolve: resolveANoAllow,
+          at: 3,
+        },
+        {
+          id: "p-b1",
+          chatKey: "b",
+          toolTitle: "cmd b",
+          kind: "execute",
+          locations: [],
+          options: [{ optionId: "once", name: "Allow", kind: "allow_once" }],
+          resolve: resolveB,
+          at: 4,
+        },
+      ],
+    });
+
+    useAgentStore.getState().allowAllExternalPermissions("a");
+
+    expect(resolveA1).toHaveBeenCalledWith("once");
+    expect(resolveA2).toHaveBeenCalledWith("always");
+    expect(resolveANoAllow).not.toHaveBeenCalled();
+    expect(resolveB).not.toHaveBeenCalled();
+    expect(useAgentStore.getState().externalPermissions.map((p) => p.id)).toEqual([
+      "p-a-no-allow",
+      "p-b1",
+    ]);
+    expect(useAgentStore.getState().autoApprove).toMatchObject({
+      key: "chat:a",
+      externalPermissions: true,
+    });
+  });
+
+  it("auto-approves subsequent permissions in executeExternalJob while granted, and asks again after revoke", async () => {
+    const results: Array<string | null> = [];
+    agyMock.runTurn.mockImplementationOnce(async (opts: {
+      onSessionBound: (sid: string, c: unknown) => void;
+      onRunStart: (m: string) => void;
+      onDelta: (d: unknown) => void;
+      onPermission?: (req: unknown) => Promise<string | null>;
+    }) => {
+      const r1 = await opts.onPermission?.({
+        toolTitle: "python3 a.py",
+        kind: "execute",
+        locations: [],
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      });
+      results.push(r1 ?? null);
+
+      const r2 = await opts.onPermission?.({
+        toolTitle: "no allow option",
+        kind: "execute",
+        locations: [],
+        options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
+      });
+      results.push(r2 ?? null);
+      return { sessionId: "s-auto", controls: null };
+    });
+
+    useAgentStore.setState((s) => ({
+      autoApprove: {
+        key: "chat:a",
+        proposals: false,
+        plans: false,
+        appendPaths: [],
+        illustrateLeft: 0,
+        commandLeft: 0,
+        externalPermissions: true,
+      },
+      chats: {
+        ...s.chats,
+        a: {
+          ...s.chats.a,
+          externalAgent: "agy",
+          meta: { ...createSessionMeta(), externalAgent: { kind: "agy", sessionId: null } },
+          turns: [
+            { id: "u1", role: "user", text: "go", log: [], at: 1 },
+            { id: "a1", role: "assistant", text: "", log: [], at: 2 },
+          ],
+        },
+      },
+    }));
+
+    const jobPromise = executeExternalJob(
+      {
+        kind: "external",
+        agentId: "agy",
+        key: "a",
+        projectPath: "/proj",
+        message: "go",
+        rawMessage: "go",
+        refs: [],
+        userTurnId: "u1",
+        assistantTurnId: "a1",
+      },
+      (fn) => useAgentStore.setState(fn as never),
+      () => useAgentStore.getState(),
+      new AbortController(),
+      () => true,
+      {
+        chatSurface: () => "chat",
+        noteCardFor: () => {},
+        patchChat: (setFn, k, patch) =>
+          setFn((s) => {
+            const c = s.chats[k];
+            const next = typeof patch === "function" ? patch(c) : patch;
+            return { chats: { ...s.chats, [k]: { ...c, ...next } } };
+          }),
+        refreshFileTree: async () => {},
+      },
+    );
+
+    await vi.waitFor(() => expect(useAgentStore.getState().externalPermissions).toHaveLength(1));
+    const pendingId = useAgentStore.getState().externalPermissions[0].id;
+    useAgentStore.getState().answerExternalPermission(pendingId, "deny");
+    await jobPromise;
+
+    expect(results).toEqual(["allow", "deny"]);
+
+    // After revoking, a normal permission request must queue again.
+    useAgentStore.getState().clearAutoApprove();
+    agyMock.runTurn.mockImplementationOnce(async (opts: {
+      onPermission?: (req: unknown) => Promise<string | null>;
+    }) => {
+      await opts.onPermission?.({
+        toolTitle: "python3 b.py",
+        kind: "execute",
+        locations: [],
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      });
+      return { sessionId: "s-auto", controls: null };
+    });
+
+    const job2 = executeExternalJob(
+      {
+        kind: "external",
+        agentId: "agy",
+        key: "a",
+        projectPath: "/proj",
+        message: "go2",
+        rawMessage: "go2",
+        refs: [],
+        userTurnId: "u1",
+        assistantTurnId: "a1",
+      },
+      (fn) => useAgentStore.setState(fn as never),
+      () => useAgentStore.getState(),
+      new AbortController(),
+      () => true,
+      {
+        chatSurface: () => "chat",
+        noteCardFor: () => {},
+        patchChat: (setFn, k, patch) =>
+          setFn((s) => {
+            const c = s.chats[k];
+            const next = typeof patch === "function" ? patch(c) : patch;
+            return { chats: { ...s.chats, [k]: { ...c, ...next } } };
+          }),
+        refreshFileTree: async () => {},
+      },
+    );
+
+    await vi.waitFor(() => expect(useAgentStore.getState().externalPermissions).toHaveLength(1));
+    useAgentStore.getState().answerExternalPermission(
+      useAgentStore.getState().externalPermissions[0].id,
+      "allow",
+    );
+    await job2;
   });
 });

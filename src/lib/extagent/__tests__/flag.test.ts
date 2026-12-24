@@ -30,19 +30,29 @@ describe("extagent/flag", () => {
     expect(isExternalAgentBetaEnabled()).toBe(false);
   });
 
-  it("stores per-agent path and sandbox prefs independently", () => {
-    const agy = makeAgentPrefs("app:acpAgyPath", "app:acpSandbox", true);
-    const codex = makeAgentPrefs("app:extCodexPath", "app:extCodexSandbox", true);
+  it("stores per-agent path, sandbox, and default mode prefs independently", () => {
+    const agy = makeAgentPrefs("app:acpAgyPath", "app:acpSandbox", true, "app:acpAgyDefaultMode");
+    const codex = makeAgentPrefs("app:extCodexPath", "app:extCodexSandbox", true, "app:extCodexDefaultMode");
     expect(agy.isSandbox()).toBe(true);
     expect(codex.isSandbox()).toBe(true);
+    expect(agy.getDefaultMode()).toBeNull();
+    expect(codex.getDefaultMode()).toBeNull();
 
     agy.setPath("  /bin/agy  ");
     codex.setPath(" /bin/codex ");
     codex.setSandbox(false);
+    agy.setDefaultMode(" auto ");
+    codex.setDefaultMode("never");
 
     expect(agy.getPath()).toBe("/bin/agy");
     expect(codex.getPath()).toBe("/bin/codex");
     expect(agy.isSandbox()).toBe(true);
     expect(codex.isSandbox()).toBe(false);
+    expect(agy.getDefaultMode()).toBe("auto");
+    expect(codex.getDefaultMode()).toBe("never");
+
+    dist.terminal = false;
+    agy.setDefaultMode("default");
+    expect(agy.getDefaultMode()).toBe("auto");
   });
 });

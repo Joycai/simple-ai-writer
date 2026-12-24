@@ -912,7 +912,8 @@ export function AgentChat() {
     autoApproveGrant.key === autoOwner &&
     (autoApproveGrant.proposals || autoApproveGrant.plans || autoApproveGrant.appendPaths.length > 0 ||
       autoApproveGrant.illustrateLeft > 0 || autoApproveGrant.commandLeft > 0 ||
-      (autoApproveGrant.mcpServers?.length ?? 0) > 0),
+      (autoApproveGrant.mcpServers?.length ?? 0) > 0 ||
+      Boolean(autoApproveGrant.externalPermissions)),
   );
   const thinkingNonDefault = Boolean(
     (activeModel?.reasoningEffort && activeModel.reasoningEffort !== "default") ||
@@ -1142,9 +1143,13 @@ export function AgentChat() {
       {(pendingPlans.length > 0 || pending.length > 0 || pendingRoundLimits.length > 0
         || pendingTruncations.length > 0 || pendingQuestions.length > 0 || externalPermissions.length > 0) && (
         <div className={styles.approvals}>
-          {externalPermissions.map((p) => (
-            <ExternalPermissionCard key={p.id} item={p} />
-          ))}
+          {externalPermissions.length > 0 && (
+            <ExternalPermissionCard
+              key={externalPermissions[0].id}
+              item={externalPermissions[0]}
+              queueCount={externalPermissions.length}
+            />
+          )}
           {pendingPlans.map((p) => (
             <PlanCard key={p.plan.id} item={p} />
           ))}

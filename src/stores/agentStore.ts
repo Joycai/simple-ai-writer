@@ -60,7 +60,7 @@ import { useShallow } from "zustand/react/shallow";
 import i18n from "../i18n";
 import { terminalAvailable } from "../lib/distribution";
 import { isCliEnabled } from "../lib/cli/flag";
-import { patchControlSetValue } from "../lib/extagent/format";
+import { patchControlSetValue, pickAutoAllowOptionId } from "../lib/extagent/format";
 import { getExternalAgent, shutdownAllExternalAgents } from "../lib/extagent/registry";
 import { createSessionMeta } from "../lib/agent/compact";
 import { buildExternalPrompt, cancelExternalPermissionsFor } from "./agent/externalJob";
@@ -82,7 +82,7 @@ import { sessionLabel } from "../lib/agent/sessionDb";
 import { appendAgentEventTo } from "../lib/agent/events";
 import { undoWrites } from "../lib/agent/undo";
 import { turnWrites } from "../lib/agent/planLedger";
-import { COMMAND_GRANT_MAX, ILLUSTRATE_GRANT_MAX, grants, grantsAppend, grantsCommand, grantsIllustrate, grantsMcp, isAutoApprovable, isChatAutoApproveKey } from "../lib/agent/autoApprove";
+import { COMMAND_GRANT_MAX, ILLUSTRATE_GRANT_MAX, chatAutoApproveKey, grants, grantsAppend, grantsCommand, grantsIllustrate, grantsMcp, isAutoApprovable, isChatAutoApproveKey } from "../lib/agent/autoApprove";
 import { isWorkspaceInitRequest } from "../lib/agent/slashCommands";
 import { isWorkspaceInstructionsWrite } from "../lib/agent/workspaceInit";
 import type { PlanDecision } from "../lib/agent/plan";
@@ -296,6 +296,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           commandLeft: held?.commandLeft ?? 0,
           commandRun: held?.commandRun,
           mcpServers: held?.mcpServers,
+          externalPermissions: held?.externalPermissions,
         },
       };
     }),
@@ -318,6 +319,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           commandLeft: held?.commandLeft ?? 0,
           commandRun: held?.commandRun,
           mcpServers: held?.mcpServers,
+          externalPermissions: held?.externalPermissions,
         },
       };
     }),
@@ -338,6 +340,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           commandLeft: Math.max(1, Math.min(COMMAND_GRANT_MAX, Math.floor(count))),
           commandRun: runId,
           mcpServers: held?.mcpServers,
+          externalPermissions: held?.externalPermissions,
         },
       };
     }),
@@ -358,6 +361,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           commandLeft: held?.commandLeft ?? 0,
           commandRun: held?.commandRun,
           mcpServers: held?.mcpServers,
+          externalPermissions: held?.externalPermissions,
         },
       };
     }),
@@ -374,6 +378,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         serverId: proposal.serverId, serverName: proposal.serverName, serverUrl: proposal.serverUrl,
         revision: proposal.revision, tools: { ...proposal.serverTools },
       }],
+      externalPermissions: held?.externalPermissions,
     } };
   }),
 
@@ -531,6 +536,38 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       externalPermissions: s.externalPermissions.filter((p) => p.id !== id),
     }));
     item.resolve(optionId);
+  },
+
+  allowAllExternalPermissions: (chatKey) => {
+    const key = chatAutoApproveKey(chatKey);
+    const toResolve: Array<{ item: (ReturnType<typeof get>["externalPermissions"])[number]; optionId: string }> = [];
+    for (const item of get().externalPermissions) {
+      if (item.chatKey !== chatKey) continue;
+      const optionId = pickAutoAllowOptionId(item.options);
+      if (optionId !== null) toResolve.push({ item, optionId });
+    }
+    const resolvedIds = new Set(toResolve.map((entry) => entry.item.id));
+    set((s) => {
+      const held = s.autoApprove?.key === key ? s.autoApprove : null;
+      return {
+        autoApprove: {
+          key,
+          proposals: !!held?.proposals,
+          plans: !!held?.plans,
+          appendPaths: held?.appendPaths ?? [],
+          illustrateLeft: held?.illustrateLeft ?? 0,
+          illustrateRun: held?.illustrateRun,
+          commandLeft: held?.commandLeft ?? 0,
+          commandRun: held?.commandRun,
+          mcpServers: held?.mcpServers,
+          externalPermissions: true,
+        },
+        externalPermissions: resolvedIds.size > 0
+          ? s.externalPermissions.filter((p) => !resolvedIds.has(p.id))
+          : s.externalPermissions,
+      };
+    });
+    for (const entry of toResolve) entry.item.resolve(entry.optionId);
   },
 
   rejectAll: (reason, runId) => {

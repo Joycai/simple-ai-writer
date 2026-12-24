@@ -88,6 +88,8 @@ export interface AutoApproveState {
   commandRun?: unknown;
   /** Explicit MCP-only grants; never inferred from manuscript approval. */
   mcpServers?: McpSessionGrant[];
+  /** Client-side auto-approval for external subagent permission prompts in this chat. */
+  externalPermissions?: boolean;
 }
 
 /** The part of a command proposal a grant is judged on. */
@@ -242,4 +244,10 @@ export function grantsMcp(state: AutoApproveState | null, key: unknown, proposal
   return !!state.mcpServers?.some((grant) => grant.serverId === proposal.serverId
     && grant.serverUrl === proposal.serverUrl && grant.revision === proposal.revision
     && Object.prototype.hasOwnProperty.call(grant.tools, proposal.tool) && grant.tools[proposal.tool] === proposal.toolSchema);
+}
+
+/** Whether external subagent permission requests in this chat should be auto-approved. */
+export function grantsExternalPermission(state: AutoApproveState | null, key: unknown): boolean {
+  if (!state || key === undefined) return false;
+  return state.key === key && Boolean(state.externalPermissions);
 }

@@ -8,6 +8,7 @@ import { TOOL_ARGS_DETAIL_CHARS, TOOL_RESULT_DETAIL_CHARS } from "../agent/logFo
 import type {
   ExternalConfigKind,
   ExternalControlSet,
+  ExternalPermissionOption,
   ExternalQuotaGroup,
   ExternalTurnDelta,
 } from "./types";
@@ -92,6 +93,22 @@ export function patchControlSetValue(
   if (configId === "model") return { ...controls, currentModel: value };
   if (configId === "thought_level") return { ...controls, currentThoughtLevel: value };
   return { ...controls, currentMode: value };
+}
+
+/**
+ * Pick the best option ID to auto-approve an external permission request.
+ * Prefers `allow_always`, then `allow_once`, then any option whose kind starts
+ * with `allow`. Returns `null` when no allow option is present.
+ */
+export function pickAutoAllowOptionId(
+  options: readonly ExternalPermissionOption[],
+): string | null {
+  const always = options.find((o) => o.kind === "allow_always");
+  if (always) return always.optionId;
+  const once = options.find((o) => o.kind === "allow_once");
+  if (once) return once.optionId;
+  const anyAllow = options.find((o) => o.kind.startsWith("allow"));
+  return anyAllow ? anyAllow.optionId : null;
 }
 
 function mapToolStatus(status: string | undefined): ToolStepStatus {

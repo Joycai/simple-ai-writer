@@ -181,7 +181,7 @@ export function ExternalAgentPicker({ agentId, chatKey, disabled = false }: Prop
     const key = MODE_DESC_KEYS[value.toLowerCase()];
     return key ? t(key) : fallback ?? "";
   };
-  const activeModeValue = externalModeId ?? controls.currentMode ?? driver.meta.defaultModeId;
+  const activeModeValue = externalModeId ?? controls.currentMode ?? driver.getDefaultMode();
   const activeModeObj = controls.modes.find((m) => m.value === activeModeValue);
   const activeModeLabel = activeModeObj
     ? modeLabel(activeModeObj.value, activeModeObj.name)
