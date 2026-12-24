@@ -6,6 +6,7 @@ import type { ExternalAgentDriver } from "../../../lib/extagent/types";
 import { useImeGuard } from "../../../lib/ime";
 import { useAgentStore } from "../../../stores/agentStore";
 import { useProjectStore } from "../../../stores/projectStore";
+import { Select, type SelectOption } from "../../common/Select";
 import styles from "./Lab.module.css";
 
 /**
@@ -204,49 +205,47 @@ function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
         </div>
       )}
 
-      {driver.meta.defaultModeChoices.length > 0 && (
-        <div className={styles.sub}>
-          <div className={styles.subSelectRow}>
-            <label
-              htmlFor={`ext-default-mode-${driver.meta.id}`}
-              className={styles.subSelectLabel}
-            >
-              {t("systemSettings.lab.acpDefaultModeLabel")}
-            </label>
-            <select
-              id={`ext-default-mode-${driver.meta.id}`}
-              className={styles.subSelect}
-              value={defaultMode}
-              onChange={(e) => {
-                const next = e.target.value;
-                driver.setDefaultMode(next);
-                setDefaultMode(driver.getDefaultMode());
-                useAgentStore.getState().syncExternalAgentDefaults(driver.meta.id);
-                void driver.shutdown();
-              }}
-            >
-              {driver.meta.defaultModeChoices.map((opt) => {
-                const needsSandbox =
-                  driver.meta.supportsSandboxToggle &&
-                  driver.meta.isElevatedMode(opt.value) &&
-                  !sandboxOn;
-                const labelKey = DEFAULT_MODE_LABEL_KEYS[opt.value.toLowerCase()];
-                const label = labelKey ? t(labelKey) : opt.name;
-                return (
-                  <option key={opt.value} value={opt.value} disabled={needsSandbox}>
-                    {needsSandbox
-                      ? `${label} (${t("systemSettings.lab.acpDefaultModeSandboxRequired")})`
-                      : label}
-                  </option>
-                );
-              })}
-            </select>
+      {driver.meta.defaultModeChoices.length > 0 && (() => {
+        const modeOptions: SelectOption[] = driver.meta.defaultModeChoices.map((opt) => {
+          const needsSandbox =
+            driver.meta.supportsSandboxToggle &&
+            driver.meta.isElevatedMode(opt.value) &&
+            !sandboxOn;
+          const labelKey = DEFAULT_MODE_LABEL_KEYS[opt.value.toLowerCase()];
+          const label = labelKey ? t(labelKey) : opt.name;
+          return {
+            value: opt.value,
+            disabled: needsSandbox,
+            label: needsSandbox
+              ? `${label} (${t("systemSettings.lab.acpDefaultModeSandboxRequired")})`
+              : label,
+          };
+        });
+        return (
+          <div className={styles.sub}>
+            <div className={styles.subSelectRow}>
+              <span className={styles.subSelectLabel}>
+                {t("systemSettings.lab.acpDefaultModeLabel")}
+              </span>
+              <Select
+                value={defaultMode}
+                options={modeOptions}
+                onChange={(next) => {
+                  driver.setDefaultMode(next);
+                  setDefaultMode(driver.getDefaultMode());
+                  useAgentStore.getState().syncExternalAgentDefaults(driver.meta.id);
+                  void driver.shutdown();
+                }}
+                ariaLabel={t("systemSettings.lab.acpDefaultModeLabel")}
+                className={styles.subSelect}
+              />
+            </div>
+            <div className={styles.subHint}>
+              {t("systemSettings.lab.acpDefaultModeHint")}
+            </div>
           </div>
-          <div className={styles.subHint}>
-            {t("systemSettings.lab.acpDefaultModeHint")}
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className={styles.allowFoot}>
         <div>

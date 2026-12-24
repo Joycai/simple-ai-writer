@@ -382,18 +382,6 @@
   color: var(--stg-text);
 }
 
-.subSelect {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--stg-border-mid);
-  border-radius: var(--radius-control);
-  background: var(--stg-bg-input);
-  color: var(--stg-text);
-  font-size: var(--font-size-sm);
-  outline: none;
-  cursor: pointer;
-}
-
-.subSelect:focus {
-  border-color: var(--stg-accent);
+.subSelect.subSelect {
+  min-width: 160px;
 }
