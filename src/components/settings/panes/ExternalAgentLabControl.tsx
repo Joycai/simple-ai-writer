@@ -4,6 +4,7 @@ import { appDataDir } from "@tauri-apps/api/path";
 import { listExternalAgents } from "../../../lib/extagent/registry";
 import type { ExternalAgentDriver } from "../../../lib/extagent/types";
 import { useImeGuard } from "../../../lib/ime";
+import { useAgentStore } from "../../../stores/agentStore";
 import { useProjectStore } from "../../../stores/projectStore";
 import styles from "./Lab.module.css";
 
@@ -191,6 +192,7 @@ function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
                 setSandboxOn(next);
                 driver.setSandbox(next);
                 setDefaultMode(driver.getDefaultMode());
+                useAgentStore.getState().syncExternalAgentDefaults(driver.meta.id);
                 void driver.shutdown();
               }}
             />
@@ -219,6 +221,7 @@ function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
                 const next = e.target.value;
                 driver.setDefaultMode(next);
                 setDefaultMode(driver.getDefaultMode());
+                useAgentStore.getState().syncExternalAgentDefaults(driver.meta.id);
                 void driver.shutdown();
               }}
             >

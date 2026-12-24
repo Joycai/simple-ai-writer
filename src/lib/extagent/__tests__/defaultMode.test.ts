@@ -54,4 +54,14 @@ describe("external agent default mode sandbox gate", () => {
     codexDriver.setDefaultMode("read-only");
     expect(codexDriver.getDefaultMode()).toBe("read-only");
   });
+
+  it("clamps unknown mode values to safe defaults", () => {
+    agyDriver.setDefaultMode("nonexistent");
+    expect(store.get("app:acpAgyDefaultMode")).toBe("default");
+    expect(agyDriver.getDefaultMode()).toBe("default");
+
+    codexDriver.setDefaultMode("nonexistent");
+    expect(store.get("app:extCodexDefaultMode")).toBe("on-request");
+    expect(codexDriver.getDefaultMode()).toBe("on-request");
+  });
 });

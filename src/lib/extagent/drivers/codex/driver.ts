@@ -94,12 +94,8 @@ function setCachedControls(controls: ExternalControlSet | null): void {
     cachedControls = null;
     return;
   }
-  const effectiveDefault = getEffectiveDefaultMode();
-  // Clamp elevated approval mode (`never`) to the effective sandbox-gated default.
-  cachedControls =
-    isElevatedCodexMode(controls.currentMode) && controls.currentMode !== effectiveDefault
-      ? { ...controls, currentMode: effectiveDefault }
-      : controls;
+  // Always normalize cached mode to the effective sandbox-gated default for fresh chats.
+  cachedControls = { ...controls, currentMode: getEffectiveDefaultMode() };
 }
 
 function clientKey(exe: string, projectPath: string): string {
@@ -326,12 +322,16 @@ export const codexDriver: ExternalAgentDriver = {
   getExePath: () => prefs.getPath(),
   setExePath: (path) => prefs.setPath(path),
   isSandbox: () => prefs.isSandbox(),
-  setSandbox: (on) => prefs.setSandbox(on),
+  setSandbox: (on) => {
+    prefs.setSandbox(on);
+    if (cachedControls) setCachedControls(cachedControls);
+  },
   getDefaultMode: getEffectiveDefaultMode,
   setDefaultMode(modeId: string): void {
     const valid = CODEX_MODES.some((o) => o.value === modeId) ? modeId : DEFAULT_CODEX_MODE;
     const safe = isElevatedCodexMode(valid) && !prefs.isSandbox() ? DEFAULT_CODEX_MODE : valid;
     prefs.setDefaultMode(safe);
+    if (cachedControls) setCachedControls(cachedControls);
   },
 
   detect(): Promise<string[]> {

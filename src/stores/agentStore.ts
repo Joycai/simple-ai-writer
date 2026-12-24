@@ -862,6 +862,40 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       rollback();
     }
   },
+  syncExternalAgentDefaults: (agentId) => {
+    const driver = getExternalAgent(agentId);
+    const nextMode = driver.getDefaultMode();
+    const sandboxOn = driver.isSandbox();
+    set((s) => {
+      let changed = false;
+      const nextChats = { ...s.chats };
+      for (const [k, chat] of Object.entries(s.chats)) {
+        if (chat.externalAgent !== agentId) continue;
+        const needsWarmClear =
+          chat.externalWarmSessionId !== null || chat.externalWarmGeneration !== null;
+        const clampElevated =
+          !sandboxOn &&
+          chat.externalModeId !== null &&
+          driver.meta.isElevatedMode(chat.externalModeId);
+        const effectiveModeId = clampElevated ? null : chat.externalModeId;
+        const needsModeSync =
+          effectiveModeId === null &&
+          chat.externalConfig !== null &&
+          chat.externalConfig.currentMode !== nextMode;
+        if (!needsWarmClear && !clampElevated && !needsModeSync) continue;
+        changed = true;
+        nextChats[k] = {
+          ...chat,
+          ...(needsWarmClear ? { externalWarmSessionId: null, externalWarmGeneration: null } : {}),
+          ...(clampElevated ? { externalModeId: null } : {}),
+          ...(needsModeSync && chat.externalConfig
+            ? { externalConfig: patchControlSetValue(chat.externalConfig, "mode", nextMode) }
+            : {}),
+        };
+      }
+      return changed ? { chats: nextChats } : {};
+    });
+  },
   setCodeDevelopment: (on, projectPath, key) => {
     if (on && (!projectPath || !isCliEnabled())) return;
     patchChat(set, key ?? get().activeChatKey, { codeDevelopment: on ? { projectPath } : null });

@@ -22,7 +22,7 @@ const makeMockDriver = vi.hoisted(() => (id: "agy" | "codex", displayName: strin
   setExePath: vi.fn(),
   isSandbox: vi.fn(() => true),
   setSandbox: vi.fn(),
-  getDefaultMode: vi.fn(() => (id === "agy" ? "default" : "on-request")),
+  getDefaultMode: vi.fn((): string => (id === "agy" ? "default" : "on-request")),
   setDefaultMode: vi.fn(),
   detect: vi.fn(async () => [`/bin/${id}`]),
   test: vi.fn(async () => ({ name: displayName, version: "1.0" })),
@@ -89,6 +89,8 @@ describe("external agent chat wiring (agy + codex)", () => {
       d.warmSession.mockReset().mockImplementation(() => new Promise(() => {}));
       d.isGenerationCurrent.mockReset().mockReturnValue(false);
       d.setConfigOption.mockReset();
+      d.isSandbox.mockReset().mockReturnValue(true);
+      d.getDefaultMode.mockReset().mockReturnValue(d.meta.id === "agy" ? "default" : "on-request");
       d.runTurn.mockReset().mockImplementation(() => new Promise(() => {}));
     }
     useAiStore.setState({ models: [], providers: [], activeModelId: null });
@@ -651,5 +653,86 @@ describe("external agent chat wiring (agy + codex)", () => {
       "allow",
     );
     await job2;
+  });
+
+  it("syncExternalAgentDefaults updates unpinned chats and invalidates warm sessions", () => {
+    const baseControls = {
+      models: [{ value: "gemini-4", name: "Gemini 4" }],
+      currentModel: "gemini-4",
+      thoughtLevels: [],
+      currentThoughtLevel: null,
+      modes: [
+        { value: "default", name: "Default" },
+        { value: "auto", name: "Auto" },
+        { value: "plan", name: "Plan" },
+      ],
+      currentMode: "default",
+    };
+    agyMock.getDefaultMode.mockReturnValue("auto");
+
+    useAgentStore.setState({
+      chats: {
+        unpinned: {
+          ...emptyChat("unpinned"),
+          externalAgent: "agy",
+          externalConfig: baseControls,
+          externalModeId: null,
+          externalWarmSessionId: "warm-1",
+          externalWarmGeneration: 3,
+        },
+        pinned: {
+          ...emptyChat("pinned"),
+          externalAgent: "agy",
+          externalConfig: { ...baseControls, currentMode: "plan" },
+          externalModeId: "plan",
+          externalWarmSessionId: "warm-2",
+          externalWarmGeneration: 3,
+        },
+        other: {
+          ...emptyChat("other"),
+          externalAgent: "codex",
+          externalConfig: { ...baseControls, currentMode: "on-request" },
+          externalModeId: null,
+          externalWarmSessionId: "warm-3",
+          externalWarmGeneration: 7,
+        },
+      },
+    });
+
+    useAgentStore.getState().syncExternalAgentDefaults("agy");
+
+    const chats = useAgentStore.getState().chats;
+    expect(chats.unpinned.externalWarmSessionId).toBeNull();
+    expect(chats.unpinned.externalWarmGeneration).toBeNull();
+    expect(chats.unpinned.externalConfig?.currentMode).toBe("auto");
+
+    expect(chats.pinned.externalWarmSessionId).toBeNull();
+    expect(chats.pinned.externalWarmGeneration).toBeNull();
+    expect(chats.pinned.externalConfig?.currentMode).toBe("plan");
+    expect(chats.pinned.externalModeId).toBe("plan");
+
+    expect(chats.other.externalWarmSessionId).toBe("warm-3");
+    expect(chats.other.externalWarmGeneration).toBe(7);
+    expect(chats.other.externalConfig?.currentMode).toBe("on-request");
+
+    // Turning sandbox off clamps elevated per-chat mode back to the safe default.
+    agyMock.isSandbox.mockReturnValue(false);
+    agyMock.getDefaultMode.mockReturnValue("default");
+    useAgentStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        elevated: {
+          ...emptyChat("elevated"),
+          externalAgent: "agy",
+          externalConfig: { ...baseControls, currentMode: "auto" },
+          externalModeId: "auto",
+        },
+      },
+    }));
+    useAgentStore.getState().syncExternalAgentDefaults("agy");
+    const afterSandboxOff = useAgentStore.getState().chats;
+    expect(afterSandboxOff.elevated.externalModeId).toBeNull();
+    expect(afterSandboxOff.elevated.externalConfig?.currentMode).toBe("default");
+    expect(afterSandboxOff.pinned.externalModeId).toBe("plan");
   });
 });

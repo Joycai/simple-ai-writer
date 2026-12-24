@@ -413,6 +413,8 @@ export interface AgentState {
   setExternalAgent: (agentId: ExternalAgentId | null, key?: string) => void;
   refreshExternalConfig: (key?: string) => Promise<void>;
   setExternalConfig: (configId: ExternalConfigKind, value: string, key?: string) => Promise<void>;
+  /** Sync cached controls and invalidate warm sessions after Lab default/sandbox changes. */
+  syncExternalAgentDefaults: (agentId: ExternalAgentId) => void;
   setCodeDevelopment: (on: boolean, projectPath: string, key?: string) => void;
   setStateMemory: (on: boolean, key?: string) => void;
   /**

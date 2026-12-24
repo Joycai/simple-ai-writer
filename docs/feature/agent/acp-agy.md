@@ -49,10 +49,13 @@
 - 兼容既有偏好键（`app:acpBeta` / `app:acpAgyPath` / `app:acpSandbox`）及历史会话 `meta.externalAgent.acpSessionId`。新增 `app:extCodexPath` / `app:extCodexSandbox`。
 - 设置页（`ExternalAgentLabControl.tsx`）、对话调谐（单代理开关 / 多代理分段选择）、底栏选择器（`ExternalAgentPicker.tsx`）和 `ExternalAgentBand.tsx` 均由注册表元数据驱动。
 
+## 权限审批体验与默认执行模式
+
+- **客户端侧自动批准策略**：权限卡片提供「本会话都允许」，联动底栏「自动批准」徽标（仅当前会话内存态，运行中与空闲时均显示在底栏右侧，点击 `×` 随时恢复逐条审批）；多条并发权限请求以 `1 / N` 排队展开，避免卡片挤压裁切。
+- **沙箱兜底的默认执行模式**：设置页支持为 `agy` / `codex` 选择默认执行模式（`app:acpAgyDefaultMode` / `app:extCodexDefaultMode`）；仅当沙箱开启时允许将提升权限的模式设为默认，沙箱关闭时自动回落至 `default` / `on-request`。
+
 ## 本期未包含
 
 - 浏览或导入远端 `session/list`。
 - 将音频或非图片附件以 ACP 内容块直接发送（当前仅图片支持 ACP `image` 块，其余附件仅附加相对路径）。
-- 外部子代理的客户端侧自动批准策略：权限卡片提供「本会话都允许」，联动底栏「自动批准」徽标（仅当前会话内存态，点击 `×` 随时恢复逐条审批）；多条并发权限请求以 `1 / N` 排队展开，避免卡片挤压裁切。
-- 沙箱兜底的默认执行模式：设置页支持为 `agy` / `codex` 选择默认执行模式（`app:acpAgyDefaultMode` / `app:extCodexDefaultMode`）；仅当沙箱开启时允许将提升权限的模式设为默认，沙箱关闭时自动回落至 `default` / `on-request`。
 - `session/prompt` 期间 `tool_call`、`tool_call_update` 与 `session/request_permission` 的真实返回形状尚未实测（握手与 `session/new` 已实测）。

@@ -1267,7 +1267,7 @@ export function AgentChat() {
             {planMode && (
               <span className={styles.ctxPill}>{t("ai.chat.planMode", { defaultValue: "计划模式" })}</span>
             )}
-            {hasAutoApprove && (
+            {hasAutoApprove && !externalAgent && (
               <span className={styles.ctxPill}>{t("ai.autoApprove.pill", { defaultValue: "自动批准" })}</span>
             )}
             {subagentStoppedCount > 0 && (
@@ -1594,6 +1594,10 @@ export function AgentChat() {
                       </div>
                     )}
                   </div>
+                )}
+
+                {externalAgent && hasAutoApprove && (
+                  <AutoApproveChip owner={autoOwner} variant="footer" />
                 )}
 
                 {chatRunning ? (
