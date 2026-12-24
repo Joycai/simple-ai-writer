@@ -5,6 +5,7 @@ import {
   formatQuotaPercent,
   formatQuotaReset,
   lowestQuotaFraction,
+  pickAutoAllowOptionId,
 } from "../format";
 import {
   extractAcpControls,
@@ -206,5 +207,31 @@ describe("agy driver helpers", () => {
     const now = Date.parse("2026-12-19T14:34:00Z");
     expect(formatQuotaReset("2026-12-20T16:52:00Z", true, now)).toBe("1 天 2 小时");
     expect(formatQuotaReset("2026-12-19T16:01:57Z", false, now)).toBe("1h 27m");
+  });
+
+  it("picks the best auto-allow permission option id", () => {
+    expect(
+      pickAutoAllowOptionId([
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+        { optionId: "once", name: "Allow once", kind: "allow_once" },
+        { optionId: "always", name: "Allow always", kind: "allow_always" },
+      ]),
+    ).toBe("always");
+    expect(
+      pickAutoAllowOptionId([
+        { optionId: "once", name: "Allow", kind: "allow_once" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ]),
+    ).toBe("once");
+    expect(
+      pickAutoAllowOptionId([
+        { optionId: "custom-allow", name: "OK", kind: "allow_custom" },
+      ]),
+    ).toBe("custom-allow");
+    expect(
+      pickAutoAllowOptionId([
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ]),
+    ).toBeNull();
   });
 });

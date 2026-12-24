@@ -4,7 +4,9 @@ import { appDataDir } from "@tauri-apps/api/path";
 import { listExternalAgents } from "../../../lib/extagent/registry";
 import type { ExternalAgentDriver } from "../../../lib/extagent/types";
 import { useImeGuard } from "../../../lib/ime";
+import { useAgentStore } from "../../../stores/agentStore";
 import { useProjectStore } from "../../../stores/projectStore";
+import { Select, type SelectOption } from "../../common/Select";
 import styles from "./Lab.module.css";
 
 /**
@@ -22,11 +24,23 @@ export function ExternalAgentLabControl() {
   );
 }
 
+const DEFAULT_MODE_LABEL_KEYS: Readonly<Record<string, string>> = {
+  default: "acp.modeDefault",
+  plan: "acp.modePlan",
+  "accept-edits": "acp.modeAcceptEdits",
+  auto: "acp.modeAuto",
+  "on-request": "acp.modeOnRequest",
+  "read-only": "acp.modeReadOnly",
+  untrusted: "acp.modeUntrusted",
+  never: "acp.modeNever",
+};
+
 function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
   const [pathDraft, setPathDraft] = useState(() => driver.getExePath());
   const [sandboxOn, setSandboxOn] = useState(() => driver.isSandbox());
+  const [defaultMode, setDefaultMode] = useState(() => driver.getDefaultMode());
   const [detecting, setDetecting] = useState(false);
   const [detected, setDetected] = useState<string[] | null>(null);
   const [testing, setTesting] = useState(false);
@@ -178,6 +192,8 @@ function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
                 const next = e.target.checked;
                 setSandboxOn(next);
                 driver.setSandbox(next);
+                setDefaultMode(driver.getDefaultMode());
+                useAgentStore.getState().syncExternalAgentDefaults(driver.meta.id);
                 void driver.shutdown();
               }}
             />
@@ -188,6 +204,48 @@ function AgentCard({ driver }: { driver: ExternalAgentDriver }) {
           </div>
         </div>
       )}
+
+      {driver.meta.defaultModeChoices.length > 0 && (() => {
+        const modeOptions: SelectOption[] = driver.meta.defaultModeChoices.map((opt) => {
+          const needsSandbox =
+            driver.meta.supportsSandboxToggle &&
+            driver.meta.isElevatedMode(opt.value) &&
+            !sandboxOn;
+          const labelKey = DEFAULT_MODE_LABEL_KEYS[opt.value.toLowerCase()];
+          const label = labelKey ? t(labelKey) : opt.name;
+          return {
+            value: opt.value,
+            disabled: needsSandbox,
+            label: needsSandbox
+              ? `${label} (${t("systemSettings.lab.acpDefaultModeSandboxRequired")})`
+              : label,
+          };
+        });
+        return (
+          <div className={styles.sub}>
+            <div className={styles.subSelectRow}>
+              <span className={styles.subSelectLabel}>
+                {t("systemSettings.lab.acpDefaultModeLabel")}
+              </span>
+              <Select
+                value={defaultMode}
+                options={modeOptions}
+                onChange={(next) => {
+                  driver.setDefaultMode(next);
+                  setDefaultMode(driver.getDefaultMode());
+                  useAgentStore.getState().syncExternalAgentDefaults(driver.meta.id);
+                  void driver.shutdown();
+                }}
+                ariaLabel={t("systemSettings.lab.acpDefaultModeLabel")}
+                className={styles.subSelect}
+              />
+            </div>
+            <div className={styles.subHint}>
+              {t("systemSettings.lab.acpDefaultModeHint")}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className={styles.allowFoot}>
         <div>
