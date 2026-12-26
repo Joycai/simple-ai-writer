@@ -185,6 +185,11 @@ export function StoryTheater() {
     }
   }, [story.id, aiCast, notebookCastId, story.cast]);
 
+  useEffect(() => {
+    setNoteForm(null);
+    setAreaForm(null);
+  }, [story.id, scene.id, scene.status]);
+
   const updateStory = (storyId: string, updater: (prev: ProtoStory) => ProtoStory) => {
     const next = storiesRef.current.map((s) => (s.id === storyId ? updater(s) : s));
     storiesRef.current = next;
@@ -1740,6 +1745,7 @@ export function StoryTheater() {
                         onClick={() => {
                           setNotebookCastId(c.id);
                           setNoteForm(null);
+                          setAreaForm(null);
                         }}
                       >
                         {c.name} ({story.memories.filter((m) => m.castId === c.id && m.status === "open").length})
@@ -1804,7 +1810,7 @@ export function StoryTheater() {
                           <button
                             type="button"
                             className="st-btn st-btn-sm st-btn-primary"
-                            disabled={!noteForm.title?.trim()}
+                            disabled={scene.status === "discarded" || !noteForm.title?.trim()}
                             onClick={() => {
                               if (scene.status === "discarded" || !noteForm.title?.trim() || !notebookMember) return;
                               updateStory(story.id, (s) => {
@@ -2011,6 +2017,7 @@ export function StoryTheater() {
                               <button
                                 type="button"
                                 className="st-btn st-btn-sm st-btn-primary"
+                                disabled={scene.status === "discarded" || !areaForm.title?.trim()}
                                 onClick={() => {
                                   if (scene.status === "discarded" || !areaForm.title?.trim() || !notebookMember) return;
                                   updateStory(story.id, (s) => ({

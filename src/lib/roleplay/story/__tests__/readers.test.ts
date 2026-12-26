@@ -358,6 +358,12 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
         { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 10, text: "公开上游对话。" },
       ]),
     );
+    files.set(
+      sceneTranscriptPath(PROJECT, STORY_ID, "sn-orphan"),
+      renderStoryTranscript(STORY_ID, "sn-orphan", [
+        { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "甲", controlledBy: "agent", visibility: "public", at: 1, text: "孤儿场对话。" },
+      ]),
+    );
     const timelineWithVoid: TimelineFile = {
       nodes: [
         { id: "tn-1", label: "一", summary: "", status: "settled" },
@@ -367,6 +373,7 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
         snPub,
         mkScene("sn-live", "tn-2", "有效场", "active", ["sc-a"], 200),
         mkScene("sn-void", "tn-2", "废场", "discarded", ["sc-a"], 300),
+        mkScene("sn-orphan", "tn-deleted", "孤儿场", "active", ["sc-a"], 400),
       ],
     };
     const liveConv = storyConversationReader(
@@ -401,5 +408,16 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     );
     expect(await missingConv.scenes()).toEqual({ current: 1, past: [] });
     expect(await missingConv.read(1)).toEqual({ turns: [], renumbered: false });
+
+    const orphanConv = storyConversationReader(
+      PROJECT,
+      STORY_ID,
+      "sn-orphan",
+      "sc-a",
+      timelineWithVoid,
+      new Map(story.cast.map((m) => [m.id, m] as const)),
+    );
+    expect(await orphanConv.scenes()).toEqual({ current: 1, past: [] });
+    expect(await orphanConv.read(1)).toEqual({ turns: [], renumbered: false });
   });
 });

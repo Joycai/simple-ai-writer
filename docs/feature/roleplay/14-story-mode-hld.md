@@ -28,9 +28,9 @@
 | 层次 | 复用策略 | 模块 / 符号 | 说明 |
 |---|---|---|---|
 | **Agent 运行内核** | **直接复用（零改动）** | `lib/agent/runtime.ts` (`runAgent`)、`lib/roleplay/scheduler.ts`（共享 `MAX_CONCURRENT_RUNS = 3` 并发信号量）、`lib/agent/compact.ts`、`lib/agent/structured.ts` | `runAgent` 已与 UI / store 解耦；信号量由 `lib/roleplay/scheduler.ts` 在单人剧场与故事间全局共享，防止并发打满连接 |
-| **扮演能力与知识隔离** | **直接复用（零改动）** | `lib/roleplay/presets.ts` (`ROLEPLAY_PRESET` / `NARRATOR_PRESET` / `subAgentsFor`)、`lib/roleplay/knowledge.ts` (`RoleKnowledgeConfig` / `resolveCharacterKnowledge`) | 角色与旁白的工具权限、白名单子代理与按角色收窄的知识池原样继承；公共知识池复用 `KnowledgePoolEntry` 结构 |
+| **扮演能力与知识隔离** | **直接复用（零改动）** | `lib/roleplay/presets.ts` (`ROLEPLAY_PRESET` / `NARRATOR_PRESET` / `subAgentsFor`)、`lib/roleplay/model.ts` (`RoleKnowledgeConfig`)、`lib/roleplay/knowledge.ts` (`resolveCharacterKnowledge`) | 角色与旁白的工具权限、白名单子代理与按角色收窄的知识池原样继承；公共知识池复用 `KnowledgePoolEntry` 结构 |
 | **记忆区存储与检索** | **轻度参数化（向后兼容）** | `lib/roleplay/area.ts` (`areasRoot` 等路径函数增加可选 `rootDir`) | 允许故事记忆区落在 `.ai-writer/roleplay/stories/<storyId>/areas/` 下，与单人扮演物理隔离 |
-| **常驻记忆模型** | **轻度参数化（向后兼容）** | `lib/roleplay/memory.ts` (`MemoryRecord` 增加可选 `storySceneId`、`resolvedInSceneId` 与因果过滤纯函数) | 单人扮演忽略新字段；故事模式用纯函数按时间线先后过滤可见记忆，未参与的场景自然无记录 |
+| **常驻记忆模型** | **轻度参数化（向后兼容）** | `lib/roleplay/model.ts` (`MemoryRecord` 增加可选 `storySceneId`、`resolvedInSceneId`)、`lib/roleplay/memory.ts`（序列化，因果过滤纯函数位于 `lib/roleplay/story/timeline.ts`） | 单人扮演忽略新字段；故事模式用纯函数按时间线先后过滤可见记忆，未参与的场景自然无记录 |
 | **1:1 记事本 UI** | **轻度适配器化（向后兼容）** | `components/roleplay/MemoryPanel.tsx`、`components/roleplay/AreaBrowser.tsx` | 抽离可选 `MemoryNotebookAdapter` 与 `areaRootDir` prop；缺省回退 `useRoleplayStore`，单人剧场零变化，故事模式直接复用并支持玩家跨角色查看与修改 |
 | **摘要与读工具** | **轻度扩展（零新工具 Schema）** | `lib/roleplay/recap.ts`、`lib/roleplay/sceneTools.ts`、`lib/roleplay/conversationTools.ts` | 保持工具名与 JSON Schema 完全不变（守住 `agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 棘轮），仅在故事模式下注入面向故事的 `ConversationReader` / `SceneReader` 实现 |
 | **故事领域层（新建）** | **全新模块** | `src/lib/roleplay/story/`（`model.ts`、`store.ts`、`timeline.ts`、`transcript.ts`、`knowledge.ts`、`projection.ts`、`context.ts`、`router.ts`、`orchestrator.ts`、`run.ts`、`settlement.ts`、`readers.ts`） | 承担故事容器、公共知识合并、时间线、多角色投影、四重隔离、显式点名与防失控编排、多角色结算与故事读取器 |
@@ -279,7 +279,7 @@ export type PlayerStance =
 
 故事支持可选的 `StorySharedKnowledge`（背景介绍 `premise`、公共备忘 `notes`、公共知识池 `pool`），与单角色 `RoleKnowledgeConfig` 按以下确定性规则合并：
 
-1. **System 层注入**：非空的 `sharedKnowledge.premise` 与 `sharedKnowledge.notes` 作为 `## 故事背景与公共信息` 写入每名参演 AI 角色的 `history[0]`（并纳入该角色的 `contextSignature` 基线，作者修改公共信息后全员亮起更新提示）。
+1. **System 层注入**：非空的 `sharedKnowledge.premise` 与 `sharedKnowledge.notes` 作为 `## 故事背景与公共信息` 写入每名参演 AI 角色的 `history[0]`（并纳入该角色的 `storyContextSignature` 基线，作者修改公共信息后全员亮起更新提示）。
 2. **知识池合并与覆盖优先级**：
    - 将 `sharedKnowledge.pool` 与角色私有的 `knowledge.pool` 合并后传给 `resolveCharacterKnowledge`：公共池条目对故事内所有 AI 角色**自动可见**（即使该角色自身处于 `mode: "restricted"` 限制模式）。
    - 若同一条目既在公共池又在角色私有池中配置，遵循**私有覆写优先于公共配置**：例如公共池某人物主条目可见，但某角色显式将其中一条秘密特征设为 `hidden`，仍对其保持隐藏；若公共池标为 `resident`，则在 `[1]` prelude 中归入 `【故事公共知识】` 分区。
@@ -310,11 +310,11 @@ flowchart LR
 ```
 
 1. **直接复用 1:1 记事本（`MemoryPanel` + `AreaBrowser`）**：
-   - 在架构上为 [MemoryPanel.tsx](../../../src/components/roleplay/MemoryPanel.tsx) 引入可选的 `MemoryNotebookAdapter`（`scopeKey`、`title`、`records`、`memoryStale`、`compacting`、`areaId`、`areaRootDir`、`areaRevision`、`variant`、`describeRecord`、`onAdd`、`onRevise`、`onRefresh`、`onJump`、`onAreaMutated`）；未传入时默认连接单人剧场 `useRoleplayStore`（现有功能零改动），故事模式注入面向 `stories/<storyId>/cast/<castId>/memory.md` 与 `stories/<storyId>/areas/<areaId>/` 的适配器。
+   - 在架构上为 [MemoryPanel.tsx](../../../src/components/roleplay/MemoryPanel.tsx) 引入可选的 `MemoryNotebookAdapter`（`scopeKey`、`title`、`records`、`memoryStale`、`compacting`、`areaId`、`areaRootDir`、`areaRevision`、`variant`、`readOnly`、`describeRecord`、`onAdd`、`onRevise`、`onRefresh`、`onJump`、`onAreaMutated`）；未传入时默认连接单人剧场 `useRoleplayStore`（现有功能零改动），故事模式注入面向 `stories/<storyId>/cast/<castId>/memory.md` 与 `stories/<storyId>/areas/<areaId>/` 的适配器。
    - **角色记忆归属与因果过滤**：每条记忆记录携带 `storySceneId`（产生它的场景）及可选 `resolvedInSceneId`（在哪个场景兑现/作废）。角色只会在**自己实际参与过的场景**中写下记忆，未参与的场景天然不会进入其记事本；而在较早时间线节点构建 `C` 的上下文时，`order >= currentOrder` 的未来记录与未来才发生的已兑现状态变更均会被过滤或还原，保证不剧透。
 2. **玩家随时查看与编辑任意角色记事本**：
    - 右侧抽屉「角色记事本」页签顶部提供**角色切换胶囊**，玩家可随时切换查看故事内任意一位 AI 角色的常驻记事本（约定 / 待办 / 事件 / 关系 / 前情）及其长期记忆区，并可直接**新增、编辑正文、标记已兑现/作废或重新生效**（落盘前一律先 `backupFile`）。
-   - **玩家视角 vs 模型视角分明**：当玩家身处早期时间线节点（如 `T1`）打开某角色记事本时，玩家仍能看见该角色在下游节点（如 `T3`）记下的记录以便统筹全局，但界面上以克制标签注明**「来自下游：节点名 · 本场未生效」**；而本场内可跳转轮次的记录直接支持点击跳回对应的 `transcript.md` 轮次。
+   - **玩家视角 vs 模型视角分明**：当玩家身处早期时间线节点（如 `T1`）打开某角色记事本时，玩家仍能看见该角色在下游节点（如 `T3`）记下的记录以便统筹全局，但界面上以来源节点/场景标注与克制标签注明**「下游节点 · 本场未生效」**；而本场内可跳转轮次的记录直接支持点击跳回对应的 `transcript.md` 轮次。
    - 玩家修改某角色记事本后，系统允许即时刷新该角色本场会话的 `[2]` 记忆 prelude 块，这既是纠偏入口，也是**「主动告知」**的显式渠道之一（其余两条途径为：场内公开对话、导演私密提示）。
 
 ---
@@ -409,7 +409,7 @@ stateDiagram-v2
    - **中栏（flex: 1，核心剧本稿面 640px 居中）**：
      - 沿用无气泡、发丝线分隔的连续剧本排版（复用 `ScriptText`）；导演场面、私密提示、入离场分隔线、AI 角色台词（带克制的 `→ 对象名` 指向标）与玩家台词通过左规与排版层次区隔；
      - 接管代演的轮次附带克制赭石左规与作者接管记号；
-     - **底部撰写区**：左侧是**姿态切换胶囊**（`导演` / `我扮演：<玩家角色>` / `接管：<某在场 AI 角色>`），中间为输入框与 `@点名 / 私密提示对象` 选择器，右侧为**互动中实时可调的「自主开关 + 轮数步进器（1–10）」**及停止/发送按钮。进入接管模式时撰写区显示清晰条幅：`正在代演：沈砚 [交回 AI]`。
+     - **底部撰写区（自上而下纵向栈布局）**：顶部在接管代演时显示清晰条幅：`正在代演：沈砚 [交回 AI]`；其下为**姿态切换胶囊行**（`导演` / `我扮演：<玩家角色>` / `接管：<某在场 AI 角色>`）、多行文本输入框，以及底栏（左侧为 `@点名 / 私密提示对象` 选择器与**互动中实时可调的「自主开关 + 轮数步进器（1–10）」**，右侧为停止/发送按钮）。
    - **右栏（默认可收起的四页签抽屉）**：
      - **导演与进度**：编辑本场前提、推进意图、自主推进与兜底路由；管理在场 AI 角色插话/离场与场外角色拉入；触发「结算本场 / 作废本场」。
      - **角色记事本**：顶部切换故事内任意 AI 角色，直接复用 `MemoryPanel` + `AreaBrowser` 查看并增删改该角色的常驻记忆与记忆区（清楚标注「下游节点 · 本场未生效」条目）。

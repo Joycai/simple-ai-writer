@@ -825,10 +825,11 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         actorSignatures.set(`${storyId}:${sceneId}:${castId}`, seeded.contextHash);
         const memUnchanged = (memoryRevByCast.get(castId) ?? 0) === startMemRev;
         const staticUnchanged = (staticRevByCast.get(castId) ?? 0) === startStaticRev;
-        if (memUnchanged) bumpMemoryRev(castId);
-        if (staticUnchanged) bumpStaticRev(castId);
-        if (get().activeStory?.meta.id === storyId) {
-          const isViewing = get().activeSceneId === sceneId;
+        const isSameStory = get().activeStory?.meta.id === storyId;
+        const isViewing = isSameStory && get().activeSceneId === sceneId;
+        if (isViewing && memUnchanged) bumpMemoryRev(castId);
+        if (isViewing && staticUnchanged) bumpStaticRev(castId);
+        if (isSameStory) {
           patchActorContext(castId, (c) => ({
             ...c,
             ...(memUnchanged
@@ -878,11 +879,12 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         history = cont.history;
         meta = validSession.meta;
         const memUnchanged = (memoryRevByCast.get(castId) ?? 0) === startMemRev;
-        if (cont.memoryRecords && memUnchanged) {
+        const isSameStory = get().activeStory?.meta.id === storyId;
+        const isViewing = isSameStory && get().activeSceneId === sceneId;
+        if (cont.memoryRecords && memUnchanged && isViewing) {
           bumpMemoryRev(castId);
         }
-        if (cont.memoryRecords && memUnchanged && get().activeStory?.meta.id === storyId) {
-          const isViewing = get().activeSceneId === sceneId;
+        if (cont.memoryRecords && memUnchanged && isSameStory) {
           patchActorContext(castId, (c) => ({
             ...c,
             memory: cont.memoryRecords!,
@@ -1975,43 +1977,43 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           };
           await saveTimelineFile(projectPath, storyId, nextTimeline);
           await saveStoryFile(projectPath, nextStory);
-          return { nextTimeline, nextStory, nextSceneId, removedSceneIds, sessionScenesToClear };
+          if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return null;
+          const nextSceneObj = nextSceneId ? nextTimeline.scenes.find((s) => s.id === nextSceneId) : undefined;
+          const gen = ++loadGeneration;
+          set((st) => {
+            const nextSceneRuns = { ...st.sceneRuns };
+            const nextUnread = { ...st.unreadByScene };
+            for (const scId of removedSceneIds) {
+              delete nextSceneRuns[scId];
+              delete nextUnread[scId];
+            }
+            for (const scId of sessionScenesToClear) {
+              if (nextSceneRuns[scId]) {
+                nextSceneRuns[scId] = {
+                  ...nextSceneRuns[scId],
+                  runningActorId: null,
+                  streamingText: "",
+                  pauseReason: "aborted",
+                  priorityQueue: [],
+                };
+              }
+            }
+            const loadedTurns = nextSceneId && nextSceneRuns[nextSceneId]?.loaded ? nextSceneRuns[nextSceneId].turns : [];
+            return {
+              activeTimeline: nextTimeline,
+              activeStory: nextStory,
+              activeSceneId: nextSceneId,
+              stance: reconcileStance(st.stance, nextSceneObj, loadedTurns),
+              sceneRuns: nextSceneRuns,
+              unreadByScene: nextUnread,
+              storySummaries: { ...st.storySummaries, [storyId]: summaryOf(nextStory, nextTimeline) },
+            };
+          });
+          return { nextTimeline, nextStory, nextSceneId, gen };
         });
       });
       if (!applied || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
-      const { nextTimeline, nextStory, nextSceneId, removedSceneIds, sessionScenesToClear } = applied;
-      const nextSceneObj = nextSceneId ? nextTimeline.scenes.find((s) => s.id === nextSceneId) : undefined;
-      const gen = ++loadGeneration;
-      set((st) => {
-        const nextSceneRuns = { ...st.sceneRuns };
-        const nextUnread = { ...st.unreadByScene };
-        for (const scId of removedSceneIds) {
-          delete nextSceneRuns[scId];
-          delete nextUnread[scId];
-        }
-        for (const scId of sessionScenesToClear) {
-          if (nextSceneRuns[scId]) {
-            nextSceneRuns[scId] = {
-              ...nextSceneRuns[scId],
-              runningActorId: null,
-              streamingText: "",
-              pauseReason: "aborted",
-              priorityQueue: [],
-            };
-          }
-        }
-        const loadedTurns = nextSceneId && nextSceneRuns[nextSceneId]?.loaded ? nextSceneRuns[nextSceneId].turns : [];
-        return {
-          activeTimeline: nextTimeline,
-          activeStory: nextStory,
-          activeSceneId: nextSceneId,
-          stance: reconcileStance(st.stance, nextSceneObj, loadedTurns),
-          sceneRuns: nextSceneRuns,
-          unreadByScene: nextUnread,
-          storySummaries: { ...st.storySummaries, [storyId]: summaryOf(nextStory, nextTimeline) },
-        };
-      });
-      await loadSceneAndCastContexts(projectPath, nextStory, nextTimeline, nextSceneId, gen);
+      await loadSceneAndCastContexts(projectPath, applied.nextStory, applied.nextTimeline, applied.nextSceneId, applied.gen);
     },
 
     advanceCursor: async () => {
@@ -2300,26 +2302,46 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
     setLiveInteractionConfig: async (sceneId, patch) => {
       const { projectPath, activeStory, activeTimeline } = get();
       if (!projectPath || !activeStory || !activeTimeline) return;
+      const storyId = activeStory.meta.id;
+      const initialScene = activeTimeline.scenes.find((s) => s.id === sceneId);
+      if (!initialScene || initialScene.status === "discarded") return;
       const nowSec = Math.floor(Date.now() / 1000);
-      let updated: StoryScene | null = null;
-      const nextScenes = activeTimeline.scenes.map((s) => {
-        if (s.id !== sceneId) return s;
-        const nextInteraction: SceneInteractionConfig = {
-          ...s.interaction,
-          ...patch,
-          autoTurnLimit: clampAutoTurnLimit(
-            patch.autoTurnLimit !== undefined ? patch.autoTurnLimit : s.interaction.autoTurnLimit,
-          ),
+      // Update synchronously WITHOUT aborting any running burst so orchestrator picks up the new limit live.
+      set((st) => {
+        if (get().projectPath !== projectPath || st.activeStory?.meta.id !== storyId || !st.activeTimeline) {
+          return {};
+        }
+        const target = st.activeTimeline.scenes.find((s) => s.id === sceneId);
+        if (!target || target.status === "discarded") return {};
+        return {
+          activeTimeline: {
+            ...st.activeTimeline,
+            scenes: st.activeTimeline.scenes.map((s) => {
+              if (s.id !== sceneId) return s;
+              const nextInteraction: SceneInteractionConfig = {
+                ...s.interaction,
+                ...patch,
+                autoTurnLimit: clampAutoTurnLimit(
+                  patch.autoTurnLimit !== undefined ? patch.autoTurnLimit : s.interaction.autoTurnLimit,
+                ),
+              };
+              return { ...s, interaction: nextInteraction, updatedAt: nowSec };
+            }),
+          },
         };
-        updated = { ...s, interaction: nextInteraction, updatedAt: nowSec };
-        return updated;
       });
-      if (!updated) return;
-      const nextTimeline: TimelineFile = { ...activeTimeline, scenes: nextScenes };
-      // Persist & update WITHOUT aborting any running burst so orchestrator picks up the new limit live!
-      set({ activeTimeline: nextTimeline });
-      await saveSceneMeta(projectPath, activeStory.meta.id, updated);
-      await saveTimelineFile(projectPath, activeStory.meta.id, nextTimeline);
+      await queueTranscriptWrite(sceneId, async () => {
+        const curTimeline = get().activeTimeline;
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId || !curTimeline) return;
+        const liveScene = curTimeline.scenes.find((s) => s.id === sceneId);
+        if (!liveScene || liveScene.status === "discarded") return;
+        await saveSceneMeta(projectPath, storyId, liveScene);
+        const preSaveTimeline = get().activeTimeline;
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId || !preSaveTimeline) return;
+        const preSaveScene = preSaveTimeline.scenes.find((s) => s.id === sceneId);
+        if (!preSaveScene || preSaveScene.status === "discarded") return;
+        await saveTimelineFile(projectPath, storyId, preSaveTimeline);
+      });
     },
 
     requestDirectorChimeIn: async (sceneId, castId, directorNote) => {
@@ -2661,7 +2683,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       if (get().sceneRuns[activeSceneId]?.runningActorId === castId) return;
       const storyId = activeStory.meta.id;
       const memPath = castMemoryPath(projectPath, storyId, castId);
-      const loadedDoc = await queueTranscriptWrite(activeSceneId, () =>
+      await queueTranscriptWrite(activeSceneId, () =>
         queueMemoryWrite(memPath, async () => {
           if (
             get().projectPath !== projectPath
@@ -2669,7 +2691,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             || get().activeSceneId !== activeSceneId
             || get().sceneRuns[activeSceneId]?.runningActorId === castId
           ) {
-            return null;
+            return;
           }
           const doc = await loadMemoryDoc(memPath);
           const curTimeline = get().activeTimeline ?? activeTimeline;
@@ -2680,26 +2702,24 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             || get().activeSceneId !== activeSceneId
             || get().sceneRuns[activeSceneId]?.runningActorId === castId
           ) {
-            return null;
+            return;
           }
           if (session) {
             refreshStoryMemoryBlock(session.meta, doc.records, activeSceneId, curTimeline);
             session.meta.upstreamMemoryHash = computeUpstreamMemoryHash(doc.records, activeSceneId, curTimeline);
             await saveStoryActorSession(projectPath, storyId, activeSceneId, castId, session);
           }
-          return doc;
+          bumpMemoryRev(castId);
+          if (
+            get().projectPath !== projectPath
+            || get().activeStory?.meta.id !== storyId
+            || get().activeSceneId !== activeSceneId
+          ) {
+            return;
+          }
+          patchActorContext(castId, (cur) => ({ ...cur, memory: doc.records, memoryStale: false }));
         }),
       );
-      if (!loadedDoc) return;
-      bumpMemoryRev(castId);
-      if (
-        get().projectPath !== projectPath
-        || get().activeStory?.meta.id !== storyId
-        || get().activeSceneId !== activeSceneId
-      ) {
-        return;
-      }
-      patchActorContext(castId, (cur) => ({ ...cur, memory: loadedDoc.records, memoryStale: false }));
     },
 
     refreshActorContext: async (castId) => {
@@ -2710,19 +2730,20 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       if (!member) return;
       const storyId = activeStory.meta.id;
       const loreIndex = useLoreStore.getState().index;
-      const applied = await queueTranscriptWrite(activeSceneId, async () => {
+      await queueTranscriptWrite(activeSceneId, async () => {
         if (
           get().projectPath !== projectPath
           || get().activeStory?.meta.id !== storyId
           || get().activeSceneId !== activeSceneId
           || get().sceneRuns[activeSceneId]?.runningActorId === castId
         ) {
-          return null;
+          return;
         }
+        const startStaticRev = staticRevByCast.get(castId) ?? 0;
         const curStory = get().activeStory;
         const curTimeline = get().activeTimeline ?? activeTimeline;
         const curMember = curStory?.cast.find((c) => c.id === castId && c.control === "agent");
-        if (!curStory || !curMember) return null;
+        if (!curStory || !curMember) return;
         const { primaryText, personaCard } = await loadStoryActorStatic(projectPath, storyId, curMember);
         if (
           get().projectPath !== projectPath
@@ -2730,7 +2751,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           || get().activeSceneId !== activeSceneId
           || get().sceneRuns[activeSceneId]?.runningActorId === castId
         ) {
-          return null;
+          return;
         }
         const session = await loadStoryActorSession(projectPath, storyId, activeSceneId, castId, curTimeline);
         if (
@@ -2739,8 +2760,9 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           || get().activeSceneId !== activeSceneId
           || get().sceneRuns[activeSceneId]?.runningActorId === castId
         ) {
-          return null;
+          return;
         }
+        let contextHash: string | undefined;
         if (session) {
           await refreshStoryStaticContext({
             history: session.history,
@@ -2757,32 +2779,37 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             || get().activeSceneId !== activeSceneId
             || get().sceneRuns[activeSceneId]?.runningActorId === castId
           ) {
-            return null;
+            return;
           }
           await saveStoryActorSession(projectPath, storyId, activeSceneId, castId, session);
+          contextHash = session.meta.contextHash;
+        } else {
+          contextHash = (await inspectStoryActor({
+            projectPath,
+            storyId,
+            sceneId: activeSceneId,
+            timeline: curTimeline,
+            shared: curStory.meta.sharedKnowledge,
+            member: curMember,
+            loreIndex,
+          })).contextHash;
         }
-        const { contextHash } = await inspectStoryActor({
-          projectPath,
-          storyId,
-          sceneId: activeSceneId,
-          timeline: curTimeline,
-          shared: curStory.meta.sharedKnowledge,
-          member: curMember,
-          loreIndex,
-        });
-        return { contextHash };
+        if (
+          get().projectPath !== projectPath
+          || get().activeStory?.meta.id !== storyId
+          || get().activeSceneId !== activeSceneId
+        ) {
+          return;
+        }
+        const staticUnchanged = (staticRevByCast.get(castId) ?? 0) === startStaticRev;
+        if (contextHash && (session || staticUnchanged)) {
+          actorSignatures.set(`${storyId}:${activeSceneId}:${castId}`, contextHash);
+        }
+        if (staticUnchanged) {
+          bumpStaticRev(castId);
+          patchActorContext(castId, (cur) => ({ ...cur, contextStale: false }));
+        }
       });
-      if (!applied) return;
-      bumpStaticRev(castId);
-      if (
-        get().projectPath !== projectPath
-        || get().activeStory?.meta.id !== storyId
-        || get().activeSceneId !== activeSceneId
-      ) {
-        return;
-      }
-      actorSignatures.set(`${storyId}:${activeSceneId}:${castId}`, applied.contextHash);
-      patchActorContext(castId, (cur) => ({ ...cur, contextStale: false }));
     },
 
     recheckActorContexts: async () => {
@@ -2898,30 +2925,34 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         const memPaths = curStory.cast
           .filter((c) => c.control === "agent")
           .map((c) => castMemoryPath(projectPath, storyId, c.id));
-        return withMemoryLocks(memPaths, () =>
-          commitStorySettlement({
+        return withMemoryLocks(memPaths, async () => {
+          const res = await commitStorySettlement({
             projectPath,
             story: curStory,
             timeline: curTimeline,
             scene: curScene,
             drafts,
             summaryText,
-          }),
-        );
+          });
+          for (const c of curStory.cast) {
+            if (c.control === "agent") bumpMemoryRev(c.id);
+          }
+          if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return null;
+          const gen = ++loadGeneration;
+          set((st) => ({
+            activeStory: res.story,
+            activeTimeline: res.timeline,
+            areaRevision: st.areaRevision + 1,
+            storySummaries: {
+              ...st.storySummaries,
+              [storyId]: summaryOf(res.story, res.timeline),
+            },
+          }));
+          return { story: res.story, timeline: res.timeline, gen };
+        });
       });
       if (!result || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
-      const { story: nextStory, timeline: nextTimeline } = result;
-      const gen = ++loadGeneration;
-      set((st) => ({
-        activeStory: nextStory,
-        activeTimeline: nextTimeline,
-        areaRevision: st.areaRevision + 1,
-        storySummaries: {
-          ...st.storySummaries,
-          [storyId]: summaryOf(nextStory, nextTimeline),
-        },
-      }));
-      await loadSceneAndCastContexts(projectPath, nextStory, nextTimeline, get().activeSceneId, gen);
+      await loadSceneAndCastContexts(projectPath, result.story, result.timeline, get().activeSceneId, result.gen);
     },
 
     discardScene: async (sceneId) => {
@@ -2932,7 +2963,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       if (!initialScene || initialScene.status === "discarded" || initialScene.status === "settled") return;
       const initialAffected = [sceneId, ...downstreamSceneIdsFor(activeTimeline, sceneId)];
       abortSceneEntries(initialAffected);
-      const nextTimeline = await withTranscriptLocks(initialAffected, async () => {
+      const applied = await withTranscriptLocks(initialAffected, async () => {
         const curStory = get().activeStory;
         const curTimeline = get().activeTimeline;
         if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId || !curTimeline) {
@@ -2944,27 +2975,32 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         const memPaths = curStory.cast
           .filter((c) => c.control === "agent")
           .map((c) => castMemoryPath(projectPath, storyId, c.id));
-        return withMemoryLocks(memPaths, () =>
-          discardStoryScene({
+        return withMemoryLocks(memPaths, async () => {
+          const nextTimeline = await discardStoryScene({
             projectPath,
             story: curStory,
             timeline: curTimeline,
             scene: curScene,
-          }),
-        );
+          });
+          for (const c of curStory.cast) {
+            if (c.control === "agent") bumpMemoryRev(c.id);
+          }
+          if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return null;
+          const latestStory = get().activeStory!;
+          const gen = ++loadGeneration;
+          set((st) => ({
+            activeTimeline: nextTimeline,
+            areaRevision: st.areaRevision + 1,
+            storySummaries: {
+              ...st.storySummaries,
+              [storyId]: summaryOf(latestStory, nextTimeline),
+            },
+          }));
+          return { story: latestStory, timeline: nextTimeline, gen };
+        });
       });
-      if (!nextTimeline || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
-      const latestStory = get().activeStory!;
-      const gen = ++loadGeneration;
-      set((st) => ({
-        activeTimeline: nextTimeline,
-        areaRevision: st.areaRevision + 1,
-        storySummaries: {
-          ...st.storySummaries,
-          [storyId]: summaryOf(latestStory, nextTimeline),
-        },
-      }));
-      await loadSceneAndCastContexts(projectPath, latestStory, nextTimeline, get().activeSceneId, gen);
+      if (!applied || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+      await loadSceneAndCastContexts(projectPath, applied.story, applied.timeline, get().activeSceneId, applied.gen);
     },
 
     rewindScene: async (sceneId, beforeTurnIndex) => {
@@ -2975,7 +3011,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       if (!initialScene || initialScene.status === "discarded" || initialScene.status === "settled") return;
       const initialAffected = [sceneId, ...downstreamSceneIdsFor(activeTimeline, sceneId)];
       abortSceneEntries(initialAffected);
-      const keptTurns = await withTranscriptLocks(initialAffected, async () => {
+      const applied = await withTranscriptLocks(initialAffected, async () => {
         const curStory = get().activeStory;
         const curTimeline = get().activeTimeline;
         if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId || !curTimeline) {
@@ -2987,79 +3023,101 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         const memPaths = curStory.cast
           .filter((c) => c.control === "agent")
           .map((c) => castMemoryPath(projectPath, storyId, c.id));
-        return withMemoryLocks(memPaths, () =>
-          rewindStoryScene({
+        return withMemoryLocks(memPaths, async () => {
+          const keptTurns = await rewindStoryScene({
             projectPath,
             story: curStory,
             scene: curScene,
             beforeTurnIndex,
             timeline: curTimeline,
-          }),
-        );
-      });
-      if (!keptTurns || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
-      const traceKey = `${storyId}:${sceneId}`;
-      const oldSceneTraces = tracesByScene.get(traceKey);
-      if (oldSceneTraces) {
-        const prunedSceneTraces: Record<string, Record<number, TurnContextTrace>> = {};
-        for (const [cid, byTurn] of Object.entries(oldSceneTraces)) {
-          const pruned: Record<number, TurnContextTrace> = {};
-          for (const [turnNo, trace] of Object.entries(byTurn)) {
-            if (Number(turnNo) < beforeTurnIndex) pruned[Number(turnNo)] = trace;
+          });
+          for (const c of curStory.cast) {
+            if (c.control === "agent") bumpMemoryRev(c.id);
           }
-          prunedSceneTraces[cid] = pruned;
-        }
-        tracesByScene.set(traceKey, prunedSceneTraces);
-      }
-      const gen = ++loadGeneration;
-      const latestStory = get().activeStory!;
-      const latestTimeline = get().activeTimeline ?? activeTimeline;
-      const latestScene = latestTimeline.scenes.find((s) => s.id === sceneId);
-      set((st) => {
-        const nextContexts: Record<string, ActorContextState> = { ...st.actorContexts };
-        if (st.activeSceneId === sceneId) {
-          for (const [cid, ctx] of Object.entries(nextContexts)) {
-            const pruned: Record<number, TurnContextTrace> = {};
-            for (const [turnNo, trace] of Object.entries(ctx.contextTraceByTurn)) {
-              if (Number(turnNo) < beforeTurnIndex) pruned[Number(turnNo)] = trace;
+          if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return null;
+          const traceKey = `${storyId}:${sceneId}`;
+          const oldSceneTraces = tracesByScene.get(traceKey);
+          if (oldSceneTraces) {
+            const prunedSceneTraces: Record<string, Record<number, TurnContextTrace>> = {};
+            for (const [cid, byTurn] of Object.entries(oldSceneTraces)) {
+              const pruned: Record<number, TurnContextTrace> = {};
+              for (const [turnNo, trace] of Object.entries(byTurn)) {
+                if (Number(turnNo) < beforeTurnIndex) pruned[Number(turnNo)] = trace;
+              }
+              prunedSceneTraces[cid] = pruned;
             }
-            nextContexts[cid] = { ...ctx, contextTraceByTurn: pruned };
+            tracesByScene.set(traceKey, prunedSceneTraces);
           }
-        }
-        return {
-          actorContexts: nextContexts,
-          stance: st.activeSceneId === sceneId ? reconcileStance(st.stance, latestScene, keptTurns) : st.stance,
-          areaRevision: st.areaRevision + 1,
-        };
+          const gen = ++loadGeneration;
+          const latestStory = get().activeStory!;
+          const latestTimeline = get().activeTimeline ?? curTimeline;
+          const latestScene = latestTimeline.scenes.find((s) => s.id === sceneId);
+          set((st) => {
+            const nextContexts: Record<string, ActorContextState> = { ...st.actorContexts };
+            if (st.activeSceneId === sceneId) {
+              for (const [cid, ctx] of Object.entries(nextContexts)) {
+                const pruned: Record<number, TurnContextTrace> = {};
+                for (const [turnNo, trace] of Object.entries(ctx.contextTraceByTurn)) {
+                  if (Number(turnNo) < beforeTurnIndex) pruned[Number(turnNo)] = trace;
+                }
+                nextContexts[cid] = { ...ctx, contextTraceByTurn: pruned };
+              }
+            }
+            return {
+              actorContexts: nextContexts,
+              stance: st.activeSceneId === sceneId ? reconcileStance(st.stance, latestScene, keptTurns) : st.stance,
+              areaRevision: st.areaRevision + 1,
+            };
+          });
+          patchSceneRun(sceneId, (cur) => ({
+            ...cur,
+            turns: keptTurns,
+            loaded: true,
+            burstCompleted: 0,
+            pauseReason: "idle",
+            awaitingTargetName: null,
+            error: null,
+          }));
+          return { story: latestStory, timeline: latestTimeline, gen };
+        });
       });
-      patchSceneRun(sceneId, (cur) => ({
-        ...cur,
-        turns: keptTurns,
-        loaded: true,
-        burstCompleted: 0,
-        pauseReason: "idle",
-        awaitingTargetName: null,
-        error: null,
-      }));
-      await loadSceneAndCastContexts(projectPath, latestStory, latestTimeline, get().activeSceneId, gen);
+      if (!applied || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+      await loadSceneAndCastContexts(projectPath, applied.story, applied.timeline, get().activeSceneId, applied.gen);
     },
 
     dismissStaleUpstream: async (sceneId) => {
-      const { projectPath, activeStory, activeTimeline } = get();
-      if (!projectPath || !activeStory || !activeTimeline) return;
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
       const storyId = activeStory.meta.id;
-      let updated: StoryScene | null = null;
-      const nextScenes = activeTimeline.scenes.map((s) => {
-        if (s.id !== sceneId) return s;
-        updated = { ...s, staleUpstream: false };
-        return updated;
+      await queueTranscriptWrite(sceneId, async () => {
+        const curTimeline = get().activeTimeline;
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId || !curTimeline) return;
+        const curTarget = curTimeline.scenes.find((s) => s.id === sceneId);
+        if (!curTarget || curTarget.status === "discarded" || !curTarget.staleUpstream) return;
+        const mergedUpdated: StoryScene = { ...curTarget, staleUpstream: false };
+        await saveSceneMeta(projectPath, storyId, mergedUpdated);
+        const preSaveTimeline = get().activeTimeline;
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId || !preSaveTimeline) return;
+        const preSaveScene = preSaveTimeline.scenes.find((s) => s.id === sceneId);
+        if (!preSaveScene || preSaveScene.status === "discarded") return;
+        const mergedTimeline: TimelineFile = {
+          ...preSaveTimeline,
+          scenes: preSaveTimeline.scenes.map((s) => (s.id === sceneId ? { ...s, staleUpstream: false } : s)),
+        };
+        await saveTimelineFile(projectPath, storyId, mergedTimeline);
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+        set((st) => {
+          if (!st.activeTimeline) return {};
+          const cur = st.activeTimeline.scenes.find((s) => s.id === sceneId);
+          if (!cur || cur.status === "discarded") return {};
+          return {
+            activeTimeline: {
+              ...st.activeTimeline,
+              scenes: st.activeTimeline.scenes.map((s) => (s.id === sceneId ? { ...s, staleUpstream: false } : s)),
+            },
+          };
+        });
       });
-      if (!updated) return;
-      const nextTimeline: TimelineFile = { ...activeTimeline, scenes: nextScenes };
-      await saveSceneMeta(projectPath, storyId, updated);
-      await saveTimelineFile(projectPath, storyId, nextTimeline);
-      if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
-      set({ activeTimeline: nextTimeline });
     },
 
     setNarratorModelId: (modelId) => {

@@ -31,6 +31,7 @@ import {
 import {
   derivePresenceSpans,
   isTurnVisibleToActor,
+  parseStoryTranscript,
   renderStoryTranscript,
 } from "../../lib/roleplay/story/transcript";
 import { hasActiveStoryRuns, useStoryRoleplayStore } from "../storyRoleplayStore";
@@ -1287,9 +1288,11 @@ describe("storyRoleplayStore", () => {
     // 2) startOrchestration pausing with awaiting-player for taken-over sc-shen does NOT relaunch a queued sc-lin chime-in.
     let releaseLinRun!: () => void;
     let linStarted = false;
+    let runCount = 0;
     vi.mocked(runAgent).mockImplementation(async (args) => {
+      runCount += 1;
       const sys = String(args.messages[0]?.content ?? "");
-      if (sys.includes("谨慎。")) {
+      if (!linStarted && sys.includes("谨慎。")) {
         linStarted = true;
         await new Promise<void>((r) => { releaseLinRun = r; });
         args.onOutputText?.("轮到林晚。\n[@停顿]");
@@ -1303,10 +1306,16 @@ describe("storyRoleplayStore", () => {
     useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-shen" });
     await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-shen");
     await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-lin", "不应被自动重拉");
-    releaseLinRun();
-    await linRunP;
-    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    try {
+      releaseLinRun();
+      await linRunP;
+      await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    } finally {
+      releaseLinRun?.();
+    }
+    expect(runCount).toBe(1);
     expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.pauseReason).toBe("awaiting-player");
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.priorityQueue).toHaveLength(1);
     expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.some((t) => t.text.includes("意外插队发言"))).toBe(false);
 
     // 3) setStance takeover abort clears any stale priorityQueue before a subsequent chime-in.
@@ -1343,29 +1352,68 @@ describe("storyRoleplayStore", () => {
     await flushUntil(() => !hasActiveStoryRuns(new Set()));
     expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.slice(-1)[0]?.text).toBe("仅跑新插话。");
 
-    // 4) updateSceneMeta queued against discardScene never resurrects a discarded scene in timeline.json.
+    // 4) updateSceneMeta queued against discardScene never resurrects a discarded scene in timeline.json OR scene.json.
     useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
-    const discardP = useStoryRoleplayStore.getState().discardScene("sn-2");
-    const staleMetaP = useStoryRoleplayStore.getState().updateSceneMeta("sn-2", { status: "active", title: "不得复活" });
-    await Promise.all([discardP, staleMetaP]);
-    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-2")?.status).toBe("discarded");
+    const shenMemPath = castMemoryPath(PROJECT, STORY_ID, "sc-shen");
+    const origExists = fileio.fileExists;
+    const origReplace = fileio.replaceFile;
+    let holdDiscardCheck = true;
+    let releaseDiscardCheck!: () => void;
+    let releaseStaleReplace!: () => void;
+    const existsSpy = vi.spyOn(fileio, "fileExists").mockImplementation(async (p) => {
+      if (p === shenMemPath && holdDiscardCheck) {
+        holdDiscardCheck = false;
+        await new Promise<void>((r) => { releaseDiscardCheck = r; });
+      }
+      return origExists(p);
+    });
+    const replaceSpy = vi.spyOn(fileio, "replaceFile").mockImplementation(async (from, to) => {
+      if (to.endsWith("/timeline.json") && (files.get(from) ?? "").includes("不得复活")) {
+        await new Promise<void>((r) => { releaseStaleReplace = r; });
+      }
+      return origReplace(from, to);
+    });
+    try {
+      const discardP = useStoryRoleplayStore.getState().discardScene("sn-2");
+      await flushUntil(() => Boolean(releaseDiscardCheck));
+      const staleMetaP = useStoryRoleplayStore.getState().updateSceneMeta("sn-2", { status: "active", title: "不得复活" });
+      releaseDiscardCheck();
+      await discardP;
+      releaseStaleReplace?.();
+      await staleMetaP;
+    } finally {
+      releaseDiscardCheck?.();
+      releaseStaleReplace?.();
+      existsSpy.mockRestore();
+      replaceSpy.mockRestore();
+    }
+    const storeSn2 = useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-2");
+    expect(storeSn2?.status).toBe("discarded");
+    expect(storeSn2?.title).toBe("钟楼再会");
     const onDiskTimeline = await import("../../lib/roleplay/story/store").then((m) => m.loadTimelineFile(PROJECT, STORY_ID));
-    expect(onDiskTimeline.scenes.find((s) => s.id === "sn-2")?.status).toBe("discarded");
+    const diskTlSn2 = onDiskTimeline.scenes.find((s) => s.id === "sn-2");
+    expect(diskTlSn2?.status).toBe("discarded");
+    expect(diskTlSn2?.title).toBe("钟楼再会");
+    const onDiskSceneSn2 = JSON.parse(
+      files.get(`${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/scenes/sn-2/scene.json`) ?? "{}",
+    ) as { status?: string; title?: string };
+    expect(onDiskSceneSn2.status).toBe("discarded");
+    expect(onDiskSceneSn2.title).toBe("钟楼再会");
 
     // 5) Concurrent addCastMemory during prepareStorySeededHistory preserves new memory & memoryStale=true.
     await useStoryRoleplayStore.getState().createScene("tn-1", "并发播种场");
     const freshSceneId = useStoryRoleplayStore.getState().activeSceneId!;
     await useStoryRoleplayStore.getState().toggleCastInScene(freshSceneId, "sc-shen");
-    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-shen"), "sc-shen", {
+    await saveMemoryDoc(shenMemPath, "sc-shen", {
       next: 2,
       records: [
         { id: "m1", kind: "note", title: "播种前旧记事", body: "", subject: null, turn: 1, scene: 1, status: "open", keys: [], updatedAt: 1, storySceneId: "sn-1" },
       ],
     });
+    const preAddMemory = files.get(shenMemPath) ?? "";
     let releaseSeedRead!: (v: string) => void;
     let holdSeedOnce = true;
     const origRead = fileio.readFile;
-    const shenMemPath = castMemoryPath(PROJECT, STORY_ID, "sc-shen");
     const seedSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
       if (p === shenMemPath && holdSeedOnce) {
         holdSeedOnce = false;
@@ -1381,14 +1429,202 @@ describe("storyRoleplayStore", () => {
       const seedRunP = useStoryRoleplayStore.getState().requestDirectorChimeIn(freshSceneId, "sc-shen");
       await flushUntil(() => Boolean(releaseSeedRead));
       await useStoryRoleplayStore.getState().addCastMemory("sc-shen", { kind: "note", title: "播种期间新增", body: "", subject: null });
-      releaseSeedRead(files.get(shenMemPath) ?? "");
+      releaseSeedRead(preAddMemory);
       await seedRunP;
       await flushUntil(() => !hasActiveStoryRuns(new Set()));
     } finally {
-      releaseSeedRead?.(files.get(shenMemPath) ?? "");
+      releaseSeedRead?.(preAddMemory);
       seedSpy.mockRestore();
     }
     expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memory.some((r) => r.title === "播种期间新增")).toBe(true);
     expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memoryStale).toBe(true);
+  });
+
+  it("covers Pass 7 fixes: rewindScene atomic lock commit, discardScene memoryRev bump, background isViewing rev guard, refreshActorContext rev/signature guard, and setLiveInteractionConfig/dismissStaleUpstream lock serialization", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    // A) rewindScene + queued sendAuthorTurn never resurrects rewound turn or creates turn-index gaps.
+    await useStoryRoleplayStore.getState().setLiveInteractionConfig("sn-1", {
+      autoInteract: false,
+      fallbackMode: "pause",
+    });
+    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "第一句", { visibility: "public" });
+    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "第二句", { visibility: "public" });
+    await Promise.all([
+      useStoryRoleplayStore.getState().rewindScene("sn-1", 2),
+      useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "回退后新一句", { visibility: "public" }),
+    ]);
+    expect(
+      useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.map((t) => [t.index, t.text]),
+    ).toEqual([
+      [1, "第一句"],
+      [2, "回退后新一句"],
+    ]);
+    const parsedRewound = parseStoryTranscript(
+      files.get(sceneTranscriptPath(PROJECT, STORY_ID, "sn-1")) ?? "",
+    );
+    expect(parsedRewound.turns.map((t) => [t.index, t.text])).toEqual([
+      [1, "第一句"],
+      [2, "回退后新一句"],
+    ]);
+
+    // B) discardScene bumps memoryRevByCast so an in-flight sn-1 turn cannot resurrect sn-2's removed record.
+    const shenMemPath = castMemoryPath(PROJECT, STORY_ID, "sc-shen");
+    await saveMemoryDoc(shenMemPath, "sc-shen", {
+      next: 2,
+      records: [
+        { id: "m1", kind: "note", title: "废场旧记事", body: "", subject: null, turn: 1, scene: 2, status: "open", keys: [], updatedAt: 1, storySceneId: "sn-2" },
+      ],
+    });
+    const preDiscardMem = files.get(shenMemPath) ?? "";
+    let holdFirstMemRead = true;
+    let releaseStaleMemRead!: (v: string) => void;
+    const origRead = fileio.readFile;
+    const memReadSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === shenMemPath && holdFirstMemRead) {
+        holdFirstMemRead = false;
+        return await new Promise<string>((r) => { releaseStaleMemRead = r; });
+      }
+      return origRead(p);
+    });
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("继续推进。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    try {
+      const sn1RunP = useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-shen");
+      await flushUntil(() => Boolean(releaseStaleMemRead));
+      await useStoryRoleplayStore.getState().discardScene("sn-2");
+      releaseStaleMemRead(preDiscardMem);
+      await sn1RunP;
+      await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    } finally {
+      releaseStaleMemRead?.(preDiscardMem);
+      memReadSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memory.some((r) => r.title === "废场旧记事")).toBe(false);
+
+    // C) Background executeActorTurn (isViewing === false) does NOT bump staticRevByCast and suppress active scene recheckActorContexts.
+    await useStoryRoleplayStore.getState().createScene("tn-2", "前景观察场");
+    const fgSceneId = useStoryRoleplayStore.getState().activeSceneId!;
+    await useStoryRoleplayStore.getState().toggleCastInScene(fgSceneId, "sc-shen");
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("前景初始场。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().requestDirectorChimeIn(fgSceneId, "sc-shen");
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+    // Simulate a pending persona change on disk that has not been refreshed in fgSceneId yet.
+    await saveCastPersonaCard(PROJECT, STORY_ID, { ...SHEN, personaInstruction: "磁盘外部新版设定。" }, "磁盘外部新版设定。");
+    const shenPersonaPath = `${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/cast/sc-shen/agent.md`;
+    let holdRecheckPersonaOnce = true;
+    let releaseRecheckPersona!: (v: string) => void;
+    const personaSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === shenPersonaPath && holdRecheckPersonaOnce) {
+        holdRecheckPersonaOnce = false;
+        return await new Promise<string>((r) => { releaseRecheckPersona = r; });
+      }
+      return origRead(p);
+    });
+    try {
+      const recheckP = useStoryRoleplayStore.getState().recheckActorContexts();
+      await flushUntil(() => Boolean(releaseRecheckPersona));
+      vi.mocked(runAgent).mockImplementation(async (args) => {
+        args.onOutputText?.("背景场首播完成。\n[@停顿]");
+        return OK_AGENT_RESULT;
+      });
+      await useStoryRoleplayStore.getState().createScene("tn-1", "后台竞争场");
+      const bgSceneId = useStoryRoleplayStore.getState().activeSceneId!;
+      await useStoryRoleplayStore.getState().toggleCastInScene(bgSceneId, "sc-shen");
+      await useStoryRoleplayStore.getState().selectScene(fgSceneId);
+      const bgRunP = useStoryRoleplayStore.getState().requestDirectorChimeIn(bgSceneId, "sc-shen");
+      await bgRunP;
+      await flushUntil(() => !hasActiveStoryRuns(new Set()));
+      releaseRecheckPersona(files.get(shenPersonaPath) ?? "");
+      await recheckP;
+    } finally {
+      releaseRecheckPersona?.(files.get(shenPersonaPath) ?? "");
+      personaSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+
+    // D) refreshActorContext does not clear concurrent upsertCastMember's contextStale or poison actorSignatures with v2.
+    await useStoryRoleplayStore.getState().selectScene("sn-1");
+    await useStoryRoleplayStore.getState().upsertCastMember({ ...SHEN, personaInstruction: "v1 稳定指令。" });
+    await useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
+    const sn1SessionPath = actorSessionPath(PROJECT, STORY_ID, "sn-1", "sc-shen");
+    let holdSessionReadOnce = true;
+    let releaseSessionRead!: (v: string) => void;
+    const sessionReadSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === sn1SessionPath && holdSessionReadOnce) {
+        holdSessionReadOnce = false;
+        return await new Promise<string>((r) => { releaseSessionRead = r; });
+      }
+      return origRead(p);
+    });
+    try {
+      const refreshP = useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
+      await flushUntil(() => Boolean(releaseSessionRead));
+      await useStoryRoleplayStore.getState().upsertCastMember({ ...SHEN, personaInstruction: "v2 并发新指令。" });
+      releaseSessionRead(files.get(sn1SessionPath) ?? "");
+      await refreshP;
+    } finally {
+      releaseSessionRead?.(files.get(sn1SessionPath) ?? "");
+      sessionReadSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+    await useStoryRoleplayStore.getState().recheckActorContexts();
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+
+    // E) setLiveInteractionConfig queued against discardScene never resurrects, and dismissStaleUpstream serializes & persists.
+    await useStoryRoleplayStore.getState().createScene("tn-2", "待作废并发场");
+    const liveVsDiscardId = useStoryRoleplayStore.getState().activeSceneId!;
+    const origExists = fileio.fileExists;
+    let holdLiveDiscardOnce = true;
+    let releaseLiveDiscard!: () => void;
+    const liveExistsSpy = vi.spyOn(fileio, "fileExists").mockImplementation(async (p) => {
+      if (p === shenMemPath && holdLiveDiscardOnce) {
+        holdLiveDiscardOnce = false;
+        await new Promise<void>((r) => { releaseLiveDiscard = r; });
+      }
+      return origExists(p);
+    });
+    try {
+      const discardLiveP = useStoryRoleplayStore.getState().discardScene(liveVsDiscardId);
+      await flushUntil(() => Boolean(releaseLiveDiscard));
+      const cfgP = useStoryRoleplayStore.getState().setLiveInteractionConfig(liveVsDiscardId, { autoTurnLimit: 8 });
+      releaseLiveDiscard();
+      await Promise.all([discardLiveP, cfgP]);
+    } finally {
+      releaseLiveDiscard?.();
+      liveExistsSpy.mockRestore();
+    }
+    const afterDiscardTl = await import("../../lib/roleplay/story/store").then((m) => m.loadTimelineFile(PROJECT, STORY_ID));
+    expect(afterDiscardTl.scenes.find((s) => s.id === liveVsDiscardId)?.status).toBe("discarded");
+    const afterDiscardMeta = JSON.parse(
+      files.get(`${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/scenes/${liveVsDiscardId}/scene.json`) ?? "{}",
+    ) as { status?: string };
+    expect(afterDiscardMeta.status).toBe("discarded");
+
+    const storeMod = await import("../../lib/roleplay/story/store");
+    const curTl = useStoryRoleplayStore.getState().activeTimeline!;
+    const sn1Marked = { ...curTl.scenes.find((s) => s.id === "sn-1")!, staleUpstream: true };
+    const tlWithStale: TimelineFile = {
+      ...curTl,
+      scenes: curTl.scenes.map((s) => (s.id === "sn-1" ? sn1Marked : s)),
+    };
+    await storeMod.saveSceneMeta(PROJECT, STORY_ID, sn1Marked);
+    await storeMod.saveTimelineFile(PROJECT, STORY_ID, tlWithStale);
+    useStoryRoleplayStore.setState({ activeTimeline: tlWithStale });
+    await useStoryRoleplayStore.getState().dismissStaleUpstream("sn-1");
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-1")?.staleUpstream).toBe(false);
+    const tlAfterDismiss = await storeMod.loadTimelineFile(PROJECT, STORY_ID);
+    expect(tlAfterDismiss.scenes.find((s) => s.id === "sn-1")?.staleUpstream).toBeUndefined();
+    const metaAfterDismiss = JSON.parse(
+      files.get(`${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/scenes/sn-1/scene.json`) ?? "{}",
+    ) as { staleUpstream?: boolean };
+    expect(metaAfterDismiss.staleUpstream).toBe(false);
   });
 });
