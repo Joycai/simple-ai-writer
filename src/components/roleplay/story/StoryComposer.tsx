@@ -98,6 +98,11 @@ export function StoryComposer({
       setPrivateActorId("");
     }
   }, [privateActorId, stance.mode, presentAi]);
+  useEffect(() => {
+    if (targetId && !selectableTargets.some((m) => m.id === targetId)) {
+      setTargetId("");
+    }
+  }, [targetId, selectableTargets]);
   const effectiveTargetId = effectivePrivateActorId
     ? effectivePrivateActorId
     : (selectableTargets.some((m) => m.id === targetId) ? targetId : "");

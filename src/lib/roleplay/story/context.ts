@@ -48,6 +48,7 @@ export interface StoryActorSessionMeta extends ChatSessionMeta {
   sharedKnowledgeHash: string;
   contextHash?: string;
   causalUpstreamIds?: string[];
+  upstreamMemoryHash?: string;
 }
 
 export function createStorySessionMeta(sharedKnowledgeHash: string): StoryActorSessionMeta {

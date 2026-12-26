@@ -134,27 +134,39 @@ function partitionSinkableForScene(
       && (discarded.has(rec.resolvedInSceneId)
         || resolvedOrder === undefined
         || resolvedOrder > currentOrder
-        || resolvedOrder === currentOrder),
+        || resolvedOrder === currentOrder
+        || sceneById.get(rec.resolvedInSceneId)?.status !== "settled"),
     );
     if (resolvedLaterOrParallel) {
       kept.push(rec);
       continue;
     }
-    if (!origin || origin === sceneId) {
+    if (origin === sceneId) {
       actuallySinking.push(rec);
       continue;
     }
-    if (discarded.has(origin)) {
+    if (origin && discarded.has(origin)) {
       kept.push(rec);
       continue;
     }
-    const originOrder = sceneOrder.get(origin);
-    if (originOrder !== undefined && originOrder < currentOrder && sceneById.get(origin)?.status === "settled") {
-      actuallySinking.push(rec);
+    const originOrder = origin ? sceneOrder.get(origin) : undefined;
+    if (origin && (originOrder === undefined || originOrder >= currentOrder || sceneById.get(origin)?.status !== "settled")) {
+      // Unsettled earlier scene, same-node parallel, or downstream record — leave untouched in memory.md!
+      kept.push(rec);
       continue;
     }
-    // Unsettled earlier scene, same-node parallel, or downstream record — leave untouched in memory.md!
-    kept.push(rec);
+    const hasUnsettledPeer = timeline.scenes.some((other) => {
+      if (other.id === sceneId || other.status === "settled" || other.status === "discarded") return false;
+      const otherOrder = sceneOrder.get(other.id);
+      if (otherOrder === undefined || otherOrder > currentOrder) return false;
+      if (!origin) return true;
+      return originOrder !== undefined && originOrder < otherOrder;
+    });
+    if (hasUnsettledPeer) {
+      kept.push(rec);
+      continue;
+    }
+    actuallySinking.push(rec);
   }
 
   return {
@@ -516,11 +528,27 @@ export async function commitStorySettlement(opts: {
     throw err;
   }
 
-  // Drop cached wire sessions for settled scene so any later revisit reseeds cleanly.
+  // Drop cached wire sessions for settled scene and downstream scenes so later revisits reseed cleanly.
+  const { sceneOrder: nextSceneOrder } = sceneOrderMap(nextTimeline);
+  const currentOrder = nextSceneOrder.get(opts.scene.id);
+  const sessionsToClear = [
+    opts.scene.id,
+    ...nextTimeline.scenes
+      .filter((s) => {
+        if (s.id === opts.scene.id || s.status === "discarded") return false;
+        const ord = nextSceneOrder.get(s.id);
+        return currentOrder !== undefined && ord !== undefined && ord > currentOrder;
+      })
+      .map((s) => s.id),
+  ];
   await Promise.all(
     updatedCast
       .filter((c) => c.control === "agent")
-      .map((c) => removeFile(actorSessionPath(opts.projectPath, storyId, opts.scene.id, c.id)).catch(() => {})),
+      .flatMap((c) =>
+        sessionsToClear.map((sid) =>
+          removeFile(actorSessionPath(opts.projectPath, storyId, sid, c.id)).catch(() => {}),
+        ),
+      ),
   );
 
   return { story: nextStory, timeline: nextTimeline, affectedDownstreamIds };

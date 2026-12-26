@@ -274,9 +274,18 @@ export async function runSceneOrchestration(
     const outcome = await deps.runActorTurn(candidateId, { directorNote, signal: deps.signal });
     if (deps.signal.aborted) return finish("aborted");
     if (outcome?.failed) {
-      const nextPri = deps.popPriorityQueue();
-      if (nextPri) {
-        deferredPriority = nextPri;
+      const presentSet = new Set(deps.getPresentCast().map((m) => m.id));
+      let nextValid: PriorityQueueItem | undefined;
+      while (true) {
+        const nextPri = deps.popPriorityQueue();
+        if (!nextPri) break;
+        if (presentSet.has(nextPri.actorId)) {
+          nextValid = nextPri;
+          break;
+        }
+      }
+      if (nextValid) {
+        deferredPriority = nextValid;
         continue;
       }
       return finish("natural");

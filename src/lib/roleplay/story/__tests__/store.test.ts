@@ -304,5 +304,28 @@ describe("story store persistence & rebuild", () => {
 
     files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "[]");
     expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);
+
+    // Preserve newest area when recoverCastFromDisk finds multiple areas bound to same castId, and recover when scenes/cast arrays are invalid.
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-older/meta.json`,
+      JSON.stringify({ id: "rp-area-older", name: "较早的旧事", boundTo: "sc-shen", lastScene: 1 }),
+    );
+    dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-older`);
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/story.json`,
+      JSON.stringify({ meta: { id: storyId, title: "坏角色数组" }, cast: [{ invalid: true }] }),
+    );
+    const recoveredFirstArea = await loadStoryFile(PROJECT, storyId);
+    expect(recoveredFirstArea?.cast[0].areaId).toBe("rp-area-shen");
+
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`,
+      JSON.stringify({ nodes: [{ id: "tn-1", label: "一", summary: "", status: "active" }], scenes: [{ invalid: true }] }),
+    );
+    expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);
+
+    const deadId = "st-empty-dead";
+    files.set(`/proj/.ai-writer/roleplay/stories/${deadId}/story.json`, "{}");
+    expect(await loadStoryFile(PROJECT, deadId)).toBeNull();
   });
 });

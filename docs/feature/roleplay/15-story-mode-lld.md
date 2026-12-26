@@ -98,6 +98,7 @@ export const DEFAULT_AUTO_TURNS = 3;
      sharedKnowledgeHash: string;   // 故事公共背景/知识池哈希
      contextHash?: string;          // 完整上下文指纹（驱动重载后的「设定已更新」提示）
      causalUpstreamIds?: string[];  // 非作废上游场景 ID 集合（上游变更时强制重播清除过期缓存）
+     upstreamMemoryHash?: string;   // 因果上游与跨场记忆内容指纹（上游结算/编辑后自动刷新记忆块）
    }
    ```
 
@@ -258,7 +259,7 @@ export interface OrchestratorRequest {
   1. 预校验草稿（非跳过草稿 `title`/`body` 必填）并预读取相关角色的 `memory.md`（禁止对已结算或已作废场景重复提交）；
   2. 对每位未跳过角色先 `backupFile` 再通过 `partitionSinkableForScene` 分拣出严格早于或属于本场的 `event` / `note` / 已完成记录（绝不误沉平行或下游记录），沉降该记录及本场第一人称前情至 `stories/<storyId>/areas/<areaId>/`，并写回 `memory.md`；任意角色写入报错时按回滚日志还原；
   3. 写入场景 `summary.md`；
-  4. 更新 `timeline.json` 与 `scene.json` 中该场景 `status = "settled"`（同节点全部非作废场景都结算时节点置 `settled`），并执行 `markDownstreamStale` 提示受影响下游场景。
+  4. 更新 `timeline.json` 与 `scene.json` 中该场景 `status = "settled"`（同节点全部非作废场景都结算时节点置 `settled`），清理当前场及所有下游场景的 `sessions/<castId>.json` 缓存以强制按最新因果重播，并执行 `markDownstreamStale` 提示受影响下游场景。
 - **`discardStoryScene`**：
   - 对所有相关角色的 `memory.md` 执行 `backupFile` → 剔除 `r.storySceneId === sceneId` 的记录（并将 `resolvedInSceneId === sceneId` 还原为 `open`）→ `scene.status = "discarded"`（不沉降记忆区，保留 `transcript.md` 资产）。
 - **`rewindStoryScene`**：
@@ -295,7 +296,7 @@ export interface MemoryNotebookAdapter {
 ### 3.9 故事读取器（`story/readers.ts`）
 
 - **`storyConversationReader(projectPath, storyId, currentSceneId, castId, timeline, castMap)`**：实现 `ConversationReader`。列出该角色参演过且 `nodeOrder <= currentOrder`、非 `discarded` 的所有场景，`search_conversation` 与 `read_conversation` 只返回经 `visibility` 与在场区间过滤后的台词（并隐藏没有任何己方可见轮次的纯私密过去场次）。
-- **`storySceneReader(projectPath, storyId, getStory, getTimeline)`（P5）**：实现 `SceneReader`，挂载给 `NARRATOR_PRESET` 使用的 5 个既有只读 tool；`list_scenes` 按时间线节点依次列出活跃与已结算场景，`read_scene_memory` 与 `area` 自动过滤已作废或已删除时间线节点的记录并附加「角色主观以为，未必等于客观事实」声明。
+- **`storySceneReader(projectPath, storyId, getStory, getTimeline)`（P5）**：实现 `SceneReader`，挂载给 `NARRATOR_PRESET` 使用的 5 个既有只读 tool；`list_scenes` 按时间线节点依次列出活跃与已结算场景，`read_scene_memory` 与 `area` 在时间线就绪前 fail-closed 返回空列表，就绪后自动过滤已作废或已删除时间线节点的记录并附加「角色主观以为，未必等于客观事实」声明。
 
 ---
 

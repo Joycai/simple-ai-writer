@@ -68,7 +68,7 @@ export function StoryTimelineRail({
   disabled?: boolean;
   onSelectScene: (sceneId: string) => void;
   onInsertNode: (index: number, label: string) => Promise<void>;
-  onCreateScene: (nodeId: string, title: string) => Promise<void>;
+  onCreateScene: (nodeId: string, title: string) => Promise<boolean | void>;
   onAdvanceCursor: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -88,13 +88,13 @@ export function StoryTimelineRail({
     return t("roleplay.story.scene.draft", { defaultValue: "草稿" });
   };
 
-  const runAction = async (fn: () => Promise<void>, onDone?: () => void) => {
+  const runAction = async (fn: () => Promise<boolean | void>, onDone?: () => void) => {
     if (isLocked) return;
     setBusy(true);
     setError(null);
     try {
-      await fn();
-      onDone?.();
+      const ok = await fn();
+      if (ok !== false) onDone?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

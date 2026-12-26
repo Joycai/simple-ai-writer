@@ -584,4 +584,46 @@ describe("story scene settlement, discard & rewind", () => {
     await discardStoryScene({ projectPath: PROJECT, story, timeline, scene: sn1 });
     expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-a"))).toBe(false);
   });
+
+  it("protects settled upstream records from sinking while a same-node peer scene is unsettled, and clears downstream sessions on commit", async () => {
+    const areasRoot = storyAreasRoot(PROJECT, STORY_ID);
+    const areaA = await createArea(PROJECT, "沈砚的旧事", 10, 0.5, areasRoot);
+    await saveAreaMeta(PROJECT, { ...areaA, boundTo: "sc-a", lastScene: 0 }, areasRoot);
+    const story: StoryFile = { ...baseStory(), cast: [{ ...CAST_A, areaId: areaA.id }] };
+
+    const sn1 = makeScene("sn-1", "tn-1", "一", "settled", ["sc-a"]);
+    const sn2a = makeScene("sn-2a", "tn-2", "平行A（未结）", "active", ["sc-a"]);
+    const sn2b = makeScene("sn-2b", "tn-2", "平行B（先结）", "active", ["sc-a"]);
+    const sn3 = makeScene("sn-3", "tn-3", "下游", "active", ["sc-a"]);
+    const timeline: TimelineFile = {
+      nodes: [
+        { id: "tn-1", label: "T1", summary: "", status: "settled" },
+        { id: "tn-2", label: "T2", summary: "", status: "active" },
+        { id: "tn-3", label: "T3", summary: "", status: "active" },
+      ],
+      scenes: [sn1, sn2a, sn2b, sn3],
+    };
+    let docA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    docA = addRecord(docA, {
+      kind: "event", title: "T1 已结算共享前提", body: "平行场景 T2a 尚在演化，不能被 T2b 沉走", subject: null, turn: 1, scene: 1, storySceneId: "sn-1",
+    }, 10).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+    files.set(actorSessionPath(PROJECT, STORY_ID, "sn-3", "sc-a"), "{}");
+
+    await commitStorySettlement({
+      projectPath: PROJECT,
+      story,
+      timeline,
+      scene: sn2b,
+      drafts: [{
+        castId: "sc-a", actorName: "沈砚", spokenTurns: 1, skipped: false, skipReason: null,
+        title: "T2b 小结", body: "平行B。", keys: [], sinkableCount: 0,
+      }],
+      summaryText: "# T2b",
+      now: 300,
+    });
+    const remaining = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    expect(remaining.records.map((r) => r.title)).toContain("T1 已结算共享前提");
+    expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-3", "sc-a"))).toBe(false);
+  });
 });

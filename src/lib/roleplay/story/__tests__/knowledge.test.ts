@@ -136,4 +136,23 @@ describe("mergeStoryKnowledge & storyContextSignature", () => {
     expect(merged.privateResidentPaths).toContain(LORE_LIN);
     expect(merged.resolved.hiddenAccess?.deniedFacets?.has(`${LORE_SHEN}#secret.md`)).toBe(true);
   });
+
+  it("never propagates hidden facets from shared.pool onto member primaryDirPath", () => {
+    const member: Pick<StoryCastMember, "primaryDirPath" | "knowledge"> = {
+      primaryDirPath: LORE_SHEN,
+      knowledge: { mode: "restricted", pool: [] },
+    };
+    const shared = {
+      ...emptySharedKnowledge(),
+      pool: [
+        { dirPath: LORE_SHEN, core: "default" as const, facets: { "secret.md": "hidden" as const } },
+      ],
+    };
+    const idx: LoreIndex = {
+      characters: [entity(LORE_SHEN, "沈砚", "secret.md")],
+    };
+    const merged = mergeStoryKnowledge(member, shared, idx);
+    expect(merged.resolved.hiddenAccess?.deniedFacets?.has(`${LORE_SHEN}#secret.md`) ?? false).toBe(false);
+    expect(merged.sharedResidentPaths).toEqual([]);
+  });
 });

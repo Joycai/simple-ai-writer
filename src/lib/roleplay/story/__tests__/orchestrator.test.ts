@@ -380,5 +380,20 @@ describe("runSceneOrchestration", () => {
     const resDrain = await hLateDrain.run("continue");
     expect(hLateDrain.spoken).toEqual(["sc-b"]);
     expect(resDrain.burstCompleted).toBe(1);
+
+    // Failed actor turn drains through absent queued entries to run next present follower.
+    const hFailDrain = makeHarness({
+      interaction: { autoInteract: false, autoTurnLimit: 3, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (_castId, step) => {
+        if (step === 1) {
+          hFailDrain.priorityQueue.push({ actorId: "sc-absent" }, { actorId: "sc-b", directorNote: "补场" });
+          return { failed: true };
+        }
+        return {};
+      },
+    });
+    const resFailDrain = await hFailDrain.run("author-turn", ["sc-a"]);
+    expect(hFailDrain.spoken).toEqual(["sc-a", "sc-b"]);
+    expect(resFailDrain.pauseReason).toBe("natural");
   });
 });

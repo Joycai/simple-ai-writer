@@ -101,4 +101,18 @@ describe("记忆区的条目格式", () => {
     expect(updated).toContain("recordedAt: 1700000000");
     expect(updated).not.toContain("旧正文");
   });
+
+  it("handles empty YAML frontmatter with body horizontal rule and CRLF multiline firstSentence", async () => {
+    files.clear(); dirs.clear();
+    const storyRoot = "/p/.ai-writer/roleplay/stories/st-1/areas";
+    const entryPath = `${storyRoot}/rp-area-story/history/e002/index.md`;
+    files.set(entryPath, "---\r\n---\r\n\r\n正文首行\r\n---\r\n页脚\r\n");
+    await updateAreaEntry("/p", "rp-area-story", "e002", { title: "保留正文分隔线" }, storyRoot);
+    const updated = files.get(entryPath)!;
+    expect(updated).toBe("---\nname: \"保留正文分隔线\"\n---\n\n正文首行\r\n---\r\n页脚\n");
+
+    await updateAreaEntry("/p", "rp-area-story", "e002", { body: "第一行无句号\r\n第二行后续" }, storyRoot);
+    const withBody = files.get(entryPath)!;
+    expect(withBody).toContain('summary: "第一行无句号"');
+  });
 });

@@ -56,7 +56,13 @@ export function mergeStoryKnowledge(
     const dir = toPosixPath(s.dirPath);
     if (!dir) continue;
     if (member.primaryDirPath && isSamePath(dir, member.primaryDirPath)) {
-      primarySharedFacets = s.facets;
+      if (s.facets) {
+        const residentOnly: Record<string, FacetVisibility> = {};
+        for (const [f, vis] of Object.entries(s.facets)) {
+          if (vis === "resident") residentOnly[f] = "resident";
+        }
+        if (Object.keys(residentOnly).length > 0) primarySharedFacets = residentOnly;
+      }
       continue;
     }
     byKey.set(pathKey(dir), { shared: { ...s, dirPath: dir } });

@@ -334,9 +334,10 @@ async function recoverCastFromDisk(projectPath: string, storyId: string): Promis
   const root = `${storyDir(projectPath, storyId)}/cast`;
   try {
     const areas = await listAreas(projectPath, storyAreasRoot(projectPath, storyId)).catch(() => []);
-    const areaByCast = new Map(
-      areas.filter((a): a is typeof a & { boundTo: string } => Boolean(a.boundTo)).map((a) => [a.boundTo, a.id] as const),
-    );
+    const areaByCast = new Map<string, string>();
+    for (const a of areas) {
+      if (a.boundTo && !areaByCast.has(a.boundTo)) areaByCast.set(a.boundTo, a.id);
+    }
     const entries = await readDir(root);
     const out: StoryCastMember[] = [];
     for (const entry of entries) {
@@ -395,11 +396,21 @@ export async function loadStoryFile(projectPath: string, storyId: string): Promi
   }
 
   const meta = coerceStoryMeta(storyId, raw.meta);
-  const cast = dedupeById(
-    (Array.isArray(raw.cast) ? raw.cast : [])
-      .map(coerceCastMember)
-      .filter((m): m is StoryCastMember => m !== null),
-  );
+  const rawCast = Array.isArray(raw.cast) ? raw.cast : null;
+  let cast = rawCast
+    ? dedupeById(
+        rawCast
+          .map(coerceCastMember)
+          .filter((m): m is StoryCastMember => m !== null),
+      )
+    : [];
+  if (!rawCast || (rawCast.length > 0 && cast.length === 0)) {
+    cast = await recoverCastFromDisk(projectPath, storyId);
+    if (raw.meta === undefined && !cast.length) {
+      const tl = await loadTimelineFile(projectPath, storyId);
+      if (!tl.nodes.length && !tl.scenes.length) return null;
+    }
+  }
 
   // Fill personaInstruction from `cast/<castId>/agent.md` when readable on disk.
   const hydratedCast = await Promise.all(cast.map(async (member) => {
@@ -457,7 +468,7 @@ export async function loadTimelineFile(projectPath: string, storyId: string): Pr
       return recoverTimelineFromScenes(projectPath, storyId);
     }
     const raw = parsed as Record<string, unknown>;
-    if (!Array.isArray(raw.nodes)) {
+    if (!Array.isArray(raw.nodes) || !Array.isArray(raw.scenes)) {
       return recoverTimelineFromScenes(projectPath, storyId);
     }
     const nodes = dedupeById(
@@ -467,11 +478,11 @@ export async function loadTimelineFile(projectPath: string, storyId: string): Pr
     );
     const nodeSet = new Set(nodes.map((n) => n.id));
     const scenes = dedupeById(
-      (Array.isArray(raw.scenes) ? raw.scenes : [])
+      raw.scenes
         .map(coerceScene)
         .filter((s): s is StoryScene => s !== null && nodeSet.has(s.timelineNodeId)),
     );
-    if (!nodes.length && raw.nodes.length > 0) {
+    if ((!nodes.length && raw.nodes.length > 0) || (!scenes.length && raw.scenes.length > 0)) {
       return recoverTimelineFromScenes(projectPath, storyId);
     }
     return { nodes, scenes };

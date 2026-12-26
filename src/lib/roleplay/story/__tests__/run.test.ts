@@ -197,6 +197,7 @@ describe("story actor run & session persistence", () => {
     expect(loaded?.meta.sharedKnowledgeHash).toBe(seeded.meta.sharedKnowledgeHash);
     expect(loaded?.meta.contextHash).toBe(seeded.contextHash);
     expect(loaded?.meta.causalUpstreamIds).toEqual(["sn-1"]);
+    expect(loaded?.meta.upstreamMemoryHash).toBe(seeded.meta.upstreamMemoryHash);
 
     const p = actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-shen");
     files.set(p, "{ broken json");
@@ -211,7 +212,7 @@ describe("story actor run & session persistence", () => {
     });
     const basePayload = JSON.parse(files.get(p)!);
 
-    // Reject missing/corrupt/aliased block indices, castId mismatch, turnStarts overlap, or upstream timeline drift.
+    // Reject missing/corrupt/aliased block indices, castId mismatch, turnStarts overlap/empty, seed/summary tampering, or upstream timeline drift.
     files.set(p, JSON.stringify({ ...basePayload, castId: "sc-other" }));
     expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
@@ -236,6 +237,30 @@ describe("story actor run & session persistence", () => {
     const parsedChat = JSON.parse(basePayload.chat);
     const firstTurnIdx = parsedChat.meta.turnStarts[0];
     files.set(p, JSON.stringify({ ...basePayload, memoryBlock: firstTurnIdx }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    files.set(p, JSON.stringify({
+      ...basePayload,
+      chat: JSON.stringify({ ...parsedChat, meta: { ...parsedChat.meta, turnStarts: [] } }),
+    }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    files.set(p, JSON.stringify({
+      ...basePayload,
+      chat: JSON.stringify({ ...parsedChat, meta: { ...parsedChat.meta, turnStarts: [0] } }),
+    }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    files.set(p, JSON.stringify({
+      ...basePayload,
+      chat: JSON.stringify({ ...parsedChat, meta: { ...parsedChat.meta, seedContext: firstTurnIdx } }),
+    }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    files.set(p, JSON.stringify({
+      ...basePayload,
+      chat: JSON.stringify({ ...parsedChat, meta: { ...parsedChat.meta, seedContext: 1, summary: 1 } }),
+    }));
     expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     parsedChat.history[0] = { role: "user", content: "tampered" };
@@ -608,5 +633,56 @@ describe("story actor run & session persistence", () => {
       loreIndex: {},
     });
     expect(afterCard.contextHash).not.toBe(first.contextHash);
+  });
+
+  it("refreshes memoryBlock on prepareStoryContinuedHistory when upstream memory mutates without compaction", async () => {
+    const doc1 = addRecord({ records: [], next: 1 }, {
+      kind: "event", title: "初版上游事件", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-1",
+    }, 10).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, SHEN.id), SHEN.id, doc1);
+
+    const turns: StoryTurn[] = [
+      { index: 1, kind: "dialogue", actorId: "sc-lin", actorName: "林晚", controlledBy: "agent", visibility: "public", at: 10, text: "夜风凉了。" },
+    ];
+    const seeded = await prepareStorySeededHistory({
+      projectPath: PROJECT,
+      storyId: STORY_ID,
+      scene: timeline.scenes[1],
+      timeline,
+      shared: emptySharedKnowledge(),
+      member: SHEN,
+      castMap,
+      turns,
+      loreIndex: {},
+      loreBudgetChars: 2000,
+      areaBudgetChars: 1000,
+    });
+    expect(String(seeded.meta.memoryBlock?.content ?? "")).toContain("初版上游事件");
+
+    const doc2 = addRecord(doc1, {
+      kind: "note", title: "上游新增记事", body: "", subject: null, turn: 2, scene: 1, storySceneId: "sn-1",
+    }, 20).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, SHEN.id), SHEN.id, doc2);
+
+    const cont = await prepareStoryContinuedHistory({
+      projectPath: PROJECT,
+      storyId: STORY_ID,
+      scene: timeline.scenes[1],
+      timeline,
+      shared: emptySharedKnowledge(),
+      member: SHEN,
+      castMap,
+      turns,
+      history: seeded.history,
+      meta: seeded.meta,
+      loreIndex: {},
+      loreBudgetChars: 2000,
+      areaBudgetChars: 1000,
+      ceilingTokens: 8000,
+      autoCompact: false,
+      summarize: async () => "",
+    });
+    expect(String(seeded.meta.memoryBlock?.content ?? "")).toContain("上游新增记事");
+    expect(cont.memoryRecords?.some((r) => r.title === "上游新增记事")).toBe(true);
   });
 });

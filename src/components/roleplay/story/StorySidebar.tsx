@@ -50,7 +50,7 @@ export function StorySidebar({
   onToggleCastInScene: (sceneId: string, castId: string) => Promise<void>;
   onSelectScene: (sceneId: string) => void;
   onInsertNode: (index: number, label: string) => Promise<void>;
-  onCreateScene: (nodeId: string, title: string) => Promise<void>;
+  onCreateScene: (nodeId: string, title: string) => Promise<boolean | void>;
   onAdvanceCursor: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -64,8 +64,13 @@ export function StorySidebar({
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const soloCharacters = soloOrder
     .map((id) => soloAgents[id])
@@ -145,7 +150,7 @@ export function StorySidebar({
           <input
             className={styles.newStoryInput}
             autoFocus
-            disabled={busy}
+            disabled={busy || disabled}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             aria-label={t("roleplay.story.titlePlaceholder", { defaultValue: "输入故事标题，如：雾港暗潮" })}
@@ -163,7 +168,7 @@ export function StorySidebar({
           <button
             type="button"
             className={styles.confirmBtn}
-            disabled={!newTitle.trim() || busy}
+            disabled={!newTitle.trim() || busy || disabled}
             onClick={() => void submitCreateStory()}
           >
             {t("roleplay.story.confirm", { defaultValue: "确定" })}
@@ -178,7 +183,7 @@ export function StorySidebar({
       )}
 
       <div className={styles.sharedBox}>
-        <button type="button" className={styles.sharedBtn} onClick={onOpenSharedKnowledge}>
+        <button type="button" className={styles.sharedBtn} disabled={disabled} onClick={onOpenSharedKnowledge}>
           <BookOpen size={13} />
           <span className={styles.sharedLabel}>
             {t("roleplay.story.shared.button", { defaultValue: "公共背景与知识" })}
@@ -230,10 +235,10 @@ export function StorySidebar({
                 <button
                   key={agent.id}
                   type="button"
-                  disabled={importing}
+                  disabled={importing || disabled}
                   className={styles.importChip}
                   onClick={async () => {
-                    if (importing) return;
+                    if (importing || disabled) return;
                     const startStoryId = story.meta.id;
                     const startProjectPath = projectPath;
                     setImporting(true);

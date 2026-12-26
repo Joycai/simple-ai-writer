@@ -159,7 +159,7 @@ flowchart LR
   1. **工具预算棘轮零增量**：`agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 无需修改阈值或快照即全绿通过。
   2. 旁白调用 `list_scenes` 能按时间线顺序看到已结算与进行中场景（默认过滤作废场景），调用 `read_scene_memory` 读取角色记忆时返回「主观以为、未必等同客观事实」提示，并能通过审批卡写入项目正文。
 - **单测与护栏**：`readers.test.ts`；必跑 `agentToolBudget.test.ts`、`toolDefinitionsSnapshot.test.ts`、`presets.test.ts`。
-- **实际交付补充**：额外补齐了 [run.test.ts](../../../src/lib/roleplay/story/__tests__/run.test.ts) 与 [storyRoleplayStore.test.ts](../../../src/stores/__tests__/storyRoleplayStore.test.ts) 集成回归测试，并将故事模式 `agentMemory` / `repairToolCallPairing` 与跨视图后台保活（不在组件卸载时误调 `reset()`）一并闭环。
+- **实际交付补充**：额外补齐了 [run.test.ts](../../../src/lib/roleplay/story/__tests__/run.test.ts)、[settlement.test.ts](../../../src/lib/roleplay/story/__tests__/settlement.test.ts)、[readers.test.ts](../../../src/lib/roleplay/story/__tests__/readers.test.ts) 与 [storyRoleplayStore.test.ts](../../../src/stores/__tests__/storyRoleplayStore.test.ts) 集成回归测试，并将故事模式 `agentMemory` / `repairToolCallPairing` 与跨视图后台保活（不在组件卸载时误调 `reset()`）一并闭环。
 - **预估规模**：约 450 行。
 
 ---

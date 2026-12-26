@@ -127,7 +127,7 @@
   text-align: left;
   cursor: pointer;
 }
-.sceneRow:hover { background: var(--rp-row-hover); color: var(--color-text-primary); }
+.sceneRow:hover:not(:disabled) { background: var(--rp-row-hover); color: var(--color-text-primary); }
 .sceneRowSelected {
   background: var(--rp-row-selected);
   color: var(--rp-name-selected);
@@ -190,4 +190,5 @@
 .advanceBtn:disabled,
 .addBtn:disabled,
 .addSceneBtn:disabled,
+.sceneRow:disabled,
 .insertGapBtn:disabled { opacity: 0.45; cursor: default; }

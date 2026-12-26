@@ -63,7 +63,9 @@
 .confirmBtn:disabled,
 .iconBtn:disabled,
 .smallBtn:disabled,
+.sharedBtn:disabled,
 .sceneToggleBtn:disabled,
+.castEditBtn:disabled,
 .importChip:disabled { opacity: 0.45; cursor: default; }
 
 .errorBanner {
@@ -92,7 +94,7 @@
   font-size: var(--font-size-xs);
   cursor: pointer;
 }
-.sharedBtn:hover { border-color: var(--color-border-accent); color: var(--color-text-primary); }
+.sharedBtn:hover:not(:disabled) { border-color: var(--color-border-accent); color: var(--color-text-primary); }
 .sharedLabel { flex: 1; text-align: left; }
 .sharedCount {
   font-family: var(--font-mono);

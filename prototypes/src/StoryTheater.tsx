@@ -468,7 +468,11 @@ export function StoryTheater() {
       if (pickId) initialQueue = [{ actorId: pickId }];
     } else if (stance.mode === "player-role") {
       const pMember = castById.get(stance.playerCastId);
-      const targetId = composerTarget.startsWith("at:") ? composerTarget.slice(3) : firstPresentAi?.id;
+      const rawAtId = composerTarget.startsWith("at:") ? composerTarget.slice(3) : "";
+      const targetId =
+        rawAtId && rawAtId !== stance.playerCastId && presentCast.some((c) => c.id === rawAtId)
+          ? rawAtId
+          : firstPresentAi?.id;
       newTurn = {
         index: nextIndex,
         kind: "dialogue",
@@ -484,7 +488,11 @@ export function StoryTheater() {
     } else {
       const tMember = castById.get(stance.castId);
       const otherAi = presentCast.find((c) => c.control === "agent" && c.id !== stance.castId);
-      const targetId = composerTarget.startsWith("at:") ? composerTarget.slice(3) : otherAi?.id;
+      const rawAtId = composerTarget.startsWith("at:") ? composerTarget.slice(3) : "";
+      const targetId =
+        rawAtId && rawAtId !== stance.castId && presentCast.some((c) => c.id === rawAtId)
+          ? rawAtId
+          : otherAi?.id;
       newTurn = {
         index: nextIndex,
         kind: "dialogue",
@@ -780,7 +788,9 @@ export function StoryTheater() {
     updateStory(story.id, (s) => ({
       ...s,
       scenes: s.scenes.map((sc) => (sc.id === scene.id ? { ...sc, status: "discarded" } : sc)),
-      memories: s.memories.filter((m) => m.storySceneId !== scene.id),
+      memories: s.memories
+        .filter((m) => m.storySceneId !== scene.id)
+        .map((m) => (m.resolvedInSceneId === scene.id && m.status !== "open" ? { ...m, status: "open" as const, resolvedInSceneId: null } : m)),
     }));
   };
 

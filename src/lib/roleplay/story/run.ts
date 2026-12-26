@@ -53,7 +53,7 @@ import {
   loadCastPersonaCard,
   storyAreasRoot,
 } from "./store";
-import { causalUpstreamSceneIds, filterCausalAreaEntities } from "./timeline";
+import { causalUpstreamSceneIds, filterCausalAreaEntities, filterCausalRecords } from "./timeline";
 import { currentPresentCastIds, derivePresenceSpans } from "./transcript";
 
 interface StoryActorSessionData {
@@ -71,6 +71,22 @@ interface SerializedStorySession {
   sharedKnowledgeHash: string;
   contextHash?: string;
   causalUpstreamIds?: string[];
+  upstreamMemoryHash?: string;
+}
+
+export function computeUpstreamMemoryHash(
+  records: readonly MemoryRecord[],
+  sceneId: string,
+  timeline: TimelineFile,
+): string {
+  const upstream = filterCausalRecords(records, sceneId, timeline)
+    .filter((r) => r.storySceneId !== sceneId)
+    .map((r) => (
+      r.resolvedInSceneId === sceneId && r.status !== "open"
+        ? { ...r, status: "open" as const, resolvedInSceneId: null }
+        : r
+    ));
+  return hashText(JSON.stringify(upstream));
 }
 
 export async function saveStoryActorSession(
@@ -100,6 +116,7 @@ export async function saveStoryActorSession(
     sharedKnowledgeHash: session.meta.sharedKnowledgeHash,
     ...(session.meta.contextHash ? { contextHash: session.meta.contextHash } : {}),
     ...(session.meta.causalUpstreamIds ? { causalUpstreamIds: session.meta.causalUpstreamIds } : {}),
+    ...(session.meta.upstreamMemoryHash !== undefined ? { upstreamMemoryHash: session.meta.upstreamMemoryHash } : {}),
   };
   await writeFile(path, JSON.stringify(payload));
 }
@@ -150,16 +167,27 @@ export async function loadStoryActorSession(
     }
     const turnStartSet = new Set(snapshot.meta.turnStarts);
     if (turnStartSet.has(boundBlock) || turnStartSet.has(memoryBlock)) return null;
-    if (snapshot.meta.turnStarts.length > 0) {
-      let minTurnStartIdx = Infinity;
-      for (const ts of snapshot.meta.turnStarts) {
-        const idx = snapshot.history.indexOf(ts);
-        if (idx >= 0 && idx < minTurnStartIdx) minTurnStartIdx = idx;
-      }
-      if ((raw.boundBlock as number) >= minTurnStartIdx || (raw.memoryBlock as number) >= minTurnStartIdx) {
-        return null;
-      }
+    if (snapshot.meta.turnStarts.length === 0) return null;
+    let minTurnStartIdx = Infinity;
+    for (const ts of snapshot.meta.turnStarts) {
+      const idx = snapshot.history.indexOf(ts);
+      if (idx < 1) return null;
+      if (idx < minTurnStartIdx) minTurnStartIdx = idx;
     }
+    if ((raw.boundBlock as number) >= minTurnStartIdx || (raw.memoryBlock as number) >= minTurnStartIdx) {
+      return null;
+    }
+    const seed = snapshot.meta.seedContext;
+    const summary = snapshot.meta.summary;
+    if (seed) {
+      const seedIdx = snapshot.history.indexOf(seed);
+      if (seed.role !== "user" || seedIdx < 1 || seedIdx >= minTurnStartIdx) return null;
+    }
+    if (summary) {
+      const summaryIdx = snapshot.history.indexOf(summary);
+      if (summary.role !== "user" || summaryIdx < 1 || summaryIdx >= minTurnStartIdx) return null;
+    }
+    if (seed && summary && seed === summary) return null;
 
     const savedUpstream = Array.isArray(raw.causalUpstreamIds)
       && raw.causalUpstreamIds.every((id): id is string => typeof id === "string")
@@ -184,6 +212,7 @@ export async function loadStoryActorSession(
       sharedKnowledgeHash: typeof raw.sharedKnowledgeHash === "string" ? raw.sharedKnowledgeHash : "",
       contextHash: typeof raw.contextHash === "string" ? raw.contextHash : "",
       ...(savedUpstream ? { causalUpstreamIds: savedUpstream } : {}),
+      ...(typeof raw.upstreamMemoryHash === "string" ? { upstreamMemoryHash: raw.upstreamMemoryHash } : {}),
     };
     return { history: snapshot.history, meta };
   } catch (e) {
@@ -368,6 +397,7 @@ export async function prepareStorySeededHistory(opts: {
   });
   seeded.meta.lastSyncedTurnIndex = Math.max(replay.syncedUpTo, delta.syncedUpTo);
   seeded.meta.causalUpstreamIds = causalUpstreamSceneIds(opts.scene.id, opts.timeline);
+  seeded.meta.upstreamMemoryHash = computeUpstreamMemoryHash(memoryDoc.records, opts.scene.id, opts.timeline);
 
   const recall = await injectStoryAreaRecall({
     projectPath: opts.projectPath,
@@ -457,16 +487,20 @@ export async function prepareStoryContinuedHistory(opts: {
     const fresh = await loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id));
     refreshStoryMemoryBlock(meta, fresh.records, opts.scene.id, opts.timeline);
     meta.causalUpstreamIds = causalUpstreamSceneIds(opts.scene.id, opts.timeline);
+    meta.upstreamMemoryHash = computeUpstreamMemoryHash(fresh.records, opts.scene.id, opts.timeline);
     memoryRecords = fresh.records;
-  } else if (meta.causalUpstreamIds) {
+  } else {
     const expectedUpstream = causalUpstreamSceneIds(opts.scene.id, opts.timeline);
-    if (
-      meta.causalUpstreamIds.length !== expectedUpstream.length
-      || meta.causalUpstreamIds.some((id, i) => id !== expectedUpstream[i])
-    ) {
-      const fresh = await loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id));
+    const upstreamChanged = !meta.causalUpstreamIds
+      || meta.causalUpstreamIds.length !== expectedUpstream.length
+      || meta.causalUpstreamIds.some((id, i) => id !== expectedUpstream[i]);
+    const fresh = await loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id));
+    const expectedUpstreamMemHash = computeUpstreamMemoryHash(fresh.records, opts.scene.id, opts.timeline);
+    const memHashChanged = meta.upstreamMemoryHash !== expectedUpstreamMemHash;
+    if (upstreamChanged || memHashChanged) {
       refreshStoryMemoryBlock(meta, fresh.records, opts.scene.id, opts.timeline);
       meta.causalUpstreamIds = expectedUpstream;
+      meta.upstreamMemoryHash = expectedUpstreamMemHash;
       memoryRecords = fresh.records;
     }
   }

@@ -152,7 +152,7 @@ interface NewAreaEntry {
 
 /** 正文的第一句，用作没有 summary 时的兜底。 */
 function firstSentence(body: string, cap = 60): string {
-  const line = body.trim().split(/\n/)[0] ?? "";
+  const line = body.trim().split(/\r?\n/)[0] ?? "";
   const cut = line.search(/[。！？.!?]/);
   const s = cut >= 0 ? line.slice(0, cut + 1) : line;
   return s.length > cap ? `${s.slice(0, cap)}…` : s;
@@ -222,8 +222,8 @@ export async function updateAreaEntry(
 ): Promise<void> {
   const path = `${entriesDir(projectPath, areaId, rootDir)}/${entryId}/index.md`;
   const raw = await readFile(path);
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw);
-  const front = m ? m[1].split(/\r?\n/) : [];
+  const m = /^---\r?\n(?:([\s\S]*?)\r?\n)??---\r?\n?([\s\S]*)$/.exec(raw);
+  const front = m && m[1] ? m[1].split(/\r?\n/) : [];
   const body = patch.body !== undefined ? patch.body.trim() : (m ? m[2].trim() : raw.trim());
 
   const set = (key: string, value: string) => {

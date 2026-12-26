@@ -268,14 +268,12 @@ export function storySceneReader(
       const story = getStory();
       const timeline = getTimeline();
       const member = story?.cast.find((c) => c.id === id && c.control === "agent");
-      if (!member) return [];
-      const { sceneOrder, discarded } = timeline
-        ? sceneOrderMap(timeline)
-        : { sceneOrder: new Map<string, number>(), discarded: new Set<string>() };
+      if (!member || !timeline) return [];
+      const { sceneOrder, discarded } = sceneOrderMap(timeline);
       const doc = await loadMemoryDoc(castMemoryPath(projectPath, storyId, id));
       return doc.records
-        .filter((r) => !(r.storySceneId && (discarded.has(r.storySceneId) || (timeline && !sceneOrder.has(r.storySceneId)))))
-        .map((r) => (timeline ? projectNarratorRecord(r, sceneOrder, discarded) : r))
+        .filter((r) => !(r.storySceneId && (discarded.has(r.storySceneId) || !sceneOrder.has(r.storySceneId))))
+        .map((r) => projectNarratorRecord(r, sceneOrder, discarded))
         .filter((r) => includeClosed || r.status === "open");
     },
 
@@ -283,10 +281,8 @@ export function storySceneReader(
       const story = getStory();
       const timeline = getTimeline();
       const member = story?.cast.find((c) => c.id === id && c.control === "agent");
-      if (!member?.areaId) return [];
-      const { sceneOrder, discarded } = timeline
-        ? sceneOrderMap(timeline)
-        : { sceneOrder: new Map<string, number>(), discarded: new Set<string>() };
+      if (!member?.areaId || !timeline) return [];
+      const { sceneOrder, discarded } = sceneOrderMap(timeline);
       const rootDir = storyAreasRoot(projectPath, storyId);
       const idx = await scanArea(projectPath, member.areaId, rootDir);
       const rows = await Promise.all(
@@ -296,7 +292,7 @@ export function storySceneReader(
             const md = await readFile(`${entity.dirPath}/index.md`);
             const { data } = parseFrontmatter(md);
             const sid = typeof data.storySceneId === "string" ? data.storySceneId.trim() : "";
-            if (sid && (discarded.has(sid) || (timeline && !sceneOrder.has(sid)))) return null;
+            if (sid && (discarded.has(sid) || !sceneOrder.has(sid))) return null;
             sceneOrderNo = typeof data.scene === "number" ? data.scene : Number(data.scene) || 0;
           } catch {
             return null;

@@ -344,5 +344,9 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
       ["现存记忆", "open"],
     ]);
     expect((await reader.area?.("sc-a"))?.map((a) => a.title)).toEqual(["现存节点旧事"]);
+
+    const noTlReader = storySceneReader(PROJECT, STORY_ID, () => story, () => null);
+    expect(await noTlReader.memory("sc-a", true)).toEqual([]);
+    expect(await noTlReader.area?.("sc-a")).toEqual([]);
   });
 });

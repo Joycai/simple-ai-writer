@@ -93,8 +93,13 @@ export function StoryTheaterPanel({
   const [actionError, setActionError] = useState<string | null>(null);
   const [notebookDirty, setNotebookDirty] = useState(false);
   const [notebookResetKey, setNotebookResetKey] = useState(0);
-  const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [sharedModalOpen, setSharedModalOpen] = useState(false);
   const [castEditorOpen, setCastEditorOpen] = useState(false);
   const [settlementOpen, setSettlementOpen] = useState(false);
@@ -255,6 +260,26 @@ export function StoryTheaterPanel({
     t,
   ]);
 
+  const confirmLeaveNotebook = () =>
+    !notebookDirty || window.confirm(t("common.unsavedConfirm"));
+  const resetNotebook = () => {
+    if (!notebookDirty) return;
+    setNotebookResetKey((k) => k + 1);
+    setNotebookDirty(false);
+  };
+  const canLeaveNotebook = () => {
+    if (!confirmLeaveNotebook()) return false;
+    resetNotebook();
+    return true;
+  };
+  useLayoutEffect(() => {
+    if (!canLeaveRef) return;
+    canLeaveRef.current = confirmLeaveNotebook;
+    return () => {
+      canLeaveRef.current = null;
+    };
+  });
+
   if (!loaded) {
     return <div className={styles.blank}>{t("common.loading")}</div>;
   }
@@ -337,18 +362,6 @@ export function StoryTheaterPanel({
     ? actorContexts[activeTraceKey.castId]?.contextTraceByTurn[activeTraceKey.turnIndex]
     : undefined;
   const stageBusy = rewinding || discarding;
-  const canLeaveNotebook = () => {
-    if (!notebookDirty) return true;
-    if (!window.confirm(t("common.unsavedConfirm"))) return false;
-    setNotebookResetKey((k) => k + 1);
-    return true;
-  };
-  useLayoutEffect(() => {
-    if (canLeaveRef) canLeaveRef.current = canLeaveNotebook;
-    return () => {
-      if (canLeaveRef) canLeaveRef.current = null;
-    };
-  });
   const narratorActive = narratorPendingCount > 0 || Boolean(narratorRuns[activeStory.meta.id]?.running);
   const canLeaveStoryRun = () =>
     !narratorActive
@@ -356,7 +369,7 @@ export function StoryTheaterPanel({
       defaultValue: "故事旁白正在生成或有待确认的审批卡，切换会取消当前生成，确定继续？",
     }));
   const closeDrawer = () => {
-    if (!canLeaveNotebook()) return;
+    if (drawerOpen && drawerTab === "notebook" && !canLeaveNotebook()) return;
     setDrawerOpen(false);
   };
   const switchDrawerTab = (next: "director" | "notebook" | "trace" | "narrator") => {
@@ -364,7 +377,7 @@ export function StoryTheaterPanel({
       if (!drawerOpen) setDrawerOpen(true);
       return;
     }
-    if (!canLeaveNotebook()) return;
+    if (drawerOpen && drawerTab === "notebook" && !canLeaveNotebook()) return;
     setDrawerTab(next);
     setDrawerOpen(true);
   };
@@ -382,16 +395,22 @@ export function StoryTheaterPanel({
         disabled={stageBusy}
         onSelectStory={(id) => {
           if (id === activeStory.meta.id) return;
-          if (!canLeaveNotebook() || !canLeaveStoryRun()) return;
-          void selectStory(id);
+          if (!confirmLeaveNotebook() || !canLeaveStoryRun()) return;
+          resetNotebook();
+          setActionError(null);
+          void selectStory(id).catch((e) => {
+            if (mountedRef.current) setActionError(e instanceof Error ? e.message : String(e));
+          });
         }}
         onCreateStory={async (title) => {
-          if (!canLeaveNotebook() || !canLeaveStoryRun()) return false;
+          if (!confirmLeaveNotebook() || !canLeaveStoryRun()) return false;
+          resetNotebook();
           await createStory(title);
           return true;
         }}
         onDeleteStory={async (id) => {
-          if (!canLeaveNotebook() || !canLeaveStoryRun()) return;
+          if (!confirmLeaveNotebook() || !canLeaveStoryRun()) return;
+          resetNotebook();
           await deleteStory(id);
         }}
         onOpenSharedKnowledge={() => setSharedModalOpen(true)}
@@ -412,14 +431,18 @@ export function StoryTheaterPanel({
           if (!canLeaveNotebook()) return;
           setActiveTraceKey(null);
           setHighlightTurn(null);
-          void selectScene(id);
+          setActionError(null);
+          void selectScene(id).catch((e) => {
+            if (mountedRef.current) setActionError(e instanceof Error ? e.message : String(e));
+          });
         }}
         onInsertNode={async (index, label) => {
           await insertTimelineNode(index, label);
         }}
         onCreateScene={async (nodeId, title) => {
-          if (!canLeaveNotebook()) return;
+          if (!canLeaveNotebook()) return false;
           await createScene(nodeId, title);
+          return true;
         }}
         onAdvanceCursor={async () => {
           if (!canLeaveNotebook()) return;
@@ -698,6 +721,7 @@ export function StoryTheaterPanel({
                   key={`${activeTraceKey.castId}:${activeTraceKey.turnIndex}`}
                   trace={activeTrace}
                   onOpenArea={() => {
+                    if (activeTraceKey.castId !== selectedNotebookCast?.id && !canLeaveNotebook()) return;
                     setNotebookCastId(activeTraceKey.castId);
                     switchDrawerTab("notebook");
                   }}
