@@ -309,6 +309,12 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 - `TurnTrace.tsx` 是本轮取材条，回答「这一轮模型眼前有哪些条目和特征、为什么」，四种来源**不靠四种颜色而靠同一根线的不同终止方式**（常驻上下出血、知识库两端止笔、记忆区断成点线加斜体下沉、引用是作者轮那道 2px 赭石线——四段里唯一带强调色的装订，因为它唯一由作者负责）。
 - `ArchiveViewer.tsx` 是封存场次的**只读**查看器：「新开会话」把上一场移进 `archive/` 一个字没删，但只留在文件里不算数——作者读不到它，「封存」在他的体感里就和「删除」没区别；只读是刻意的，能继续的会话只有一个，这就是「存档」这个词的全部含义。
 
+#### 故事模式（`story/` 与模式切换）
+
+- `RoleplayPanel.tsx` 顶栏通过 `app:roleplayMode` 在「自由扮演」（现有 1:1）与「故事」（`StoryTheaterPanel.tsx`）间切换，两套 store 与磁盘目录完全隔离。
+- `components/roleplay/story/` 包含 `StorySidebar.tsx`（故事切换、故事级公共背景入口、非线性 `StoryTimelineRail.tsx` 与本场参演开关）、`StorySharedKnowledgeModal.tsx`、`StoryCastEditor.tsx`（AI / 玩家自建角色，复用 `ModelSelector` 与知识范围配置）、`StoryStage.tsx`（640px 稿面、上游变更横幅、按轮回退、实时生成与取材入口）、`StoryComposer.tsx`（导演 / 玩家角色 / 接管三姿态 + 互动中可调的自主互动开关与 `1..10` 轮次上限）、`StoryDirectorPane.tsx`（导演与进度抽屉：要求插话、拉入本场、兜底路由与场景收束）、`StorySettlementModal.tsx`（多角色第一人称记忆沉降与预览）与 `StoryNarratorPane.tsx`（故事旁白，复用 `ApprovalCard` / `RoundLimitCard` / `TruncationCard`）。
+- 记事本通过 `MemoryPanel.tsx` 的 `MemoryNotebookAdapter` 与 `AreaBrowser.tsx` 的可选 `rootDir` / `onAreaMutated` 直接复用 1:1 界面，不维护第二份记事本组件；未来节点记事标为 `下游节点 · 本场未生效`。
+
 ### `src/components/sync/`
 
 两个资源各一张模态，共用一条规矩：**下载的那个按钮不是合并的那个按钮。** `SyncPreviewModal.tsx` 是知识库同步的预览 / 执行 / 结果（设计稿 03c）——一张模态四个阶段，因为它们是作者正在走完的**同一个决定**（将要发生什么 → 正在发生 → 发生了什么），拆成几个对话框会恰好在镜像变得不可逆的那一刻丢掉线索。设计里三条规则承载了整个功能的安全性：**本地永远是左栏、远端永远是右栏**，不管跑哪个方向，只有箭头和染色在动（按方向换边会让「哪个是我的」每次都要重读一遍）；**只有会丢东西的行才着色**，两侧冲突给底色**加**强调左规、单侧丢失只给左规，其余几百行保持素色（再多着色就等于什么都没着色）。`ConfigRestoreModal.tsx` 是从服务器恢复应用配置（密码 → 预览 → 合并）：一次恢复会按 id 替换供应商、覆盖钥匙串条目，并在落地那一刻就改掉主题和面板宽度——按下「恢复」以为能先看一眼的作者，会发现这些已经全都做完了。屏上的数字一律来自**解密并重新校验过**的包，从不用信封自报的 `counts`：那个字段是自称的，一旦加密谁也验不了，把它画出来等于把一个作者会信的数字摆在一个没人检查过的数字前面。
@@ -681,6 +687,16 @@ markdown → .docx（Settings → AI 配置 → 实验室 的 Beta 开关，`fla
 - 取材条一律读**字**（数据层给的就是 chars），只有上下文构成条读 tk：换算只在构成条发生一次，两处各说各的真实数据比对齐成一个假数好。`hitRows` 刻意**不用** `contributingEntities`——`coreResident` 的条目要以「0 字」出现，滤掉它作者会以为没唤起，然后去改一个工作正常的条目。
 - 状态在 `stores/roleplayStore.ts`（每 agent 一个会话 + 3 个并发的信号量；`contextTrace` 按轮号、只在内存，`preflight` 按 agent、装机后就有），UI 在 `components/roleplay/`。设计与取舍：`docs/feature/roleplay/`
 
+### `src/lib/roleplay/story/`
+
+剧场「故事」模式域逻辑（设计与实施计划在 `docs/feature/roleplay/14-story-mode-hld.md` / `15-story-mode-lld.md` / `16-story-mode-plan.md`）：零改动 `lib/agent/*` 与 `roleplay/presets.ts` 工具表，与单人扮演通过 `scheduler.ts` 共享 3 并发信号量、`staleRefs.ts`（`sweepStories` 仅作原样 JSON 局部清理）和 `area.ts`（可选 `rootDir` 指向故事隔离区）协作。
+
+- `model.ts` / `store.ts`：`.ai-writer/roleplay/stories/<storyId>/` 原子写盘（`story.json`、`timeline.json`、角色卡片 `cast/<id>/agent.md`、私有 `memory.md`、故事内 `areas/`、场景 `transcript.md` 与 `sessions/<castId>.json`），损坏 `stories.json` 时 `rebuildStoriesIndex` 从目录重建。
+- `timeline.ts` / `knowledge.ts`：非线性 `TimelineNode` 任意插入、平行场景与游标推进；`filterCausalRecords` / `filterCausalAreaEntities` / `markDownstreamStale` 强制隐藏下游或并行节点信息；`mergeStoryKnowledge` 合并全员可读公共知识，且私有 `hidden` 覆写优先于公共常驻。
+- `transcript.ts` / `projection.ts` / `context.ts` / `run.ts`：多角色记录与 `derivePresenceSpans` 在场区间；`projectDeltaForActor` 只投影角色在场且可见的发言，并在接管与多角连发间强制合并同极性消息；`buildStorySystemPrompt` 不含现实壁钟（`currentTime.test.ts` 白名单）且不含玩家姿态（切换零缓存失效）。
+- `router.ts` / `orchestrator.ts`：句尾 `[@角色名]` / `[@停顿]` 协议与 `StreamTailGuard` 流式抑制；`runSceneOrchestration` 按「导演插话 > 作者 `@` > AI 点名 > 兜底路由」运行，命中玩家或接管角色即暂停（`awaiting-player`），每轮重读实时轮数上限（硬上限 `MAX_AUTO_TURNS = 10`）并防同角连发超两轮。
+- `settlement.ts` / `readers.ts`：零发言角色自动跳过、其余角色各自第一人称前情沉降入故事隔离记忆区并标记下游受影响已结算场景 `staleUpstream`；作废与按轮回退先走 `backupFile`；`storyConversationReader` 与 `storySceneReader` 分别实现现有 `ConversationReader` 与 `SceneReader`，零新增工具 schema 即支持故事旁白成章。
+
 ### `src/lib/translate/`
 
 日中翻译（Settings → AI 配置 → 实验室 的 Beta 开关，`flag.ts`）：接一个**本地部署的专用翻译模型**（Sakura，走 LM Studio / Ollama 的 OpenAI 兼容端点）。它不是一个小号 LLM，而是一个**翻译函数**——实测问它「你是什么模型」，它把问题改写一遍还回来；给它中译日，输出的还是中文。设计与实测：`docs/feature/translate/`。
@@ -986,6 +1002,7 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 - **`configSyncStore`** — 应用配置备份：槽位列表、一次推送、一次带预览的恢复。**与 `syncStore` 分开而不是做成它的一节，只因一件事决定了整个形状：这件事不需要打开任何项目。**
 - **`consistencyStore`** — 一致性检查的状态。做成 store 而不是组件状态，是因为抽屉一次只渲染一个标签页：切到对话助手再切回来会把检查卸载掉。
 - **`roleplayStore`** — 互动式角色扮演：花名册 + 每个 agent 的活会话 + 并发闸。为什么是新 store 而不是改造 `agentStore`，见它自己的文件头。
+- **`storyRoleplayStore`** — 剧场「故事」模式：按故事隔离的剧集、非线性时间线、`sceneRuns` 编排器状态、`narratorRuns` 故事旁白与私有角色上下文，和 `roleplayStore` 共用 `lib/roleplay/scheduler.ts` 的 3 并发信号量，互不污染单人自由扮演状态。
 - **`themeStore`** — 设置页看到的主题注册表；是 `lib/theme/install` 的一层薄 React 面孔（经 `subscribeRegistry` 镜像），状态的主人在那边。
 - **`digestStore`** — 集合摘要（`lib/context` 的 collection digests）的运行状态。
 - **`configImportRefresh.ts`** — 不是 store，是「一份配置落地之后（从文件或从同步服务器）必须重读哪些东西」的**那一个**函数。两条路线共用它；**顺序就是全部的重点**：先从 prefs 取选择（恢复刚把它们写进去，而 store 只在启动时读），再 `loadConfig`（它的失效 id 清扫必须拿*那些* id 去比合并后的表，先跑就会把新的扫掉并持久化），最后才是外观偏好和排版格式预设。
