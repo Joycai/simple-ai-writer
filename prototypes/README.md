@@ -11,6 +11,10 @@ pnpm prototypes:build   # standalone site in prototypes/dist/
 pnpm prototypes:preview # serve the built site on :1430
 ```
 
+## 故事剧场
+
+打开 `/#story-theater`。在「雾港暗潮」与「雪原旧约」两个独立故事间切换，可编辑故事公共背景与公共知识、在时间线任意位置插入节点与平行场景、用显式指定对象互动并在进行中实时增减自主轮数上限、从导演面板要求未被 `@` 到的角色插话或拉入未入场角色、随时切换「导演 / 玩家角色 / 接管 AI 角色」、按角色切换查看与编辑 1:1 记事本及记忆区，并体验多角色第一人称结算预览。所有角色、对话与记忆均在内存中模拟，详见[故事模式 LLD](../docs/feature/roleplay/15-story-mode-lld.md)。
+
 ## 角色编辑
 
 打开 `/#role-editor`。可用示例角色体验固定模型栏、编辑记事、按集合绑定特征、转场和删除。正式界面与原型的对应关系见[角色编辑功能对照](../docs/feature/roleplay/README.md)。
