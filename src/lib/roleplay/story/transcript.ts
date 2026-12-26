@@ -204,15 +204,26 @@ export function parseStoryTranscript(md: string): ParsedStoryTranscript {
 
   const TRAILING_STAMP_RE = /\s*·\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*$/;
   const SYSTEM_PREFIX_RE = /^系统\s*·\s*(?:入场|离场|场记)(?:\s*·\s*)?/;
-  const FENCE_RE = /^\s*(```|~~~)/;
-  let activeFence: string | null = null;
+  const SERIALIZED_HEADING_RE = /^##\s*\[(\d+)\]\s+.*<!--\s*kind=(?:dialogue|director|system)\b[^>]*-->/;
+  const OPEN_FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+  const CLOSE_FENCE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/;
+  let activeFence: { char: string; len: number } | null = null;
 
   for (const line of lines) {
-    const fenceMatch = line.match(FENCE_RE);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (!activeFence) activeFence = marker;
-      else if (activeFence === marker) activeFence = null;
+    if (SERIALIZED_HEADING_RE.test(line)) {
+      activeFence = null;
+    } else if (!activeFence) {
+      const open = line.match(OPEN_FENCE_RE);
+      if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+        activeFence = { char: open[1][0], len: open[1].length };
+        if (current) current.buf.push(line);
+        continue;
+      }
+    } else {
+      const close = line.match(CLOSE_FENCE_RE);
+      if (close && close[1][0] === activeFence.char && close[1].length >= activeFence.len) {
+        activeFence = null;
+      }
       if (current) current.buf.push(line);
       continue;
     }

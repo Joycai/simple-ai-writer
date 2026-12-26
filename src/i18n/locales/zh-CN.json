@@ -6340,9 +6340,10 @@
         "title": "故事旁白",
         "clear": "清空对话",
         "confirmClear": "确定清空当前故事旁白记录？",
-        "emptyTitle": "站到故事之外，整理各场成章。",
+        "pendingSwitchConfirm": "故事旁白还有待确认的审批卡，切换模式会取消该生成，确定继续？",
+        "emptyTitle": "站到故事之外，将各场整理成文。",
         "emptyHint": "故事旁白可按时间线查阅全部非作废场景的场记，以及各角色以为的主观记忆，并通过审批卡写入项目正文。",
-        "placeholder": "让旁白对照时间线场记梳理冲突、对比角色记忆，或起草一章正文…"
+        "placeholder": "让旁白对照时间线场记梳理冲突、对比角色记忆，或起草正文…"
       },
       "director": {
         "sceneMeta": "场景背景与目标",
@@ -6388,11 +6389,14 @@
         "recapBody": "第一人称主观记忆内容…",
         "recapKeys": "回忆关键字（用逗号或顿号分隔，用于后续触发）",
         "summaryLabel": "场景归档摘要（summary.md）",
+        "incompleteDraft": "请填写所有未跳过角色的记忆标题与内容。",
+        "previewFailed": "无法生成结算预览，请检查场景与模型配置。",
         "committing": "落盘中…",
         "commit": "确认结算并沉降"
       },
       "notebook": {
-        "futureLocked": "下游节点 · 本场未生效"
+        "futureLocked": "下游节点 · 本场未生效",
+        "noAiCast": "还没有 AI 角色，请在左侧花名册添加。"
       }
     }
   },

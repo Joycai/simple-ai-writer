@@ -24,6 +24,7 @@ export function StoryDirectorPane({
   onPullAndSpeak,
   onOpenSettlement,
   onDiscardScene,
+  busy,
 }: {
   scene: StoryScene;
   cast: readonly StoryCastMember[];
@@ -38,16 +39,26 @@ export function StoryDirectorPane({
   onPullAndSpeak: (castId: string, directorNote?: string) => Promise<void>;
   onOpenSettlement?: () => void;
   onDiscardScene?: () => void;
+  busy?: boolean;
 }) {
   const { t } = useTranslation();
   const [premise, setPremise] = useState(scene.premise);
   const [goal, setGoal] = useState(scene.goal);
   const [cueByActor, setCueByActor] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setPremise(scene.premise);
+  }, [scene.premise]);
+
+  useEffect(() => {
     setGoal(scene.goal);
-  }, [scene.id, scene.premise, scene.goal]);
+  }, [scene.goal]);
+
+  const runOp = (p: Promise<unknown>) => {
+    setError(null);
+    void p.catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  };
 
   const aiCast = useMemo(() => cast.filter((c) => c.control === "agent"), [cast]);
   const presentAi = useMemo(
@@ -61,21 +72,27 @@ export function StoryDirectorPane({
 
   const dirtyMeta = premise !== scene.premise || goal !== scene.goal;
   const isDiscarded = scene.status === "discarded";
-  const isRunning = Boolean(runningActorId);
+  const locked = isDiscarded || Boolean(busy);
+  const isRunning = Boolean(runningActorId) || Boolean(busy);
 
   return (
     <div className={styles.pane}>
+      {error && (
+        <div className={styles.errorBox} role="alert">
+          {error}
+        </div>
+      )}
       <section className={styles.section}>
         <header className={styles.sectionHead}>
           <span className={styles.sectionTitle}>
             {t("roleplay.story.director.sceneMeta", { defaultValue: "场景背景与目标" })}
           </span>
-          {dirtyMeta && !isDiscarded && (
+          {dirtyMeta && !locked && (
             <button
               type="button"
               className={styles.saveBtn}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => void onUpdateSceneMeta({ premise, goal })}
+              onClick={() => runOp(onUpdateSceneMeta({ premise, goal }))}
             >
               {t("common.save")}
             </button>
@@ -87,10 +104,10 @@ export function StoryDirectorPane({
             className={styles.textarea}
             rows={2}
             value={premise}
-            disabled={isDiscarded}
+            disabled={locked}
             onChange={(e) => setPremise(e.target.value)}
             onBlur={() => {
-              if (!isDiscarded && premise !== scene.premise) void onUpdateSceneMeta({ premise });
+              if (!locked && premise !== scene.premise) runOp(onUpdateSceneMeta({ premise }));
             }}
             placeholder={t("roleplay.story.director.premisePlaceholder", {
               defaultValue: "地点、时间、氛围或开场状况…",
@@ -103,10 +120,10 @@ export function StoryDirectorPane({
             type="text"
             className={styles.input}
             value={goal}
-            disabled={isDiscarded}
+            disabled={locked}
             onChange={(e) => setGoal(e.target.value)}
             onBlur={() => {
-              if (!isDiscarded && goal !== scene.goal) void onUpdateSceneMeta({ goal });
+              if (!locked && goal !== scene.goal) runOp(onUpdateSceneMeta({ goal }));
             }}
             placeholder={t("roleplay.story.director.goalPlaceholder", {
               defaultValue: "这场戏想推进到什么节点？",
@@ -137,9 +154,9 @@ export function StoryDirectorPane({
           </span>
           <Select
             value={scene.interaction.fallbackMode}
-            disabled={isDiscarded}
+            disabled={locked}
             onChange={(v) =>
-              void onUpdateInteraction({ fallbackMode: v as SceneInteractionConfig["fallbackMode"] })
+              runOp(onUpdateInteraction({ fallbackMode: v as SceneInteractionConfig["fallbackMode"] }))
             }
             className={styles.select}
             ariaLabel={t("roleplay.story.director.fallbackMode", { defaultValue: "无人被点名时" })}
@@ -164,8 +181,8 @@ export function StoryDirectorPane({
           <button
             type="button"
             className={styles.actionBtn}
-            disabled={isDiscarded || presentAi.length === 0}
-            onClick={() => void onStepAutoInteract(1)}
+            disabled={locked || presentAi.length === 0}
+            onClick={() => runOp(onStepAutoInteract(1))}
           >
             <Play size={12} />
             {t("roleplay.story.director.stepOne", { defaultValue: "推进 1 轮" })}
@@ -173,8 +190,8 @@ export function StoryDirectorPane({
           <button
             type="button"
             className={styles.actionBtn}
-            disabled={isDiscarded || presentAi.length === 0}
-            onClick={() => void onStepAutoInteract()}
+            disabled={locked || presentAi.length === 0}
+            onClick={() => runOp(onStepAutoInteract())}
           >
             <FastForward size={12} />
             {t("roleplay.story.director.stepN", {
@@ -212,8 +229,8 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.ghostBtn}
-                      disabled={isDiscarded}
-                      onClick={() => void onToggleCast(member.id)}
+                      disabled={locked}
+                      onClick={() => runOp(onToggleCast(member.id))}
                       title={t("roleplay.story.director.leaveScene", { defaultValue: "离场" })}
                     >
                       <UserMinus size={11} />
@@ -225,10 +242,13 @@ export function StoryDirectorPane({
                       type="text"
                       className={styles.cueInput}
                       value={note}
-                      disabled={isDiscarded}
+                      disabled={locked}
                       onChange={(e) =>
                         setCueByActor((cur) => ({ ...cur, [member.id]: e.target.value }))
                       }
+                      aria-label={t("roleplay.story.director.cuePlaceholder", {
+                        defaultValue: "可选短动机，如：突然打断并追问钥匙…",
+                      })}
                       placeholder={t("roleplay.story.director.cuePlaceholder", {
                         defaultValue: "可选短动机，如：突然打断并追问钥匙…",
                       })}
@@ -236,11 +256,11 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.chimeBtn}
-                      disabled={isDiscarded}
+                      disabled={locked}
                       onClick={() => {
                         const trimmed = note.trim();
                         setCueByActor((cur) => ({ ...cur, [member.id]: "" }));
-                        void onChimeIn(member.id, trimmed || undefined);
+                        runOp(onChimeIn(member.id, trimmed || undefined));
                       }}
                     >
                       <MessageSquarePlus size={11} />
@@ -272,8 +292,8 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.ghostBtn}
-                      disabled={isDiscarded}
-                      onClick={() => void onToggleCast(member.id)}
+                      disabled={locked}
+                      onClick={() => runOp(onToggleCast(member.id))}
                     >
                       <UserPlus size={11} />
                       {t("roleplay.story.director.pullIn", { defaultValue: "拉入本场" })}
@@ -284,10 +304,13 @@ export function StoryDirectorPane({
                       type="text"
                       className={styles.cueInput}
                       value={note}
-                      disabled={isDiscarded}
+                      disabled={locked}
                       onChange={(e) =>
                         setCueByActor((cur) => ({ ...cur, [member.id]: e.target.value }))
                       }
+                      aria-label={t("roleplay.story.director.entranceCuePlaceholder", {
+                        defaultValue: "入场原因或第一句动机（可选）…",
+                      })}
                       placeholder={t("roleplay.story.director.entranceCuePlaceholder", {
                         defaultValue: "入场原因或第一句动机（可选）…",
                       })}
@@ -295,11 +318,11 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.chimeBtn}
-                      disabled={isDiscarded}
+                      disabled={locked}
                       onClick={() => {
                         const trimmed = note.trim();
                         setCueByActor((cur) => ({ ...cur, [member.id]: "" }));
-                        void onPullAndSpeak(member.id, trimmed || undefined);
+                        runOp(onPullAndSpeak(member.id, trimmed || undefined));
                       }}
                     >
                       <UserPlus size={11} />

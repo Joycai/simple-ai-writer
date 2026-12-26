@@ -40,6 +40,7 @@ export interface MemoryNotebookAdapter {
   areaRootDir?: string;
   areaRevision?: number;
   variant?: "drawer" | "embedded";
+  readOnly?: boolean;
   describeRecord?: (rec: MemoryRecord) => {
     sourceLabel: string;
     futureLocked: boolean;
@@ -53,7 +54,7 @@ export interface MemoryNotebookAdapter {
 }
 
 function Record({
-  agentId, record, sceneNo, onJump, onEdit, onReviseOverride, description,
+  agentId, record, sceneNo, onJump, onEdit, onReviseOverride, description, readOnly,
 }: {
   agentId: string;
   record: MemoryRecord;
@@ -63,6 +64,7 @@ function Record({
   onJump?: (turn: number) => void;
   onReviseOverride?: (id: string, patch: MemoryPatch) => Promise<void>;
   description?: { sourceLabel: string; futureLocked: boolean; canJumpTurn: boolean };
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const reviseMemory = useRoleplayStore((s) => s.reviseMemory);
@@ -120,7 +122,7 @@ function Record({
           <button
             type="button"
             className={styles.action}
-            disabled={saving} onClick={() => void setStatus("open")}
+            disabled={saving || readOnly} onClick={() => void setStatus("open")}
           >
             {t("roleplay.memory.reopen", { defaultValue: "重新生效" })}
           </button>
@@ -130,7 +132,7 @@ function Record({
               <button
                 type="button"
                 className={styles.action}
-                disabled={saving} onClick={() => void setStatus("done")}
+                disabled={saving || readOnly} onClick={() => void setStatus("done")}
               >
                 {t("roleplay.memory.markDone", { defaultValue: "已兑现" })}
               </button>
@@ -138,14 +140,14 @@ function Record({
             <button
               type="button"
               className={styles.action}
-              disabled={saving} onClick={() => void setStatus("void")}
+              disabled={saving || readOnly} onClick={() => void setStatus("void")}
             >
               {t("roleplay.memory.markVoid", { defaultValue: "已作废" })}
             </button>
           </>
         )}
         <div className={styles.spacer} />
-        <button type="button" disabled={saving || !onEdit} className={styles.action} onClick={onEdit} aria-label={t("roleplay.notebookEditor.edit", { defaultValue: "编辑记录" }) + " · " + record.title}>
+        <button type="button" disabled={saving || readOnly || !onEdit} className={styles.action} onClick={onEdit} aria-label={t("roleplay.notebookEditor.edit", { defaultValue: "编辑记录" }) + " · " + record.title}>
           <Pencil size={13} />
         </button>
         <span className={styles.id}>{record.id}</span>
@@ -279,7 +281,12 @@ export function MemoryPanel({
   const memoryStale = adapter ? adapter.memoryStale : Boolean(session?.memoryStale);
   const effectiveJump = adapter?.onJump ?? onJump;
   const sceneNo = session?.sceneNo ?? 1;
+  const isReadOnly = Boolean(adapter?.readOnly);
   const open = useMemo(() => records.filter((r) => r.status === "open"), [records]);
+  const activeCount = useMemo(
+    () => open.filter((r) => !adapter?.describeRecord?.(r).futureLocked).length,
+    [open, adapter],
+  );
   const closed = useMemo(() => records.filter((r) => r.status !== "open"), [records]);
 
   // 记忆区那一层。读盘而不是进 store：它只在这个面板打开着的时候有人看，而每次
@@ -314,21 +321,24 @@ export function MemoryPanel({
   const missing = !!original && !records.some(record => record.id === original.id);
   const renderRecord = (record: MemoryRecord) => record.id === original?.id ? null : (
     <Record key={record.id} agentId={agentId} record={record} sceneNo={sceneNo}
-      onJump={effectiveJump} onEdit={form === null ? () => setForm(record) : undefined}
-      onReviseOverride={adapter?.onRevise} description={adapter?.describeRecord?.(record)} />
+      onJump={effectiveJump} onEdit={!isReadOnly && form === null ? () => setForm(record) : undefined}
+      onReviseOverride={adapter?.onRevise} description={adapter?.describeRecord?.(record)}
+      readOnly={isReadOnly} />
   );
   return (
     <aside className={asideClass}>
       <header className={styles.head}>
         <span className={styles.title}>{t("roleplay.memory.title", { defaultValue: "记事本" })}</span>
         <span className={styles.count}>
-          {t("roleplay.memory.count", { n: open.length, defaultValue: `${open.length} 条在生效` })}
+          {t("roleplay.memory.count", { n: activeCount, defaultValue: `${activeCount} 条在生效` })}
         </span>
         <div className={styles.spacer} />
         <button
           type="button"
           className={styles.iconBtn}
-          disabled={!hasSession || form !== null} onClick={() => setForm("new")}
+          disabled={!hasSession || form !== null || isReadOnly}
+          onClick={() => { if (!isReadOnly) setForm("new"); }}
+          aria-label={t("roleplay.memory.add", { defaultValue: "手动记一条" })}
           title={t("roleplay.memory.add", { defaultValue: "手动记一条" })}
         >
           <Plus size={13} strokeWidth={1.8} />
@@ -349,7 +359,7 @@ export function MemoryPanel({
             type="button"
             className={styles.staleBtn}
             onClick={() => void (adapter ? adapter.onRefresh() : storeRefreshMemory(agentId))}
-            disabled={compacting}
+            disabled={compacting || isReadOnly}
           >
             {t("roleplay.memory.refresh", { defaultValue: "刷新记忆" })}
           </button>
@@ -382,7 +392,7 @@ export function MemoryPanel({
             </span>
             <span className={styles.tierNote}>
               {t("roleplay.memory.tierStandingNote", {
-                n: open.length, defaultValue: `${open.length} · 每轮都在`,
+                n: activeCount, defaultValue: `${activeCount} · 每轮都在`,
               })}
             </span>
           </div>

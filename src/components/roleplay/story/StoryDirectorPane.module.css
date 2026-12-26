@@ -61,6 +61,18 @@
   outline: none;
 }
 
+.textarea:disabled,
+.input:disabled,
+.cueInput:disabled { opacity: 0.55; cursor: default; }
+
+.errorBox {
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  font-size: var(--font-size-xs);
+}
+
 .textarea { resize: vertical; line-height: var(--leading-normal); }
 
 .row {

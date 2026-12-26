@@ -30,6 +30,7 @@ export function StoryComposer({
   onContinueBurst,
   onSend,
   onStop,
+  disabled = false,
   extraFooter,
 }: {
   sceneStatus?: StoryScene["status"];
@@ -46,6 +47,7 @@ export function StoryComposer({
   onContinueBurst: () => Promise<void>;
   onSend: (text: string, opts: { visibility: TurnVisibility; targetActorIds?: string[] }) => Promise<void>;
   onStop: () => void;
+  disabled?: boolean;
   extraFooter?: React.ReactNode;
 }) {
   const { t } = useTranslation();
@@ -55,7 +57,7 @@ export function StoryComposer({
   const [privateActorId, setPrivateActorId] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const isDiscarded = sceneStatus === "discarded";
+  const isDiscarded = sceneStatus === "discarded" || Boolean(disabled);
 
   const presentCast = useMemo(
     () => cast.filter((m) => presentCastIds.includes(m.id)),
@@ -85,8 +87,15 @@ export function StoryComposer({
       })
       : t("roleplay.composer.placeholder");
 
-  const effectiveTargetId = presentAi.some((m) => m.id === targetId) ? targetId : "";
-  const effectivePrivateActorId = presentAi.some((m) => m.id === privateActorId) ? privateActorId : "";
+  const selectableTargets = useMemo(
+    () => (stance.mode === "takeover" ? presentAi.filter((m) => m.id !== stance.castId) : presentAi),
+    [presentAi, stance],
+  );
+  const effectivePrivateActorId =
+    stance.mode === "director" && presentAi.some((m) => m.id === privateActorId) ? privateActorId : "";
+  const effectiveTargetId = effectivePrivateActorId
+    ? effectivePrivateActorId
+    : (selectableTargets.some((m) => m.id === targetId) ? targetId : "");
 
   const handleSend = async () => {
     const trimmed = text.trim();
@@ -97,8 +106,7 @@ export function StoryComposer({
     try {
       const visibility: TurnVisibility =
         stance.mode === "director" && effectivePrivateActorId ? { only: [effectivePrivateActorId] } : "public";
-      const explicitTarget =
-        effectiveTargetId || (effectivePrivateActorId && stance.mode === "director" ? effectivePrivateActorId : "");
+      const explicitTarget = effectivePrivateActorId ? effectivePrivateActorId : effectiveTargetId;
       setText("");
       await onSend(trimmed, {
         visibility,
@@ -137,6 +145,7 @@ export function StoryComposer({
         <button
           type="button"
           disabled={isDiscarded}
+          aria-pressed={stance.mode === "director"}
           className={`${styles.stanceBtn} ${stance.mode === "director" ? styles.stanceBtnOn : ""}`}
           onClick={() => onChangeStance({ mode: "director", targetCastId: null })}
         >
@@ -147,6 +156,7 @@ export function StoryComposer({
             key={pc.id}
             type="button"
             disabled={isDiscarded}
+            aria-pressed={stance.mode === "player-role" && stance.playerCastId === pc.id}
             className={`${styles.stanceBtn} ${stance.mode === "player-role" && stance.playerCastId === pc.id ? styles.stanceBtnOn : ""}`}
             onClick={() => onChangeStance({ mode: "player-role", playerCastId: pc.id })}
           >
@@ -158,6 +168,7 @@ export function StoryComposer({
             key={ai.id}
             type="button"
             disabled={isDiscarded}
+            aria-pressed={stance.mode === "takeover" && stance.castId === ai.id}
             className={`${styles.stanceBtn} ${stance.mode === "takeover" && stance.castId === ai.id ? styles.stanceBtnOn : ""}`}
             onClick={() => onChangeStance({ mode: "takeover", castId: ai.id })}
           >
@@ -172,6 +183,7 @@ export function StoryComposer({
           rows={2}
           value={text}
           disabled={isDiscarded}
+          aria-label={placeholder}
           onChange={(e) => setText(e.target.value)}
           placeholder={placeholder}
           {...ime.imeProps}
@@ -226,12 +238,12 @@ export function StoryComposer({
           <Select
             value={effectiveTargetId}
             onChange={setTargetId}
-            disabled={isDiscarded}
+            disabled={isDiscarded || Boolean(effectivePrivateActorId)}
             className={styles.compactSelect}
             ariaLabel={t("roleplay.story.composer.targetActor", { defaultValue: "指定回应角色" })}
             options={[
               { value: "", label: t("roleplay.story.composer.targetAuto", { defaultValue: "@ 点名对象（默认）" }) },
-              ...presentAi.map((m) => ({ value: m.id, label: `@ ${m.name}` })),
+              ...selectableTargets.map((m) => ({ value: m.id, label: `@ ${m.name}` })),
             ]}
           />
           {stance.mode === "director" && presentAi.length > 0 && (

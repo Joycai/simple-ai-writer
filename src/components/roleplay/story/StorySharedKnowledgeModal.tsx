@@ -117,6 +117,12 @@ export function StorySharedKnowledgeModal({
     }
   };
 
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty && !window.confirm(t("common.unsavedConfirm"))) return;
+    onClose();
+  };
+
   return (
     <ModalShell
       overlayClassName={styles.overlay}
@@ -142,7 +148,7 @@ export function StorySharedKnowledgeModal({
           <button
             type="button"
             className={styles.iconBtn}
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             aria-label={t("common.close")}
           >
@@ -150,7 +156,7 @@ export function StorySharedKnowledgeModal({
           </button>
         </header>
 
-        <div className={styles.body}>
+        <div className={styles.body} inert={saving || undefined}>
           <div className={styles.field}>
             <label className={styles.label} htmlFor="story-shared-premise">
               {t("roleplay.story.shared.premiseLabel", { defaultValue: "故事公共背景介绍" })}
@@ -222,6 +228,7 @@ export function StorySharedKnowledgeModal({
                 value={query}
                 disabled={saving}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label={t("roleplay.story.shared.searchLore", { defaultValue: "搜索知识库条目…" })}
                 placeholder={t("roleplay.story.shared.searchLore", { defaultValue: "搜索知识库条目…" })}
               />
             </div>
@@ -275,12 +282,13 @@ export function StorySharedKnowledgeModal({
                         <div className={styles.entryDetails}>
                           <div className={styles.coreBar}>
                             <span>{t("roleplay.composer.core")}</span>
-                            <div className={styles.seg}>
+                            <div className={styles.seg} role="group" aria-label={t("roleplay.composer.core")}>
                               {(["default", "resident"] as const).map((mode) => (
                                 <button
                                   key={mode}
                                   type="button"
                                   disabled={saving}
+                                  aria-pressed={item.core === mode}
                                   className={`${styles.segBtn} ${item.core === mode ? styles.segBtnOn : ""}`}
                                   onClick={() => setCore(entity.dirPath, mode)}
                                 >
@@ -312,7 +320,7 @@ export function StorySharedKnowledgeModal({
         </div>
 
         <footer className={styles.foot}>
-          <button type="button" className={styles.ghostBtn} onClick={onClose} disabled={saving}>
+          <button type="button" className={styles.ghostBtn} onClick={requestClose} disabled={saving}>
             {t("common.cancel")}
           </button>
           <button type="button" className={styles.primaryBtn} onClick={() => void submit()} disabled={saving}>

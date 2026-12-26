@@ -142,6 +142,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
       setDraft(next);
       setPendingKey("");
       await reload();
+      await onAreaMutated?.();
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   };

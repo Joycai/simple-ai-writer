@@ -30,7 +30,7 @@ export function StoryNarratorPane({
   error: string | null;
   modelId: string | null;
   onSelectModel: (id: string | null) => void;
-  onSend: (text: string) => Promise<void>;
+  onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
   onClear: () => void;
 }) {
@@ -67,8 +67,14 @@ export function StoryNarratorPane({
   const handleSend = async () => {
     const trimmed = text.trim();
     if (!trimmed || running) return;
+    const prev = text;
     setText("");
-    await onSend(trimmed);
+    try {
+      const ok = await onSend(trimmed);
+      if (!ok) setText(prev);
+    } catch {
+      setText(prev);
+    }
   };
 
   return (
@@ -117,7 +123,7 @@ export function StoryNarratorPane({
         {turns.length === 0 && !running && (
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>
-              {t("roleplay.story.narrator.emptyTitle", { defaultValue: "站到故事之外，整理各场成章。" })}
+              {t("roleplay.story.narrator.emptyTitle", { defaultValue: "站到故事之外，将各场整理成文。" })}
             </p>
             <p className={styles.emptyHint}>
               {t("roleplay.story.narrator.emptyHint", {
@@ -175,8 +181,9 @@ export function StoryNarratorPane({
           rows={2}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          aria-label={t("roleplay.story.narrator.title", { defaultValue: "故事旁白" })}
           placeholder={t("roleplay.story.narrator.placeholder", {
-            defaultValue: "让旁白对照时间线场记梳理冲突、对比角色记忆，或起草一章正文…",
+            defaultValue: "让旁白对照时间线场记梳理冲突、对比角色记忆，或起草正文…",
           })}
           {...ime.imeProps}
           onKeyDown={(e) => {

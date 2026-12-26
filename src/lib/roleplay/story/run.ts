@@ -54,7 +54,7 @@ import {
   storyAreasRoot,
 } from "./store";
 import { filterCausalAreaEntities } from "./timeline";
-import { derivePresenceSpans } from "./transcript";
+import { currentPresentCastIds, derivePresenceSpans } from "./transcript";
 
 interface StoryActorSessionData {
   history: StreamMessage[];
@@ -69,6 +69,7 @@ interface SerializedStorySession {
   memoryBlock: number;
   lastSyncedTurnIndex: number;
   sharedKnowledgeHash: string;
+  contextHash?: string;
 }
 
 export async function saveStoryActorSession(
@@ -96,6 +97,7 @@ export async function saveStoryActorSession(
     memoryBlock: session.meta.memoryBlock ? session.history.indexOf(session.meta.memoryBlock) : -1,
     lastSyncedTurnIndex: session.meta.lastSyncedTurnIndex,
     sharedKnowledgeHash: session.meta.sharedKnowledgeHash,
+    ...(session.meta.contextHash ? { contextHash: session.meta.contextHash } : {}),
   };
   await writeFile(path, JSON.stringify(payload));
 }
@@ -111,18 +113,29 @@ export async function loadStoryActorSession(
     if (!(await fileExists(path))) return null;
     const raw = JSON.parse(await readFile(path)) as Partial<SerializedStorySession>;
     if (raw.v !== 1 || typeof raw.chat !== "string") return null;
+    if (
+      typeof raw.lastSyncedTurnIndex !== "number"
+      || !Number.isInteger(raw.lastSyncedTurnIndex)
+      || raw.lastSyncedTurnIndex < 0
+    ) {
+      return null;
+    }
     const snapshot = deserializeChatSession(raw.chat);
-    if (!snapshot) return null;
+    if (!snapshot || snapshot.history[0]?.role !== "system") return null;
     const at = (i: number | undefined): StreamMessage | null =>
       Number.isInteger(i) && (i as number) >= 0 && (i as number) < snapshot.history.length
         ? snapshot.history[i as number]
         : null;
+    const boundBlock = at(raw.boundBlock);
+    const memoryBlock = at(raw.memoryBlock);
+    if (!boundBlock || !memoryBlock) return null;
     const meta: StoryActorSessionMeta = {
       ...snapshot.meta,
-      boundBlock: at(raw.boundBlock),
-      memoryBlock: at(raw.memoryBlock),
-      lastSyncedTurnIndex: typeof raw.lastSyncedTurnIndex === "number" ? raw.lastSyncedTurnIndex : 0,
+      boundBlock,
+      memoryBlock,
+      lastSyncedTurnIndex: raw.lastSyncedTurnIndex,
       sharedKnowledgeHash: typeof raw.sharedKnowledgeHash === "string" ? raw.sharedKnowledgeHash : "",
+      contextHash: typeof raw.contextHash === "string" ? raw.contextHash : "",
     };
     return { history: snapshot.history, meta };
   } catch (e) {
@@ -169,6 +182,7 @@ export async function injectStoryAreaRecall(opts: {
     if (!all.length) return null;
 
     const sceneByDir = new Map<string, string | null>();
+    const readable: typeof all = [];
     await Promise.all(all.map(async (entity) => {
       try {
         const md = await readFile(`${entity.dirPath}/index.md`);
@@ -177,12 +191,13 @@ export async function injectStoryAreaRecall(opts: {
           entity.dirPath,
           typeof data.storySceneId === "string" && data.storySceneId.trim() ? data.storySceneId.trim() : null,
         );
+        readable.push(entity);
       } catch {
-        sceneByDir.set(entity.dirPath, null);
+        // Fail closed when frontmatter is unreadable so future/discarded L0 summaries cannot leak.
       }
     }));
 
-    const causalEntities = filterCausalAreaEntities(all, sceneByDir, opts.sceneId, opts.timeline);
+    const causalEntities = filterCausalAreaEntities(readable, sceneByDir, opts.sceneId, opts.timeline);
     if (!causalEntities.length) return null;
 
     const filteredIndex: LoreIndex = { history: causalEntities };
@@ -283,7 +298,7 @@ export async function prepareStorySeededHistory(opts: {
     delta.matchText,
   ].filter(Boolean).join("\n");
 
-  const presentNames = opts.scene.castIds
+  const presentNames = currentPresentCastIds(opts.scene.castIds, opts.turns)
     .map((id) => opts.castMap.get(id)?.name)
     .filter((n): n is string => Boolean(n));
 
@@ -325,6 +340,7 @@ export async function prepareStorySeededHistory(opts: {
     shared: opts.shared,
     boundText: `${seeded.sharedBound.text}\n${seeded.privateBound.text}`,
   }));
+  seeded.meta.contextHash = contextHash;
 
   return {
     history: seeded.messages,
@@ -451,6 +467,10 @@ export async function prepareStoryContinuedHistory(opts: {
   if (inj.text) {
     const carrier: StreamMessage = { role: "user", content: inj.text };
     history.push(carrier);
+    const starts = new Set(meta.turnStarts);
+    if (!history.slice(0, -1).some((m) => starts.has(m))) {
+      noteTurnStart(meta, carrier);
+    }
     recordInjectionsFromReport(meta, inj.loreReport, opts.loreIndex, carrier);
   }
 

@@ -8,6 +8,7 @@ import { storyAreasRoot } from "../../../lib/roleplay/story/store";
 import { sceneOrderMap } from "../../../lib/roleplay/story/timeline";
 import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
 import { useLoreStore } from "../../../stores/loreStore";
+import { useAgentStore } from "../../../stores/agentStore";
 import { useStoryRoleplayStore } from "../../../stores/storyRoleplayStore";
 import { MemoryPanel, type MemoryNotebookAdapter } from "../MemoryPanel";
 import { TraceBody } from "../TurnTrace";
@@ -82,6 +83,9 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [rewinding, setRewinding] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notebookDirty, setNotebookDirty] = useState(false);
   const [sharedModalOpen, setSharedModalOpen] = useState(false);
   const [castEditorOpen, setCastEditorOpen] = useState(false);
   const [settlementOpen, setSettlementOpen] = useState(false);
@@ -91,6 +95,15 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const [notebookCastId, setNotebookCastId] = useState<string | null>(null);
   const [activeTraceKey, setActiveTraceKey] = useState<{ castId: string; turnIndex: number } | null>(null);
   const [highlightTurn, setHighlightTurn] = useState<{ turn: number; nonce: number } | null>(null);
+
+  const narratorSurface = activeStory ? `story-narrator:${activeStory.meta.id}` : "";
+  const narratorPendingCount = useAgentStore((s) =>
+    narratorSurface
+      ? s.pending.filter((p) => p.surface === narratorSurface).length
+        + s.pendingRoundLimits.filter((p) => p.surface === narratorSurface).length
+        + s.pendingTruncations.filter((p) => p.surface === narratorSurface).length
+      : 0,
+  );
 
   useEffect(() => {
     void loadStories(projectPath);
@@ -105,7 +118,15 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   useEffect(() => {
     setActiveTraceKey(null);
     setHighlightTurn(null);
+    setActionError(null);
   }, [activeStory?.meta.id, activeSceneId]);
+
+  useEffect(() => {
+    if (narratorPendingCount > 0) {
+      setDrawerTab("narrator");
+      setDrawerOpen(true);
+    }
+  }, [narratorPendingCount]);
 
   const activeScene = useMemo(
     () => (activeTimeline && activeSceneId
@@ -166,6 +187,7 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
       areaRootDir: storyAreasRoot(projectPath, activeStory.meta.id),
       areaRevision,
       variant: "drawer",
+      readOnly: activeScene?.status === "discarded",
       describeRecord: (rec: MemoryRecord) => {
         if (!rec.storySceneId) {
           return {
@@ -174,13 +196,17 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
             canJumpTurn: false,
           };
         }
+        const originScene = sceneById.get(rec.storySceneId);
+        const originNode = originScene ? nodeById.get(originScene.timelineNodeId) : undefined;
+        const sourceLabel = originNode && originScene
+          ? `${originNode.label} · ${originScene.title}`
+          : (originScene?.title ?? rec.storySceneId);
+        const isDiscarded = Boolean(sceneOrder?.discarded.has(rec.storySceneId));
         if (!activeScene) {
-          const originScene = sceneById.get(rec.storySceneId);
-          const originNode = originScene ? nodeById.get(originScene.timelineNodeId) : undefined;
-          const sourceLabel = originNode && originScene
-            ? `${originNode.label} · ${originScene.title}`
-            : (originScene?.title ?? rec.storySceneId);
-          return { sourceLabel, futureLocked: false, canJumpTurn: false };
+          return { sourceLabel, futureLocked: isDiscarded, canJumpTurn: false };
+        }
+        if (isDiscarded) {
+          return { sourceLabel, futureLocked: true, canJumpTurn: false };
         }
         if (rec.storySceneId === activeScene.id) {
           return {
@@ -191,15 +217,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
             canJumpTurn: rec.turn > 0,
           };
         }
-        const originScene = sceneById.get(rec.storySceneId);
-        const originNode = originScene ? nodeById.get(originScene.timelineNodeId) : undefined;
         const originOrder = sceneOrder?.sceneOrder.get(rec.storySceneId);
-        const isDiscarded = Boolean(sceneOrder?.discarded.has(rec.storySceneId));
-        const futureLocked =
-          isDiscarded || originOrder === undefined || originOrder >= currentOrder;
-        const sourceLabel = originNode && originScene
-          ? `${originNode.label} · ${originScene.title}`
-          : (originScene?.title ?? rec.storySceneId);
+        const futureLocked = originOrder === undefined || originOrder >= currentOrder;
         return { sourceLabel, futureLocked, canJumpTurn: false };
       },
       onAdd: async (draft) => addCastMemory(selectedNotebookCast.id, draft),
@@ -273,7 +292,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
               value={newTitle}
               disabled={creating}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "故事标题，如：雾港暗潮" })}
+              aria-label={t("roleplay.story.titlePlaceholder", { defaultValue: "输入故事标题，如：雾港暗潮" })}
+              placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "输入故事标题，如：雾港暗潮" })}
               {...ime.imeProps}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && newTitle.trim() && !creating && !ime.isComposing(e)) {
@@ -307,6 +327,23 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const activeTrace = activeTraceKey
     ? actorContexts[activeTraceKey.castId]?.contextTraceByTurn[activeTraceKey.turnIndex]
     : undefined;
+  const stageBusy = rewinding || discarding;
+  const canLeaveNotebook = () =>
+    !(drawerOpen && drawerTab === "notebook" && notebookDirty)
+    || window.confirm(t("common.unsavedConfirm"));
+  const closeDrawer = () => {
+    if (!canLeaveNotebook()) return;
+    setDrawerOpen(false);
+  };
+  const switchDrawerTab = (next: "director" | "notebook" | "trace" | "narrator") => {
+    if (drawerTab === next) {
+      if (!drawerOpen) setDrawerOpen(true);
+      return;
+    }
+    if (!canLeaveNotebook()) return;
+    setDrawerTab(next);
+    setDrawerOpen(true);
+  };
 
   return (
     <div className={styles.shell}>
@@ -360,41 +397,62 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
           turns={turns}
           runningActorId={sceneRun?.runningActorId ?? null}
           streamingText={sceneRun?.streamingText ?? ""}
-          error={sceneRun?.error ?? null}
+          error={actionError ?? sceneRun?.error ?? null}
+          busy={stageBusy}
           staleCastIds={staleCastIds}
           tracesByActor={tracesByActor}
           activeTraceKey={activeTraceKey}
           drawerOpen={drawerOpen}
           drawerTab={drawerTab}
+          narratorPendingCount={narratorPendingCount}
           highlightTurn={highlightTurn}
           onSelectTrace={(castId, turnIndex) => {
+            if (
+              drawerOpen
+              && drawerTab === "trace"
+              && activeTraceKey?.castId === castId
+              && activeTraceKey?.turnIndex === turnIndex
+            ) {
+              closeDrawer();
+              return;
+            }
+            if (!canLeaveNotebook()) return;
             setActiveTraceKey({ castId, turnIndex });
             setDrawerTab("trace");
             setDrawerOpen(true);
           }}
-          onRefreshActorContext={(castId) => void refreshActorContext(castId)}
+          onRefreshActorContext={(castId) => {
+            setActionError(null);
+            void refreshActorContext(castId).catch((e) =>
+              setActionError(e instanceof Error ? e.message : String(e)),
+            );
+          }}
           onRewindTurn={(turnIndex) => {
-            if (rewinding || activeScene.status === "discarded") return;
+            if (stageBusy || activeScene.status === "discarded" || activeScene.status === "settled") return;
             if (!window.confirm(t("roleplay.story.stage.rewindConfirm", { n: turnIndex, defaultValue: `确认将本场回退到第 ${turnIndex} 轮之前？此操作会先自动备份。` }))) return;
             setRewinding(true);
+            setActionError(null);
             setActiveTraceKey(null);
             setHighlightTurn(null);
             void rewindScene(activeScene.id, turnIndex)
-              .catch((e) => console.warn("[roleplay/story] rewind failed:", e))
+              .catch((e) => setActionError(e instanceof Error ? e.message : String(e)))
               .finally(() => setRewinding(false));
           }}
-          onDismissStaleUpstream={() => void dismissStaleUpstream(activeScene.id)}
+          onDismissStaleUpstream={() => {
+            setActionError(null);
+            void dismissStaleUpstream(activeScene.id).catch((e) =>
+              setActionError(e instanceof Error ? e.message : String(e)),
+            );
+          }}
           onOpenDrawer={(tab) => {
-            if (drawerOpen && drawerTab === tab) setDrawerOpen(false);
-            else {
-              setDrawerTab(tab);
-              setDrawerOpen(true);
-            }
+            if (drawerOpen && drawerTab === tab) closeDrawer();
+            else switchDrawerTab(tab);
           }}
           composer={
             <StoryComposer
               key={activeScene.id}
               sceneStatus={activeScene.status}
+              disabled={stageBusy}
               cast={activeStory.cast}
               presentCastIds={presentCastIds}
               stance={stance}
@@ -421,156 +479,175 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
         </main>
       )}
 
-      {drawerOpen && (
-        <aside className={styles.drawer}>
-          <header className={styles.drawerHead}>
-            <div className={styles.drawerTabs} role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === "director"}
-                className={`${styles.drawerTabBtn} ${drawerTab === "director" ? styles.drawerTabBtnOn : ""}`}
-                onClick={() => setDrawerTab("director")}
-              >
-                {t("roleplay.story.drawer.director", { defaultValue: "导演与进度" })}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === "notebook"}
-                className={`${styles.drawerTabBtn} ${drawerTab === "notebook" ? styles.drawerTabBtnOn : ""}`}
-                onClick={() => setDrawerTab("notebook")}
-              >
-                {t("roleplay.memory.open")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === "trace"}
-                className={`${styles.drawerTabBtn} ${drawerTab === "trace" ? styles.drawerTabBtnOn : ""}`}
-                onClick={() => setDrawerTab("trace")}
-              >
-                {t("roleplay.story.drawer.trace", { defaultValue: "取材追溯" })}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === "narrator"}
-                className={`${styles.drawerTabBtn} ${drawerTab === "narrator" ? styles.drawerTabBtnOn : ""}`}
-                onClick={() => setDrawerTab("narrator")}
-              >
-                {t("roleplay.story.drawer.narrator", { defaultValue: "故事旁白" })}
-              </button>
-            </div>
+      <aside className={styles.drawer} hidden={!drawerOpen}>
+        <header className={styles.drawerHead}>
+          <div className={styles.drawerTabs} role="tablist" aria-label={t("roleplay.story.drawer.director", { defaultValue: "导演与进度" })}>
             <button
               type="button"
-              className={styles.drawerClose}
-              onClick={() => setDrawerOpen(false)}
-              aria-label={t("common.close")}
+              role="tab"
+              aria-selected={drawerTab === "director"}
+              className={`${styles.drawerTabBtn} ${drawerTab === "director" ? styles.drawerTabBtnOn : ""}`}
+              onClick={() => switchDrawerTab("director")}
             >
-              <X size={13} />
+              {t("roleplay.story.drawer.director", { defaultValue: "导演与进度" })}
             </button>
-          </header>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === "notebook"}
+              className={`${styles.drawerTabBtn} ${drawerTab === "notebook" ? styles.drawerTabBtnOn : ""}`}
+              onClick={() => switchDrawerTab("notebook")}
+            >
+              {t("roleplay.memory.open")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === "trace"}
+              className={`${styles.drawerTabBtn} ${drawerTab === "trace" ? styles.drawerTabBtnOn : ""}`}
+              onClick={() => switchDrawerTab("trace")}
+            >
+              {t("roleplay.story.drawer.trace", { defaultValue: "取材追溯" })}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === "narrator"}
+              className={`${styles.drawerTabBtn} ${drawerTab === "narrator" ? styles.drawerTabBtnOn : ""}`}
+              onClick={() => switchDrawerTab("narrator")}
+            >
+              {t("roleplay.story.drawer.narrator", { defaultValue: "故事旁白" })}
+              {narratorPendingCount > 0 && <span className={styles.tabBadge}>{narratorPendingCount}</span>}
+            </button>
+          </div>
+          <button
+            type="button"
+            className={styles.drawerClose}
+            onClick={closeDrawer}
+            aria-label={t("common.close")}
+          >
+            <X size={13} />
+          </button>
+        </header>
 
-          {drawerTab === "director" ? (
-            activeScene ? (
-              <div className={styles.drawerBody}>
-                <StoryDirectorPane
-                  key={activeScene.id}
-                  scene={activeScene}
-                  cast={activeStory.cast}
-                  presentCastIds={presentCastIds}
-                  runningActorId={sceneRun?.runningActorId ?? null}
-                  burstCompleted={sceneRun?.burstCompleted ?? 0}
-                  onUpdateSceneMeta={(patch) => updateSceneMeta(activeScene.id, patch)}
-                  onUpdateInteraction={(patch) => setLiveInteractionConfig(activeScene.id, patch)}
-                  onStepAutoInteract={(limit) => stepAutoInteract(activeScene.id, limit)}
-                  onToggleCast={(castId) => toggleCastInScene(activeScene.id, castId)}
-                  onChimeIn={(castId, note) => requestDirectorChimeIn(activeScene.id, castId, note)}
-                  onPullAndSpeak={(castId, note) => pullCastAndSpeak(activeScene.id, castId, note)}
-                  onOpenSettlement={() => setSettlementOpen(true)}
-                  onDiscardScene={() => {
-                    if (window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) {
-                      setActiveTraceKey(null);
-                      setHighlightTurn(null);
-                      void discardScene(activeScene.id);
-                    }
+        {drawerTab === "director" && (
+          activeScene ? (
+            <div className={styles.drawerBody}>
+              <StoryDirectorPane
+                key={activeScene.id}
+                scene={activeScene}
+                cast={activeStory.cast}
+                presentCastIds={presentCastIds}
+                runningActorId={sceneRun?.runningActorId ?? null}
+                burstCompleted={sceneRun?.burstCompleted ?? 0}
+                busy={stageBusy}
+                onUpdateSceneMeta={(patch) => updateSceneMeta(activeScene.id, patch)}
+                onUpdateInteraction={(patch) => setLiveInteractionConfig(activeScene.id, patch)}
+                onStepAutoInteract={(limit) => stepAutoInteract(activeScene.id, limit)}
+                onToggleCast={(castId) => toggleCastInScene(activeScene.id, castId)}
+                onChimeIn={(castId, note) => requestDirectorChimeIn(activeScene.id, castId, note)}
+                onPullAndSpeak={(castId, note) => pullCastAndSpeak(activeScene.id, castId, note)}
+                onOpenSettlement={() => setSettlementOpen(true)}
+                onDiscardScene={() => {
+                  if (stageBusy) return;
+                  if (window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) {
+                    setDiscarding(true);
+                    setActionError(null);
+                    setActiveTraceKey(null);
+                    setHighlightTurn(null);
+                    void discardScene(activeScene.id)
+                      .catch((e) => setActionError(e instanceof Error ? e.message : String(e)))
+                      .finally(() => setDiscarding(false));
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <div className={styles.drawerEmpty}>
+              {t("roleplay.story.stage.pickScene", { defaultValue: "从左侧时间线选择或创建一个场景。" })}
+            </div>
+          )
+        )}
+
+        {drawerTab === "notebook" && (
+          <div className={styles.drawerBody}>
+            {aiCast.length === 0 ? (
+              <div className={styles.drawerEmpty}>
+                {t("roleplay.story.notebook.noAiCast", { defaultValue: "还没有 AI 角色，请在左侧花名册添加。" })}
+              </div>
+            ) : (
+              <>
+                <div className={styles.castPills}>
+                  {aiCast.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`${styles.castPill} ${selectedNotebookCast?.id === c.id ? styles.castPillOn : ""}`}
+                      onClick={() => {
+                        if (selectedNotebookCast?.id === c.id) return;
+                        if (notebookDirty && !window.confirm(t("common.unsavedConfirm"))) return;
+                        setNotebookCastId(c.id);
+                      }}
+                    >
+                      <span className={styles.pillAvatar}>{avatarGlyph(c.name)}</span>
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+                {selectedNotebookCast && notebookAdapter && (
+                  <div className={styles.notebookWrap}>
+                    <MemoryPanel
+                      key={selectedNotebookCast.id}
+                      agentId={selectedNotebookCast.id}
+                      adapter={notebookAdapter}
+                      onDirtyChange={setNotebookDirty}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        <div className={styles.drawerBody} hidden={drawerTab !== "narrator"}>
+          <StoryNarratorPane
+            key={activeStory.meta.id}
+            storyId={activeStory.meta.id}
+            turns={narratorRuns[activeStory.meta.id]?.turns ?? []}
+            running={Boolean(narratorRuns[activeStory.meta.id]?.running)}
+            streaming={narratorRuns[activeStory.meta.id]?.streaming ?? ""}
+            error={narratorRuns[activeStory.meta.id]?.error ?? null}
+            modelId={narratorRuns[activeStory.meta.id]?.modelId ?? null}
+            onSelectModel={setNarratorModelId}
+            onSend={sendNarratorTurn}
+            onStop={stopNarrator}
+            onClear={clearNarrator}
+          />
+        </div>
+
+        {drawerTab === "trace" && (
+          <div className={styles.drawerBody}>
+            {activeTrace && activeTraceKey ? (
+              <div className={styles.traceWrap}>
+                <TraceBody
+                  key={`${activeTraceKey.castId}:${activeTraceKey.turnIndex}`}
+                  trace={activeTrace}
+                  onOpenArea={() => {
+                    setNotebookCastId(activeTraceKey.castId);
+                    switchDrawerTab("notebook");
                   }}
                 />
               </div>
             ) : (
               <div className={styles.drawerEmpty}>
-                {t("roleplay.story.stage.pickScene", { defaultValue: "从左侧时间线选择或创建一个场景。" })}
+                {t("roleplay.story.drawer.traceEmpty", {
+                  defaultValue: "点击角色台词下方的「取材」查看该角色当时看见的公共知识、私有知识与因果记忆。",
+                })}
               </div>
-            )
-          ) : drawerTab === "notebook" ? (
-            <div className={styles.drawerBody}>
-              {aiCast.length === 0 ? (
-                <div className={styles.drawerEmpty}>
-                  {t("roleplay.story.cast.empty", { defaultValue: "还没有故事角色，点左侧添加。" })}
-                </div>
-              ) : (
-                <>
-                  <div className={styles.castPills}>
-                    {aiCast.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`${styles.castPill} ${selectedNotebookCast?.id === c.id ? styles.castPillOn : ""}`}
-                        onClick={() => setNotebookCastId(c.id)}
-                      >
-                        <span className={styles.pillAvatar}>{avatarGlyph(c.name)}</span>
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                  {selectedNotebookCast && notebookAdapter && (
-                    <div className={styles.notebookWrap}>
-                      <MemoryPanel agentId={selectedNotebookCast.id} adapter={notebookAdapter} />
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          ) : drawerTab === "narrator" ? (
-            <div className={styles.drawerBody}>
-              <StoryNarratorPane
-                key={activeStory.meta.id}
-                storyId={activeStory.meta.id}
-                turns={narratorRuns[activeStory.meta.id]?.turns ?? []}
-                running={Boolean(narratorRuns[activeStory.meta.id]?.running)}
-                streaming={narratorRuns[activeStory.meta.id]?.streaming ?? ""}
-                error={narratorRuns[activeStory.meta.id]?.error ?? null}
-                modelId={narratorRuns[activeStory.meta.id]?.modelId ?? null}
-                onSelectModel={setNarratorModelId}
-                onSend={sendNarratorTurn}
-                onStop={stopNarrator}
-                onClear={clearNarrator}
-              />
-            </div>
-          ) : (
-            <div className={styles.drawerBody}>
-              {activeTrace ? (
-                <div className={styles.traceWrap}>
-                  <TraceBody
-                    trace={activeTrace}
-                    onOpenArea={() => {
-                      if (activeTraceKey) setNotebookCastId(activeTraceKey.castId);
-                      setDrawerTab("notebook");
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className={styles.drawerEmpty}>
-                  {t("roleplay.story.drawer.traceEmpty", {
-                    defaultValue: "点击角色台词下方的「取材」查看该角色当时看见的公共知识、私有知识与因果记忆。",
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
-      )}
+            )}
+          </div>
+        )}
+      </aside>
 
       {sharedModalOpen && (
         <StorySharedKnowledgeModal

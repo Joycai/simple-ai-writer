@@ -120,6 +120,12 @@ export function StoryCastEditor({
     }
   };
 
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty && !window.confirm(t("common.unsavedConfirm"))) return;
+    onClose();
+  };
+
   return (
     <ModalShell
       overlayClassName={styles.overlay}
@@ -139,7 +145,7 @@ export function StoryCastEditor({
               : t("roleplay.story.cast.newTitle", { defaultValue: "新增故事角色" })}
           </h2>
           {control === "agent" && (
-            <div className={styles.tabs} role="tablist">
+            <div className={styles.tabs} role="tablist" aria-label={t("roleplay.story.cast.profileTab", { defaultValue: "档案与指令" })}>
               <button
                 type="button"
                 role="tab"
@@ -164,7 +170,7 @@ export function StoryCastEditor({
           <button
             type="button"
             className={styles.iconBtn}
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             aria-label={t("common.close")}
           >
@@ -172,7 +178,7 @@ export function StoryCastEditor({
           </button>
         </header>
 
-        <div className={styles.body}>
+        <div className={styles.body} inert={saving || undefined}>
           {tab === "profile" || control === "player" ? (
             <>
               <div className={styles.field}>
@@ -321,7 +327,7 @@ export function StoryCastEditor({
             </button>
           )}
           <div className={styles.spacer} />
-          <button type="button" className={styles.ghostBtn} onClick={onClose} disabled={saving}>
+          <button type="button" className={styles.ghostBtn} onClick={requestClose} disabled={saving}>
             {t("common.cancel")}
           </button>
           <button

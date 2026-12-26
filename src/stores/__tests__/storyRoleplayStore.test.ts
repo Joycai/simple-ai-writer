@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoreIndex } from "../../lib/lore/model";
+import * as fileio from "../../lib/fs/fileio";
 import { repairToolCallPairing, runAgent } from "../../lib/agent/runtime";
+import { runSceneRecap } from "../../lib/roleplay/recap";
 import { addRecord, loadMemoryDoc, saveMemoryDoc } from "../../lib/roleplay/memory";
 import {
   releaseRoleplaySlot,
@@ -125,6 +127,13 @@ vi.mock("../../lib/agent/runtime", () => ({
 }));
 vi.mock("../../lib/agent/compactRun", () => ({
   summarizeForCompaction: vi.fn(async () => "阶段摘要"),
+}));
+vi.mock("../../lib/roleplay/recap", () => ({
+  runSceneRecap: vi.fn(async () => ({
+    title: "本场经历总结",
+    body: "我记下了码头交锋。",
+    keys: ["码头"],
+  })),
 }));
 vi.mock("../../lib/ai/modelHealth", () => ({ recordRunOutcome: vi.fn() }));
 vi.mock("../../lib/notify", () => ({ notify: vi.fn() }));
@@ -265,11 +274,12 @@ async function seedFixtureStory() {
   return { story, timeline };
 }
 
-async function flushUntil(pred: () => boolean, maxTicks = 60): Promise<void> {
+async function flushUntil(pred: () => boolean, maxTicks = 80): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
     if (pred()) return;
     await new Promise((r) => setTimeout(r, 5));
   }
+  throw new Error(`flushUntil timed out after ${maxTicks * 5}ms`);
 }
 
 const OK_AGENT_RESULT = {
@@ -490,10 +500,11 @@ describe("storyRoleplayStore", () => {
     const narrTurns = useStoryRoleplayStore.getState().narratorRuns[STORY_ID]?.turns ?? [];
     expect(narrTurns.map((t) => t.speaker)).toEqual(["author", "agent"]);
 
-    // Model unavailable -> surfaces resolveConn error without running agent.
+    // Blank prompt & model unavailable -> returns boolean false.
+    await expect(useStoryRoleplayStore.getState().sendNarratorTurn("   ")).resolves.toBe(false);
     aiModels = [];
     vi.mocked(runAgent).mockClear();
-    await useStoryRoleplayStore.getState().sendNarratorTurn("再问一句");
+    await expect(useStoryRoleplayStore.getState().sendNarratorTurn("再问一句")).resolves.toBe(false);
     expect(runAgent).not.toHaveBeenCalled();
     expect(useStoryRoleplayStore.getState().narratorRuns[STORY_ID]?.error).toBeTruthy();
     expect(useStoryRoleplayStore.getState().narratorRuns[STORY_ID]?.running).toBe(false);
@@ -515,7 +526,7 @@ describe("storyRoleplayStore", () => {
     });
 
     await useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
-    await flushUntil(() => false, 4);
+    await new Promise((r) => setTimeout(r, 20));
     expect(agentRan).toBe(false);
 
     releaseRoleplaySlot("solo:r1");
@@ -524,5 +535,212 @@ describe("storyRoleplayStore", () => {
 
     releaseRoleplaySlot("solo:r2");
     releaseRoleplaySlot("solo:r3");
+  });
+
+  it("preserves unloaded scene turns on disk across toggleCastInScene, sendAuthorTurn, and executeActorTurn", async () => {
+    await seedFixtureStory();
+    // Seed existing Turn 1 on sn-2 BEFORE sn-2 is ever selected/loaded.
+    files.set(
+      sceneTranscriptPath(PROJECT, STORY_ID, "sn-2"),
+      renderStoryTranscript(STORY_ID, "sn-2", [
+        {
+          index: 1,
+          kind: "director",
+          actorId: null,
+          actorName: "导演",
+          controlledBy: "author",
+          visibility: "public",
+          at: 50,
+          text: "钟楼预先落盘的开场白。",
+        },
+      ]),
+    );
+
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("我看见开场白了。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+    expect(useStoryRoleplayStore.getState().activeSceneId).toBe("sn-1");
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-2"]).toBeUndefined();
+
+    await useStoryRoleplayStore.getState().toggleCastInScene("sn-2", "sc-lin");
+    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-2", "@沈砚 检查钟摆。", { visibility: "public" });
+    await flushUntil(() => vi.mocked(runAgent).mock.calls.length > 0 && !hasActiveStoryRuns(new Set()));
+
+    const sn2Turns = useStoryRoleplayStore.getState().sceneRuns["sn-2"]?.turns ?? [];
+    expect(sn2Turns.map((t) => [t.index, t.kind, t.text])).toEqual([
+      [1, "director", "钟楼预先落盘的开场白。"],
+      [2, "system", "林晚离开了场景。"],
+      [3, "director", "@沈砚 检查钟摆。"],
+      [4, "dialogue", "我看见开场白了。"],
+    ]);
+  });
+
+  it("handles toggleCastInScene pre-turn vs post-turn, aborts leaving actor, and reconciles stance + rewind/discard/settlement", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    // Pre-turn toggle in sn-1 mutates castIds directly without emitting a system turn.
+    await useStoryRoleplayStore.getState().toggleCastInScene("sn-1", "sc-lin");
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-1")?.castIds).toEqual(["sc-shen"]);
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns).toEqual([]);
+    await useStoryRoleplayStore.getState().toggleCastInScene("sn-1", "sc-lin");
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-1")?.castIds).toEqual(["sc-shen", "sc-lin"]);
+
+    // Run a turn in sn-1 and another in sn-2 so per-scene contextTraceByTurn isolation is tested.
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("我在这一场留下了 trace。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "@沈砚 说话。", { visibility: "public" });
+    await flushUntil(() => (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.length ?? 0) >= 2 && !hasActiveStoryRuns(new Set()));
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextTraceByTurn[2]).toBeDefined();
+
+    // Switching to sn-2 clears active contextTraceByTurn; switching back restores sn-1 trace.
+    await useStoryRoleplayStore.getState().selectScene("sn-2");
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextTraceByTurn[2]).toBeUndefined();
+    await useStoryRoleplayStore.getState().selectScene("sn-1");
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextTraceByTurn[2]).toBeDefined();
+
+    // Leaving taken-over actor reconciles stance to director and aborts running actor.
+    useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-lin" });
+    await useStoryRoleplayStore.getState().toggleCastInScene("sn-1", "sc-lin");
+    expect(useStoryRoleplayStore.getState().stance).toEqual({ mode: "director", targetCastId: null });
+
+    let releaseAbortTest!: () => void;
+    let runningSignal: AbortSignal | undefined;
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      runningSignal = args.signal;
+      await new Promise<void>((r) => { releaseAbortTest = r; });
+      return OK_AGENT_RESULT;
+    });
+    const leaveAbortRun = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
+    await flushUntil(() => useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.runningActorId === "sc-shen");
+    await useStoryRoleplayStore.getState().toggleCastInScene("sn-1", "sc-shen");
+    expect(runningSignal?.aborted).toBe(true);
+    releaseAbortTest();
+    await leaveAbortRun;
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+
+    // Rewind before turn 2 prunes trace[2] and reconciles stance if needed.
+    await useStoryRoleplayStore.getState().rewindScene("sn-1", 2);
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns).toHaveLength(1);
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextTraceByTurn[2]).toBeUndefined();
+
+    // Re-run a turn on sn-1 then settle sn-1; rewind must reject settled scene cleanly.
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("结算前最后一句。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
+    await flushUntil(() => (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.length ?? 0) >= 2 && !hasActiveStoryRuns(new Set()));
+
+    const preview = await useStoryRoleplayStore.getState().previewSettlement("sn-1");
+    expect(preview).not.toBeNull();
+    expect(vi.mocked(runSceneRecap)).toHaveBeenCalled();
+    await useStoryRoleplayStore.getState().commitSettlement("sn-1", preview!.drafts, preview!.summaryDraft);
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-1")?.status).toBe("settled");
+
+    await useStoryRoleplayStore.getState().rewindScene("sn-1", 1);
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns).toHaveLength(2);
+
+    // Discard sn-2 cleanly updates status to discarded.
+    await useStoryRoleplayStore.getState().discardScene("sn-2");
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-2")?.status).toBe("discarded");
+  });
+
+  it("handles story CRUD, timeline node guard/delete, sharedKnowledge staleness, selectScene race, narrator abortAllScenes, persisted contextHash stale, and private whisper exclusion", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    // 1) updateSharedKnowledge marks actorContexts contextStale=true, then refresh + reload persists contextHash.
+    await useStoryRoleplayStore.getState().updateSharedKnowledge({
+      ...emptySharedKnowledge(),
+      premise: "雾港封港令。",
+    });
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+    await useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+
+    // Simulate generating a turn so actor session with contextHash is saved, then edit sharedKnowledge externally on disk and reload.
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("已记住封港令。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
+    await flushUntil(() => (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.length ?? 0) === 1 && !hasActiveStoryRuns(new Set()));
+
+    const onDisk = await import("../../lib/roleplay/story/store").then((m) => m.loadStoryFile(PROJECT, STORY_ID));
+    await saveStoryFile(PROJECT, {
+      ...onDisk!,
+      meta: {
+        ...onDisk!.meta,
+        sharedKnowledge: { ...emptySharedKnowledge(), premise: "港口已解除封锁。" },
+      },
+    });
+    useStoryRoleplayStore.getState().reset();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+
+    // 2) Private whisper exclusion: taking over sc-shen & whispering privately only to sc-shen must NOT fall back to excluded sc-lin.
+    vi.mocked(runAgent).mockClear();
+    useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-shen" });
+    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "内心独白", { visibility: { only: [] } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runAgent).not.toHaveBeenCalled();
+
+    // 3) selectScene A -> B race: delayed sn-1 transcript read must not overwrite sn-2!
+    useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
+    let finishSn1Read!: (v: string) => void;
+    const origRead = fileio.readFile;
+    const sn1Path = sceneTranscriptPath(PROJECT, STORY_ID, "sn-1");
+    vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === sn1Path) {
+        return await new Promise<string>((r) => { finishSn1Read = r; });
+      }
+      return origRead(p);
+    });
+    const selA = useStoryRoleplayStore.getState().selectScene("sn-1");
+    await flushUntil(() => Boolean(finishSn1Read));
+    await useStoryRoleplayStore.getState().selectScene("sn-2");
+    finishSn1Read(files.get(sn1Path)!);
+    await selA;
+    vi.restoreAllMocks();
+    expect(useStoryRoleplayStore.getState().activeSceneId).toBe("sn-2");
+
+    // 4) renameStory, updateTimelineNode, deleteTimelineNode (guard against deleting last node), deleteStory, and abortAllScenes on narrator.
+    await useStoryRoleplayStore.getState().renameStory(STORY_ID, "雾港新版");
+    expect(useStoryRoleplayStore.getState().activeStory?.meta.title).toBe("雾港新版");
+    await useStoryRoleplayStore.getState().updateTimelineNode("tn-2", { label: "第二夜・变" });
+    expect(useStoryRoleplayStore.getState().activeTimeline?.nodes.find((n) => n.id === "tn-2")?.label).toBe("第二夜・变");
+    await useStoryRoleplayStore.getState().deleteTimelineNode("tn-2");
+    expect(useStoryRoleplayStore.getState().activeTimeline?.nodes.map((n) => n.id)).toEqual(["tn-1"]);
+    // Last remaining node cannot be deleted.
+    await useStoryRoleplayStore.getState().deleteTimelineNode("tn-1");
+    expect(useStoryRoleplayStore.getState().activeTimeline?.nodes.map((n) => n.id)).toEqual(["tn-1"]);
+
+    // Create a second story while running narrator in story 1 -> abortAllScenes clears old narrator running flag.
+    let releaseNarrator!: () => void;
+    let narratorRunningStarted = false;
+    vi.mocked(runAgent).mockImplementation(async () => {
+      narratorRunningStarted = true;
+      await new Promise<void>((r) => { releaseNarrator = r; });
+      return OK_AGENT_RESULT;
+    });
+    const narrPromise = useStoryRoleplayStore.getState().sendNarratorTurn("阻塞旁白");
+    await flushUntil(() => narratorRunningStarted);
+    expect(useStoryRoleplayStore.getState().narratorRuns[STORY_ID]?.running).toBe(true);
+
+    const story2Id = await useStoryRoleplayStore.getState().createStory("第二个故事");
+    expect(story2Id).toBeTruthy();
+    expect(useStoryRoleplayStore.getState().narratorRuns[STORY_ID]?.running).toBe(false);
+    releaseNarrator();
+    await narrPromise;
+
+    await useStoryRoleplayStore.getState().deleteStory(STORY_ID);
+    expect(useStoryRoleplayStore.getState().storiesIndex.order).toEqual([story2Id]);
+    expect(useStoryRoleplayStore.getState().narratorRuns[STORY_ID]).toBeUndefined();
   });
 });

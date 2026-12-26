@@ -56,7 +56,9 @@ function makeHarness(opts?: {
     targetActorIds?: string[];
     explicitPause?: boolean;
     failed?: boolean;
+    skipTurnPush?: boolean;
   };
+  getRouterConn?: () => Promise<undefined>;
 }) {
   const turns: StoryTurn[] = [...(opts?.initialTurns ?? [])];
   const live: SceneInteractionConfig = opts?.interaction ?? {
@@ -87,21 +89,24 @@ function makeHarness(opts?: {
           getStance: () => stance,
           getTurns: () => turns,
           popPriorityQueue: () => priorityQueue.shift(),
+          ...(opts?.getRouterConn ? { getRouterConn: opts.getRouterConn } : {}),
           runActorTurn: async (castId) => {
             spoken.push(castId);
             const outcome = opts?.onTurnRun?.(castId, spoken.length, live) ?? {};
             if (outcome.failed) return { failed: true };
-            turns.push({
-              index: turns.length + 1,
-              kind: "dialogue",
-              actorId: castId,
-              actorName: cast.find((c) => c.id === castId)?.name ?? castId,
-              controlledBy: "agent",
-              visibility: "public",
-              ...(outcome.targetActorIds?.length ? { targetActorIds: outcome.targetActorIds } : {}),
-              at: 1000 + turns.length,
-              text: `line ${turns.length + 1}`,
-            });
+            if (!outcome.skipTurnPush) {
+              turns.push({
+                index: turns.length + 1,
+                kind: "dialogue",
+                actorId: castId,
+                actorName: cast.find((c) => c.id === castId)?.name ?? castId,
+                controlledBy: "agent",
+                visibility: "public",
+                ...(outcome.targetActorIds?.length ? { targetActorIds: outcome.targetActorIds } : {}),
+                at: 1000 + turns.length,
+                text: `line ${turns.length + 1}`,
+              });
+            }
             return { explicitPause: outcome.explicitPause };
           },
         },
@@ -264,5 +269,72 @@ describe("runSceneOrchestration", () => {
     });
     await hMulti.run("author-turn", ["sc-a"]);
     expect(hMulti.spoken).toEqual(["sc-a", "sc-b", "sc-c"]);
+  });
+
+  it("handles auto-step with autoInteract=false, prevents empty Priority 3 loops, re-reads stance after async router, and skips taken-over sole AI fallback", async () => {
+    const hAutoStep = makeHarness({
+      interaction: { autoInteract: false, autoTurnLimit: 2, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: () => ({}),
+    });
+    const resAuto = await hAutoStep.run("auto-step");
+    expect(hAutoStep.spoken).toEqual(["sc-a", "sc-b"]);
+    expect(resAuto).toEqual({ burstCompleted: 2, pauseReason: "limit", awaitingTargetName: null });
+
+    // Priority 3 should not re-consume the same un-advanced turn if the actor produces nothing.
+    const hEmptyP3 = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 5, fallbackMode: "pause", routerModelId: null },
+      initialTurns: [
+        {
+          index: 1,
+          kind: "dialogue",
+          actorId: "sc-a",
+          actorName: "沈砚",
+          controlledBy: "agent",
+          visibility: "public",
+          targetActorIds: ["sc-b"],
+          at: 100,
+          text: "你怎么看？",
+        },
+      ],
+      onTurnRun: () => ({ skipTurnPush: true }),
+    });
+    const resEmptyP3 = await hEmptyP3.run("continue");
+    expect(hEmptyP3.spoken).toEqual(["sc-b"]);
+    expect(resEmptyP3.pauseReason).toBe("natural");
+
+    // Re-read stance after async router await: switching to takeover pauses instead of speaking.
+    const hStanceRace = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 3, fallbackMode: "heuristic", routerModelId: null },
+      initialTurns: [
+        {
+          index: 1,
+          kind: "dialogue",
+          actorId: "sc-a",
+          actorName: "沈砚",
+          controlledBy: "agent",
+          visibility: "public",
+          at: 100,
+          text: "请林微说话。",
+        },
+      ],
+      getRouterConn: async () => {
+        await Promise.resolve();
+        hStanceRace.setStance({ mode: "takeover", castId: "sc-b" });
+        return undefined;
+      },
+    });
+    const resRace = await hStanceRace.run("auto-step");
+    expect(hStanceRace.spoken).toEqual([]);
+    expect(resRace).toEqual({ burstCompleted: 0, pauseReason: "awaiting-player", awaitingTargetName: "林微" });
+
+    // Sole AI actor currently taken over must NOT be picked by Priority 4 fallback.
+    const hSoleTaken = makeHarness({
+      cast: [AI_A],
+      stance: { mode: "takeover", castId: "sc-a" },
+      interaction: { autoInteract: true, autoTurnLimit: 3, fallbackMode: "heuristic", routerModelId: null },
+    });
+    const resSole = await hSoleTaken.run("auto-step");
+    expect(hSoleTaken.spoken).toEqual([]);
+    expect(resSole).toEqual({ burstCompleted: 0, pauseReason: "natural", awaitingTargetName: null });
   });
 });

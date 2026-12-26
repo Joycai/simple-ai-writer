@@ -32,38 +32,40 @@ describe("roleplay scheduler", () => {
     resetRoleplaySlotsForTest();
     const onRelease = vi.fn();
     const unsub = onRoleplaySlotReleased(onRelease);
+    try {
+      expect(tryAcquireRoleplaySlot("solo:rp-1")).toBe(true);
+      expect(tryAcquireRoleplaySlot("story:sn-1:sc-shen")).toBe(true);
+      expect(tryAcquireRoleplaySlot("solo:rp-2")).toBe(true);
+      expect(activeRoleplaySlotCount()).toBe(3);
 
-    expect(tryAcquireRoleplaySlot("solo:rp-1")).toBe(true);
-    expect(tryAcquireRoleplaySlot("story:sn-1:sc-shen")).toBe(true);
-    expect(tryAcquireRoleplaySlot("solo:rp-2")).toBe(true);
-    expect(activeRoleplaySlotCount()).toBe(3);
+      // Fourth concurrent run (across solo/story boundary) is blocked.
+      expect(tryAcquireRoleplaySlot("story:sn-1:sc-lin")).toBe(false);
 
-    // Fourth concurrent run (across solo/story boundary) is blocked.
-    expect(tryAcquireRoleplaySlot("story:sn-1:sc-lin")).toBe(false);
-
-    releaseRoleplaySlot("solo:rp-1");
-    expect(onRelease).toHaveBeenCalledTimes(1);
-    expect(activeRoleplaySlotCount()).toBe(2);
-    expect(tryAcquireRoleplaySlot("story:sn-1:sc-lin")).toBe(true);
-
-    unsub();
-    resetRoleplaySlotsForTest();
+      releaseRoleplaySlot("solo:rp-1");
+      expect(onRelease).toHaveBeenCalledTimes(1);
+      expect(activeRoleplaySlotCount()).toBe(2);
+      expect(tryAcquireRoleplaySlot("story:sn-1:sc-lin")).toBe(true);
+    } finally {
+      unsub();
+      resetRoleplaySlotsForTest();
+    }
   });
 
   it("continues notifying downstream listeners when one slot-release listener throws", () => {
     resetRoleplaySlotsForTest();
-    tryAcquireRoleplaySlot("solo:rp-1");
     const bad = vi.fn(() => { throw new Error("listener boom"); });
     const good = vi.fn();
     const u1 = onRoleplaySlotReleased(bad);
     const u2 = onRoleplaySlotReleased(good);
-
-    expect(() => releaseRoleplaySlot("solo:rp-1")).not.toThrow();
-    expect(bad).toHaveBeenCalledTimes(1);
-    expect(good).toHaveBeenCalledTimes(1);
-
-    u1();
-    u2();
-    resetRoleplaySlotsForTest();
+    try {
+      tryAcquireRoleplaySlot("solo:rp-1");
+      expect(() => releaseRoleplaySlot("solo:rp-1")).not.toThrow();
+      expect(bad).toHaveBeenCalledTimes(1);
+      expect(good).toHaveBeenCalledTimes(1);
+    } finally {
+      u1();
+      u2();
+      resetRoleplaySlotsForTest();
+    }
   });
 });

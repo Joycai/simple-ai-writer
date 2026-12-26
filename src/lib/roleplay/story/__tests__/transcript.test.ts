@@ -153,4 +153,43 @@ describe("story transcript & presence spans", () => {
       text: "（接管低语）",
     }, "sc-alex", deduped)).toBe(true);
   });
+
+  it("resets unclosed ~~~ and ``` fences at serialized turn headings and rejects CommonMark backtick info strings", () => {
+    const raw = [
+      "## [1] 沈砚 · 2025-01-01 00:00 <!-- kind=dialogue by=agent actor=sc-shen -->",
+      "",
+      "未闭合波浪围栏开始：",
+      "~~~md",
+      "这里忘了写结束围栏",
+      "",
+      "## [2] 导演 · 私密提示 · 2025-01-01 00:01 <!-- kind=director by=author vis=sc-lin -->",
+      "",
+      "仅林微可见的密语：```密信``` 马上收好。",
+      "",
+      "## [3] 系统 · 入场 · 魏三 · 2025-01-01 00:02 <!-- kind=system by=author actor=sc-wei event=enter -->",
+      "",
+      "魏三推门进来。",
+      "",
+      "## [4] 沈砚 · 2025-01-01 00:03 <!-- kind=dialogue by=agent actor=sc-shen -->",
+      "",
+      "未闭合反引号围栏：",
+      "```",
+      "仍未闭合",
+      "",
+      "## [5] 魏三 · 2025-01-01 00:04 <!-- kind=dialogue by=agent actor=sc-wei -->",
+      "",
+      "「屋里怎么这么暗？」",
+    ].join("\n");
+
+    const parsed = parseStoryTranscript(raw);
+    expect(parsed.renumbered).toBe(false);
+    expect(parsed.turns.map((t) => t.index)).toEqual([1, 2, 3, 4, 5]);
+    expect(parsed.turns[0].text).not.toContain("仅林微可见的密语");
+    expect(parsed.turns[1].visibility).toEqual({ only: ["sc-lin"] });
+    expect(parsed.turns[1].text).toContain("```密信```");
+    expect(parsed.turns[2].systemEvent).toEqual({ type: "enter", actorId: "sc-wei" });
+    expect(parsed.turns[3].text).not.toContain("屋里怎么这么暗");
+    expect(parsed.turns[4].actorId).toBe("sc-wei");
+    expect(parsed.turns[4].text).toBe("「屋里怎么这么暗？」");
+  });
 });

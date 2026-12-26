@@ -75,6 +75,9 @@ export async function runSceneOrchestration(
   let aiFollowupQueue: string[] = [];
   let deferredPriority: PriorityQueueItem | undefined;
   let pendingExplicitNote = request.directorNote;
+  let lastConsumedTargetTurnIndex = explicitQueue.length
+    ? (deps.getTurns()[deps.getTurns().length - 1]?.index ?? -1)
+    : -1;
 
   const finish = (
     pauseReason: OrchestratorPauseReason,
@@ -142,7 +145,8 @@ export async function runSceneOrchestration(
       }
 
       // Priority 3: last AI turn's explicit `targetActorIds` (plus queued multi-addressee follow-ups).
-      if (!candidateId && lastTurn?.targetActorIds?.length) {
+      if (!candidateId && lastTurn?.targetActorIds?.length && lastTurn.index !== lastConsumedTargetTurnIndex) {
+        lastConsumedTargetTurnIndex = lastTurn.index;
         const hits = lastTurn.targetActorIds.filter(
           (id) => presentMap.has(id) && id !== lastTurnSpeaker,
         );
@@ -175,7 +179,7 @@ export async function runSceneOrchestration(
 
       const isDirectFirst = burstCompleted === 0
         && (fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
-      if (!isDirectFirst && !fromExplicit && !live.autoInteract && request.requestedLimit === undefined) {
+      if (!isDirectFirst && !fromExplicit && !live.autoInteract && request.trigger !== "auto-step" && request.requestedLimit === undefined) {
         return finish("natural");
       }
       if (burstCompleted >= effectiveLimit) {
@@ -184,12 +188,9 @@ export async function runSceneOrchestration(
 
       // Priority 4: fallback routing.
       if (!candidateId) {
-        const nonTakenOverAi = presentCast.filter(
+        const presentAi = presentCast.filter(
           (m) => m.control === "agent" && !(stance.mode === "takeover" && stance.castId === m.id),
         );
-        const presentAi = nonTakenOverAi.length
-          ? nonTakenOverAi
-          : presentCast.filter((m) => m.control === "agent");
         const fallbackMode =
           request.trigger === "auto-step" && live.fallbackMode === "pause"
             ? "heuristic"
@@ -232,11 +233,12 @@ export async function runSceneOrchestration(
     }
 
     const target = deps.getPresentCast().find((m) => m.id === candidateId);
+    const latestStance = deps.getStance();
     if (!target) return finish("natural");
 
     if (
       target.control === "player"
-      || (stance.mode === "takeover" && stance.castId === target.id)
+      || (latestStance.mode === "takeover" && latestStance.castId === target.id)
     ) {
       return finish("awaiting-player", target.name);
     }
@@ -245,7 +247,7 @@ export async function runSceneOrchestration(
       burstCompleted === 0
       && (fromPriority || fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
 
-    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !live.autoInteract && request.requestedLimit === undefined) {
+    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !live.autoInteract && request.trigger !== "auto-step" && request.requestedLimit === undefined) {
       return finish("natural");
     }
     if (!fromPriority && burstCompleted >= effectiveLimit) {
@@ -259,7 +261,7 @@ export async function runSceneOrchestration(
         (m) =>
           m.control === "agent"
           && m.id !== target.id
-          && !(stance.mode === "takeover" && stance.castId === m.id),
+          && !(latestStance.mode === "takeover" && latestStance.castId === m.id),
       );
       if (!alternate) return finish("natural");
       candidateId = alternate.id;

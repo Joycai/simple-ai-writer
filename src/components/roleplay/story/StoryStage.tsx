@@ -17,11 +17,13 @@ export function StoryStage({
   runningActorId,
   streamingText,
   error,
+  busy = false,
   staleCastIds,
   tracesByActor,
   activeTraceKey,
   drawerOpen,
   drawerTab,
+  narratorPendingCount = 0,
   highlightTurn,
   onSelectTrace,
   onRefreshActorContext,
@@ -37,11 +39,13 @@ export function StoryStage({
   runningActorId: string | null;
   streamingText: string;
   error: string | null;
+  busy?: boolean;
   staleCastIds: readonly string[];
   tracesByActor: Record<string, Record<number, TurnContextTrace>>;
   activeTraceKey: { castId: string; turnIndex: number } | null;
   drawerOpen: boolean;
   drawerTab: "director" | "notebook" | "trace" | "narrator";
+  narratorPendingCount?: number;
   highlightTurn: { turn: number; nonce: number } | null;
   onSelectTrace: (castId: string, turnIndex: number) => void;
   onRefreshActorContext: (castId: string) => void;
@@ -55,6 +59,14 @@ export function StoryStage({
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const castById = useMemo(() => new Map(cast.map((c) => [c.id, c] as const)), [cast]);
+  const turnActorNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const turn of turns) {
+      if (turn.actorId && turn.actorName) map.set(turn.actorId, turn.actorName);
+    }
+    return map;
+  }, [turns]);
+  const resolveActorName = (id: string) => castById.get(id)?.name ?? turnActorNames.get(id) ?? id;
   const presentIds = useMemo(
     () => currentPresentCastIds(scene.castIds, turns).filter((id) => castById.has(id)),
     [scene.castIds, turns, castById],
@@ -64,6 +76,7 @@ export function StoryStage({
 
   useEffect(() => {
     if (highlightTurn === null) return;
+    nearBottomRef.current = false;
     const el = scrollRef.current?.querySelector(`[data-turn-index="${highlightTurn.turn}"]`);
     if (el instanceof HTMLElement) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -128,6 +141,7 @@ export function StoryStage({
           >
             <Feather size={13} />
             {t("roleplay.story.drawer.narrator", { defaultValue: "故事旁白" })}
+            {narratorPendingCount > 0 && <span className={styles.pendingDot}>{narratorPendingCount}</span>}
           </button>
         </div>
       </header>
@@ -155,7 +169,7 @@ export function StoryStage({
             <button
               type="button"
               className={styles.staleBtn}
-              disabled={Boolean(runningActorId)}
+              disabled={Boolean(runningActorId) || busy}
               onClick={onDismissStaleUpstream}
             >
               {t("roleplay.story.stage.dismissUpstream", { defaultValue: "知道了" })}
@@ -168,8 +182,8 @@ export function StoryStage({
         <div className={styles.staleBanner}>
           <span>
             {t("roleplay.story.stage.contextStale", {
-              names: staleCastIds.map((id) => castById.get(id)?.name ?? id).join(listSep),
-              defaultValue: `背景或角色资料已改动：${staleCastIds.map((id) => castById.get(id)?.name ?? id).join(listSep)}`,
+              names: staleCastIds.map((id) => resolveActorName(id)).join(listSep),
+              defaultValue: `背景或角色资料已改动：${staleCastIds.map((id) => resolveActorName(id)).join(listSep)}`,
             })}
           </span>
           <div className={styles.staleActions}>
@@ -178,13 +192,13 @@ export function StoryStage({
                 key={id}
                 type="button"
                 className={styles.staleBtn}
-                disabled={Boolean(runningActorId) || isDiscarded}
+                disabled={Boolean(runningActorId) || isDiscarded || busy}
                 onClick={() => onRefreshActorContext(id)}
               >
                 <RefreshCw size={11} />
                 {t("roleplay.story.stage.refreshActor", {
-                  name: castById.get(id)?.name ?? id,
-                  defaultValue: `刷新 ${castById.get(id)?.name ?? id}`,
+                  name: resolveActorName(id),
+                  defaultValue: `刷新 ${resolveActorName(id)}`,
                 })}
               </button>
             ))}
@@ -243,7 +257,7 @@ export function StoryStage({
 
             const isPrivate = turn.visibility !== "public";
             const visNames = isPrivate
-              ? (turn.visibility as { only: string[] }).only.map((id) => castById.get(id)?.name ?? id).join(listSep)
+              ? (turn.visibility as { only: string[] }).only.map((id) => resolveActorName(id)).join(listSep)
               : "";
             const isDirector = turn.kind === "director";
             const isTakeover = turn.kind === "dialogue" && turn.controlledBy === "author"
@@ -253,10 +267,14 @@ export function StoryStage({
               ? tracesByActor[turn.actorId]?.[turn.index]
               : undefined;
             const traceOpen = Boolean(
-              activeTraceKey && turn.actorId === activeTraceKey.castId && activeTraceKey.turnIndex === turn.index,
+              drawerOpen
+              && drawerTab === "trace"
+              && activeTraceKey
+              && turn.actorId === activeTraceKey.castId
+              && turn.index === activeTraceKey.turnIndex,
             );
             const targetNames = (turn.targetActorIds ?? [])
-              .map((id) => castById.get(id)?.name ?? id)
+              .map((id) => resolveActorName(id))
               .filter(Boolean);
 
             return (
@@ -295,7 +313,7 @@ export function StoryStage({
                     </span>
                   )}
                   <span className={styles.spacer} />
-                  {onRewindTurn && !runningActorId && !isDiscarded && (
+                  {onRewindTurn && !runningActorId && !isDiscarded && scene.status !== "settled" && !busy && (
                     <button
                       type="button"
                       className={styles.rewindBtn}

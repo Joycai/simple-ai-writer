@@ -59,7 +59,10 @@
   align-self: center;
 }
 
-.iconBtn:hover { color: var(--color-accent); }
+.iconBtn:hover:not(:disabled) { color: var(--color-accent); }
+.iconBtn:disabled,
+.staleBtn:disabled,
+.action:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
 
 .staleBar {
   flex-shrink: 0;
@@ -119,10 +122,12 @@
 .recordClosed { opacity: 0.55; }
 .recordClosed .recordTitle { text-decoration: line-through; }
 
-.recordHead { display: flex; align-items: baseline; gap: 8px; }
+.recordHead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 
 .recordTitle {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-serif);
   font-size: 14px;
   line-height: 1.45;

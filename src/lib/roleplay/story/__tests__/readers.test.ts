@@ -272,4 +272,56 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     expect(areaRes?.[0].keys).toEqual(["铜钥匙"]);
     expect(areaRes?.[0].summary).toBe("昨晚的事");
   });
+
+  it("omits empty private-only past scenes from storyConversationReader and excludes deleted timeline node records/area entries", async () => {
+    const areaA = await createArea(PROJECT, "沈砚旧事", 100, 0.3, storyAreasRoot(PROJECT, STORY_ID));
+    await addAreaEntry(
+      PROJECT,
+      areaA.id,
+      { title: "现存节点旧事", body: "可见", keys: [], scene: 1, storySceneId: "sn-2" },
+      10,
+      storyAreasRoot(PROJECT, STORY_ID),
+    );
+    await addAreaEntry(
+      PROJECT,
+      areaA.id,
+      { title: "已删节点旧事", body: "应排除", keys: [], scene: 1, storySceneId: "sn-deleted" },
+      20,
+      storyAreasRoot(PROJECT, STORY_ID),
+    );
+
+    let docA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    docA = addRecord(docA, { kind: "note", title: "现存记忆", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-2" }, 10).doc;
+    docA = addRecord(docA, { kind: "note", title: "已删节点记忆", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-deleted" }, 20).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+
+    const snPriv = mkScene("sn-priv", "tn-1", "全私密前场", "settled", ["sc-a", "sc-b"], 100);
+    const snNow = mkScene("sn-2", "tn-2", "当前场", "active", ["sc-a", "sc-b"], 200);
+    const timeline: TimelineFile = {
+      nodes: [
+        { id: "tn-1", label: "一", summary: "", status: "settled" },
+        { id: "tn-2", label: "二", summary: "", status: "active" },
+      ],
+      scenes: [snPriv, snNow],
+    };
+    files.set(
+      sceneTranscriptPath(PROJECT, STORY_ID, "sn-priv"),
+      renderStoryTranscript(STORY_ID, "sn-priv", [
+        { index: 1, kind: "dialogue", actorId: "sc-b", actorName: "林微", controlledBy: "agent", visibility: { only: ["sc-b"] }, at: 10, text: "仅林微自言自语" },
+      ]),
+    );
+    const story: StoryFile = {
+      meta: { id: STORY_ID, title: "雾港", createdAt: 1, updatedAt: 1, cursorNodeId: "tn-2", activeSceneId: "sn-2", sharedKnowledge: emptySharedKnowledge() },
+      cast: [{ ...CAST_A, areaId: areaA.id }, CAST_B],
+    };
+
+    const convA = storyConversationReader(PROJECT, STORY_ID, "sn-2", "sc-a", timeline, new Map(story.cast.map((m) => [m.id, m] as const)));
+    expect(await convA.scenes()).toEqual({ current: 1, past: [] });
+
+    const reader = storySceneReader(PROJECT, STORY_ID, () => story, () => timeline);
+    const listed = await reader.list();
+    expect(listed.find((x) => x.agentId === "sc-a")?.openMemory).toBe(1);
+    expect((await reader.memory("sc-a", true)).map((r) => r.title)).toEqual(["现存记忆"]);
+    expect((await reader.area?.("sc-a"))?.map((a) => a.title)).toEqual(["现存节点旧事"]);
+  });
 });

@@ -14,7 +14,9 @@ vi.mock("../../../i18n", () => ({
 }));
 
 vi.mock("../../../lore/entity", () => ({
-  readEntityFile: vi.fn(async () => "主角生平正文。"),
+  readEntityFile: vi.fn(async (dir: string) =>
+    dir.includes("harbor") ? "码头常驻规则：夜间禁航。" : "主角生平正文。",
+  ),
 }));
 
 vi.mock("../../../context/rag", () => ({
@@ -50,7 +52,7 @@ vi.mock("../../../fs/fileio", async () => {
   };
 });
 
-import { buildCompactedHistory, planFold } from "../../../agent/compact";
+import { buildCompactedHistory, coreDoneFor, planFold } from "../../../agent/compact";
 import { selectLore } from "../../../context/loreSelect";
 import type { MemoryRecord } from "../../model";
 import { buildStorySystemPrompt, createStorySessionMeta, refreshStoryStaticContext, seedStoryActorHistory, seedStoryNarratorHistory } from "../context";
@@ -158,15 +160,33 @@ describe("story actor context isolation & compaction", () => {
       content: `第 ${i} 段长对话内容 ` + "雾港风云".repeat(40),
     }));
 
+    const harborEntity = {
+      id: "harbor",
+      category: "locations",
+      name: "雾港码头",
+      summary: "",
+      aliases: [],
+      avatarPath: null,
+      collections: [],
+      images: [],
+      dirPath: "/proj/lore/harbor",
+      mdFiles: ["index.md"],
+      facets: [],
+    };
+
     const seeded = await seedStoryActorHistory({
       member,
       personaCard: "冷静",
       primaryText: "守灯人",
-      shared: { ...emptySharedKnowledge(), premise: "雾港封锁" },
+      shared: {
+        ...emptySharedKnowledge(),
+        premise: "雾港封锁",
+        pool: [{ dirPath: harborEntity.dirPath, core: "resident" }],
+      },
       scene: timeline.scenes[1],
       timeline,
       presentNames: ["沈砚"],
-      loreIndex: {},
+      loreIndex: { locations: [harborEntity] },
       memory,
       replayMessages: deltaTurns.slice(0, -1),
       deltaMessages: deltaTurns.slice(-1),
@@ -174,6 +194,7 @@ describe("story actor context isolation & compaction", () => {
       loreBudgetChars: 2000,
     });
 
+    expect(String(seeded.meta.boundBlock?.content ?? "")).toContain("码头常驻规则：夜间禁航。");
     const memText = String(seeded.meta.memoryBlock?.content ?? "");
     expect(memText).toContain("T1 约定：子时见");
     expect(memText).not.toContain("平行场事件");
@@ -184,38 +205,60 @@ describe("story actor context isolation & compaction", () => {
     const compacted = buildCompactedHistory(seeded.messages, seeded.meta, plan!, "阶段摘要");
     const joined = compacted.map((m) => String(m.content)).join("\n");
     expect(joined).toContain("雾港封锁");
+    expect(joined).toContain("码头常驻规则：夜间禁航。");
     expect(joined).toContain("T1 约定：子时见");
     expect(joined).not.toContain("雨夜交锋"); // seedContext dropped on compaction
   });
 
-  it("refreshes history[0] primary core on static refresh and orders narrator scenes by timeline node", async () => {
+  it("refreshes history[0] primary core on static refresh, dedups Windows/POSIX primary paths, and orders narrator scenes by timeline node", async () => {
+    const winLoreIndex = {
+      characters: [{
+        id: "shen",
+        category: "characters",
+        name: "沈砚",
+        summary: "",
+        aliases: [],
+        avatarPath: null,
+        collections: [],
+        images: [],
+        dirPath: "D:\\book\\lore\\shen",
+        mdFiles: ["index.md"],
+        facets: [],
+      }],
+    };
     const seeded = await seedStoryActorHistory({
-      member: { ...member, primaryDirPath: "/proj/lore/shen" },
+      member: { ...member, primaryDirPath: "D:/book/lore/shen" },
       personaCard: "旧人设",
       primaryText: "旧主词条",
       shared: { ...emptySharedKnowledge(), premise: "旧背景" },
       scene: timeline.scenes[1],
       timeline,
       presentNames: ["沈砚"],
-      loreIndex: { characters: [{ id: "shen", category: "characters", name: "沈砚", summary: "", aliases: [], avatarPath: null, collections: [], images: [], dirPath: "/proj/lore/shen", mdFiles: ["index.md"], facets: [] }] },
+      loreIndex: winLoreIndex,
       memory: [],
       replayMessages: [],
       deltaMessages: [{ role: "user", content: "开场" }],
       matchText: "码头",
       loreBudgetChars: 2000,
     });
+    expect(String(seeded.messages[0].content)).toContain("旧主词条");
+    expect(coreDoneFor(seeded.meta, winLoreIndex).has("D:\\book\\lore\\shen")).toBe(true);
+    expect(seeded.residentPieces.filter((p) => p.kind === "primary")).toHaveLength(1);
 
     await refreshStoryStaticContext({
       history: seeded.messages,
       meta: seeded.meta,
-      member: { ...member, primaryDirPath: "/proj/lore/shen" },
+      member: { ...member, primaryDirPath: "D:/book/lore/shen" },
       personaCard: "新人设",
       primaryText: "新主词条",
       shared: { ...emptySharedKnowledge(), premise: "新背景" },
-      loreIndex: { characters: [{ id: "shen", category: "characters", name: "沈砚", summary: "", aliases: [], avatarPath: null, collections: [], images: [], dirPath: "/proj/lore/shen", mdFiles: ["index.md"], facets: [] }] },
+      loreIndex: winLoreIndex,
     });
     expect(String(seeded.messages[0].content)).toContain("新背景");
     expect(String(seeded.messages[0].content)).toContain("新人设");
+    expect(String(seeded.messages[0].content)).toContain("新主词条");
+    expect(coreDoneFor(seeded.meta, winLoreIndex).has("D:\\book\\lore\\shen")).toBe(true);
+    expect(seeded.meta.contextHash).toBeTruthy();
 
     const unorderedTimeline: TimelineFile = {
       nodes: [

@@ -83,7 +83,7 @@ vi.mock("../../recap", () => ({
 }));
 
 import type { ConnOptions } from "../../../ai/conn";
-import { listAreas, scanArea, areaEntities } from "../../area";
+import { addAreaEntry, createArea, listAreas, loadAreaMeta, saveAreaMeta, scanArea, areaEntities } from "../../area";
 import { addRecord, loadMemoryDoc, saveMemoryDoc } from "../../memory";
 import {
   defaultSceneInteraction,
@@ -357,36 +357,145 @@ describe("story scene settlement, discard & rewind", () => {
     await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
     const beforeMem = files.get(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
 
-    // Inject failure when saving timeline.json during commit -> rollback must restore memory & remove summary!
+    // Inject failure when saving timeline.json during commit -> rollback must restore memory, areas & remove summary!
     const fsMod = await import("../../../fs/fileio");
     const origWrite = vi.mocked(fsMod.writeFile).getMockImplementation()!;
-    vi.mocked(fsMod.writeFile).mockImplementation(async (p, c) => {
-      if (p.includes("timeline.json")) throw new Error("disk full on timeline");
-      return origWrite(p, c);
-    });
+    try {
+      vi.mocked(fsMod.writeFile).mockImplementation(async (p, c) => {
+        if (p.includes("timeline.json")) throw new Error("disk full on timeline");
+        return origWrite(p, c);
+      });
 
-    await expect(commitStorySettlement({
+      await expect(commitStorySettlement({
+        projectPath: PROJECT,
+        story,
+        timeline,
+        scene: sn1,
+        drafts: [{
+          castId: "sc-a",
+          actorName: "沈砚",
+          spokenTurns: 1,
+          skipped: false,
+          skipReason: null,
+          title: "密谈总结",
+          body: "我记下了。",
+          keys: ["钥匙"],
+          sinkableCount: 1,
+        }],
+        summaryText: "# 密谈\n测试",
+        now: 300,
+      })).rejects.toThrow(/disk full/);
+    } finally {
+      vi.mocked(fsMod.writeFile).mockImplementation(origWrite);
+    }
+
+    expect(files.get(castMemoryPath(PROJECT, STORY_ID, "sc-a"))).toBe(beforeMem);
+    expect(files.has(sceneSummaryPath(PROJECT, STORY_ID, "sn-1"))).toBe(false);
+    expect(await listAreas(PROJECT, storyAreasRoot(PROJECT, STORY_ID))).toEqual([]);
+  });
+
+  it("rolls back pre-existing area entries and lastScene, protects same-node parallel records, and rejects rewind on settled/discarded scenes", async () => {
+    const areasRoot = storyAreasRoot(PROJECT, STORY_ID);
+    const existingArea = await createArea(PROJECT, "沈砚的旧事", 50, 0.1, areasRoot);
+    await saveAreaMeta(PROJECT, { ...existingArea, boundTo: "sc-a", lastScene: 1 }, areasRoot);
+    await addAreaEntry(
+      PROJECT,
+      existingArea.id,
+      { title: "旧日记忆", body: "原本就在的条目", keys: [], scene: 1, storySceneId: "sn-0" },
+      50,
+      areasRoot,
+    );
+
+    const sn0 = makeScene("sn-0", "tn-0", "序章", "settled", ["sc-a"]);
+    const sn1a = makeScene("sn-1a", "tn-1", "东岸支线", "active", ["sc-a"]);
+    const sn1b = makeScene("sn-1b", "tn-1", "西岸平行线", "settled", ["sc-a"]);
+    const snVoid = makeScene("sn-void", "tn-1", "废案", "discarded", ["sc-a"]);
+    const timeline: TimelineFile = {
+      nodes: [
+        { id: "tn-0", label: "序", summary: "", status: "settled" },
+        { id: "tn-1", label: "今夜", summary: "", status: "active" },
+      ],
+      scenes: [sn0, sn1a, sn1b, snVoid],
+    };
+    const story: StoryFile = {
+      ...baseStory(),
+      cast: [{ ...CAST_A, areaId: existingArea.id }],
+    };
+
+    let docA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    docA = addRecord(docA, { kind: "event", title: "平行场景事件", body: "不应随 sn-1a 沉降", subject: null, turn: 1, scene: 2, storySceneId: "sn-1b" }, 100).doc;
+    docA = addRecord(docA, { kind: "pact", title: "在平行场履约", body: "resolvedIn sn-1b", subject: null, turn: 1, scene: 1, storySceneId: "sn-1a" }, 100).doc;
+    docA = {
+      ...docA,
+      records: docA.records.map((r) =>
+        r.title === "在平行场履约" ? { ...r, status: "done" as const, resolvedInSceneId: "sn-1b" } : r,
+      ),
+    };
+    docA = addRecord(docA, { kind: "event", title: "东岸本场事件", body: "应沉降", subject: null, turn: 1, scene: 2, storySceneId: "sn-1a" }, 100).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+
+    // 1) Pre-existing areaId rollback test when timeline write fails.
+    const fsMod = await import("../../../fs/fileio");
+    const origWrite = vi.mocked(fsMod.writeFile).getMockImplementation()!;
+    try {
+      vi.mocked(fsMod.writeFile).mockImplementation(async (p, c) => {
+        if (p.includes("timeline.json")) throw new Error("disk full after area entries");
+        return origWrite(p, c);
+      });
+      await expect(commitStorySettlement({
+        projectPath: PROJECT,
+        story,
+        timeline,
+        scene: sn1a,
+        drafts: [{
+          castId: "sc-a",
+          actorName: "沈砚",
+          spokenTurns: 1,
+          skipped: false,
+          skipReason: null,
+          title: "东岸总结",
+          body: "东岸细节。",
+          keys: [],
+          sinkableCount: 1,
+        }],
+        summaryText: "# 东岸\n总结",
+        now: 300,
+      })).rejects.toThrow(/disk full/);
+    } finally {
+      vi.mocked(fsMod.writeFile).mockImplementation(origWrite);
+    }
+
+    const entriesAfterRollback = areaEntities(await scanArea(PROJECT, existingArea.id, areasRoot));
+    expect(entriesAfterRollback.map((e) => e.name)).toEqual(["旧日记忆"]);
+    expect((await loadAreaMeta(PROJECT, existingArea.id, false, areasRoot)).lastScene).toBe(1);
+
+    // 2) Retry without injected failure: verify same-node parallel records stay untouched in memory.md!
+    const committed = await commitStorySettlement({
       projectPath: PROJECT,
       story,
       timeline,
-      scene: sn1,
+      scene: sn1a,
       drafts: [{
         castId: "sc-a",
         actorName: "沈砚",
         spokenTurns: 1,
         skipped: false,
         skipReason: null,
-        title: "密谈总结",
-        body: "我记下了。",
-        keys: ["钥匙"],
+        title: "东岸总结",
+        body: "东岸细节。",
+        keys: [],
         sinkableCount: 1,
       }],
-      summaryText: "# 密谈\n测试",
-      now: 300,
-    })).rejects.toThrow(/disk full/);
+      summaryText: "# 东岸\n总结",
+      now: 400,
+    });
 
-    vi.mocked(fsMod.writeFile).mockImplementation(origWrite);
-    expect(files.get(castMemoryPath(PROJECT, STORY_ID, "sc-a"))).toBe(beforeMem);
-    expect(files.has(sceneSummaryPath(PROJECT, STORY_ID, "sn-1"))).toBe(false);
+    const memAfterCommit = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    expect(memAfterCommit.records.map((r) => r.title)).toEqual(["在平行场履约", "平行场景事件"]);
+
+    // 3) rewindStoryScene rejects both settled and discarded scenes.
+    const settledSn1a = committed.timeline.scenes.find((s) => s.id === "sn-1a")!;
+    await expect(rewindStoryScene({ projectPath: PROJECT, story, scene: settledSn1a, beforeTurnIndex: 1 })).rejects.toThrow(/Cannot rewind settled/);
+    await expect(rewindStoryScene({ projectPath: PROJECT, story, scene: snVoid, beforeTurnIndex: 1 })).rejects.toThrow(/Cannot rewind discarded/);
   });
 });

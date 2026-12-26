@@ -63,6 +63,7 @@
 .briefInput,
 .fieldInput,
 .fieldTextarea {
+  min-width: 0;
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-control);
   background: var(--rp-input);
@@ -70,6 +71,15 @@
   font-size: var(--font-size-xs);
   padding: var(--space-1-5) var(--space-2-5);
   outline: none;
+}
+.briefInput:disabled,
+.fieldInput:disabled,
+.fieldTextarea:disabled { opacity: 0.55; cursor: default; }
+
+.incompleteHint {
+  margin-right: auto;
+  font-size: var(--font-size-xs);
+  color: var(--color-error);
 }
 
 .briefInput { flex: 1; }

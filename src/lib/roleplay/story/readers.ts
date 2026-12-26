@@ -58,7 +58,7 @@ export function storyConversationReader(
       );
       const spans = derivePresenceSpans(scene.castIds, turns);
       const actorEverPresent = (spans.get(castId)?.length ?? 0) > 0;
-      if (scene.id !== currentSceneId && (!actorEverPresent || !turns.length)) continue;
+      if (scene.id !== currentSceneId && !actorEverPresent) continue;
 
       const visible = turns
         .filter((t) => isTurnVisibleToActor(t, castId, spans))
@@ -77,6 +77,7 @@ export function storyConversationReader(
             text: t.text,
           };
         });
+      if (scene.id !== currentSceneId && !visible.length) continue;
       participated.push({ scene, visibleTurns: visible, renumbered });
     }
 
@@ -154,7 +155,9 @@ export function storySceneReader(
       const timeline = getTimeline();
       if (!story || !timeline) return [];
 
-      const { nodeOrder } = sceneOrderMap(timeline);
+      const { nodeOrder, sceneOrder, discarded } = sceneOrderMap(timeline);
+      const isLiveStoryScene = (sid: string | null | undefined): boolean =>
+        !sid || (!discarded.has(sid) && sceneOrder.has(sid));
       const nodeById = new Map(timeline.nodes.map((n) => [n.id, n] as const));
       const orderedScenes = timeline.scenes
         .filter((s) => s.status !== "discarded")
@@ -194,7 +197,9 @@ export function storySceneReader(
           .filter((c) => c.control === "agent")
           .map(async (member) => {
             const doc = await loadMemoryDoc(castMemoryPath(projectPath, storyId, member.id));
-            const openCount = doc.records.filter((r) => r.status === "open").length;
+            const openCount = doc.records.filter(
+              (r) => r.status === "open" && isLiveStoryScene(r.storySceneId),
+            ).length;
             return {
               agentId: member.id,
               name: `${member.name}（角色主观记忆 · 仅为其以为之事，未必等同客观事实）`,
@@ -246,10 +251,14 @@ export function storySceneReader(
       const timeline = getTimeline();
       const member = story?.cast.find((c) => c.id === id && c.control === "agent");
       if (!member) return [];
-      const discarded = timeline ? sceneOrderMap(timeline).discarded : new Set<string>();
+      const { sceneOrder, discarded } = timeline
+        ? sceneOrderMap(timeline)
+        : { sceneOrder: new Map<string, number>(), discarded: new Set<string>() };
       const doc = await loadMemoryDoc(castMemoryPath(projectPath, storyId, id));
       return doc.records.filter((r) => {
-        if (r.storySceneId && discarded.has(r.storySceneId)) return false;
+        if (r.storySceneId && (discarded.has(r.storySceneId) || (timeline && !sceneOrder.has(r.storySceneId)))) {
+          return false;
+        }
         return includeClosed || r.status === "open";
       });
     },
@@ -259,7 +268,9 @@ export function storySceneReader(
       const timeline = getTimeline();
       const member = story?.cast.find((c) => c.id === id && c.control === "agent");
       if (!member?.areaId) return [];
-      const discarded = timeline ? sceneOrderMap(timeline).discarded : new Set<string>();
+      const { sceneOrder, discarded } = timeline
+        ? sceneOrderMap(timeline)
+        : { sceneOrder: new Map<string, number>(), discarded: new Set<string>() };
       const rootDir = storyAreasRoot(projectPath, storyId);
       const idx = await scanArea(projectPath, member.areaId, rootDir);
       const rows = await Promise.all(
@@ -269,7 +280,7 @@ export function storySceneReader(
             const md = await readFile(`${entity.dirPath}/index.md`);
             const { data } = parseFrontmatter(md);
             const sid = typeof data.storySceneId === "string" ? data.storySceneId.trim() : "";
-            if (sid && discarded.has(sid)) return null;
+            if (sid && (discarded.has(sid) || (timeline && !sceneOrder.has(sid)))) return null;
             sceneOrderNo = typeof data.scene === "number" ? data.scene : Number(data.scene) || 0;
           } catch { /* ignore */ }
           return {

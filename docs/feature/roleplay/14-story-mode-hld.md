@@ -208,6 +208,8 @@ export type PlayerStance =
         │   └── <castId>/
         │       ├── agent.md            # frontmatter + 角色扮演指令
         │       └── memory.md           # 故事作用域常驻记忆（带 storySceneId / resolvedInSceneId）
+        ├── narrator/
+        │   └── memory.md               # 故事旁白记事本（narrator-st-xxx）
         └── scenes/
             └── <sceneId>/
                 ├── scene.json          # StoryScene 元数据

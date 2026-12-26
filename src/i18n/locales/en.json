@@ -6293,7 +6293,7 @@
         "playerDesc": "Played directly by you. AI turns addressed to you pause automatically so you can respond.",
         "nameLabel": "Name",
         "namePlaceholder": "e.g. Shen Yan",
-        "noPrimary": "No linked lore character",
+        "noPrimary": "No linked knowledge base character",
         "playerBio": "Character brief (visible to AI)",
         "playerBioPlaceholder": "Public appearance or role this player character carries in the story…"
       },
@@ -6359,15 +6359,16 @@
         "director": "Director & Pacing",
         "trace": "Context trace",
         "narrator": "Story Narrator",
-        "traceEmpty": "Click the Context trace strip below any character's turn to inspect what shared knowledge, private lore, and causal memories they saw."
+        "traceEmpty": "Click the Context trace strip below any character's turn to inspect what shared knowledge, private knowledge, and causal memories they saw."
       },
       "narrator": {
         "title": "Story Narrator",
         "clear": "Clear thread",
         "confirmClear": "Clear the Story Narrator conversation?",
+        "pendingSwitchConfirm": "Story Narrator has a pending approval card. Switching modes will cancel that run. Continue?",
         "emptyTitle": "Step outside the stage to assemble scenes into prose.",
-        "emptyHint": "The Story Narrator can read every non-discarded timeline scene and each character's subjective memories, then draft chapters into your manuscript via approval cards.",
-        "placeholder": "Ask the narrator to compare character memories, check timeline scenes, or draft a chapter…"
+        "emptyHint": "The Story Narrator can read every non-discarded timeline scene and each character's subjective memories, then draft prose into your manuscript via approval cards.",
+        "placeholder": "Ask the narrator to compare character memories, check timeline scenes, or draft prose…"
       },
       "director": {
         "sceneMeta": "Scene Premise & Goal",
@@ -6413,11 +6414,14 @@
         "recapBody": "First-person subjective memory…",
         "recapKeys": "Recall keywords (comma-separated for future triggers)",
         "summaryLabel": "Scene archive summary (summary.md)",
+        "incompleteDraft": "Fill in title and memory text for every included character.",
+        "previewFailed": "Could not generate settlement preview; check scene and model settings.",
         "committing": "Saving…",
         "commit": "Confirm & settle"
       },
       "notebook": {
-        "futureLocked": "Downstream node · inactive here"
+        "futureLocked": "Downstream node · inactive here",
+        "noAiCast": "No AI cast yet — add one from the cast list on the left."
       }
     }
   },

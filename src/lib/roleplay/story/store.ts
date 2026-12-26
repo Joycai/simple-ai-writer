@@ -87,12 +87,8 @@ export function sceneTranscriptPath(projectPath: string, storyId: string, sceneI
   return `${sceneDir(projectPath, storyId, sceneId)}/transcript.md`;
 }
 
-function sceneSummaryPathRaw(projectPath: string, storyId: string, sceneId: string): string {
-  return `${sceneDir(projectPath, storyId, sceneId)}/summary.md`;
-}
-
 export function sceneSummaryPath(projectPath: string, storyId: string, sceneId: string): string {
-  return sceneSummaryPathRaw(projectPath, storyId, sceneId);
+  return `${sceneDir(projectPath, storyId, sceneId)}/summary.md`;
 }
 
 export function actorSessionPath(projectPath: string, storyId: string, sceneId: string, castId: string): string {
@@ -373,13 +369,16 @@ async function recoverCastFromDisk(projectPath: string, storyId: string): Promis
 
 export async function loadStoryFile(projectPath: string, storyId: string): Promise<StoryFile | null> {
   const path = storyFilePath(projectPath, storyId);
-  if (!(await fileExists(path))) return null;
   let raw: Record<string, unknown> | null = null;
-  try {
-    const parsed = JSON.parse(await readFile(path)) as unknown;
-    if (parsed && typeof parsed === "object") raw = parsed as Record<string, unknown>;
-  } catch (e) {
-    console.warn(`[roleplay/story] story.json unreadable for ${storyId}, attempting cast recovery:`, e);
+  if (await fileExists(path)) {
+    try {
+      const parsed = JSON.parse(await readFile(path)) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        raw = parsed as Record<string, unknown>;
+      }
+    } catch (e) {
+      console.warn(`[roleplay/story] story.json unreadable for ${storyId}, attempting cast recovery:`, e);
+    }
   }
 
   if (!raw) {
@@ -446,19 +445,26 @@ export async function loadTimelineFile(projectPath: string, storyId: string): Pr
   const path = timelineFilePath(projectPath, storyId);
   if (!(await fileExists(path))) return recoverTimelineFromScenes(projectPath, storyId);
   try {
-    const raw = JSON.parse(await readFile(path)) as Record<string, unknown>;
+    const parsed = JSON.parse(await readFile(path)) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return recoverTimelineFromScenes(projectPath, storyId);
+    }
+    const raw = parsed as Record<string, unknown>;
+    if (!Array.isArray(raw.nodes)) {
+      return recoverTimelineFromScenes(projectPath, storyId);
+    }
     const nodes = dedupeById(
-      (Array.isArray(raw?.nodes) ? raw.nodes : [])
+      raw.nodes
         .map(coerceTimelineNode)
         .filter((n): n is TimelineNode => n !== null),
     );
     const nodeSet = new Set(nodes.map((n) => n.id));
     const scenes = dedupeById(
-      (Array.isArray(raw?.scenes) ? raw.scenes : [])
+      (Array.isArray(raw.scenes) ? raw.scenes : [])
         .map(coerceScene)
         .filter((s): s is StoryScene => s !== null && nodeSet.has(s.timelineNodeId)),
     );
-    if (!nodes.length && Array.isArray(raw?.nodes) && raw.nodes.length > 0) {
+    if (!nodes.length && raw.nodes.length > 0) {
       return recoverTimelineFromScenes(projectPath, storyId);
     }
     return { nodes, scenes };

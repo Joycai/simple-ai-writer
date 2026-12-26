@@ -16,7 +16,8 @@ export function StorySettlementModal({
   onCommit: (drafts: ActorSettlementDraft[], summaryText: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const keySep = i18n.language.startsWith("zh") ? "、" : ", ";
   const [brief, setBrief] = useState("");
   const [loading, setLoading] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -26,6 +27,15 @@ export function StorySettlementModal({
   const [keysTextByActor, setKeysTextByActor] = useState<Record<string, string>>({});
   const [summaryText, setSummaryText] = useState("");
   const busy = loading || committing;
+  const hasIncompleteDraft = Boolean(
+    preview && drafts.some((d) => !d.skipped && (!d.title.trim() || !d.body.trim())),
+  );
+
+  const requestClose = () => {
+    if (busy) return;
+    if (preview && !window.confirm(t("common.unsavedConfirm"))) return;
+    onClose();
+  };
 
   const handleGenerate = async () => {
     if (busy) return;
@@ -37,9 +47,13 @@ export function StorySettlementModal({
         setPreview(out);
         setDrafts(out.drafts);
         const keyMap: Record<string, string> = {};
-        for (const d of out.drafts) keyMap[d.castId] = d.keys.join("、");
+        for (const d of out.drafts) keyMap[d.castId] = d.keys.join(keySep);
         setKeysTextByActor(keyMap);
         setSummaryText(out.summaryDraft);
+      } else {
+        setError(t("roleplay.story.settlement.previewFailed", {
+          defaultValue: "无法生成结算预览，请检查场景与模型配置。",
+        }));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -53,14 +67,14 @@ export function StorySettlementModal({
   };
 
   const handleCommit = async () => {
-    if (!preview || busy) return;
+    if (!preview || busy || hasIncompleteDraft) return;
     setCommitting(true);
     setError(null);
     try {
       const finalDrafts = drafts.map((d) => {
         const raw = keysTextByActor[d.castId];
         if (raw === undefined) return d;
-        const keys = raw.split(/[,，、\s]+/).map((k) => k.trim()).filter(Boolean);
+        const keys = raw.split(/[,，、]+/).map((k) => k.trim()).filter(Boolean);
         return { ...d, keys };
       });
       await onCommit(finalDrafts, summaryText);
@@ -100,7 +114,7 @@ export function StorySettlementModal({
             type="button"
             className={styles.iconBtn}
             disabled={busy}
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={t("common.close")}
           >
             <X size={15} />
@@ -115,6 +129,9 @@ export function StorySettlementModal({
               value={brief}
               disabled={busy}
               onChange={(e) => setBrief(e.target.value)}
+              aria-label={t("roleplay.story.settlement.briefPlaceholder", {
+                defaultValue: "可选侧重（如：重点记住谁拿走了钥匙、有哪些约定未了）…",
+              })}
               placeholder={t("roleplay.story.settlement.briefPlaceholder", {
                 defaultValue: "可选侧重（如：重点记住谁拿走了钥匙、有哪些约定未了）…",
               })}
@@ -183,6 +200,7 @@ export function StorySettlementModal({
                           value={d.title}
                           disabled={busy}
                           onChange={(e) => updateDraft(d.castId, { title: e.target.value })}
+                          aria-label={`${d.actorName} · ${t("roleplay.story.settlement.recapTitle", { defaultValue: "记忆标题" })}`}
                           placeholder={t("roleplay.story.settlement.recapTitle", { defaultValue: "记忆标题" })}
                         />
                         <textarea
@@ -191,16 +209,20 @@ export function StorySettlementModal({
                           value={d.body}
                           disabled={busy}
                           onChange={(e) => updateDraft(d.castId, { body: e.target.value })}
+                          aria-label={`${d.actorName} · ${t("roleplay.story.settlement.recapBody", { defaultValue: "第一人称主观记忆内容…" })}`}
                           placeholder={t("roleplay.story.settlement.recapBody", { defaultValue: "第一人称主观记忆内容…" })}
                         />
                         <input
                           type="text"
                           className={styles.fieldInput}
-                          value={keysTextByActor[d.castId] ?? d.keys.join("、")}
+                          value={keysTextByActor[d.castId] ?? d.keys.join(keySep)}
                           disabled={busy}
                           onChange={(e) =>
                             setKeysTextByActor((cur) => ({ ...cur, [d.castId]: e.target.value }))
                           }
+                          aria-label={`${d.actorName} · ${t("roleplay.story.settlement.recapKeys", {
+                            defaultValue: "回忆关键字（用逗号或顿号分隔，用于后续触发）",
+                          })}`}
                           placeholder={t("roleplay.story.settlement.recapKeys", {
                             defaultValue: "回忆关键字（用逗号或顿号分隔，用于后续触发）",
                           })}
@@ -228,18 +250,25 @@ export function StorySettlementModal({
         </div>
 
         <footer className={styles.foot}>
+          {hasIncompleteDraft && (
+            <span className={styles.incompleteHint}>
+              {t("roleplay.story.settlement.incompleteDraft", {
+                defaultValue: "请填写所有未跳过角色的记忆标题与内容。",
+              })}
+            </span>
+          )}
           <button
             type="button"
             className={styles.cancelBtn}
             disabled={busy}
-            onClick={onClose}
+            onClick={requestClose}
           >
             {t("common.cancel")}
           </button>
           <button
             type="button"
             className={styles.commitBtn}
-            disabled={!preview || busy}
+            disabled={!preview || busy || hasIncompleteDraft}
             onClick={() => void handleCommit()}
           >
             {committing

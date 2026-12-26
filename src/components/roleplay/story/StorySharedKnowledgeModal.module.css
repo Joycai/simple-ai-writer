@@ -71,6 +71,7 @@
   line-height: var(--leading-normal);
   resize: vertical;
 }
+.textarea:disabled { opacity: 0.55; cursor: default; }
 
 .poolHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .clearStaleBtn {
@@ -147,6 +148,7 @@
 
 .entryMain {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -160,7 +162,7 @@
 
 .caret { color: var(--color-text-muted); transition: transform var(--transition-fast); }
 .caretOpen { color: var(--color-text-primary); transform: rotate(90deg); transition: transform var(--transition-fast); }
-.entryName { font-size: var(--font-size-md); font-weight: 500; }
+.entryName { font-size: var(--font-size-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entryCat { font-size: var(--font-size-xs); color: var(--color-text-muted); }
 .resBadge {
   margin-left: auto;

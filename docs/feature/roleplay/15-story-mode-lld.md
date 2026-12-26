@@ -16,7 +16,11 @@
 | `src/lib/roleplay/area.ts` | 可选根路径参数 | `areasRoot`、`areaDir`、`loadAreaMeta`、`saveAreaMeta`、`listAreas`、`createArea`、`scanArea`、`addAreaEntry`、`updateAreaEntry`、`deleteAreaEntry` 末尾增加可选 `rootDir?: string`；`NewAreaEntry` 增加可选 `storySceneId?: string` frontmatter。缺省沿用 `${projectPath}/.ai-writer/roleplay/areas` |
 | `src/lib/roleplay/recap.ts` | 增量入口 | `runSceneRecap` 新增可选 `transcriptText?: string` 与 `accounting?: StreamAccounting`，按角色各自可见多角色切片独立生成第一人称前情（同步受 `RECAP_INPUT_CHAR_CAP` 尾取截断） |
 | `src/lib/roleplay/facetState.ts` | 暂缓未接入 | 单人剧场叙事状态组模块保持原状未改动；故事模式状态组集成延期至后续迭代 |
+| `src/lib/roleplay/knowledge.ts` | 类型导出 | 导出 `ResolvedCharacterKnowledge` 供 `story/knowledge.ts` 复用 |
 | `src/lib/roleplay/scheduler.ts` | 跨 store 信号量 | `tryAcquireRoleplaySlot` / `releaseRoleplaySlot` / `onRoleplaySlotReleased`（基于 `lib/agent/scheduler.ts` 的 `MAX_CONCURRENT_RUNS = 3`），由 `roleplayStore` 与 `storyRoleplayStore` 共用 |
+| `src/stores/roleplayStore.ts` | 槽位共守 + 重置顺序 | 接入 `scheduler.ts` 共享信号量并在 `load`/`reset` 时先清状态后释池，防止同步再入队 |
+| `src/stores/aiTaskBadge.ts` / `projectLifecycle.ts` | 指示与生命周期 | `isAiRunning()` 计入故事活跃运行；切项目时调用 `useStoryRoleplayStore.getState().reset()` |
+| `src/components/layout/TitleBar.tsx` | 顶栏指示点 | 汇总 `unreadByScene` 与故事活跃生成态进 `roleplayAttention` |
 | `src/lib/prefs.ts` | 偏好键 | `PREF_KEYS` 新增 `"app:roleplayMode"`（`"solo" \| "story"`，默认 `"solo"`），严禁直调 `localStorage` |
 | `src/lib/staleRefs.ts` | 失效引用清理 | `sweepStories` 就地扫描 `.ai-writer/roleplay/stories/*/story.json` 中失效的 `primaryDirPath`、`sharedKnowledge.pool` 与 `cast[*].knowledge.pool` |
 | `src/components/roleplay/MemoryPanel.tsx` 与 `AreaBrowser.tsx` | 适配器化 | `MemoryPanel` 增加可选 `adapter?: MemoryNotebookAdapter`（`scopeKey`、`title`、`records`、`memoryStale`、`compacting`、`areaId`、`areaRootDir`、`areaRevision`、`variant`、`describeRecord`、`onAdd`、`onRevise`、`onRefresh`、`onJump`、`onAreaMutated`）；`AreaBrowser` 增加可选 `rootDir?: string` 与 `onAreaMutated?: () => void`；未传时回退 `useRoleplayStore`，单人剧场行为零变化 |
@@ -49,13 +53,14 @@
 
 ### 2.1 ID 规则（校验，不转义）
 
-所有实体 ID 均拼入文件路径或注释元数据，沿用 `model.ts` 中 `isValidAgentId` 的纪律，读取与构造时均做正则校验：
+所有实体 ID 均拼入文件路径或注释元数据，沿用 `model.ts` 中 `isValidAgentId` 的纪律；内部正则表达式维持私有，对外导出校验函数 `isValidStoryId` / `isValidNodeId` / `isValidCastId` / `isValidSceneId` 及上限常量：
 
 ```ts
-export const STORY_ID_RE = /^st-[a-z0-9-]{1,60}$/;
-export const NODE_ID_RE = /^tn-[a-z0-9-]{1,60}$/;
-export const CAST_ID_RE = /^sc-[a-z0-9-]{1,60}$/;
-export const SCENE_ID_RE = /^sn-[a-z0-9-]{1,60}$/;
+// 内部校验模式：st-[a-z0-9-]{1,60} / tn-... / sc-... / sn-...
+export function isValidStoryId(id: string): boolean;
+export function isValidNodeId(id: string): boolean;
+export function isValidCastId(id: string): boolean;
+export function isValidSceneId(id: string): boolean;
 export const MAX_AUTO_TURNS = 10;
 export const DEFAULT_AUTO_TURNS = 3;
 ```
@@ -146,8 +151,8 @@ export const DEFAULT_AUTO_TURNS = 3;
    - `record.storySceneId === currentSceneId` → **保留**；
    - `sceneOrder(record.storySceneId) < currentOrder` → **保留**，但若 `record.resolvedInSceneId` 满足 `sceneOrder(resolvedInSceneId) > currentOrder`（表示该约定是在未来节点才兑现或作废的），在当前上下文投影中将 `status` 还原为 `"open"`；
    - 其余（同节点平行场景、或 `order > currentOrder` 的未来节点、或所属场景为 `discarded`）→ **过滤屏蔽**。
-4. **`filterCausalAreaEntities(entities, currentSceneId, timeline)`**：扫描 `area` 条目 frontmatter 中的 `storySceneId`，仅保留满足 `sceneOrder(storySceneId) < currentOrder` 或无 `storySceneId` 且非作废场景的条目。
-5. **`markDownstreamStale(scenes, nodes, settledSceneId)`**：当节点 `order = k` 上的场景完成结算并产生记忆变更时，对 `order > k` 且 `status === "settled"` 且共享了任一参演 `castId` 的下游场景置 `staleUpstream = true`。
+4. **`filterCausalAreaEntities(entities, sceneIdByEntryDir, currentSceneId, timeline)`**：基于 `run.ts` 预读的条目 frontmatter `storySceneId` 映射 `sceneIdByEntryDir`，仅保留满足 `sceneOrder(storySceneId) < currentOrder` 或无 `storySceneId` 且非作废场景的条目（读取失败的条目 fail-closed 过滤）。
+5. **`markDownstreamStale(scenes, nodes, settledSceneId, affectedCastIds, downstreamParticipants?)`**：当节点 `order = k` 上的场景完成结算并产生记忆变更时，对 `order > k` 且 `status === "settled"` 且与 `affectedCastIds` 共享参演角色（含通过 `downstreamParticipants` 识别的中途入场角色）的下游场景置 `staleUpstream = true`。
 
 ### 3.2 故事公共知识合并（`story/knowledge.ts`）
 
@@ -179,11 +184,11 @@ export interface ParsedAddresseeResult {
   - 若匹配 `[@停顿]` / `[@pause]` → `explicitPause = true`，`targetActorIds = []`，剥离该行；
   - 若匹配 `[@林晚]` 或 `[@林晚, @魏三]` → 对照当前在场角色列表（排除发言者自身）精确匹配 `name` 或主条目别名，生成 `targetActorIds` 并剥离该行；
   - 无法匹配在场角色或无尾行 → 保持原文不变，`targetActorIds = []`。
-- **流式防闪烁（`StreamTailGuard`）**：流式推送片段给稿面渲染时，若末尾最后一行以 `[` 或 `【` 开头且尚未出现闭合括号，暂留于尾部缓冲区（最多 40 字符），避免稿面上短暂闪现原始协议标签 `[@林...`。
+- **流式防闪烁（`StreamTailGuard`）**：流式推送片段给稿面渲染时，若末尾最后一行以 `[` 或 `【` 开头且尚未出现闭合括号，暂留于尾部缓冲区（最多 80 字符），避免稿面上短暂闪现原始协议标签 `[@林...`。
 
 ### 3.4 一对多视角增量投影（`story/projection.ts`）
 
-`projectDeltaForActor(turns, lastSyncedTurnIndex, actorId, castMap, presenceSpans, wireHistory)`：
+`projectDeltaForActor({ turns, lastSyncedTurnIndex, actorId, castMap, presenceSpans, previousRole, hasOpenUserTurn?, directorNote? })`：
 
 1. 取 `index > lastSyncedTurnIndex` 的新增轮次，按在场区间 `presenceSpans.get(actorId)` 与 `visibility` 过滤：仅保留发生在 `actorId` 在场期间（含自己的 `enter` 轮）且 `visibility === "public" || visibility.only.includes(actorId)` 的轮次。
 2. 逐条扫描过滤后轮次并累积非己方片段队列 `pendingUserLines`：
@@ -285,8 +290,8 @@ export interface MemoryNotebookAdapter {
 
 ### 3.9 故事读取器（`story/readers.ts`）
 
-- **`storyConversationReader(projectPath, storyId, sceneId, castId, timeline)`**：实现 `ConversationReader`。列出该角色参演过且 `nodeOrder <= currentOrder`、非 `discarded` 的所有场景，`search_conversation` 与 `read_conversation` 只返回经 `visibility` 与在场区间过滤后的台词。
-- **`storySceneReader(projectPath, storyId, timeline)`（P5）**：实现 `SceneReader`，挂载给 `NARRATOR_PRESET` 使用的 5 个既有只读 tool；`list_scenes` 按时间线节点依次列出活跃与已结算场景，`read_scene_memory` 附加「角色主观以为，未必等于客观事实」声明。
+- **`storyConversationReader(projectPath, storyId, currentSceneId, castId, timeline, castMap)`**：实现 `ConversationReader`。列出该角色参演过且 `nodeOrder <= currentOrder`、非 `discarded` 的所有场景，`search_conversation` 与 `read_conversation` 只返回经 `visibility` 与在场区间过滤后的台词（并隐藏没有任何己方可见轮次的纯私密过去场次）。
+- **`storySceneReader(projectPath, storyId, getStory, getTimeline)`（P5）**：实现 `SceneReader`，挂载给 `NARRATOR_PRESET` 使用的 5 个既有只读 tool；`list_scenes` 按时间线节点依次列出活跃与已结算场景，`read_scene_memory` 与 `area` 自动过滤已作废或已删除时间线节点的记录并附加「角色主观以为，未必等于客观事实」声明。
 
 ---
 

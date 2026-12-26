@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConnOptions } from "../../../ai/conn";
+
+vi.mock("../../../agent/structured", () => ({
+  runStructuredTask: vi.fn(),
+}));
+
+import { runStructuredTask } from "../../../agent/structured";
 import type { StoryCastMember, StoryTurn } from "../model";
 import { parseAddresseeTag, parseAuthorMentions, pickFallbackActor, StreamTailGuard } from "../router";
 
@@ -62,6 +69,23 @@ describe("parseAddresseeTag", () => {
     expect(out.explicitPause).toBe(true);
   });
 
+  it("supports aliases and strips self-only [@Self] tags cleanly", () => {
+    const aliased = [
+      { id: "sc-a", name: "沈砚", aliases: ["小沈", "阿砚"] },
+      { id: "sc-b", name: "林微", aliases: ["阿微"] },
+    ];
+    expect(parseAddresseeTag("喝茶吧。\n[@阿微]", aliased, "sc-a")).toEqual({
+      cleanText: "喝茶吧。",
+      targetActorIds: ["sc-b"],
+      explicitPause: false,
+    });
+    expect(parseAddresseeTag("我自言自语。\n[@小沈]", aliased, "sc-a")).toEqual({
+      cleanText: "我自言自语。",
+      targetActorIds: [],
+      explicitPause: false,
+    });
+  });
+
   it("preserves non-protocol or unknown bracketed lines verbatim", () => {
     const text1 = "桌上的信写着一句话。\n[字迹已经模糊]";
     expect(parseAddresseeTag(text1, CAST, "sc-a")).toEqual({
@@ -85,6 +109,8 @@ describe("StreamTailGuard", () => {
     expect(guard.feed("第一句。\n[@林")).toBe("第一句。");
     expect(guard.feed("第一句。\n[@林微]")).toBe("第一句。");
     expect(guard.feed("第一句。\n[正常舞台动作]")).toBe("第一句。\n[正常舞台动作]");
+    expect(guard.feed("正文。\n[@林微]\n\n")).toBe("正文。");
+    expect(guard.flush("正文。\n")).toBe("正文。");
   });
 });
 
@@ -95,6 +121,10 @@ describe("parseAuthorMentions", () => {
 });
 
 describe("pickFallbackActor", () => {
+  beforeEach(() => {
+    vi.mocked(runStructuredTask).mockReset();
+  });
+
   it("returns null in pause mode", async () => {
     expect(
       await pickFallbackActor({
@@ -148,11 +178,17 @@ describe("pickFallbackActor", () => {
     const parsedTag = parseAddresseeTag("请收下。\n[@Li Wei @林微]", multiCast, "sc-a");
     expect(parsedTag.targetActorIds).toEqual(["sc-li", "sc-b"]);
 
+    expect(parseAuthorMentions("请发邮件到 test@Li Wei.com", multiCast)).toEqual([]);
+    expect(parseAuthorMentions("叫 @Li WeiX 过来", multiCast)).toEqual([]);
     expect(parseAuthorMentions("请发邮件到 test@Li Wei.com 再叫 @Li Wei 过来", multiCast)).toEqual(["sc-li"]);
 
     const guard = new StreamTailGuard();
     expect(guard.feed("正文开始。\n[这是一个尚未闭合的尾标可能会超过四十个字符的长度限制测试文本仍在继续")).toBe("正文开始。");
 
+    const threeAi: StoryCastMember[] = [
+      ...CAST.filter((c) => c.control === "agent"),
+      { ...CAST[1], id: "sc-c", name: "周宁" },
+    ];
     const turnsWithPrivate: StoryTurn[] = [
       {
         index: 1, kind: "dialogue", actorId: "sc-b", actorName: "林微",
@@ -160,14 +196,41 @@ describe("pickFallbackActor", () => {
       },
       {
         index: 2, kind: "dialogue", actorId: "sc-a", actorName: "沈砚",
-        controlledBy: "agent", visibility: { only: ["sc-b"] }, at: 2, text: "这条私密话只提及 沈砚 和 旅行者，但私密对白不应影响选角。",
+        controlledBy: "agent", visibility: "public", at: 2, text: "沈砚接着公开表态",
+      },
+      {
+        index: 3, kind: "dialogue", actorId: "sc-a", actorName: "沈砚",
+        controlledBy: "agent", visibility: { only: ["sc-b"] }, at: 3, text: "这条私密话提及 林微，但绝不能触发 林微 回复或算入公开发言排序。",
       },
     ];
     expect(await pickFallbackActor({
       fallbackMode: "heuristic",
       turns: turnsWithPrivate,
-      presentAi: CAST.filter((c) => c.control === "agent"),
-      lastSpeakerId: "sc-b",
-    })).toBe("sc-a");
+      presentAi: threeAi,
+      lastSpeakerId: "sc-a",
+    })).toBe("sc-c");
+  });
+
+  it("routes director fallback mode cleanly: valid pick, null pause, invalid fallback, error fallback, and AbortError rethrow", async () => {
+    const routerConn = { provider: { id: "p1", baseUrl: "https://x.invalid", apiStandard: "openai" }, model: { id: "m1", providerId: "p1", modelId: "m1", type: "text", contextSize: 8000 }, apiKey: "" } as unknown as ConnOptions;
+    const presentAi = CAST.filter((c) => c.control === "agent");
+    const turns: StoryTurn[] = [
+      { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 1, text: "开始。" },
+    ];
+
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({ nextActorId: "sc-a" }));
+    await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-b", routerConn })).resolves.toBe("sc-a");
+
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({ nextActorId: null }));
+    await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-b", routerConn })).resolves.toBeNull();
+
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({ nextActorId: "sc-unknown" }));
+    await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-a", routerConn })).resolves.toBe("sc-b");
+
+    vi.mocked(runStructuredTask).mockRejectedValueOnce(new Error("router error"));
+    await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-a", routerConn })).resolves.toBe("sc-b");
+
+    vi.mocked(runStructuredTask).mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
+    await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-a", routerConn })).rejects.toMatchObject({ name: "AbortError" });
   });
 });

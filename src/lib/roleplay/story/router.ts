@@ -80,19 +80,35 @@ export function parseAddresseeTag(
   }
 
   const resolved: string[] = [];
+  let matchedSelf = false;
+  const selfActor = presentActors.find((a) => a.id === speakerId);
+  const isSelfToken = (tok: string): boolean => {
+    if (!selfActor) return false;
+    const cleaned = tok.replace(/^[@＠]+/, "").trim().toLowerCase();
+    if (!cleaned) return false;
+    if (selfActor.name.trim().toLowerCase() === cleaned) return true;
+    return Boolean(selfActor.aliases?.some((a) => a.trim().toLowerCase() === cleaned));
+  };
   for (const tok of tokens) {
+    if (isSelfToken(tok)) {
+      matchedSelf = true;
+      continue;
+    }
     const id = resolveActorToken(tok, presentActors, speakerId);
     if (id && !resolved.includes(id)) resolved.push(id);
   }
 
   if (!resolved.length) {
+    if (matchedSelf) {
+      return { cleanText: cleanBody, targetActorIds: [], explicitPause: false };
+    }
     return { cleanText: trimmed, targetActorIds: [], explicitPause: false };
   }
   return { cleanText: cleanBody, targetActorIds: resolved, explicitPause: false };
 }
 
 /**
- * Holds back an incomplete trailing `[...` / `【...` line up to 40 chars during streaming
+ * Holds back an incomplete trailing `[...` / `【...` line up to 80 chars during streaming
  * so raw addressee protocol tags never flicker before the author.
  */
 export class StreamTailGuard {

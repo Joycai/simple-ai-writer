@@ -21,6 +21,7 @@ import {
 } from "../../agent/compact";
 import { estimateTextTokens } from "../../ai/tokenEstimate";
 import type { StreamMessage } from "../../ai/types";
+import { hashText } from "../../context/memory";
 import type { LoreActivationReport } from "../../context/loreSelect";
 import { selectWithNarrativeState, type TaskExtras } from "../../context/rag";
 import type { LoreScope } from "../../lore/collections";
@@ -30,7 +31,7 @@ import { isSamePath } from "../../paths";
 import { renderMemoryBlock } from "../memory";
 import { NO_PERSONA, type MemoryRecord } from "../model";
 import { indexByDir, type ResidentPiece } from "../trace";
-import { mergeStoryKnowledge, type MergedStoryKnowledge } from "./knowledge";
+import { mergeStoryKnowledge, storyContextSignature, type MergedStoryKnowledge } from "./knowledge";
 import type {
   StoryCastMember,
   StoryFile,
@@ -45,6 +46,7 @@ export interface StoryActorSessionMeta extends ChatSessionMeta {
   memoryBlock: StreamMessage | null;
   lastSyncedTurnIndex: number;
   sharedKnowledgeHash: string;
+  contextHash?: string;
 }
 
 export function createStorySessionMeta(sharedKnowledgeHash: string): StoryActorSessionMeta {
@@ -54,6 +56,7 @@ export function createStorySessionMeta(sharedKnowledgeHash: string): StoryActorS
     memoryBlock: null,
     lastSyncedTurnIndex: 0,
     sharedKnowledgeHash,
+    contextHash: "",
   };
 }
 
@@ -224,7 +227,10 @@ export async function seedStoryActorHistory(opts: {
   messages.push(boundBlock);
   meta.boundBlock = boundBlock;
   recordMergedBoundLayers(meta, opts.loreIndex, sharedBound, privateBound, boundBlock);
-  recordPrimaryCore(meta, opts.loreIndex, opts.member.primaryDirPath, opts.primaryText, system);
+  const primaryEntity = opts.member.primaryDirPath
+    ? [...indexByDir(opts.loreIndex).values()].find((e) => isSamePath(e.dirPath, opts.member.primaryDirPath!))
+    : undefined;
+  recordPrimaryCore(meta, opts.loreIndex, primaryEntity?.dirPath ?? opts.member.primaryDirPath, opts.primaryText, system);
 
   const causalMemory = filterCausalRecords(opts.memory, opts.scene.id, opts.timeline);
   const memoryBlock: StreamMessage = {
@@ -320,14 +326,11 @@ export async function seedStoryActorHistory(opts: {
 
   const sharedPieces = sharedBound.pieces.map((p) => ({ ...p }));
   const privatePieces = privateBound.pieces.map((p) => ({ ...p }));
-  const entity = opts.member.primaryDirPath
-    ? [...indexByDir(opts.loreIndex).values()].find((e) => isSamePath(e.dirPath, opts.member.primaryDirPath!))
-    : undefined;
-  const primaryRes: ResidentPiece[] = entity && opts.primaryText.trim()
+  const primaryRes: ResidentPiece[] = primaryEntity && opts.primaryText.trim()
     ? [{
         kind: "primary",
-        name: entity.name,
-        dirPath: entity.dirPath,
+        name: primaryEntity.name,
+        dirPath: primaryEntity.dirPath,
         facetTitle: null,
         chars: opts.primaryText.trim().length,
         unexpanded: false,
@@ -376,7 +379,10 @@ export async function refreshStoryStaticContext(opts: {
       shared: opts.shared,
     });
     clearCarrier(opts.meta, opts.history[0]);
-    recordPrimaryCore(opts.meta, opts.loreIndex, opts.member.primaryDirPath, opts.primaryText, opts.history[0]);
+    const primaryEntity = opts.member.primaryDirPath
+      ? [...indexByDir(opts.loreIndex).values()].find((e) => isSamePath(e.dirPath, opts.member.primaryDirPath!))
+      : undefined;
+    recordPrimaryCore(opts.meta, opts.loreIndex, primaryEntity?.dirPath ?? opts.member.primaryDirPath, opts.primaryText, opts.history[0]);
   }
   const merged = mergeStoryKnowledge(opts.member, opts.shared, opts.loreIndex);
   const [sharedBound, privateBound] = await Promise.all([
@@ -389,6 +395,13 @@ export async function refreshStoryStaticContext(opts: {
     recordMergedBoundLayers(opts.meta, opts.loreIndex, sharedBound, privateBound, opts.meta.boundBlock);
   }
   opts.meta.sharedKnowledgeHash = merged.sharedHash;
+  opts.meta.contextHash = hashText(storyContextSignature({
+    member: opts.member,
+    personaCard: opts.personaCard,
+    primaryText: opts.primaryText,
+    shared: opts.shared,
+    boundText: `${sharedBound.text}\n${privateBound.text}`,
+  }));
   return [...sharedBound.stalePaths, ...privateBound.stalePaths];
 }
 

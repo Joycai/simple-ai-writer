@@ -274,5 +274,18 @@ describe("story store persistence & rebuild", () => {
     const recoveredTimeline = await loadTimelineFile(PROJECT, storyId);
     expect(recoveredTimeline.scenes.map((s) => s.id)).toEqual(["sn-1"]);
     expect(recoveredTimeline.nodes.map((n) => n.id)).toEqual(["tn-1"]);
+
+    // Also recover when story.json is a JSON array or deleted, and when timeline.json is {} or [].
+    files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/story.json`, "[]");
+    expect((await loadStoryFile(PROJECT, storyId))?.cast[0].name).toBe("沈砚");
+
+    files.delete(`/proj/.ai-writer/roleplay/stories/${storyId}/story.json`);
+    expect((await loadStoryFile(PROJECT, storyId))?.cast[0].name).toBe("沈砚");
+
+    files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "{}");
+    expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);
+
+    files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "[]");
+    expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);
   });
 });

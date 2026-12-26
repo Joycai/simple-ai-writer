@@ -1234,9 +1234,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       // `aborts` 一起被丢掉，留下几个谁也停不了的运行往旧项目里写。
       if (get().projectPath !== projectPath) {
         pendingSends = new Map();
-        for (const c of Object.values(get().aborts)) c.abort();
-        releaseAllSoloSlots();
+        const prevAborts = Object.values(get().aborts);
         set({ sessions: {}, running: [], compacting: [], queue: [], aborts: {}, activeAgentId: null, unread: {}, stale: {} });
+        for (const c of prevAborts) c.abort();
+        releaseAllSoloSlots();
       }
       set({ projectPath, loaded: false, rosterError: null });
       try {
@@ -1267,16 +1268,17 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }
     },
 
-    // 项目关掉了。跑着的先掐断——丢掉 aborts 表等于把它们变成谁也停不了的运行。
+    // 项目关掉了。先清状态并中止，再释放池位，防止同步 pump() 对旧项目再入队。
     reset: () => {
       pendingSends = new Map();
-      for (const c of Object.values(get().aborts)) c.abort();
-      releaseAllSoloSlots();
+      const prevAborts = Object.values(get().aborts);
       set({
         projectPath: null, loaded: false, rosterError: null, order: [], agents: {},
         authorPersona: NO_PERSONA, sessions: {}, activeAgentId: null,
         running: [], compacting: [], queue: [], aborts: {}, unread: {}, stale: {}, preflight: {},
       });
+      for (const c of prevAborts) c.abort();
+      releaseAllSoloSlots();
     },
 
     createAgent: async (draft, areaChoice) => {

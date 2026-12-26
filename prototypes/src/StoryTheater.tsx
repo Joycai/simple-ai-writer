@@ -343,7 +343,7 @@ export function StoryTheater() {
       });
 
       // 模拟流式吐字，期间持续检查是否被中止
-      const chunks = reply.text.match(/.{1,12}/g) ?? [reply.text];
+      const chunks = reply.text.match(/[\s\S]{1,12}/g) ?? [reply.text];
       let built = "";
       for (const ch of chunks) {
         if (runTokenRef.current !== token) return;
@@ -538,6 +538,9 @@ export function StoryTheater() {
 
   const toggleCastPresence = (member: ProtoCastMember, pullAndSpeak = false) => {
     const present = scene.castIds.includes(member.id);
+    if (present && runningActorId === member.id) {
+      stopOrchestration("idle");
+    }
     const nowStamp = new Date().toTimeString().slice(0, 5);
     const sysTurn: ProtoTurn = {
       index: turns.length + 1,
@@ -562,6 +565,9 @@ export function StoryTheater() {
     if (present && stance.mode === "takeover" && stance.castId === member.id) {
       setStance({ mode: "director", targetCastId: null });
     }
+    if (present && (composerTarget === member.id || composerTarget === `private:${member.id}`)) {
+      setComposerTarget("public");
+    }
     if (!present && pullAndSpeak && member.control === "agent") {
       void runActorBurst({
         initialQueue: [{ actorId: member.id, directorNote: "刚刚入场，对眼前局面做出第一反应" }],
@@ -571,7 +577,9 @@ export function StoryTheater() {
   };
 
   const rewindToTurn = (keepBefore: number) => {
+    if (scene.status === "settled" || scene.status === "discarded") return;
     stopOrchestration("idle");
+    let finalCastIds: string[] = [];
     updateStory(story.id, (s) => {
       const allTurns = s.turnsByScene[scene.id] ?? [];
       const kept = allTurns.filter((t) => t.index < keepBefore);
@@ -588,6 +596,7 @@ export function StoryTheater() {
           if (!restoredCastIds.includes(cid)) restoredCastIds.push(cid);
         }
       }
+      finalCastIds = restoredCastIds;
       return {
         ...s,
         scenes: s.scenes.map((sc) => (sc.id === scene.id ? { ...sc, castIds: restoredCastIds } : sc)),
@@ -598,9 +607,27 @@ export function StoryTheater() {
         memories: s.memories.filter((m) => !(m.storySceneId === scene.id && m.turn >= keepBefore)),
       };
     });
+    if (
+      (stance.mode === "takeover" && !finalCastIds.includes(stance.castId))
+      || (stance.mode === "player-role" && !finalCastIds.includes(stance.playerCastId))
+    ) {
+      setStance({ mode: "director", targetCastId: null });
+    }
+    const targetActor = composerTarget.startsWith("private:")
+      ? composerTarget.slice("private:".length)
+      : composerTarget !== "public"
+        ? composerTarget
+        : null;
+    if (targetActor && !finalCastIds.includes(targetActor)) {
+      setComposerTarget("public");
+    }
   };
 
   const insertTimelineNode = (atIndex: number) => {
+    stopOrchestration("idle");
+    setStance({ mode: "director", targetCastId: null });
+    setComposerTarget("public");
+    setSelectedTraceTurn(null);
     const id = `tn-${Date.now().toString(36)}`;
     const sceneId = `sn-${Date.now().toString(36)}`;
     const newNode: ProtoTimelineNode = {
@@ -635,6 +662,10 @@ export function StoryTheater() {
   };
 
   const addParallelScene = (nodeId: string) => {
+    stopOrchestration("idle");
+    setStance({ mode: "director", targetCastId: null });
+    setComposerTarget("public");
+    setSelectedTraceTurn(null);
     const sceneId = `sn-${Date.now().toString(36)}`;
     const countOnNode = story.scenes.filter((sc) => sc.timelineNodeId === nodeId).length + 1;
     const newScene: ProtoScene = {
@@ -660,6 +691,10 @@ export function StoryTheater() {
   const advanceTimelineCursor = () => {
     const idx = story.nodes.findIndex((n) => n.id === story.cursorNodeId);
     if (idx < 0 || idx + 1 >= story.nodes.length) return;
+    stopOrchestration("idle");
+    setStance({ mode: "director", targetCastId: null });
+    setComposerTarget("public");
+    setSelectedTraceTurn(null);
     const nextNode = story.nodes[idx + 1];
     const nextScene = story.scenes.find((sc) => sc.timelineNodeId === nextNode.id);
     updateStory(story.id, (s) => ({
@@ -694,6 +729,7 @@ export function StoryTheater() {
 
   const commitSettlement = () => {
     if (!settlementDrafts) return;
+    stopOrchestration("idle");
     const nowOrder = currentOrder;
     updateStory(story.id, (s) => {
       const nextMemories = [...s.memories];
@@ -701,7 +737,7 @@ export function StoryTheater() {
       for (const d of settlementDrafts) {
         if (d.skip) continue;
         nextMemories.push({
-          id: `m-${Date.now().toString(36)}-${d.castId.slice(-2)}`,
+          id: `m-${Date.now().toString(36)}-${d.castId}`,
           castId: d.castId,
           kind: "scene",
           title: d.title.trim() || `${scene.title}前情`,
@@ -712,7 +748,7 @@ export function StoryTheater() {
           keys: d.keys.split(",").map((k) => k.trim()).filter(Boolean),
         });
         nextArea.push({
-          id: `area-${Date.now().toString(36)}-${d.castId.slice(-2)}`,
+          id: `area-${Date.now().toString(36)}-${d.castId}`,
           castId: d.castId,
           title: d.title.trim() || `${scene.title}前情`,
           summary: d.body.trim().slice(0, 60),
@@ -888,6 +924,12 @@ export function StoryTheater() {
                   stopOrchestration("idle");
                   setActiveStoryId(id);
                   setStance({ mode: "director", targetCastId: null });
+                  setComposerTarget("public");
+                  setNoteForm(null);
+                  setAreaForm(null);
+                  setSelectedTraceTurn(null);
+                  setEditingCast(null);
+                  setSettlementDrafts(null);
                 }}
               />
               {newStoryOpen && (
@@ -946,12 +988,18 @@ export function StoryTheater() {
                         activeSceneId: snId,
                       };
                       const nextStories = [...storiesRef.current, created];
+                      stopOrchestration("idle");
                       storiesRef.current = nextStories;
                       activeStoryIdRef.current = stId;
                       setStories(nextStories);
                       setActiveStoryId(stId);
                       setStance({ mode: "director", targetCastId: null });
                       setComposerTarget("public");
+                      setNoteForm(null);
+                      setAreaForm(null);
+                      setSelectedTraceTurn(null);
+                      setEditingCast(null);
+                      setSettlementDrafts(null);
                       setNewStoryTitle("");
                       setNewStoryOpen(false);
                     }}
@@ -1307,6 +1355,7 @@ export function StoryTheater() {
                           <button
                             type="button"
                             className="st-btn st-btn-sm st-btn-ghost"
+                            disabled={scene.status === "settled" || scene.status === "discarded"}
                             onClick={() => rewindToTurn(turn.index)}
                             title="回退到此轮之前"
                           >

@@ -41,6 +41,7 @@ import {
   isTurnVisibleToActor,
   loadStoryTranscript,
   renderStoryTranscript,
+  truncateStoryTurns,
 } from "./transcript";
 
 export interface ActorSettlementDraft {
@@ -378,9 +379,9 @@ export async function commitStorySettlement(opts: {
           Math.random(),
           areasRoot,
         );
-        await saveAreaMeta(opts.projectPath, { ...created, boundTo: member.id, lastScene: sceneOrderNo }, areasRoot);
         areaId = created.id;
         createdAreaDirs.push(areaDir(opts.projectPath, areaId, areasRoot));
+        await saveAreaMeta(opts.projectPath, { ...created, boundTo: member.id, lastScene: sceneOrderNo }, areasRoot);
         updatedCast[memberIdx] = { ...member, areaId, updatedAt: nowSec };
       } else {
         const prevMeta = await loadAreaMeta(opts.projectPath, areaId, false, areasRoot);
@@ -392,7 +393,7 @@ export async function commitStorySettlement(opts: {
 
       for (const rec of sinking) {
         const keys = [...new Set([...(rec.keys ?? []), ...(rec.subject ? [rec.subject] : [])])];
-        const entDir = await addAreaEntry(
+        const entId = await addAreaEntry(
           opts.projectPath,
           areaId,
           {
@@ -405,10 +406,10 @@ export async function commitStorySettlement(opts: {
           nowSec,
           areasRoot,
         );
-        createdEntryDirs.push(entDir);
+        createdEntryDirs.push(`${areaDir(opts.projectPath, areaId, areasRoot)}/history/${entId}`);
       }
 
-      const recapEntDir = await addAreaEntry(
+      const recapEntId = await addAreaEntry(
         opts.projectPath,
         areaId,
         {
@@ -422,7 +423,7 @@ export async function commitStorySettlement(opts: {
         nowSec,
         areasRoot,
       );
-      createdEntryDirs.push(recapEntDir);
+      createdEntryDirs.push(`${areaDir(opts.projectPath, areaId, areasRoot)}/history/${recapEntId}`);
 
       if (sinking.length > 0) {
         touchedMemoryPaths.push({ path: memPath, existed, originalText });
@@ -582,13 +583,16 @@ export async function rewindStoryScene(opts: {
   beforeTurnIndex: number;
   now?: number;
 }): Promise<StoryTurn[]> {
+  if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
+    throw new Error(`Cannot rewind ${opts.scene.status} scene ${opts.scene.id}`);
+  }
   const storyId = opts.story.meta.id;
   const tPath = sceneTranscriptPath(opts.projectPath, storyId, opts.scene.id);
   if (await fileExists(tPath)) {
     await backupFile(opts.projectPath, tPath);
   }
   const { turns } = await loadStoryTranscript(tPath);
-  const keptTurns = turns.filter((t) => t.index < opts.beforeTurnIndex);
+  const keptTurns = truncateStoryTurns(turns, opts.beforeTurnIndex);
   await writeFile(tPath, renderStoryTranscript(storyId, opts.scene.id, keptTurns));
 
   for (const member of opts.story.cast) {

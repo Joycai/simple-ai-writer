@@ -12,6 +12,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useRoleplayStore, type AgentDraft } from "../../stores/roleplayStore";
 import { useStoryRoleplayStore } from "../../stores/storyRoleplayStore";
+import { useAgentStore } from "../../stores/agentStore";
 import { readPref, writePref } from "../../lib/prefs";
 import { RoleplayRoster } from "./RoleplayRoster";
 import { RoleplayChat } from "./RoleplayChat";
@@ -87,6 +88,21 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
       setMode(next);
       writePref("app:roleplayMode", next);
     };
+    if (mode === "story" && next === "solo") {
+      const { pending, pendingRoundLimits, pendingTruncations } = useAgentStore.getState();
+      const hasPending =
+        pending.some((p) => p.surface?.startsWith("story-narrator:"))
+        || pendingRoundLimits.some((p) => p.surface?.startsWith("story-narrator:"))
+        || pendingTruncations.some((p) => p.surface?.startsWith("story-narrator:"));
+      if (hasPending) {
+        if (!window.confirm(t("roleplay.story.narrator.pendingSwitchConfirm", {
+          defaultValue: "故事旁白还有待确认的审批卡，切换模式会取消该生成，确定继续？",
+        }))) {
+          return;
+        }
+        useStoryRoleplayStore.getState().stopNarrator();
+      }
+    }
     if (mode === "solo" && composerOpen && canLeaveEditor.current) {
       canLeaveEditor.current(go);
       return;

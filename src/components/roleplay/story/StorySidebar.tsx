@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BookOpen, CopyPlus, Pencil, Plus, Trash2, UserCheck, UserPlus } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
@@ -7,6 +7,7 @@ import { loadPersonaCard } from "../../../lib/roleplay/store";
 import type { StoryCastMember, StoryFile, StorySummary, TimelineFile } from "../../../lib/roleplay/story/model";
 import { useProjectStore } from "../../../stores/projectStore";
 import { useRoleplayStore } from "../../../stores/roleplayStore";
+import { useStoryRoleplayStore } from "../../../stores/storyRoleplayStore";
 import { Select } from "../../common/Select";
 import { StoryTimelineRail } from "./StoryTimelineRail";
 import styles from "./StorySidebar.module.css";
@@ -61,6 +62,8 @@ export function StorySidebar({
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const soloCharacters = soloOrder
     .map((id) => soloAgents[id])
@@ -90,6 +93,7 @@ export function StorySidebar({
         <Select
           value={story.meta.id}
           onChange={onSelectStory}
+          disabled={busy || importing}
           className={styles.storySelect}
           ariaLabel={t("roleplay.story.switcher", { defaultValue: "切换故事" })}
           options={storyIds.map((id) => ({
@@ -139,7 +143,8 @@ export function StorySidebar({
             disabled={busy}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "故事标题，如：雾港暗潮" })}
+            aria-label={t("roleplay.story.titlePlaceholder", { defaultValue: "输入故事标题，如：雾港暗潮" })}
+            placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "输入故事标题，如：雾港暗潮" })}
             {...ime.imeProps}
             onKeyDown={(e) => {
               if (ime.isComposing(e)) return;
@@ -223,17 +228,24 @@ export function StorySidebar({
                   onClick={async () => {
                     if (importing) return;
                     const startStoryId = story.meta.id;
+                    const startProjectPath = projectPath;
                     setImporting(true);
                     setActionError(null);
                     try {
-                      const card = projectPath ? await loadPersonaCard(projectPath, agent.id) : "";
-                      if (story.meta.id !== startStoryId) return;
+                      const card = startProjectPath ? await loadPersonaCard(startProjectPath, agent.id) : "";
+                      if (
+                        !mountedRef.current
+                        || useProjectStore.getState().projectPath !== startProjectPath
+                        || useStoryRoleplayStore.getState().activeStory?.meta.id !== startStoryId
+                      ) {
+                        return;
+                      }
                       await onImportSoloAgent(agent, card);
-                      setShowImport(false);
+                      if (mountedRef.current) setShowImport(false);
                     } catch (e) {
-                      setActionError(e instanceof Error ? e.message : String(e));
+                      if (mountedRef.current) setActionError(e instanceof Error ? e.message : String(e));
                     } finally {
-                      setImporting(false);
+                      if (mountedRef.current) setImporting(false);
                     }
                   }}
                 >

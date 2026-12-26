@@ -86,7 +86,7 @@ flowchart LR
 - **既有文件改动**：
   - `src/lib/roleplay/model.ts`：`MemoryRecord` 增加可选 `storySceneId?: string | null` 与 `resolvedInSceneId?: string | null`。
   - `src/lib/roleplay/memory.ts`：新增 `STORY_SCENE_PREFIX = "storyScene="` 与 `RESOLVED_SCENE_PREFIX = "resolvedIn="`，并在 `parseMemory` 的 `subject` 排除列表中**先于 `subject` 排除**；单人旧字段缺席时不输出该片段。
-  - `src/lib/agent/scheduler.ts` / `src/lib/roleplay/scheduler.ts`：提供跨 `roleplayStore` 与 `storyRoleplayStore` 的统一信号量槽位计数（共守 `MAX_CONCURRENT_RUNS = 3`）。
+  - `src/lib/roleplay/scheduler.ts`：提供跨 `roleplayStore` 与 `storyRoleplayStore` 的统一信号量槽位计数（共守只读常量 `lib/agent/scheduler.ts` 的 `MAX_CONCURRENT_RUNS = 3`）。
   - `src/components/roleplay/MemoryPanel.tsx`：支持可选 `adapter?: MemoryNotebookAdapter`（展示节点/场景来源标签，并在早期节点下对未来/平行节点记录标注「本场上下文未生效」）；缺省仍走 `useRoleplayStore`。
   - `src/components/roleplay/AreaBrowser.tsx`：支持可选 `rootDir?: string` 与 `onAreaMutated?: () => void`，使记忆区编辑能通知故事 Store。
   - `src/lib/context/__tests__/currentTime.test.ts`：将 `"src/lib/roleplay/story/context.ts"` 加入 `EXEMPT` 并注明理由（故事角色活在叙事时间线中，禁止注入现实系统时钟）。
@@ -159,7 +159,7 @@ flowchart LR
   1. **工具预算棘轮零增量**：`agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 无需修改阈值或快照即全绿通过。
   2. 旁白调用 `list_scenes` 能按时间线顺序看到已结算与进行中场景（默认过滤作废场景），调用 `read_scene_memory` 读取角色记忆时返回「主观以为、未必等同客观事实」提示，并能通过审批卡写入项目正文。
 - **单测与护栏**：`readers.test.ts`；必跑 `agentToolBudget.test.ts`、`toolDefinitionsSnapshot.test.ts`、`presets.test.ts`。
-- **实际交付补充**：额外补齐了 [run.test.ts](src/lib/roleplay/story/__tests__/run.test.ts) 与 [storyRoleplayStore.test.ts](src/stores/__tests__/storyRoleplayStore.test.ts) 集成回归测试，并将故事模式 `agentMemory` / `repairToolCallPairing` 与跨视图后台保活（不在组件卸载时误调 `reset()`）一并闭环。
+- **实际交付补充**：额外补齐了 [run.test.ts](../../../src/lib/roleplay/story/__tests__/run.test.ts) 与 [storyRoleplayStore.test.ts](../../../src/stores/__tests__/storyRoleplayStore.test.ts) 集成回归测试，并将故事模式 `agentMemory` / `repairToolCallPairing` 与跨视图后台保活（不在组件卸载时误调 `reset()`）一并闭环。
 - **预估规模**：约 450 行。
 
 ---

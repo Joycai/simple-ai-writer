@@ -28,6 +28,7 @@ function InsertNodeInline({
         disabled={disabled}
         value={label}
         onChange={(e) => setLabel(e.target.value)}
+        aria-label={placeholder}
         placeholder={placeholder}
         {...ime.imeProps}
         onKeyDown={(e) => {
@@ -72,6 +73,7 @@ export function StoryTimelineRail({
   const [insertAt, setInsertAt] = useState<number | null>(null);
   const [addingSceneNodeId, setAddingSceneNodeId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const cursorIdx = cursorNodeId ? timeline.nodes.findIndex((n) => n.id === cursorNodeId) : -1;
   const canAdvance = timeline.nodes.length > 1 && cursorIdx >= 0 && cursorIdx < timeline.nodes.length - 1;
@@ -83,13 +85,15 @@ export function StoryTimelineRail({
     return t("roleplay.story.scene.draft", { defaultValue: "草稿" });
   };
 
-  const runAction = async (fn: () => Promise<void>) => {
+  const runAction = async (fn: () => Promise<void>, onDone?: () => void) => {
     if (busy) return;
     setBusy(true);
+    setError(null);
     try {
       await fn();
+      onDone?.();
     } catch (e) {
-      console.warn("[roleplay/story] timeline action failed:", e);
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -127,13 +131,17 @@ export function StoryTimelineRail({
       </header>
 
       <div className={styles.rail}>
+        {error && (
+          <div className={styles.errorBox} role="alert">
+            {error}
+          </div>
+        )}
         {insertAt === 0 && (
           <InsertNodeInline
             placeholder={t("roleplay.story.timeline.nodePlaceholder", { defaultValue: "节点标签，如：三日前 · 雾港" })}
             disabled={busy}
             onSubmit={(label) => {
-              setInsertAt(null);
-              void runAction(() => onInsertNode(0, label));
+              void runAction(() => onInsertNode(0, label), () => setInsertAt(null));
             }}
             onCancel={() => setInsertAt(null)}
           />
@@ -201,8 +209,7 @@ export function StoryTimelineRail({
                     placeholder={t("roleplay.story.timeline.scenePlaceholder", { defaultValue: "场景名称，如：码头暗巷" })}
                     disabled={busy}
                     onSubmit={(title) => {
-                      setAddingSceneNodeId(null);
-                      void runAction(() => onCreateScene(node.id, title));
+                      void runAction(() => onCreateScene(node.id, title), () => setAddingSceneNodeId(null));
                     }}
                     onCancel={() => setAddingSceneNodeId(null)}
                   />
@@ -214,8 +221,7 @@ export function StoryTimelineRail({
                   placeholder={t("roleplay.story.timeline.nodePlaceholder", { defaultValue: "节点标签，如：三日前 · 雾港" })}
                   disabled={busy}
                   onSubmit={(label) => {
-                    setInsertAt(null);
-                    void runAction(() => onInsertNode(idx + 1, label));
+                    void runAction(() => onInsertNode(idx + 1, label), () => setInsertAt(null));
                   }}
                   onCancel={() => setInsertAt(null)}
                 />

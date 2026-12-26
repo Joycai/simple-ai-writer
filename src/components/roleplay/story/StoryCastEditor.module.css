@@ -115,6 +115,8 @@
   font-size: var(--font-size-md);
 }
 .textarea { font-family: var(--font-serif); line-height: var(--leading-normal); resize: vertical; }
+.input:disabled,
+.textarea:disabled { opacity: 0.55; cursor: default; }
 
 .selectField.selectField { width: 100%; }
 
