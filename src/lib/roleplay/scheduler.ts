@@ -5,9 +5,42 @@
  */
 
 import {
+  MAX_CONCURRENT_RUNS,
   hasQueuedJob as hasQueuedJobBy,
   nextRunnableJobIndex as nextRunnableJobIndexBy,
 } from "../agent/scheduler";
+
+const activeSlots = new Set<string>();
+const releaseListeners = new Set<() => void>();
+
+export function activeRoleplaySlotCount(): number {
+  return activeSlots.size;
+}
+
+export function tryAcquireRoleplaySlot(slotKey: string): boolean {
+  if (activeSlots.has(slotKey)) return true;
+  if (activeSlots.size >= MAX_CONCURRENT_RUNS) return false;
+  activeSlots.add(slotKey);
+  return true;
+}
+
+export function releaseRoleplaySlot(slotKey: string): void {
+  if (!activeSlots.delete(slotKey)) return;
+  for (const listener of [...releaseListeners]) {
+    listener();
+  }
+}
+
+export function onRoleplaySlotReleased(listener: () => void): () => void {
+  releaseListeners.add(listener);
+  return () => {
+    releaseListeners.delete(listener);
+  };
+}
+
+export function resetRoleplaySlotsForTest(): void {
+  activeSlots.clear();
+}
 
 interface AgentJobLike {
   agentId: string;

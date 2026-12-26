@@ -47,12 +47,16 @@ export interface AreaBrowserNavigation {
   requestClose: () => void;
 }
 
-export function AreaBrowser({ meta, holderName, onClose, navigationRef }: {
+export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir, onAreaMutated }: {
   meta: AreaMeta;
   /** 当前绑定它的角色名。`null` = 空闲。 */
   holderName: string | null;
   onClose: () => void;
   navigationRef?: RefObject<AreaBrowserNavigation | null>;
+  /** Optional story-scoped areas root; defaults to 1:1 roleplay areas root. */
+  rootDir?: string;
+  /** Optional mutation callback used in story mode so 1:1 roster refresh is skipped. */
+  onAreaMutated?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
@@ -82,11 +86,11 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef }: {
 
   const reload = async () => {
     if (!projectPath) return;
-    const list = areaEntities(await scanArea(projectPath, meta.id));
+    const list = areaEntities(await scanArea(projectPath, meta.id, rootDir));
     setItems(list);
     return list;
   };
-  useEffect(() => { void reload().catch(e => setError(String(e))); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectPath, meta.id, readAttempt]);
+  useEffect(() => { void reload().catch(e => setError(String(e))); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectPath, meta.id, rootDir, readAttempt]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -133,7 +137,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef }: {
         ...(next.title !== original.title && { title: next.title }),
         ...(next.body !== original.body && { body: next.body }),
         ...(keys.length !== original.keys.length || keys.some((k, i) => k !== original.keys[i]) ? { keys } : {}),
-      });
+      }, rootDir);
       setOriginal(next);
       setDraft(next);
       setPendingKey("");
@@ -153,10 +157,10 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef }: {
         keys: [],
         // 手写的一条不属于任何一场——它不是从哪一场沉下来的。
         scene: 0,
-      }, Math.floor(Date.now() / 1000));
+      }, Math.floor(Date.now() / 1000), rootDir);
       await reload();
       setActiveId(id);
-      await refreshAreas();
+      await (onAreaMutated ? onAreaMutated() : refreshAreas());
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   };
@@ -166,10 +170,10 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef }: {
     setBusy(true);
     setError("");
     try {
-      await deleteAreaEntry(projectPath, meta.id, entryIdOf(active), Date.now());
+      await deleteAreaEntry(projectPath, meta.id, entryIdOf(active), Date.now(), rootDir);
       setActiveId(null);
       await reload();
-      await refreshAreas();
+      await (onAreaMutated ? onAreaMutated() : refreshAreas());
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   };

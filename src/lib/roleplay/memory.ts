@@ -131,14 +131,20 @@ export function parseMemory(md: string): MemoryDoc {
       const status = fields.find((f) => isStatus(f));
       const turnField = fields.find((f) => TURN_FIELD_RE.test(f));
       const sceneField = fields.find((f) => SCENE_FIELD_RE.test(f));
-      // `keys=…` 必须先于 subject 排除掉，否则它会被当成主语。`scene N` 同理——
-      // subject 是「剩下那个字段」，每加一个具名字段就要同时加进这份排除表。
+      const storySceneField = fields.find((f) => f.startsWith(STORY_SCENE_PREFIX));
+      const resolvedInField = fields.find((f) => f.startsWith(RESOLVED_SCENE_PREFIX));
+      // `keys=…`, `storyScene=…`, `resolvedIn=…` 必须先于 subject 排除掉，否则会被当成主语。
+      // `scene N` 同理——subject 是「剩下那个字段」，每加一个具名字段就要同时加进这份排除表。
       const keysField = fields.find((f) => f.startsWith(KEYS_PREFIX));
       const subject = fields.find(
         (f) => !isStatus(f) && !TURN_FIELD_RE.test(f)
           && !SCENE_FIELD_RE.test(f)
+          && !f.startsWith(STORY_SCENE_PREFIX)
+          && !f.startsWith(RESOLVED_SCENE_PREFIX)
           && !f.startsWith(KEYS_PREFIX),
       );
+      const storySceneId = storySceneField ? storySceneField.slice(STORY_SCENE_PREFIX.length).trim() : "";
+      const resolvedInSceneId = resolvedInField ? resolvedInField.slice(RESOLVED_SCENE_PREFIX.length).trim() : "";
       current = {
         id,
         kind: section,
@@ -151,6 +157,8 @@ export function parseMemory(md: string): MemoryDoc {
         subject: subject ?? null,
         updatedAt: 0,
         keys: keysField ? splitKeys(keysField.slice(KEYS_PREFIX.length)) : [],
+        ...(storySceneId ? { storySceneId } : {}),
+        ...(resolvedInSceneId ? { resolvedInSceneId } : {}),
       };
       continue;
     }
@@ -163,6 +171,8 @@ export function parseMemory(md: string): MemoryDoc {
 }
 
 const KEYS_PREFIX = "keys=";
+const STORY_SCENE_PREFIX = "storyScene=";
+const RESOLVED_SCENE_PREFIX = "resolvedIn=";
 const TURN_FIELD_RE = /^turn\s+\d+$/;
 const SCENE_FIELD_RE = /^scene\s+\d+$/;
 
@@ -193,6 +203,8 @@ function escapeBodyLine(line: string): string {
 
 function renderRecord(r: MemoryRecord): string {
   const keys = r.keys.map(sanitizeKey).filter(Boolean);
+  const storyScene = r.storySceneId ? sanitizeField(r.storySceneId) : "";
+  const resolvedIn = r.resolvedInSceneId ? sanitizeField(r.resolvedInSceneId) : "";
   const fields = [
     sanitizeField(r.title),
     ...(r.subject ? [sanitizeField(r.subject)] : []),
@@ -200,6 +212,8 @@ function renderRecord(r: MemoryRecord): string {
     // 场号为 0（不详）时**整个字段省略**，和 subject 一个规矩：改动之前的文件
     // 重写之后仍然逐字相同，不会因为多出一个 `scene 0` 而显得被动过。
     ...(r.scene > 0 ? [`scene ${r.scene}`] : []),
+    ...(storyScene ? [`${STORY_SCENE_PREFIX}${storyScene}`] : []),
+    ...(resolvedIn ? [`${RESOLVED_SCENE_PREFIX}${resolvedIn}`] : []),
     `turn ${r.turn}`,
     ...(keys.length ? [`${KEYS_PREFIX}${keys.join(",")}`] : []),
   ];
@@ -225,7 +239,7 @@ export function renderMemory(agentId: string, doc: MemoryDoc): string {
 
 type NewRecord =
   Pick<MemoryRecord, "kind" | "title" | "body" | "turn" | "subject">
-  & { keys?: string[]; scene?: number };
+  & { keys?: string[]; scene?: number; storySceneId?: string | null };
 
 /** 追加一条，分配一个**永不复用**的 id。返回新文档和那条记录。 */
 export function addRecord(doc: MemoryDoc, rec: NewRecord, now: number): {
@@ -236,6 +250,7 @@ export function addRecord(doc: MemoryDoc, rec: NewRecord, now: number): {
     ...rec,
     keys: rec.keys ?? [],
     scene: rec.scene ?? 0,
+    ...(rec.storySceneId ? { storySceneId: rec.storySceneId } : {}),
     id: `m${doc.next}`,
     status: "open",
     updatedAt: now,
@@ -330,7 +345,7 @@ export function takeSinkable(doc: MemoryDoc): { doc: MemoryDoc; sinking: MemoryR
   };
 }
 
-export type MemoryPatch = Partial<Pick<MemoryRecord, "kind" | "title" | "body" | "status">>;
+export type MemoryPatch = Partial<Pick<MemoryRecord, "kind" | "title" | "body" | "status" | "resolvedInSceneId">>;
 
 export function reviseRecord(
   doc: MemoryDoc,
@@ -346,6 +361,7 @@ export function reviseRecord(
     ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
     ...(patch.body !== undefined ? { body: patch.body } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
+    ...(patch.resolvedInSceneId !== undefined ? { resolvedInSceneId: patch.resolvedInSceneId } : {}),
     updatedAt: now,
   };
   if (record.status === "done" && !hasDoneState(record.kind)) return null;

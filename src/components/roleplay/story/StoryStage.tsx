@@ -1,0 +1,319 @@
+import { useEffect, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { AlertTriangle, BookMarked, Compass, Eye, Feather, RefreshCw, RotateCcw, Sliders, Sparkles } from "lucide-react";
+import { avatarGlyph } from "../../../lib/roleplay/model";
+import type { StoryCastMember, StoryScene, StoryTurn, TimelineNode } from "../../../lib/roleplay/story/model";
+import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
+import type { TurnContextTrace } from "../../../lib/roleplay/trace";
+import { ScriptText } from "../ScriptText";
+import { TraceToggle } from "../TurnTrace";
+import styles from "./StoryStage.module.css";
+
+export function StoryStage({
+  scene,
+  node,
+  cast,
+  turns,
+  runningActorId,
+  streamingText,
+  error,
+  staleCastIds,
+  tracesByActor,
+  activeTraceKey,
+  drawerOpen,
+  drawerTab,
+  highlightTurn,
+  onSelectTrace,
+  onRefreshActorContext,
+  onRewindTurn,
+  onDismissStaleUpstream,
+  onOpenDrawer,
+  composer,
+}: {
+  scene: StoryScene;
+  node: TimelineNode | null;
+  cast: readonly StoryCastMember[];
+  turns: readonly StoryTurn[];
+  runningActorId: string | null;
+  streamingText: string;
+  error: string | null;
+  staleCastIds: readonly string[];
+  tracesByActor: Record<string, Record<number, TurnContextTrace>>;
+  activeTraceKey: { castId: string; turnIndex: number } | null;
+  drawerOpen: boolean;
+  drawerTab: "director" | "notebook" | "trace" | "narrator";
+  highlightTurn: number | null;
+  onSelectTrace: (castId: string, turnIndex: number) => void;
+  onRefreshActorContext: (castId: string) => void;
+  onRewindTurn?: (turnIndex: number) => void;
+  onDismissStaleUpstream?: () => void;
+  onOpenDrawer: (tab: "director" | "notebook" | "trace" | "narrator") => void;
+  composer: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const castById = useMemo(() => new Map(cast.map((c) => [c.id, c] as const)), [cast]);
+  const presentIds = useMemo(
+    () => currentPresentCastIds(scene.castIds, turns),
+    [scene.castIds, turns],
+  );
+  const runningActor = runningActorId ? castById.get(runningActorId) : null;
+
+  useEffect(() => {
+    if (highlightTurn === null) return;
+    const el = scrollRef.current?.querySelector(`[data-turn-index="${highlightTurn}"]`);
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightTurn]);
+
+  useEffect(() => {
+    if (!streamingText) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    if (nearBottom) el.scrollTop = el.scrollHeight;
+  }, [streamingText, turns.length]);
+
+  return (
+    <section className={styles.stage}>
+      <header className={styles.band}>
+        <div className={styles.bandLeft}>
+          {node && <span className={styles.nodeBadge}>{node.label}</span>}
+          <h2 className={styles.sceneTitle}>{scene.title}</h2>
+          <span className={styles.presentMeta}>
+            {presentIds.length > 0
+              ? presentIds.map((id) => castById.get(id)?.name ?? id).join(" · ")
+              : t("roleplay.story.stage.noPresent", { defaultValue: "暂无在场角色" })}
+          </span>
+        </div>
+        <div className={styles.bandActions}>
+          <button
+            type="button"
+            className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "director" ? styles.drawerBtnOn : ""}`}
+            onClick={() => onOpenDrawer("director")}
+          >
+            <Sliders size={13} />
+            {t("roleplay.story.drawer.director", { defaultValue: "导演与进度" })}
+          </button>
+          <button
+            type="button"
+            className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "notebook" ? styles.drawerBtnOn : ""}`}
+            onClick={() => onOpenDrawer("notebook")}
+          >
+            <BookMarked size={13} />
+            {t("roleplay.memory.open")}
+          </button>
+          <button
+            type="button"
+            className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "trace" ? styles.drawerBtnOn : ""}`}
+            onClick={() => onOpenDrawer("trace")}
+          >
+            <Compass size={13} />
+            {t("roleplay.story.drawer.trace", { defaultValue: "取材追溯" })}
+          </button>
+          <button
+            type="button"
+            className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "narrator" ? styles.drawerBtnOn : ""}`}
+            onClick={() => onOpenDrawer("narrator")}
+          >
+            <Feather size={13} />
+            {t("roleplay.story.drawer.narrator", { defaultValue: "故事旁白" })}
+          </button>
+        </div>
+      </header>
+
+      {scene.staleUpstream && (
+        <div className={styles.upstreamBanner}>
+          <span className={styles.upstreamText}>
+            <AlertTriangle size={13} />
+            {t("roleplay.story.stage.staleUpstream", {
+              defaultValue: "上游时间线节点已结算新场景，本场原有记忆与转录未被静默覆盖。",
+            })}
+          </span>
+          {onDismissStaleUpstream && (
+            <button
+              type="button"
+              className={styles.staleBtn}
+              onClick={onDismissStaleUpstream}
+            >
+              {t("roleplay.story.stage.dismissUpstream", { defaultValue: "知道了" })}
+            </button>
+          )}
+        </div>
+      )}
+
+      {staleCastIds.length > 0 && (
+        <div className={styles.staleBanner}>
+          <span>
+            {t("roleplay.story.stage.contextStale", {
+              names: staleCastIds.map((id) => castById.get(id)?.name ?? id).join("、"),
+              defaultValue: `背景或角色资料已改动：${staleCastIds.map((id) => castById.get(id)?.name ?? id).join("、")}`,
+            })}
+          </span>
+          <div className={styles.staleActions}>
+            {staleCastIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={styles.staleBtn}
+                onClick={() => onRefreshActorContext(id)}
+              >
+                <RefreshCw size={11} />
+                {t("roleplay.story.stage.refreshActor", {
+                  name: castById.get(id)?.name ?? id,
+                  defaultValue: `刷新 ${castById.get(id)?.name ?? id}`,
+                })}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className={styles.errorBar} role="alert">
+          {error}
+        </div>
+      )}
+
+      <div className={styles.scroll} ref={scrollRef}>
+        <div className={styles.manuscript}>
+          {scene.premise.trim() && (
+            <div className={styles.premiseBox}>
+              <span className={styles.premiseTag}>
+                {t("roleplay.story.stage.premiseTag", { defaultValue: "本场前提" })}
+              </span>
+              <p className={styles.premiseText}>{scene.premise}</p>
+            </div>
+          )}
+
+          {turns.length === 0 && !runningActor && (
+            <div className={styles.emptyScene}>
+              <Sparkles size={18} className={styles.emptyIcon} />
+              <p className={styles.emptyTitle}>
+                {t("roleplay.story.stage.emptyTitle", { defaultValue: "这一场还没有开演。" })}
+              </p>
+              <p className={styles.emptyHint}>
+                {t("roleplay.story.stage.emptyHint", {
+                  defaultValue: "先在左侧勾选本场在场角色，再以导演指令、玩家角色或接管任一角色写下第一笔。",
+                })}
+              </p>
+            </div>
+          )}
+
+          {turns.map((turn) => {
+            if (turn.kind === "system") {
+              return (
+                <div key={turn.index} data-turn-index={turn.index} className={styles.systemRow}>
+                  <span className={styles.systemLine} />
+                  <span className={styles.systemText}>{turn.text}</span>
+                  <span className={styles.systemLine} />
+                </div>
+              );
+            }
+
+            const isPrivate = turn.visibility !== "public";
+            const visNames = isPrivate
+              ? (turn.visibility as { only: string[] }).only.map((id) => castById.get(id)?.name ?? id).join("、")
+              : "";
+            const isDirector = turn.kind === "director";
+            const isTakeover = turn.kind === "dialogue" && turn.controlledBy === "author"
+              && Boolean(turn.actorId && castById.get(turn.actorId)?.control === "agent");
+            const isAi = turn.kind === "dialogue" && turn.controlledBy === "agent";
+            const trace = turn.actorId && isAi
+              ? tracesByActor[turn.actorId]?.[turn.index]
+              : undefined;
+            const traceOpen = Boolean(
+              activeTraceKey && turn.actorId === activeTraceKey.castId && activeTraceKey.turnIndex === turn.index,
+            );
+            const targetNames = (turn.targetActorIds ?? [])
+              .map((id) => castById.get(id)?.name ?? id)
+              .filter(Boolean);
+
+            return (
+              <article
+                key={turn.index}
+                data-turn-index={turn.index}
+                className={[
+                  styles.turn,
+                  isDirector ? styles.turnDirector : "",
+                  isTakeover ? styles.turnTakeover : "",
+                  isPrivate ? styles.turnPrivate : "",
+                  highlightTurn === turn.index ? styles.turnHighlight : "",
+                ].filter(Boolean).join(" ")}
+              >
+                <div className={styles.turnHead}>
+                  {!isDirector && (
+                    <span className={`${styles.avatar} ${turn.controlledBy === "author" ? styles.avatarAuthor : ""}`}>
+                      {avatarGlyph(turn.actorName || "?")}
+                    </span>
+                  )}
+                  <span className={styles.speakerName}>
+                    {isDirector ? t("roleplay.persona.none") : turn.actorName}
+                  </span>
+                  {targetNames.length > 0 && (
+                    <span className={styles.targetTag}>→ {targetNames.join("、")}</span>
+                  )}
+                  {isTakeover && (
+                    <span className={styles.takeoverBadge}>
+                      {t("roleplay.story.stage.takeoverBadge", { defaultValue: "作者代演" })}
+                    </span>
+                  )}
+                  {isPrivate && (
+                    <span className={styles.privateBadge}>
+                      <Eye size={10} />
+                      {t("roleplay.story.stage.privateTo", { names: visNames, defaultValue: `仅 ${visNames} 可见` })}
+                    </span>
+                  )}
+                  <span className={styles.spacer} />
+                  {onRewindTurn && !runningActorId && (
+                    <button
+                      type="button"
+                      className={styles.rewindBtn}
+                      onClick={() => onRewindTurn(turn.index)}
+                      title={t("roleplay.story.stage.rewindBefore", { defaultValue: "回退到此轮之前" })}
+                    >
+                      <RotateCcw size={11} />
+                    </button>
+                  )}
+                  <span className={styles.turnNo}>#{turn.index}</span>
+                </div>
+
+                <div className={styles.turnBody}>
+                  <ScriptText text={turn.text} />
+                </div>
+
+                {isAi && turn.actorId && (
+                  <div className={styles.traceRow}>
+                    <TraceToggle
+                      trace={trace}
+                      open={traceOpen}
+                      onToggle={() => onSelectTrace(turn.actorId!, turn.index)}
+                    />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+
+          {runningActor && (
+            <article className={`${styles.turn} ${styles.turnStreaming}`}>
+              <div className={styles.turnHead}>
+                <span className={styles.avatar}>{avatarGlyph(runningActor.name)}</span>
+                <span className={styles.speakerName}>{runningActor.name}</span>
+                <span className={styles.streamingTag}>
+                  {t("roleplay.roster.generating")}
+                </span>
+              </div>
+              <div className={styles.turnBody}>
+                {streamingText ? <ScriptText text={streamingText} /> : <span className={styles.caretPulse}>…</span>}
+              </div>
+            </article>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.composerWrap}>{composer}</div>
+    </section>
+  );
+}

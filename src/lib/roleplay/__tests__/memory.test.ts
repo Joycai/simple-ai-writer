@@ -456,4 +456,39 @@ describe("round-trip 加固", () => {
     // 计数器也没被假 id 抬高。
     expect(parsed.next).toBe(2);
   });
+
+  it("round-trips storySceneId and resolvedInSceneId without mistaking them for subject or touching 1:1 output", () => {
+    const soloMd = renderMemory(AGENT, doc([rec({ id: "m1", scene: 2, turn: 4, subject: null })], 2));
+    expect(soloMd).not.toContain("storyScene=");
+    expect(soloMd).not.toContain("resolvedIn=");
+
+    const storyDoc = doc([
+      rec({
+        id: "m1",
+        status: "done",
+        scene: 1,
+        turn: 5,
+        subject: null,
+        storySceneId: "sn-t1",
+        resolvedInSceneId: "sn-t2",
+        keys: ["密信"],
+      }),
+      rec({
+        id: "m2",
+        status: "open",
+        scene: 1,
+        turn: 6,
+        subject: "林晚",
+        storySceneId: "sn-t1",
+      }),
+    ], 3);
+    const parsed = parseMemory(renderMemory("sc-shen", storyDoc));
+    expect(parsed.records[0].subject).toBeNull();
+    expect(parsed.records[0].storySceneId).toBe("sn-t1");
+    expect(parsed.records[0].resolvedInSceneId).toBe("sn-t2");
+    expect(parsed.records[0].keys).toEqual(["密信"]);
+    expect(parsed.records[1].subject).toBe("林晚");
+    expect(parsed.records[1].storySceneId).toBe("sn-t1");
+    expect(parsed.records[1].resolvedInSceneId).toBeUndefined();
+  });
 });

@@ -26,12 +26,32 @@ import { areaEntities, loadAreaMeta, scanArea, type AreaMeta } from "../../lib/r
 import { useImeGuard } from "../../lib/ime";
 import { AreaBrowser } from "./AreaBrowser";
 import type { LoreEntity } from "../../lib/lore/model";
-import { MEMORY_KINDS, hasDoneState, kindLabel } from "../../lib/roleplay/memory";
+import { MEMORY_KINDS, hasDoneState, kindLabel, type MemoryPatch } from "../../lib/roleplay/memory";
 import type { MemoryKind, MemoryRecord } from "../../lib/roleplay/model";
 import styles from "./MemoryPanel.module.css";
 
+export interface MemoryNotebookAdapter {
+  scopeKey: string;
+  title: string;
+  records: readonly MemoryRecord[];
+  memoryStale: boolean;
+  compacting: boolean;
+  areaId: string | null;
+  areaRootDir?: string;
+  describeRecord?: (rec: MemoryRecord) => {
+    sourceLabel: string;
+    futureLocked: boolean;
+    canJumpTurn: boolean;
+  };
+  onAdd: (draft: { kind: MemoryKind; title: string; body: string; subject: string | null }) => Promise<void>;
+  onRevise: (id: string, patch: MemoryPatch) => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onJump?: (turn: number) => void;
+  onAreaMutated?: () => void | Promise<void>;
+}
+
 function Record({
-  agentId, record, sceneNo, onJump, onEdit,
+  agentId, record, sceneNo, onJump, onEdit, onReviseOverride, description,
 }: {
   agentId: string;
   record: MemoryRecord;
@@ -39,6 +59,8 @@ function Record({
   /** 当前这一场的号，用来判断这条记忆是不是本场记的。 */
   sceneNo: number;
   onJump?: (turn: number) => void;
+  onReviseOverride?: (id: string, patch: MemoryPatch) => Promise<void>;
+  description?: { sourceLabel: string; futureLocked: boolean; canJumpTurn: boolean };
 }) {
   const { t } = useTranslation();
   const reviseMemory = useRoleplayStore((s) => s.reviseMemory);
@@ -47,7 +69,10 @@ function Record({
   async function setStatus(status: MemoryRecord["status"]) {
     setSaving(true);
     setFailed(false);
-    try { await reviseMemory(agentId, record.id, { status }); }
+    try {
+      if (onReviseOverride) await onReviseOverride(record.id, { status });
+      else await reviseMemory(agentId, record.id, { status });
+    }
     catch { setFailed(true); }
     finally { setSaving(false); }
   }
@@ -55,15 +80,28 @@ function Record({
   // 场号是 0（改动之前记的）时按「本场」处理，维持原来的行为——那时还没有场号，
   // 猜一个「它来自别处」只会把一批本来能用的跳转按钮关掉。
   const older = record.scene > 0 && record.scene < sceneNo;
+  const allowJump = description ? description.canJumpTurn : !older;
 
   return (
     <div className={`${styles.record} ${closed ? styles.recordClosed : ""}`}>
       <div className={styles.recordHead}>
         <span className={styles.recordTitle}>{record.title}</span>
-        {/* 跳转**只对本场的记录**给：轮号是每场自己数的，拿一条上一场的记录去跳
-            当前这一场的第 14 轮，落点是一段不相干的对话。旧场次的记录改成显示
-            场号，等旁白/角色能读归档时它就是那一场的地址（13 §PR4/PR6）。 */}
-        {older ? (
+        {description ? (
+          <>
+            {description.futureLocked && (
+              <span className={styles.futureTag}>
+                {t("roleplay.story.notebook.futureLocked", { defaultValue: "下游节点 · 本场未生效" })}
+              </span>
+            )}
+            {allowJump && onJump && record.turn > 0 ? (
+              <button type="button" className={styles.turnLink} onClick={() => onJump(record.turn)}>
+                {description.sourceLabel}
+              </button>
+            ) : (
+              <span className={styles.sceneTag}>{description.sourceLabel}</span>
+            )}
+          </>
+        ) : older ? (
           <span className={styles.sceneTag}>
             {t("roleplay.memory.fromScene", { n: record.scene, defaultValue: `第 ${record.scene} 场` })}
           </span>
@@ -115,8 +153,13 @@ function Record({
   );
 }
 
-function RecordForm({ agentId, record, missing, onDone }: {
-  agentId: string; record?: MemoryRecord; missing: boolean; onDone: () => void;
+function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseOverride }: {
+  agentId: string;
+  record?: MemoryRecord;
+  missing: boolean;
+  onDone: () => void;
+  onAddOverride?: MemoryNotebookAdapter["onAdd"];
+  onReviseOverride?: MemoryNotebookAdapter["onRevise"];
 }) {
   const { t } = useTranslation();
   const ime = useImeGuard();
@@ -134,13 +177,17 @@ function RecordForm({ agentId, record, missing, onDone }: {
     setFailed(false);
     try {
       if (record) {
-        await reviseMemory(agentId, record.id, {
+        const patch = {
           ...(title.trim() !== record.title && { title: title.trim() }),
           ...(body.trim() !== record.body && { body: body.trim() }),
           ...(kind !== record.kind && { kind }),
-        });
+        };
+        if (onReviseOverride) await onReviseOverride(record.id, patch);
+        else await reviseMemory(agentId, record.id, patch);
       } else {
-        await addMemory(agentId, { kind, title: title.trim(), body: body.trim(), subject: null });
+        const draft = { kind, title: title.trim(), body: body.trim(), subject: null };
+        if (onAddOverride) await onAddOverride(draft);
+        else await addMemory(agentId, draft);
       }
       onDone();
     } catch {
@@ -198,7 +245,7 @@ function RecordForm({ agentId, record, missing, onDone }: {
 }
 
 export function MemoryPanel({
-  agentId, onClose, onJump, onDirtyChange, onBrowseArea, areaOpen = false,
+  agentId, onClose, onJump, onDirtyChange, onBrowseArea, areaOpen = false, adapter,
 }: {
   agentId: string;
   onClose?: () => void;
@@ -206,21 +253,29 @@ export function MemoryPanel({
   onBrowseArea?: (meta: AreaMeta) => void;
   areaOpen?: boolean;
   onJump?: (turn: number) => void;
+  adapter?: MemoryNotebookAdapter;
 }) {
   const { t } = useTranslation();
   const session = useRoleplayStore((s) => s.sessions[agentId]);
-  const compacting = useRoleplayStore((s) => s.compacting.includes(agentId));
-  const refreshMemory = useRoleplayStore((s) => s.refreshMemory);
+  const storeCompacting = useRoleplayStore((s) => s.compacting.includes(agentId));
+  const storeRefreshMemory = useRoleplayStore((s) => s.refreshMemory);
   const [form, setForm] = useState<MemoryRecord | "new" | null>(null);
   useLayoutEffect(() => {
     onDirtyChange?.(form !== null);
     return () => onDirtyChange?.(false);
   }, [form, onDirtyChange]);
+  useEffect(() => {
+    setForm(null);
+  }, [adapter?.scopeKey]);
   const [browsing, setBrowsing] = useState(false);
   const [areaMeta, setAreaMeta] = useState<AreaMeta | null>(null);
   const [showClosed, setShowClosed] = useState(false);
 
-  const records = session?.memory ?? [];
+  const records = adapter ? adapter.records : (session?.memory ?? []);
+  const hasSession = Boolean(adapter) || Boolean(session);
+  const compacting = adapter ? adapter.compacting : storeCompacting;
+  const memoryStale = adapter ? adapter.memoryStale : Boolean(session?.memoryStale);
+  const effectiveJump = adapter?.onJump ?? onJump;
   const sceneNo = session?.sceneNo ?? 1;
   const open = useMemo(() => records.filter((r) => r.status === "open"), [records]);
   const closed = useMemo(() => records.filter((r) => r.status !== "open"), [records]);
@@ -228,8 +283,11 @@ export function MemoryPanel({
   // 记忆区那一层。读盘而不是进 store：它只在这个面板打开着的时候有人看，而每次
   // 转场都会改它——让 store 背一份就得再维护一条同步路径。
   const projectPath = useProjectStore((s) => s.projectPath);
-  const areaId = useRoleplayStore((s) => s.agents[agentId]?.areaId ?? null);
-  const agentName = useRoleplayStore((s) => s.agents[agentId]?.name ?? null);
+  const storeAreaId = useRoleplayStore((s) => s.agents[agentId]?.areaId ?? null);
+  const storeAgentName = useRoleplayStore((s) => s.agents[agentId]?.name ?? null);
+  const areaId = adapter ? adapter.areaId : storeAreaId;
+  const areaRootDir = adapter?.areaRootDir;
+  const agentName = adapter ? adapter.title : storeAgentName;
   const [areaItems, setAreaItems] = useState<LoreEntity[]>([]);
   useEffect(() => {
     if (browsing || areaOpen) return;
@@ -237,13 +295,13 @@ export function MemoryPanel({
     setAreaItems([]);
     if (!projectPath || !areaId) return;
     let alive = true;
-    void scanArea(projectPath, areaId)
+    void scanArea(projectPath, areaId, areaRootDir)
       .then((idx) => { if (alive) setAreaItems(areaEntities(idx)); })
       .catch(() => { if (alive) setAreaItems([]); });
-    void loadAreaMeta(projectPath, areaId).then((m) => { if (alive) setAreaMeta(m); }).catch(() => {});
+    void loadAreaMeta(projectPath, areaId, false, areaRootDir).then((m) => { if (alive) setAreaMeta(m); }).catch(() => {});
     return () => { alive = false; };
     // 换场、切换绑定区或从浏览器返回时重新读取。
-  }, [projectPath, areaId, sceneNo, browsing, areaOpen]);
+  }, [projectPath, areaId, areaRootDir, sceneNo, browsing, areaOpen, adapter?.scopeKey]);
 
   // Keep the focused draft outside mutable kind/status groups. A model can
   // reclassify the record while the author is editing its text.
@@ -251,7 +309,8 @@ export function MemoryPanel({
   const missing = !!original && !records.some(record => record.id === original.id);
   const renderRecord = (record: MemoryRecord) => record.id === original?.id ? null : (
     <Record key={record.id} agentId={agentId} record={record} sceneNo={sceneNo}
-      onJump={onJump} onEdit={form === null ? () => setForm(record) : undefined} />
+      onJump={effectiveJump} onEdit={form === null ? () => setForm(record) : undefined}
+      onReviseOverride={adapter?.onRevise} description={adapter?.describeRecord?.(record)} />
   );
   return (
     <aside className={onClose ? styles.panel : styles.embedded}>
@@ -264,7 +323,7 @@ export function MemoryPanel({
         <button
           type="button"
           className={styles.iconBtn}
-          disabled={!session || form !== null} onClick={() => setForm("new")}
+          disabled={!hasSession || form !== null} onClick={() => setForm("new")}
           title={t("roleplay.memory.add", { defaultValue: "手动记一条" })}
         >
           <Plus size={13} strokeWidth={1.8} />
@@ -276,7 +335,7 @@ export function MemoryPanel({
       </header>
       {!onClose && <p className={styles.independent}>{t("roleplay.notebookEditor.immediate", { defaultValue: "记事本中的修改单独保存。" })}</p>}
 
-      {session?.memoryStale && (
+      {memoryStale && (
         <div className={styles.staleBar}>
           <span className={styles.staleText}>
             {t("roleplay.memory.stale", { defaultValue: "记事本改过了，本次对话用的还是旧的。" })}
@@ -284,7 +343,7 @@ export function MemoryPanel({
           <button
             type="button"
             className={styles.staleBtn}
-            onClick={() => void refreshMemory(agentId)}
+            onClick={() => void (adapter ? adapter.onRefresh() : storeRefreshMemory(agentId))}
             disabled={compacting}
           >
             {t("roleplay.memory.refresh", { defaultValue: "刷新记忆" })}
@@ -293,10 +352,11 @@ export function MemoryPanel({
       )}
 
       <div className={styles.scroll}>
-        {form && <RecordForm key={original?.id ?? "new"} agentId={agentId} record={original} missing={missing} onDone={() => setForm(null)} />}
+        {form && <RecordForm key={original?.id ?? "new"} agentId={agentId} record={original} missing={missing}
+          onDone={() => setForm(null)} onAddOverride={adapter?.onAdd} onReviseOverride={adapter?.onRevise} />}
 
-        {!session && <p role="status" className={styles.emptyHint}>{t("common.loading")}</p>}
-        {session && records.length === 0 && !form && (
+        {!hasSession && <p role="status" className={styles.emptyHint}>{t("common.loading")}</p>}
+        {hasSession && records.length === 0 && !form && (
           <div className={styles.empty}>
             <div className={styles.emptyTitle}>
               {t("roleplay.memory.empty", { defaultValue: "还没有记下任何东西。" })}
@@ -418,6 +478,8 @@ export function MemoryPanel({
         <AreaBrowser
           meta={areaMeta}
           holderName={agentName}
+          rootDir={areaRootDir}
+          onAreaMutated={adapter?.onAreaMutated}
           onClose={() => setBrowsing(false)}
         />
       )}

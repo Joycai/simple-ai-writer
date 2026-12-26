@@ -15,6 +15,7 @@ import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useMainView } from "../../stores/projectStore";
 import { useSyncStore } from "../../stores/syncStore";
 import { useRoleplayStore } from "../../stores/roleplayStore";
+import { useStoryRoleplayStore } from "../../stores/storyRoleplayStore";
 import { mostUrgentChatState, useAgentStore } from "../../stores/agentStore";
 import { navBack, navForward, useNavStore } from "../../stores/navStore";
 import { IS_TAURI, MOD_K } from "../../lib/platform";
@@ -43,9 +44,16 @@ export function TitleBar() {
   const canGoBack = useNavStore((s) => s.past.length > 0);
   const canGoForward = useNavStore((s) => s.future.length > 0);
   const syncAttention = useSyncStore((s) => s.freshness?.verdict === "diverged");
-  const roleplayAttention = useRoleplayStore(
+  const soloAttention = useRoleplayStore(
     (s) => s.order.some((id) => s.unread[id]) || s.running.length > 0,
   );
+  const storyAttention = useStoryRoleplayStore(
+    (s) =>
+      Object.values(s.unreadByScene).some(Boolean)
+      || Object.values(s.sceneRuns).some((r) => Boolean(r.runningActorId))
+      || Object.values(s.narratorRuns).some((r) => r.running),
+  );
+  const roleplayAttention = soloAttention || storyAttention;
   const pendingCount = useAgentStore(
     (s) =>
       s.pending.length +

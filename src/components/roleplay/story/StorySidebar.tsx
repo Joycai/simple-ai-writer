@@ -1,0 +1,265 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { BookOpen, CopyPlus, Pencil, Plus, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { avatarGlyph, type RoleplayAgent } from "../../../lib/roleplay/model";
+import { loadPersonaCard } from "../../../lib/roleplay/store";
+import type { StoryCastMember, StoryFile, StorySummary, TimelineFile } from "../../../lib/roleplay/story/model";
+import { useProjectStore } from "../../../stores/projectStore";
+import { useRoleplayStore } from "../../../stores/roleplayStore";
+import { Select } from "../../common/Select";
+import { StoryTimelineRail } from "./StoryTimelineRail";
+import styles from "./StorySidebar.module.css";
+
+export function StorySidebar({
+  story,
+  timeline,
+  activeSceneId,
+  presentCastIds,
+  storyIds,
+  summaries,
+  onSelectStory,
+  onCreateStory,
+  onDeleteStory,
+  onOpenSharedKnowledge,
+  onAddCast,
+  onEditCast,
+  onImportSoloAgent,
+  onToggleCastInScene,
+  onSelectScene,
+  onInsertNode,
+  onCreateScene,
+  onAdvanceCursor,
+}: {
+  story: StoryFile;
+  timeline: TimelineFile;
+  activeSceneId: string | null;
+  presentCastIds: readonly string[];
+  storyIds: readonly string[];
+  summaries: Record<string, StorySummary>;
+  onSelectStory: (id: string) => void;
+  onCreateStory: (title: string) => Promise<void>;
+  onDeleteStory: (id: string) => Promise<void>;
+  onOpenSharedKnowledge: () => void;
+  onAddCast: () => void;
+  onEditCast: (member: StoryCastMember) => void;
+  onImportSoloAgent: (agent: RoleplayAgent, instruction: string) => Promise<void>;
+  onToggleCastInScene: (sceneId: string, castId: string) => Promise<void>;
+  onSelectScene: (sceneId: string) => void;
+  onInsertNode: (index: number, label: string) => Promise<void>;
+  onCreateScene: (nodeId: string, title: string) => Promise<void>;
+  onAdvanceCursor: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const projectPath = useProjectStore((s) => s.projectPath);
+  const soloOrder = useRoleplayStore((s) => s.order);
+  const soloAgents = useRoleplayStore((s) => s.agents);
+  const [creatingStory, setCreatingStory] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [showImport, setShowImport] = useState(false);
+
+  const soloCharacters = soloOrder
+    .map((id) => soloAgents[id])
+    .filter((a): a is RoleplayAgent => Boolean(a && a.kind === "character"));
+
+  const activeScene = timeline.scenes.find((s) => s.id === activeSceneId) ?? null;
+
+  return (
+    <aside className={styles.sidebar}>
+      <div className={styles.storyBar}>
+        <Select
+          value={story.meta.id}
+          onChange={onSelectStory}
+          className={styles.storySelect}
+          ariaLabel={t("roleplay.story.switcher", { defaultValue: "切换故事" })}
+          options={storyIds.map((id) => ({
+            value: id,
+            label: summaries[id]?.title ?? story.meta.title ?? id,
+          }))}
+        />
+        <button
+          type="button"
+          className={styles.iconBtn}
+          onClick={() => setCreatingStory((v) => !v)}
+          title={t("roleplay.story.newStory", { defaultValue: "新建故事" })}
+        >
+          <Plus size={14} />
+        </button>
+        <button
+          type="button"
+          className={styles.iconBtn}
+          onClick={() => {
+            if (window.confirm(t("roleplay.story.deleteConfirm", {
+              title: story.meta.title,
+              defaultValue: `确定删除故事「${story.meta.title}」？（将移入 .ai-writer/backups，可恢复）`,
+            }))) {
+              void onDeleteStory(story.meta.id);
+            }
+          }}
+          title={t("roleplay.story.deleteStory", { defaultValue: "删除当前故事" })}
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
+
+      {creatingStory && (
+        <div className={styles.newStoryRow}>
+          <input
+            className={styles.newStoryInput}
+            autoFocus
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "输入新故事标题…" })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && newTitle.trim()) {
+                const title = newTitle.trim();
+                setNewTitle("");
+                setCreatingStory(false);
+                void onCreateStory(title);
+              } else if (e.key === "Escape") {
+                setCreatingStory(false);
+              }
+            }}
+          />
+          <button
+            type="button"
+            className={styles.confirmBtn}
+            disabled={!newTitle.trim()}
+            onClick={() => {
+              const title = newTitle.trim();
+              setNewTitle("");
+              setCreatingStory(false);
+              void onCreateStory(title);
+            }}
+          >
+            {t("roleplay.story.confirm", { defaultValue: "确定" })}
+          </button>
+        </div>
+      )}
+
+      <div className={styles.sharedBox}>
+        <button type="button" className={styles.sharedBtn} onClick={onOpenSharedKnowledge}>
+          <BookOpen size={13} />
+          <span className={styles.sharedLabel}>
+            {t("roleplay.story.shared.button", { defaultValue: "公共背景与知识" })}
+          </span>
+          <span className={styles.sharedCount}>
+            {story.meta.sharedKnowledge.pool.length}
+          </span>
+        </button>
+      </div>
+
+      <section className={styles.castSection} aria-label={t("roleplay.story.cast.title", { defaultValue: "故事角色" })}>
+        <header className={styles.castHead}>
+          <span className={styles.castTitle}>
+            {t("roleplay.story.cast.title", { defaultValue: "故事角色" })} · {story.cast.length}
+          </span>
+          <div className={styles.spacer} />
+          {soloCharacters.length > 0 && (
+            <button
+              type="button"
+              className={styles.smallBtn}
+              onClick={() => setShowImport((v) => !v)}
+              title={t("roleplay.story.cast.importSolo", { defaultValue: "从单人剧场复制导入" })}
+            >
+              <CopyPlus size={12} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.smallBtn}
+            onClick={onAddCast}
+            title={t("roleplay.story.cast.add", { defaultValue: "添加角色" })}
+          >
+            <UserPlus size={12} />
+          </button>
+        </header>
+
+        {showImport && soloCharacters.length > 0 && (
+          <div className={styles.importBox}>
+            <div className={styles.importTitle}>
+              {t("roleplay.story.cast.importHint", { defaultValue: "复制独立副本入本故事：" })}
+            </div>
+            <div className={styles.importList}>
+              {soloCharacters.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  className={styles.importChip}
+                  onClick={async () => {
+                    const card = projectPath ? await loadPersonaCard(projectPath, agent.id) : "";
+                    setShowImport(false);
+                    await onImportSoloAgent(agent, card);
+                  }}
+                >
+                  {agent.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className={styles.castList}>
+          {story.cast.length === 0 ? (
+            <div className={styles.castEmpty}>
+              {t("roleplay.story.cast.empty", { defaultValue: "还没有故事角色，点右上角添加。" })}
+            </div>
+          ) : (
+            story.cast.map((member) => {
+              const inScene = Boolean(activeScene && presentCastIds.includes(member.id));
+              return (
+                <div key={member.id} className={styles.castRow}>
+                  <span className={`${styles.avatar} ${member.control === "player" ? styles.avatarPlayer : ""}`}>
+                    {avatarGlyph(member.name)}
+                  </span>
+                  <div className={styles.castInfo}>
+                    <div className={styles.castNameLine}>
+                      <span className={styles.castName}>{member.name}</span>
+                      <span className={styles.castKind}>
+                        {member.control === "player"
+                          ? t("roleplay.story.cast.playerShort", { defaultValue: "玩家" })
+                          : "AI"}
+                      </span>
+                    </div>
+                  </div>
+                  {activeScene && (
+                    <button
+                      type="button"
+                      className={`${styles.sceneToggleBtn} ${inScene ? styles.sceneToggleBtnOn : ""}`}
+                      aria-pressed={inScene}
+                      onClick={() => void onToggleCastInScene(activeScene.id, member.id)}
+                      title={inScene
+                        ? t("roleplay.story.cast.inScene", { defaultValue: "在本场（点击离场）" })
+                        : t("roleplay.story.cast.notInScene", { defaultValue: "未入场（点击加入本场）" })}
+                    >
+                      <UserCheck size={12} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.castEditBtn}
+                    onClick={() => onEditCast(member)}
+                    aria-label={t("roleplay.editAgent")}
+                  >
+                    <Pencil size={11} />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+
+      <div className={styles.timelineWrap}>
+        <StoryTimelineRail
+          timeline={timeline}
+          cursorNodeId={story.meta.cursorNodeId}
+          activeSceneId={activeSceneId}
+          onSelectScene={onSelectScene}
+          onInsertNode={onInsertNode}
+          onCreateScene={onCreateScene}
+          onAdvanceCursor={onAdvanceCursor}
+        />
+      </div>
+    </aside>
+  );
+}

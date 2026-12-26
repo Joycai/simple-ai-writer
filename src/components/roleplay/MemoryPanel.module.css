@@ -153,6 +153,16 @@
   color: var(--color-text-label);
 }
 
+.futureTag {
+  flex-shrink: 0;
+  padding: 1px var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+}
+
 .subject {
   font-family: var(--font-mono);
   font-size: 10px;

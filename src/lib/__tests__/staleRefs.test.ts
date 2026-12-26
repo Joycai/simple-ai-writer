@@ -264,3 +264,44 @@ describe("scope", () => {
     expect(swept.rosterRefs).toBe(0);
   });
 });
+
+describe("story roster refs", () => {
+  it("prunes dead primary and pool paths inside stories while preserving unknown fields", async () => {
+    const storyDir = `${PROJECT}/.ai-writer/roleplay/stories/st-1`;
+    mkdir(storyDir);
+    const storyPath = `${storyDir}/story.json`;
+    files.set(storyPath, JSON.stringify({
+      v: 1,
+      meta: {
+        id: "st-1",
+        sharedKnowledge: {
+          premise: "p",
+          notes: "",
+          pool: [{ dirPath: ALIVE, core: "default" }, { dirPath: DEAD, core: "resident" }],
+        },
+        futureField: "keep",
+      },
+      cast: [
+        {
+          id: "sc-1",
+          primaryDirPath: DEAD,
+          knowledge: {
+            mode: "restricted",
+            pool: [{ dirPath: ALIVE, core: "default" }, { dirPath: DEAD, core: "default" }],
+          },
+          extraField: 42,
+        },
+      ],
+    }));
+
+    const swept = await sweepStaleRefs(PROJECT);
+    // shared dead pool (1) + cast dead primary (1) + cast dead pool (1) = 3
+    expect(swept.rosterRefs).toBe(3);
+    const after = JSON.parse(files.get(storyPath)!);
+    expect(after.meta.sharedKnowledge.pool).toEqual([{ dirPath: ALIVE, core: "default" }]);
+    expect(after.meta.futureField).toBe("keep");
+    expect(after.cast[0].primaryDirPath).toBeNull();
+    expect(after.cast[0].knowledge.pool).toEqual([{ dirPath: ALIVE, core: "default" }]);
+    expect(after.cast[0].extraField).toBe(42);
+  });
+});

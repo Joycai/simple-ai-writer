@@ -1,0 +1,198 @@
+.shell {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--rp-canvas);
+}
+
+.blank {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: var(--font-size-base);
+  color: var(--color-text-hint);
+}
+
+.errorBanner {
+  margin: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-accent);
+  border-radius: var(--radius-surface);
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background: var(--rp-canvas);
+}
+
+.emptyCard {
+  width: min(560px, 100%);
+  padding: var(--space-7);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-base);
+}
+
+.emptyIcon { color: var(--color-accent-text); margin-bottom: var(--space-2); }
+.emptyTitle {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--font-size-xl);
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+.emptyDesc {
+  margin: var(--space-2-5) 0 var(--space-5);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.emptyForm { display: flex; gap: var(--space-2-5); }
+.emptyInput {
+  flex: 1;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-control);
+  background: var(--rp-input);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+}
+
+.stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+.primaryBtn { border: none; background: var(--color-accent); color: var(--color-on-accent); display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-2) var(--space-3-5); border-radius: var(--radius-control); font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; }
+.primaryBtn:hover { background: var(--color-accent-hover); }
+
+.drawer {
+  width: clamp(310px, 26vw, 390px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--color-hairline);
+  background: var(--color-bg-chrome);
+}
+
+.drawerHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.drawerTabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-base);
+}
+
+.drawerTabBtn {
+  border: none;
+  background: none;
+  padding: var(--space-1) var(--space-2-5);
+  border-radius: var(--radius-micro);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.drawerTabBtnOn { background: var(--color-bg-surface); color: var(--color-text-primary); font-weight: 500; }
+
+.drawerClose {
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+}
+
+.drawerBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.castPills {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-hairline);
+  background: var(--color-bg-base);
+}
+
+.castPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+.castPillOn {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-text);
+  font-weight: 500;
+}
+
+.pillAvatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--rp-avatar-bg);
+  color: var(--rp-avatar-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-2xs);
+}
+
+.notebookWrap,
+.traceWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.drawerEmpty {
+  padding: var(--space-5);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-hint);
+}

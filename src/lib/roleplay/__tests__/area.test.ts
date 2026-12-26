@@ -73,4 +73,15 @@ describe("记忆区的条目格式", () => {
       addAreaEntry("/p", "../evil", { title: "", body: "", keys: [], scene: 0 }, 0),
     ).rejects.toThrow("invalid area id");
   });
+
+  it("supports custom rootDir isolation and optional storySceneId frontmatter", async () => {
+    files.clear(); dirs.clear();
+    const storyRoot = "/p/.ai-writer/roleplay/stories/st-1/areas";
+    const id = await addAreaEntry("/p", "rp-area-story", {
+      title: "码头交锋", body: "她把密信烧了。", keys: ["密信"], scene: 1, storySceneId: "sn-1",
+    }, 1755000000, storyRoot);
+    const md = files.get(`${storyRoot}/rp-area-story/history/${id}/index.md`)!;
+    expect(md).toContain('storySceneId: "sn-1"');
+    expect(files.has(`/p/.ai-writer/roleplay/areas/rp-area-story/history/${id}/index.md`)).toBe(false);
+  });
 });

@@ -37,17 +37,17 @@ export function generateAreaId(now: number, rand: number): string {
   return `rp-area-${now.toString(36)}${Math.floor(rand * 1296).toString(36).padStart(2, "0")}`;
 }
 
-function areasRoot(projectPath: string): string {
-  return `${projectPath}/.ai-writer/roleplay/areas`;
+function areasRoot(projectPath: string, rootDir?: string): string {
+  return rootDir ?? `${projectPath}/.ai-writer/roleplay/areas`;
 }
 
-export function areaDir(projectPath: string, areaId: string): string {
+export function areaDir(projectPath: string, areaId: string, rootDir?: string): string {
   if (!isValidAreaId(areaId)) throw new Error(`invalid area id: ${areaId}`);
-  return `${areasRoot(projectPath)}/${areaId}`;
+  return `${areasRoot(projectPath, rootDir)}/${areaId}`;
 }
 
-const entriesDir = (p: string, id: string) => `${areaDir(p, id)}/${AREA_CATEGORY}`;
-const metaPath = (p: string, id: string) => `${areaDir(p, id)}/meta.json`;
+const entriesDir = (p: string, id: string, rootDir?: string) => `${areaDir(p, id, rootDir)}/${AREA_CATEGORY}`;
+const metaPath = (p: string, id: string, rootDir?: string) => `${areaDir(p, id, rootDir)}/meta.json`;
 
 export interface AreaMeta {
   id: string;
@@ -73,9 +73,11 @@ function coerceMeta(id: string, raw: unknown): AreaMeta {
   };
 }
 
-export async function loadAreaMeta(projectPath: string, areaId: string, strict = false): Promise<AreaMeta> {
+export async function loadAreaMeta(
+  projectPath: string, areaId: string, strict = false, rootDir?: string,
+): Promise<AreaMeta> {
   try {
-    return coerceMeta(areaId, JSON.parse(await readFile(metaPath(projectPath, areaId))));
+    return coerceMeta(areaId, JSON.parse(await readFile(metaPath(projectPath, areaId, rootDir))));
   } catch (error) {
     if (strict) throw error;
     // meta 读不出来不是致命的：条目都还在，名字退回 id。
@@ -83,9 +85,9 @@ export async function loadAreaMeta(projectPath: string, areaId: string, strict =
   }
 }
 
-export async function saveAreaMeta(projectPath: string, meta: AreaMeta): Promise<void> {
-  await makeDir(areaDir(projectPath, meta.id));
-  await writeFile(metaPath(projectPath, meta.id), JSON.stringify(meta, null, 2));
+export async function saveAreaMeta(projectPath: string, meta: AreaMeta, rootDir?: string): Promise<void> {
+  await makeDir(areaDir(projectPath, meta.id, rootDir));
+  await writeFile(metaPath(projectPath, meta.id, rootDir), JSON.stringify(meta, null, 2));
 }
 
 /** 一个区，加上它现在有多少条——列表和绑定选择器都要这个数。 */
@@ -93,14 +95,14 @@ export interface AreaSummary extends AreaMeta {
   count: number;
 }
 
-export async function listAreas(projectPath: string): Promise<AreaSummary[]> {
-  const root = areasRoot(projectPath);
+export async function listAreas(projectPath: string, rootDir?: string): Promise<AreaSummary[]> {
+  const root = areasRoot(projectPath, rootDir);
   if (!(await fileExists(root))) return [];
   const out: AreaSummary[] = [];
   for (const e of await readDir(root)) {
     if (!e.isDirectory || !isValidAreaId(e.name)) continue;
-    const meta = await loadAreaMeta(projectPath, e.name);
-    out.push({ ...meta, count: (await scanArea(projectPath, e.name))[AREA_CATEGORY]?.length ?? 0 });
+    const meta = await loadAreaMeta(projectPath, e.name, false, rootDir);
+    out.push({ ...meta, count: (await scanArea(projectPath, e.name, rootDir))[AREA_CATEGORY]?.length ?? 0 });
   }
   // 空闲的在前（可以被继承的先看见），组内按最后写入倒序。
   return out.sort((a, b) =>
@@ -108,7 +110,7 @@ export async function listAreas(projectPath: string): Promise<AreaSummary[]> {
 }
 
 export async function createArea(
-  projectPath: string, name: string, now: number, rand: number,
+  projectPath: string, name: string, now: number, rand: number, rootDir?: string,
 ): Promise<AreaMeta> {
   const meta: AreaMeta = {
     id: generateAreaId(now, rand),
@@ -118,8 +120,8 @@ export async function createArea(
     formerName: null,
     lastScene: 0,
   };
-  await makeDir(entriesDir(projectPath, meta.id));
-  await saveAreaMeta(projectPath, meta);
+  await makeDir(entriesDir(projectPath, meta.id, rootDir));
+  await saveAreaMeta(projectPath, meta, rootDir);
   return meta;
 }
 
@@ -127,8 +129,8 @@ export async function createArea(
  * 一个区的索引。形状就是 `LoreIndex`，所以 `selectLore` 可以直接吃它——这正是
  * 「复用代码不复用索引」这句话在代码上的样子。
  */
-export async function scanArea(projectPath: string, areaId: string): Promise<LoreIndex> {
-  return { [AREA_CATEGORY]: await scanEntityFolder(entriesDir(projectPath, areaId), AREA_CATEGORY) };
+export async function scanArea(projectPath: string, areaId: string, rootDir?: string): Promise<LoreIndex> {
+  return { [AREA_CATEGORY]: await scanEntityFolder(entriesDir(projectPath, areaId, rootDir), AREA_CATEGORY) };
 }
 
 export function areaEntities(index: LoreIndex): LoreEntity[] {
@@ -144,6 +146,8 @@ interface NewAreaEntry {
   summary?: string;
   /** 来自第几场。写进 frontmatter，详情页据此显示「来自第 3 场」。 */
   scene: number;
+  /** Story mode: originating scene id for causal filtering across timeline nodes. */
+  storySceneId?: string;
 }
 
 /** 正文的第一句，用作没有 summary 时的兜底。 */
@@ -163,9 +167,9 @@ function yamlList(items: readonly string[]): string {
  * 路径，而编号永不复用也永不撞车。
  */
 export async function addAreaEntry(
-  projectPath: string, areaId: string, entry: NewAreaEntry, now: number,
+  projectPath: string, areaId: string, entry: NewAreaEntry, now: number, rootDir?: string,
 ): Promise<string> {
-  const dir = entriesDir(projectPath, areaId);
+  const dir = entriesDir(projectPath, areaId, rootDir);
   await makeDir(dir);
   let max = 0;
   try {
@@ -176,12 +180,16 @@ export async function addAreaEntry(
   } catch { /* 目录刚建，没有条目 */ }
   const id = `e${String(max + 1).padStart(3, "0")}`;
 
+  const storySceneLine = entry.storySceneId?.trim()
+    ? [`storySceneId: ${JSON.stringify(entry.storySceneId.trim())}`]
+    : [];
   const front = [
     "---",
     `name: ${JSON.stringify(entry.title)}`,
     `aliases: ${yamlList(entry.keys)}`,
     `summary: ${JSON.stringify(entry.summary?.trim() || firstSentence(entry.body))}`,
     `scene: ${entry.scene}`,
+    ...storySceneLine,
     `recordedAt: ${now}`,
     "---",
     "",
@@ -210,9 +218,9 @@ interface AreaEntryPatch {
  * 规矩。
  */
 export async function updateAreaEntry(
-  projectPath: string, areaId: string, entryId: string, patch: AreaEntryPatch,
+  projectPath: string, areaId: string, entryId: string, patch: AreaEntryPatch, rootDir?: string,
 ): Promise<void> {
-  const path = `${entriesDir(projectPath, areaId)}/${entryId}/index.md`;
+  const path = `${entriesDir(projectPath, areaId, rootDir)}/${entryId}/index.md`;
   const raw = await readFile(path);
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
   const front = m ? m[1].split("\n") : [];
@@ -239,9 +247,9 @@ export async function updateAreaEntry(
  * 的时刻。和删条目、删 agent 一个规矩。
  */
 export async function deleteAreaEntry(
-  projectPath: string, areaId: string, entryId: string, now: number,
+  projectPath: string, areaId: string, entryId: string, now: number, rootDir?: string,
 ): Promise<void> {
-  const src = `${entriesDir(projectPath, areaId)}/${entryId}`;
+  const src = `${entriesDir(projectPath, areaId, rootDir)}/${entryId}`;
   if (!(await fileExists(src))) return;
   const backups = `${projectPath}/.ai-writer/backups`;
   await makeDir(backups);

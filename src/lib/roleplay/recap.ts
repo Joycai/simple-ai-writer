@@ -83,6 +83,8 @@ export function recapInput(turns: readonly SceneTurn[], cap = RECAP_INPUT_CHAR_C
 export async function runSceneRecap(args: ConnOptions & {
   systemPrompt: string;
   turns: readonly SceneTurn[];
+  /** Optional pre-filtered multi-actor transcript text (Story Mode). */
+  transcriptText?: string;
   /** 作者写的侧重，留空则由角色自行判断。 */
   brief?: string;
   /** 现有的记忆，让它别把已经记着的东西再抄一遍。 */
@@ -95,6 +97,10 @@ export async function runSceneRecap(args: ConnOptions & {
     .map((r) => `- ${r.title}${r.body ? `：${r.body}` : ""}`)
     .join("\n");
 
+  const sceneBody = args.transcriptText !== undefined
+    ? args.transcriptText
+    : recapInput(args.turns);
+
   const userContent = [
     i18n.t("ai.instructions.roleplayRecapLead", {
       defaultValue:
@@ -102,7 +108,7 @@ export async function runSceneRecap(args: ConnOptions & {
     }),
     "",
     "【这一场 · THE SCENE】",
-    recapInput(args.turns) || "(empty)",
+    sceneBody || "(empty)",
     standing ? `\n【你已经记着的 · ALREADY IN YOUR MEMORY】\n${standing}` : "",
     args.brief?.trim()
       ? `\n【作者要你侧重 · WHAT THE AUTHOR WANTS KEPT】\n${args.brief.trim()}`

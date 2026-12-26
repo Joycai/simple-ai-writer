@@ -1,0 +1,247 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const files = new Map<string, string>();
+const dirs = new Set<string>();
+
+vi.mock("../../../fs/fileio", () => ({
+  readFile: vi.fn(async (p: string) => {
+    const v = files.get(p);
+    if (v === undefined) throw new Error(`ENOENT ${p}`);
+    return v;
+  }),
+  writeFile: vi.fn(async (p: string, c: string) => {
+    files.set(p, c);
+  }),
+  appendFile: vi.fn(),
+  makeDir: vi.fn(async (p: string) => {
+    const parts = p.split("/").filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) dirs.add(`/${parts.slice(0, i).join("/")}`);
+  }),
+  fileExists: vi.fn(async (p: string) => files.has(p) || dirs.has(p)),
+  removeFile: vi.fn(async (p: string) => {
+    files.delete(p);
+  }),
+  renamePath: vi.fn(async (from: string, to: string) => {
+    if (files.has(from)) {
+      files.set(to, files.get(from)!);
+      files.delete(from);
+      return;
+    }
+    const prefix = `${from}/`;
+    for (const [k, v] of [...files.entries()]) {
+      if (k.startsWith(prefix)) {
+        files.set(`${to}/${k.slice(prefix.length)}`, v);
+        files.delete(k);
+      }
+    }
+    dirs.delete(from);
+    dirs.add(to);
+  }),
+  readDir: vi.fn(async (p: string) => {
+    const kids = new Map<string, boolean>();
+    const prefix = `${p}/`;
+    for (const d of dirs) {
+      if (d.startsWith(prefix)) {
+        const name = d.slice(prefix.length).split("/")[0];
+        if (name) kids.set(name, true);
+      }
+    }
+    for (const f of files.keys()) {
+      if (f.startsWith(prefix)) {
+        const rest = f.slice(prefix.length);
+        const seg = rest.split("/")[0];
+        if (!seg) continue;
+        kids.set(seg, kids.get(seg) || rest.includes("/"));
+      }
+    }
+    return [...kids.entries()].map(([name, isDirectory]) => ({
+      name,
+      path: `${p}/${name}`,
+      isDirectory,
+    }));
+  }),
+}));
+
+import {
+  DEFAULT_AUTO_TURNS,
+  MAX_AUTO_TURNS,
+  generateCastId,
+  generateNodeId,
+  generateSceneId,
+  generateStoryId,
+  isValidCastId,
+  isValidNodeId,
+  isValidSceneId,
+  isValidStoryId,
+  clampAutoTurnLimit,
+  defaultSceneInteraction,
+  emptySharedKnowledge,
+  type StoryFile,
+  type TimelineFile,
+} from "../model";
+import {
+  deleteStoryDir,
+  loadCastPersonaCard,
+  loadStoriesIndex,
+  loadStoryFile,
+  loadTimelineFile,
+  rebuildStoriesIndex,
+  saveCastPersonaCard,
+  saveSceneMeta,
+  saveStoriesIndex,
+  saveStoryFile,
+  saveTimelineFile,
+  storyAreasRoot,
+  storyDir,
+} from "../store";
+
+const PROJECT = "/proj";
+
+beforeEach(() => {
+  files.clear();
+  dirs.clear();
+});
+
+describe("story IDs and limits", () => {
+  it("validates generated IDs and rejects path-traversal inputs", () => {
+    expect(isValidStoryId(generateStoryId(1700000000, 0.25))).toBe(true);
+    expect(isValidNodeId(generateNodeId(1700000000, 0.25))).toBe(true);
+    expect(isValidCastId(generateCastId(1700000000, 0.25))).toBe(true);
+    expect(isValidSceneId(generateSceneId(1700000000, 0.25))).toBe(true);
+    expect(isValidStoryId("../etc")).toBe(false);
+    expect(() => storyDir(PROJECT, "../evil")).toThrow("invalid story id");
+  });
+
+  it("clamps autoTurnLimit into 1..10", () => {
+    expect(clampAutoTurnLimit(0)).toBe(1);
+    expect(clampAutoTurnLimit(-5)).toBe(1);
+    expect(clampAutoTurnLimit(99)).toBe(MAX_AUTO_TURNS);
+    expect(clampAutoTurnLimit(NaN)).toBe(DEFAULT_AUTO_TURNS);
+  });
+});
+
+describe("story store persistence & rebuild", () => {
+  it("round-trips story, cast persona card, timeline, scene, and area root isolation", async () => {
+    const storyId = "st-alpha";
+    const member = {
+      id: "sc-shen",
+      control: "agent" as const,
+      name: "沈砚",
+      primaryDirPath: "/proj/.ai-writer/lore/characters/shen",
+      knowledge: { mode: "restricted" as const, pool: [] },
+      modelId: null,
+      areaId: "rp-area-1",
+      personaInstruction: "old-in-json",
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    const file: StoryFile = {
+      meta: {
+        id: storyId,
+        title: "雾港暗潮",
+        sharedKnowledge: {
+          ...emptySharedKnowledge(),
+          premise: "雾港封港三日。",
+        },
+        cursorNodeId: "tn-1",
+        activeSceneId: "sn-1",
+        createdAt: 100,
+        updatedAt: 200,
+      },
+      cast: [member],
+    };
+    const scene = {
+      id: "sn-1",
+      title: "码头密会",
+      timelineNodeId: "tn-1",
+      premise: "细雨",
+      goal: "",
+      status: "active" as const,
+      castIds: ["sc-shen"],
+      interaction: defaultSceneInteraction(),
+      createdAt: 100,
+      updatedAt: 200,
+    };
+    const timeline: TimelineFile = {
+      nodes: [{ id: "tn-1", label: "第一夜", summary: "", status: "active" }],
+      scenes: [scene],
+    };
+
+    await saveStoryFile(PROJECT, file);
+    await saveCastPersonaCard(PROJECT, storyId, member, "说话简短。");
+    await saveTimelineFile(PROJECT, storyId, timeline);
+    await saveSceneMeta(PROJECT, storyId, scene);
+    await saveStoriesIndex(PROJECT, { activeStoryId: storyId, order: [storyId] });
+
+    expect(storyAreasRoot(PROJECT, storyId)).toBe("/proj/.ai-writer/roleplay/stories/st-alpha/areas");
+    const loadedIndex = await loadStoriesIndex(PROJECT);
+    expect(loadedIndex.rebuilt).toBe(false);
+    expect(loadedIndex.index).toEqual({ activeStoryId: storyId, order: [storyId] });
+
+    const loadedStory = await loadStoryFile(PROJECT, storyId);
+    expect(loadedStory?.meta.sharedKnowledge.premise).toBe("雾港封港三日。");
+    expect(loadedStory?.cast[0].personaInstruction).toBe("说话简短。");
+    expect(await loadCastPersonaCard(PROJECT, storyId, member.id)).toBe("说话简短。");
+
+    const loadedTimeline = await loadTimelineFile(PROJECT, storyId);
+    expect(loadedTimeline.nodes).toHaveLength(1);
+    expect(loadedTimeline.scenes[0].castIds).toEqual(["sc-shen"]);
+  });
+
+  it("recovers stories index from disk when stories.json is corrupted", async () => {
+    const older: StoryFile = {
+      meta: {
+        id: "st-older",
+        title: "旧故事",
+        sharedKnowledge: emptySharedKnowledge(),
+        cursorNodeId: null,
+        activeSceneId: null,
+        createdAt: 10,
+        updatedAt: 50,
+      },
+      cast: [],
+    };
+    const newer: StoryFile = {
+      meta: {
+        id: "st-newer",
+        title: "新故事",
+        sharedKnowledge: emptySharedKnowledge(),
+        cursorNodeId: null,
+        activeSceneId: null,
+        createdAt: 20,
+        updatedAt: 90,
+      },
+      cast: [],
+    };
+    await saveStoryFile(PROJECT, older);
+    await saveStoryFile(PROJECT, newer);
+    files.set(`${PROJECT}/.ai-writer/roleplay/stories/stories.json`, "{ broken json");
+
+    const res = await loadStoriesIndex(PROJECT);
+    expect(res.rebuilt).toBe(true);
+    expect(res.index.order).toEqual(["st-newer", "st-older"]);
+    expect(res.index.activeStoryId).toBe("st-newer");
+
+    const manual = await rebuildStoriesIndex(PROJECT);
+    expect(manual.summaries.map((s) => s.title)).toEqual(["新故事", "旧故事"]);
+  });
+
+  it("moves deleted story folder into .ai-writer/backups instead of hard-deleting", async () => {
+    await saveStoryFile(PROJECT, {
+      meta: {
+        id: "st-del",
+        title: "待删",
+        sharedKnowledge: emptySharedKnowledge(),
+        cursorNodeId: null,
+        activeSceneId: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      cast: [],
+    });
+    const backup = await deleteStoryDir(PROJECT, "st-del", 123456);
+    expect(backup).toBe("/proj/.ai-writer/backups/roleplay-story-123456-st-del");
+    expect(files.has("/proj/.ai-writer/backups/roleplay-story-123456-st-del/story.json")).toBe(true);
+    expect(files.has("/proj/.ai-writer/roleplay/stories/st-del/story.json")).toBe(false);
+  });
+});

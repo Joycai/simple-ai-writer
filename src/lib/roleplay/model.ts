@@ -174,6 +174,10 @@ export interface MemoryRecord {
    * archive——代价和现在顺手存下它完全不成比例。
    */
   keys: string[];
+  /** Story mode: originating scene id (`sn-*`); null/absent for solo Theater or hand-written records. */
+  storySceneId?: string | null;
+  /** Story mode: scene id where a pact/todo was resolved or voided. */
+  resolvedInSceneId?: string | null;
 }
 
 /**

@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_AUTO_TURNS,
+  type PlayerStance,
+  type SceneInteractionConfig,
+  type StoryCastMember,
+  type StoryTurn,
+} from "../model";
+import { runSceneOrchestration, type PriorityQueueItem } from "../orchestrator";
+
+const AI_A: StoryCastMember = {
+  id: "sc-a",
+  control: "agent",
+  name: "沈砚",
+  primaryDirPath: null,
+  knowledge: { mode: "restricted", pool: [] },
+  areaId: null,
+  modelId: null,
+  personaInstruction: "",
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+const AI_B: StoryCastMember = {
+  id: "sc-b",
+  control: "agent",
+  name: "林微",
+  primaryDirPath: null,
+  knowledge: { mode: "restricted", pool: [] },
+  areaId: null,
+  modelId: null,
+  personaInstruction: "",
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+const PLAYER_C: StoryCastMember = {
+  id: "sc-p",
+  control: "player",
+  name: "旅行者",
+  primaryDirPath: null,
+  knowledge: { mode: "restricted", pool: [] },
+  areaId: null,
+  modelId: null,
+  personaInstruction: "",
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+function makeHarness(opts?: {
+  cast?: StoryCastMember[];
+  stance?: PlayerStance;
+  interaction?: SceneInteractionConfig;
+  initialTurns?: StoryTurn[];
+  onTurnRun?: (castId: string, step: number, live: SceneInteractionConfig) => {
+    targetActorIds?: string[];
+    explicitPause?: boolean;
+    failed?: boolean;
+  };
+}) {
+  const turns: StoryTurn[] = [...(opts?.initialTurns ?? [])];
+  const live: SceneInteractionConfig = opts?.interaction ?? {
+    autoInteract: true,
+    autoTurnLimit: 3,
+    fallbackMode: "pause",
+    routerModelId: null,
+  };
+  let stance: PlayerStance = opts?.stance ?? { mode: "director", targetCastId: null };
+  const cast = opts?.cast ?? [AI_A, AI_B];
+  const priorityQueue: PriorityQueueItem[] = [];
+  const spoken: string[] = [];
+
+  return {
+    turns,
+    live,
+    priorityQueue,
+    spoken,
+    setStance: (next: PlayerStance) => {
+      stance = next;
+    },
+    run: (trigger: "author-turn" | "director-join" | "auto-step" | "continue", explicitTargets?: string[], controller?: AbortController) =>
+      runSceneOrchestration(
+        {
+          signal: (controller ?? new AbortController()).signal,
+          getLiveInteractionConfig: () => live,
+          getPresentCast: () => cast,
+          getStance: () => stance,
+          getTurns: () => turns,
+          popPriorityQueue: () => priorityQueue.shift(),
+          runActorTurn: async (castId) => {
+            spoken.push(castId);
+            const outcome = opts?.onTurnRun?.(castId, spoken.length, live) ?? {};
+            if (outcome.failed) return { failed: true };
+            turns.push({
+              index: turns.length + 1,
+              kind: "dialogue",
+              actorId: castId,
+              actorName: cast.find((c) => c.id === castId)?.name ?? castId,
+              controlledBy: "agent",
+              visibility: "public",
+              ...(outcome.targetActorIds?.length ? { targetActorIds: outcome.targetActorIds } : {}),
+              at: 1000 + turns.length,
+              text: `line ${turns.length + 1}`,
+            });
+            return { explicitPause: outcome.explicitPause };
+          },
+        },
+        { trigger, explicitTargets },
+      ),
+  };
+}
+
+describe("runSceneOrchestration", () => {
+  it("relays between addressed actors up to autoTurnLimit", async () => {
+    const h = makeHarness({
+      onTurnRun: (castId) => ({ targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] }),
+    });
+    const res = await h.run("author-turn", ["sc-a"]);
+    expect(h.spoken).toEqual(["sc-a", "sc-b", "sc-a"]);
+    expect(res).toEqual({ burstCompleted: 3, pauseReason: "limit", awaitingTargetName: null });
+  });
+
+  it("picks up live autoTurnLimit increase from 3 to 6 mid-burst seamlessly", async () => {
+    const h = makeHarness({
+      onTurnRun: (castId, step, live) => {
+        if (step === 2) live.autoTurnLimit = 6;
+        return { targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] };
+      },
+    });
+    const res = await h.run("author-turn", ["sc-a"]);
+    expect(h.spoken).toHaveLength(6);
+    expect(res.pauseReason).toBe("limit");
+    expect(res.burstCompleted).toBe(6);
+  });
+
+  it("stops after current turn when autoInteract is switched off mid-burst", async () => {
+    const h = makeHarness({
+      onTurnRun: (castId, step, live) => {
+        if (step === 2) live.autoInteract = false;
+        return { targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] };
+      },
+    });
+    const res = await h.run("author-turn", ["sc-a"]);
+    expect(h.spoken).toEqual(["sc-a", "sc-b"]);
+    expect(res.pauseReason).toBe("natural");
+  });
+
+  it("pauses with awaiting-player when targeting player role or taken-over AI", async () => {
+    const h1 = makeHarness({
+      cast: [AI_A, PLAYER_C],
+      onTurnRun: () => ({ targetActorIds: ["sc-p"] }),
+    });
+    const r1 = await h1.run("author-turn", ["sc-a"]);
+    expect(r1).toEqual({
+      burstCompleted: 1,
+      pauseReason: "awaiting-player",
+      awaitingTargetName: "旅行者",
+    });
+
+    const h2 = makeHarness({
+      cast: [AI_A, AI_B],
+      stance: { mode: "takeover", castId: "sc-b" },
+      onTurnRun: () => ({ targetActorIds: ["sc-b"] }),
+    });
+    const r2 = await h2.run("author-turn", ["sc-a"]);
+    expect(r2).toEqual({
+      burstCompleted: 1,
+      pauseReason: "awaiting-player",
+      awaitingTargetName: "林微",
+    });
+  });
+
+  it("prioritizes director chime-in queue over AI target", async () => {
+    const h = makeHarness({
+      cast: [AI_A, AI_B],
+      onTurnRun: (castId, step) => {
+        if (step === 1) h.priorityQueue.push({ actorId: "sc-b", directorNote: "立刻打断" });
+        return { targetActorIds: [castId === "sc-a" ? "sc-a" : "sc-a"] };
+      },
+    });
+    await h.run("author-turn", ["sc-a"]);
+    expect(h.spoken[0]).toBe("sc-a");
+    expect(h.spoken[1]).toBe("sc-b");
+  });
+
+  it("honors explicit [@停顿] even when fallbackMode is heuristic", async () => {
+    const h = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 5, fallbackMode: "heuristic", routerModelId: null },
+      onTurnRun: () => ({ explicitPause: true }),
+    });
+    const res = await h.run("author-turn", ["sc-a"]);
+    expect(h.spoken).toEqual(["sc-a"]);
+    expect(res.pauseReason).toBe("natural");
+  });
+
+  it("enforces MAX_AUTO_TURNS hard cap and anti-monopoly >2 consecutive turns", async () => {
+    const h = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 99, fallbackMode: "heuristic", routerModelId: null },
+      onTurnRun: (castId) => ({ targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] }),
+    });
+    const res = await h.run("author-turn", ["sc-a", "sc-a", "sc-a"]);
+    expect(res.burstCompleted).toBe(MAX_AUTO_TURNS);
+    expect(h.spoken[0]).toBe("sc-a");
+    expect(h.spoken[1]).toBe("sc-a");
+    // 3rd turn cannot remain sc-a because of consecutive-2 anti-monopoly rule.
+    expect(h.spoken[2]).toBe("sc-b");
+  });
+
+  it("stops cleanly on downward live limit change or AbortController abort", async () => {
+    const h1 = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 6, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (castId, step, live) => {
+        if (step === 2) live.autoTurnLimit = 1;
+        return { targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] };
+      },
+    });
+    const r1 = await h1.run("author-turn", ["sc-a"]);
+    expect(h1.spoken).toEqual(["sc-a", "sc-b"]);
+    expect(r1.pauseReason).toBe("limit");
+
+    const controller = new AbortController();
+    const h2 = makeHarness({
+      onTurnRun: (castId, step) => {
+        if (step === 1) controller.abort();
+        return { targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] };
+      },
+    });
+    const r2 = await h2.run("author-turn", ["sc-a"], controller);
+    expect(r2.pauseReason).toBe("aborted");
+  });
+});
