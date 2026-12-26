@@ -16,10 +16,12 @@ import {
   type StoryFile,
   type TimelineFile,
 } from "../../lib/roleplay/story/model";
+import { createStorySessionMeta } from "../../lib/roleplay/story/context";
 import { loadStoryActorSession, prepareStorySeededHistory, saveStoryActorSession } from "../../lib/roleplay/story/run";
 import {
   actorSessionPath,
   castMemoryPath,
+  saveCastPersonaCard,
   saveStoriesIndex,
   saveStoryFile,
   saveTimelineFile,
@@ -627,7 +629,7 @@ describe("storyRoleplayStore", () => {
       return OK_AGENT_RESULT;
     });
     const leaveAbortRun = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
-    await flushUntil(() => useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.runningActorId === "sc-shen");
+    await flushUntil(() => Boolean(runningSignal));
     await useStoryRoleplayStore.getState().toggleCastInScene("sn-1", "sc-shen");
     expect(runningSignal?.aborted).toBe(true);
     releaseAbortTest();
@@ -912,8 +914,83 @@ describe("storyRoleplayStore", () => {
     expect(useStoryRoleplayStore.getState().actorContexts["sc-lin"]?.memory.some((r) => r.title === "林晚磁盘新记忆")).toBe(true);
     expect(useStoryRoleplayStore.getState().actorContexts["sc-lin"]?.memoryStale).toBe(false);
 
-    // 2) Switching to takeover mid-run aborts via opts.signal even while sceneAborts keeps entry, AND refreshCastMemory/refreshActorContext keep stale flags when mutated mid-run.
+    // 2) Switching to takeover mid-run aborts via opts.signal; refreshCastMemory/refreshActorContext started IDLE bail out cleanly if actor starts running mid-flight.
     await useStoryRoleplayStore.getState().selectScene("sn-1");
+
+    // Seed an idle actor session on disk first so refreshCastMemory/refreshActorContext enter their session path.
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("先落盘一条对话。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+
+    await useStoryRoleplayStore.getState().addCastMemory("sc-shen", { kind: "note", title: "待刷新记忆", body: "", subject: null });
+    await useStoryRoleplayStore.getState().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "新前提待刷新" });
+    const shenSessPath = actorSessionPath(PROJECT, STORY_ID, "sn-1", "sc-shen");
+    const sessBeforeRefresh = files.get(shenSessPath);
+    let releaseSessRead!: (v: string) => void;
+    let holdSessOnce = true;
+    const sessSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === shenSessPath && holdSessOnce) {
+        holdSessOnce = false;
+        return await new Promise<string>((r) => { releaseSessRead = r; });
+      }
+      return origRead(p);
+    });
+    try {
+      const memRefreshPromise = useStoryRoleplayStore.getState().refreshCastMemory("sc-shen");
+      await flushUntil(() => Boolean(releaseSessRead));
+      useStoryRoleplayStore.setState((st) => ({
+        sceneRuns: {
+          ...st.sceneRuns,
+          "sn-1": { ...st.sceneRuns["sn-1"]!, runningActorId: "sc-shen" },
+        },
+      }));
+      releaseSessRead(sessBeforeRefresh ?? "");
+      await memRefreshPromise;
+    } finally {
+      releaseSessRead?.(sessBeforeRefresh ?? "");
+      sessSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memoryStale).toBe(true);
+    expect(files.get(shenSessPath)).toBe(sessBeforeRefresh);
+
+    // Same mid-flight bailout for refreshActorContext when runningActorId flips to castId while waiting inside queueTranscriptWrite.
+    const shenPersonaPath = `${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/cast/sc-shen/agent.md`;
+    await saveCastPersonaCard(PROJECT, STORY_ID, SHEN, "语调冷静。");
+    let releaseCardRead!: (v: string) => void;
+    let holdCardOnce = true;
+    const cardSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === shenPersonaPath && holdCardOnce) {
+        holdCardOnce = false;
+        return await new Promise<string>((r) => { releaseCardRead = r; });
+      }
+      return origRead(p);
+    });
+    try {
+      useStoryRoleplayStore.setState((st) => ({
+        sceneRuns: {
+          ...st.sceneRuns,
+          "sn-1": { ...st.sceneRuns["sn-1"]!, runningActorId: null },
+        },
+      }));
+      const ctxRefreshPromise = useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
+      await flushUntil(() => Boolean(releaseCardRead));
+      useStoryRoleplayStore.setState((st) => ({
+        sceneRuns: {
+          ...st.sceneRuns,
+          "sn-1": { ...st.sceneRuns["sn-1"]!, runningActorId: "sc-shen" },
+        },
+      }));
+      releaseCardRead(files.get(shenPersonaPath) ?? "");
+      await ctxRefreshPromise;
+    } finally {
+      releaseCardRead?.(files.get(shenPersonaPath) ?? "");
+      cardSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+    expect(files.get(shenSessPath)).toBe(sessBeforeRefresh);
 
     let releaseRun!: () => void;
     let sawSignal: AbortSignal | undefined;
@@ -923,15 +1000,14 @@ describe("storyRoleplayStore", () => {
       args.onOutputText?.("被接管后不应落盘。\n[@停顿]");
       return OK_AGENT_RESULT;
     });
+    useStoryRoleplayStore.setState((st) => ({
+      sceneRuns: {
+        ...st.sceneRuns,
+        "sn-1": { ...st.sceneRuns["sn-1"]!, runningActorId: null },
+      },
+    }));
     const runPromise = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
-    await flushUntil(() => useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.runningActorId === "sc-shen");
-
-    await useStoryRoleplayStore.getState().addCastMemory("sc-shen", { kind: "note", title: "生成中新增记忆", body: "", subject: null });
-    await useStoryRoleplayStore.getState().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "新前提待刷新" });
-    await useStoryRoleplayStore.getState().refreshCastMemory("sc-shen");
-    await useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
-    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memoryStale).toBe(true);
-    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+    await flushUntil(() => Boolean(sawSignal));
 
     useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-shen" });
     expect(sawSignal?.aborted).toBe(true);
@@ -940,22 +1016,25 @@ describe("storyRoleplayStore", () => {
     await flushUntil(() => !hasActiveStoryRuns(new Set()));
     expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.some((t) => t.text.includes("被接管后不应落盘"))).toBe(false);
 
-    // 3) pullCastAndSpeak on already-present actor concurrently is idempotent (no duplicate leave/enter system turns).
+    // 3) Concurrent pullCastAndSpeak on an OFFSTAGE actor is idempotent (exactly 1 enter, 0 leave).
     useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
     vi.mocked(runAgent).mockImplementation(async (args) => {
       args.onOutputText?.("平稳回应。\n[@停顿]");
       return OK_AGENT_RESULT;
     });
-    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "@沈砚 先说。", { visibility: "public" });
-    await flushUntil(() => !hasActiveStoryRuns(new Set()));
-    const beforeSystemCount = (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns ?? []).filter((t) => t.kind === "system").length;
+    await useStoryRoleplayStore.getState().toggleCastInScene("sn-1", "sc-lin");
+    const sysBeforePull = (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns ?? [])
+      .filter((t) => t.kind === "system").length;
     await Promise.all([
-      useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen"),
-      useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen"),
+      useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-lin"),
+      useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-lin"),
     ]);
     await flushUntil(() => !hasActiveStoryRuns(new Set()));
-    const afterSystemCount = (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns ?? []).filter((t) => t.kind === "system").length;
-    expect(afterSystemCount).toBe(beforeSystemCount);
+    const addedSystemEvents = (useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns ?? [])
+      .filter((t) => t.kind === "system")
+      .slice(sysBeforePull)
+      .map((t) => t.systemEvent?.type);
+    expect(addedSystemEvents).toEqual(["enter"]);
 
     // 4) sendAuthorTurn bails out cleanly if scene is discarded before queued write executes.
     files.set(
@@ -997,5 +1076,172 @@ describe("storyRoleplayStore", () => {
     }
     expect(useStoryRoleplayStore.getState().sceneRuns["sn-2"]?.turns.some((t) => t.text === "弃场后不得写入")).toBe(false);
     expect(files.get(sn2Path) ?? "").not.toContain("弃场后不得写入");
+  });
+
+  it("handles chime-in after takeover abort, settlement downstream abort, selectScene non-clobber, updateSceneMeta guards, recheck race, and sendAuthorTurn stance reconcile", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    // 1) requestDirectorChimeIn right after setStance takeover abort (before old runAgent unwinds) still runs queued actor.
+    let releaseAbortedShen!: () => void;
+    let linSpoke = false;
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      const sys = String(args.messages[0]?.content ?? "");
+      if (sys.includes("语调冷静。")) {
+        await new Promise<void>((r) => { releaseAbortedShen = r; });
+        return OK_AGENT_RESULT;
+      }
+      linSpoke = true;
+      args.onOutputText?.("我接替插话了。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    const shenBurst = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
+    await flushUntil(() => Boolean(releaseAbortedShen));
+    useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-shen" });
+    await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-lin");
+    releaseAbortedShen();
+    await shenBurst;
+    await flushUntil(() => linSpoke && !hasActiveStoryRuns(new Set()));
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.slice(-1)[0]?.text).toBe("我接替插话了。");
+
+    // 2) commitSettlement on sn-1 aborts background running sn-2 and clears sn-2 session without resurrection.
+    useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
+    let releaseSn2Run!: () => void;
+    let sn2Signal: AbortSignal | undefined;
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      sn2Signal = args.signal;
+      await new Promise<void>((r) => { releaseSn2Run = r; });
+      args.onOutputText?.("过期下游不应复活。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    files.set(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-shen"), JSON.stringify({ v: 1 }));
+    await useStoryRoleplayStore.getState().pullCastAndSpeak("sn-2", "sc-shen");
+    await flushUntil(() => Boolean(sn2Signal));
+
+    const preview = await useStoryRoleplayStore.getState().previewSettlement("sn-1");
+    expect(preview).not.toBeNull();
+    const settlePromise = useStoryRoleplayStore.getState().commitSettlement("sn-1", preview!.drafts, preview!.summaryDraft);
+    expect(sn2Signal?.aborted).toBe(true);
+    releaseSn2Run();
+    await settlePromise;
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-shen"))).toBe(false);
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-2"]?.turns.some((t) => t.text.includes("过期下游不应复活"))).toBe(false);
+
+    // 3) updateSceneMeta rejects settled downgrade and discarded mutation.
+    await useStoryRoleplayStore.getState().updateSceneMeta("sn-1", { status: "active" });
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-1")?.status).toBe("settled");
+    await useStoryRoleplayStore.getState().updateSceneMeta("sn-void", { title: "篡改废场" });
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-void")?.title).toBe("废案场景");
+
+    // 4) selectScene preserves turns loaded/appended into sceneRuns while selectScene's disk read was paused.
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-2"), renderStoryTranscript(STORY_ID, "sn-2", [
+      { index: 1, kind: "director", actorId: null, actorName: "导演", controlledBy: "author", visibility: "public", at: 1, text: "磁盘旧轮" },
+    ]));
+    useStoryRoleplayStore.setState((st) => {
+      const rest = { ...st.sceneRuns };
+      delete rest["sn-2"];
+      return { sceneRuns: rest };
+    });
+    const origRead = fileio.readFile;
+    const sn2Path = sceneTranscriptPath(PROJECT, STORY_ID, "sn-2");
+    let releaseSn2Read!: (v: string) => void;
+    let blockSn2Once = true;
+    const sn2Spy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === sn2Path && blockSn2Once) {
+        blockSn2Once = false;
+        return await new Promise<string>((r) => { releaseSn2Read = r; });
+      }
+      return origRead(p);
+    });
+    try {
+      const selSn2 = useStoryRoleplayStore.getState().selectScene("sn-2");
+      await flushUntil(() => Boolean(releaseSn2Read));
+      useStoryRoleplayStore.setState((st) => ({
+        sceneRuns: {
+          ...st.sceneRuns,
+          "sn-2": {
+            turns: [
+              { index: 1, kind: "director", actorId: null, actorName: "导演", controlledBy: "author", visibility: "public", at: 1, text: "磁盘旧轮" },
+              { index: 2, kind: "dialogue", actorId: "sc-lin", actorName: "林晚", controlledBy: "agent", visibility: "public", at: 2, text: "并发新增轮次" },
+            ],
+            loaded: true,
+            runningActorId: null,
+            streamingText: "",
+            error: null,
+            pauseReason: "idle",
+            awaitingTargetName: null,
+            burstCompleted: 0,
+            priorityQueue: [],
+          },
+        },
+      }));
+      releaseSn2Read(files.get(sn2Path) ?? "");
+      await selSn2;
+    } finally {
+      releaseSn2Read?.(files.get(sn2Path) ?? "");
+      sn2Spy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-2"]?.turns.map((t) => t.text)).toEqual([
+      "磁盘旧轮",
+      "并发新增轮次",
+    ]);
+
+    // 5) recheckActorContexts in flight does NOT clobber fresher refreshActorContext completion.
+    await useStoryRoleplayStore.getState().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "新背景V2" });
+    const seedBound = { role: "user" as const, content: "b" };
+    const seedMem = { role: "user" as const, content: "m" };
+    const seedTurn = { role: "user" as const, content: "t" };
+    const baseMeta = createStorySessionMeta("old");
+    baseMeta.boundBlock = seedBound;
+    baseMeta.memoryBlock = seedMem;
+    baseMeta.turnStarts = [seedTurn];
+    await saveStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", {
+      history: [{ role: "system", content: "x" }, seedBound, seedMem, seedTurn],
+      meta: baseMeta,
+    });
+    await useStoryRoleplayStore.getState().selectScene("sn-2");
+    await useStoryRoleplayStore.getState().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "新背景V3" });
+    // Seed a baseline in actorSignatures by running a turn, then trigger race against recheckActorContexts.
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("建立基线。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().pullCastAndSpeak("sn-2", "sc-shen");
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    await useStoryRoleplayStore.getState().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "新背景V4" });
+    const shenPersonaPath = `${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/cast/sc-shen/agent.md`;
+    await saveCastPersonaCard(PROJECT, STORY_ID, SHEN, "语调冷静。");
+    let holdRecheckOnce = true;
+    let releaseRecheckRead!: (v: string) => void;
+    const recheckSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === shenPersonaPath && holdRecheckOnce) {
+        holdRecheckOnce = false;
+        return await new Promise<string>((r) => { releaseRecheckRead = r; });
+      }
+      return origRead(p);
+    });
+    try {
+      const recheckP = useStoryRoleplayStore.getState().recheckActorContexts();
+      await flushUntil(() => Boolean(releaseRecheckRead));
+      await useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
+      expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+      releaseRecheckRead(files.get(shenPersonaPath) ?? "");
+      await recheckP;
+    } finally {
+      releaseRecheckRead?.(files.get(shenPersonaPath) ?? "");
+      recheckSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+
+    // 6) Queued sendAuthorTurn reconciles stale takeover stance if queued toggleCastInScene removes that actor first.
+    useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-lin" });
+    const toggleLeaveP = useStoryRoleplayStore.getState().toggleCastInScene("sn-2", "sc-lin");
+    const authorSendP = useStoryRoleplayStore.getState().sendAuthorTurn("sn-2", "离场后的导演指挥", { visibility: "public" });
+    await Promise.all([toggleLeaveP, authorSendP]);
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    const authoredTurn = useStoryRoleplayStore.getState().sceneRuns["sn-2"]?.turns.find((t) => t.text === "离场后的导演指挥");
+    expect(authoredTurn?.kind).toBe("director");
+    expect(authoredTurn?.actorId).toBeNull();
   });
 });

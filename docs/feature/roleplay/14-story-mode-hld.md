@@ -34,7 +34,7 @@
 | **1:1 记事本 UI** | **轻度适配器化（向后兼容）** | `components/roleplay/MemoryPanel.tsx`、`components/roleplay/AreaBrowser.tsx` | 抽离可选 `MemoryNotebookAdapter` 与 `areaRootDir` prop；缺省回退 `useRoleplayStore`，单人剧场零变化，故事模式直接复用并支持玩家跨角色查看与修改 |
 | **摘要与读工具** | **轻度扩展（零新工具 Schema）** | `lib/roleplay/recap.ts`、`lib/roleplay/sceneTools.ts`、`lib/roleplay/conversationTools.ts` | 保持工具名与 JSON Schema 完全不变（守住 `agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 棘轮），仅在故事模式下注入面向故事的 `ConversationReader` / `SceneReader` 实现 |
 | **故事领域层（新建）** | **全新模块** | `src/lib/roleplay/story/`（`model.ts`、`store.ts`、`timeline.ts`、`transcript.ts`、`knowledge.ts`、`projection.ts`、`context.ts`、`router.ts`、`orchestrator.ts`、`run.ts`、`settlement.ts`、`readers.ts`） | 承担故事容器、公共知识合并、时间线、多角色投影、四重隔离、显式点名与防失控编排、多角色结算与故事读取器 |
-| **状态与界面（新建）** | **全新 Store + UI** | `src/stores/storyRoleplayStore.ts`、`src/components/roleplay/story/*` | UI 复用 `ScriptText`、`ContextRing`、`TurnTrace`、`MemoryPanel`、`AreaBrowser`、`RoleKnowledgePicker` |
+| **状态与界面（新建）** | **全新 Store + UI** | `src/stores/storyRoleplayStore.ts`、`src/components/roleplay/story/*` | UI 复用 `ScriptText`、`TurnTrace`、`MemoryPanel`、`AreaBrowser`、`RoleKnowledgePicker` |
 
 ---
 
@@ -405,15 +405,16 @@ stateDiagram-v2
 
 1. **剧场入口（D1）**：保留 `Cmd+3`「剧场」空间，顶部增加轻量模式切换：**「自由扮演 | 故事」**，零新增顶栏主空间，老用户无感知干扰。
 2. **三栏工作区布局**：
-   - **左栏（252px，可收起）**：顶部为**故事切换器**（含故事公共背景/公共知识入口）与**故事角色花名册**（区分 AI 角色 / 玩家角色，支持新增、编辑人设/模型/知识池、从知识库或单人剧场导入、入离场切换）；下方为**纵向时间线轨道**，按序显示节点、游标及平行场景，节点间隙提供「在此插入节点」与「添加平行场景」。
+   - **左栏（252px）**：顶部为**故事切换器**（含故事公共背景/公共知识入口）与**故事角色花名册**（区分 AI 角色 / 玩家角色，支持新增、编辑人设/模型/知识池、从知识库或单人剧场导入、入离场切换）；下方为**纵向时间线轨道**，按序显示节点、游标及平行场景，节点间隙提供「在此插入节点」与「添加平行场景」。
    - **中栏（flex: 1，核心剧本稿面 640px 居中）**：
      - 沿用无气泡、发丝线分隔的连续剧本排版（复用 `ScriptText`）；导演场面、私密提示、入离场分隔线、AI 角色台词（带克制的 `→ 对象名` 指向标）与玩家台词通过左规与排版层次区隔；
      - 接管代演的轮次附带克制赭石左规与作者接管记号；
      - **底部撰写区**：左侧是**姿态切换胶囊**（`导演` / `我扮演：<玩家角色>` / `接管：<某在场 AI 角色>`），中间为输入框与 `@点名 / 私密提示对象` 选择器，右侧为**互动中实时可调的「自主开关 + 轮数步进器（1–10）」**及停止/发送按钮。进入接管模式时撰写区显示清晰条幅：`正在代演：沈砚 [交回 AI]`。
-   - **右栏（默认可收起的三页签抽屉）**：
+   - **右栏（默认可收起的四页签抽屉）**：
      - **导演与进度**：编辑本场前提、场景目标、输入推进指令；展示**未发言/未被 `@` 到角色卡片**并提供一键**「要求 TA 插话/发言」**及**「拉入未入场角色」**；触发「结算本场 / 作废本场 / 推进时间线」。
      - **角色记事本**：顶部切换故事内任意 AI 角色，直接复用 `MemoryPanel` + `AreaBrowser` 查看并增删改该角色的常驻记忆与记忆区（清楚标注「来自下游节点 · 本场未生效」条目）。
-     - **取材追溯**：选中任意 AI 轮次查看该角色当时的 `TurnTrace`（常驻/故事公共知识/私有知识库/记忆区/引用）与 `ContextRing`。
+     - **取材追溯**：选中任意 AI 轮次查看该角色当时的 `TurnTrace`（常驻/故事公共知识/私有知识库/记忆区/引用）。
+     - **故事旁白**：复用 `NARRATOR_PRESET` 与只读 `storySceneReader` 总结多角色场景并通过审批卡写入正文。
 
 ---
 

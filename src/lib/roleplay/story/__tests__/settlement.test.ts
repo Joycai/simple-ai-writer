@@ -625,5 +625,14 @@ describe("story scene settlement, discard & rewind", () => {
     const remaining = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
     expect(remaining.records.map((r) => r.title)).toContain("T1 已结算共享前提");
     expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-3", "sc-a"))).toBe(false);
+
+    // Reject discarding settled or already-discarded scenes.
+    const snVoidPeer = makeScene("sn-void", "tn-2", "废场", "discarded", ["sc-a"]);
+    await expect(
+      discardStoryScene({ projectPath: PROJECT, story, timeline, scene: sn1 }),
+    ).rejects.toThrow("Cannot discard settled scene sn-1");
+    await expect(
+      discardStoryScene({ projectPath: PROJECT, story, timeline, scene: snVoidPeer }),
+    ).rejects.toThrow("Cannot discard discarded scene sn-void");
   });
 });

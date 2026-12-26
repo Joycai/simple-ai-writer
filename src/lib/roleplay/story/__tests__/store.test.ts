@@ -305,24 +305,40 @@ describe("story store persistence & rebuild", () => {
     files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "[]");
     expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);
 
-    // Preserve newest area when recoverCastFromDisk finds multiple areas bound to same castId, and recover when scenes/cast arrays are invalid.
+    // Preserve highest lastScene area when recoverCastFromDisk finds multiple areas bound to same castId, and preserve valid nodes on invalid raw.scenes.
     files.set(
       `/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-older/meta.json`,
-      JSON.stringify({ id: "rp-area-older", name: "较早的旧事", boundTo: "sc-shen", lastScene: 1 }),
+      JSON.stringify({ id: "rp-area-older", name: "较早的旧事", boundTo: "sc-shen", lastScene: 0 }),
     );
     dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-older`);
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-newest/meta.json`,
+      JSON.stringify({ id: "rp-area-newest", name: "最新的旧事", boundTo: "sc-shen", lastScene: 5 }),
+    );
+    dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-newest`);
     files.set(
       `/proj/.ai-writer/roleplay/stories/${storyId}/story.json`,
       JSON.stringify({ meta: { id: storyId, title: "坏角色数组" }, cast: [{ invalid: true }] }),
     );
     const recoveredFirstArea = await loadStoryFile(PROJECT, storyId);
-    expect(recoveredFirstArea?.cast[0].areaId).toBe("rp-area-shen");
+    expect(recoveredFirstArea?.cast[0].areaId).toBe("rp-area-newest");
 
     files.set(
       `/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`,
-      JSON.stringify({ nodes: [{ id: "tn-1", label: "一", summary: "", status: "active" }], scenes: [{ invalid: true }] }),
+      JSON.stringify({
+        nodes: [
+          { id: "tn-1", label: "自定义一", summary: "保留摘要", status: "active" },
+          { id: "tn-2", label: "空节点二", summary: "", status: "planned" },
+        ],
+        scenes: [{ invalid: true }],
+      }),
     );
-    expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);
+    const recoveredWithNodes = await loadTimelineFile(PROJECT, storyId);
+    expect(recoveredWithNodes.scenes.map((s) => s.id)).toEqual(["sn-1"]);
+    expect(recoveredWithNodes.nodes).toEqual([
+      { id: "tn-1", label: "自定义一", summary: "保留摘要", status: "active" },
+      { id: "tn-2", label: "空节点二", summary: "", status: "planned" },
+    ]);
 
     const deadId = "st-empty-dead";
     files.set(`/proj/.ai-writer/roleplay/stories/${deadId}/story.json`, "{}");

@@ -251,6 +251,17 @@ describe("story actor run & session persistence", () => {
     }));
     expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
+    const nonUserIdx = parsedChat.history.length;
+    files.set(p, JSON.stringify({
+      ...basePayload,
+      chat: JSON.stringify({
+        ...parsedChat,
+        history: [...parsedChat.history, { role: "assistant", content: "回应。" }],
+        meta: { ...parsedChat.meta, turnStarts: [nonUserIdx] },
+      }),
+    }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
     files.set(p, JSON.stringify({
       ...basePayload,
       chat: JSON.stringify({ ...parsedChat, meta: { ...parsedChat.meta, seedContext: firstTurnIdx } }),
@@ -684,5 +695,97 @@ describe("story actor run & session persistence", () => {
     });
     expect(String(seeded.meta.memoryBlock?.content ?? "")).toContain("上游新增记事");
     expect(cont.memoryRecords?.some((r) => r.title === "上游新增记事")).toBe(true);
+  });
+
+  it("keeps upstreamMemoryHash invariant when current or downstream scene resolves an upstream pact", async () => {
+    const doc1 = addRecord({ records: [], next: 1 }, {
+      kind: "pact", title: "初夜密约", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-1",
+    }, 10).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, SHEN.id), SHEN.id, doc1);
+
+    const turns: StoryTurn[] = [
+      { index: 1, kind: "dialogue", actorId: "sc-lin", actorName: "林晚", controlledBy: "agent", visibility: "public", at: 10, text: "密约按计划办。" },
+    ];
+    const seeded = await prepareStorySeededHistory({
+      projectPath: PROJECT,
+      storyId: STORY_ID,
+      scene: timeline.scenes[1],
+      timeline,
+      shared: emptySharedKnowledge(),
+      member: SHEN,
+      castMap,
+      turns,
+      loreIndex: {},
+      loreBudgetChars: 2000,
+      areaBudgetChars: 1000,
+    });
+    const initialMemBlock = String(seeded.meta.memoryBlock?.content ?? "");
+    const initialHash = seeded.meta.upstreamMemoryHash;
+
+    // Resolving the sn-1 pact in current sn-2 or downstream sn-future (even with updated updatedAt)
+    // must NOT churn memoryBlock or upstreamMemoryHash on continuation!
+    const docResolvedHere = {
+      ...doc1,
+      records: doc1.records.map((r) => ({
+        ...r,
+        status: "done" as const,
+        resolvedInSceneId: "sn-2",
+        updatedAt: 999,
+      })),
+    };
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, SHEN.id), SHEN.id, docResolvedHere);
+    const contHere = await prepareStoryContinuedHistory({
+      projectPath: PROJECT,
+      storyId: STORY_ID,
+      scene: timeline.scenes[1],
+      timeline,
+      shared: emptySharedKnowledge(),
+      member: SHEN,
+      castMap,
+      turns,
+      history: seeded.history,
+      meta: seeded.meta,
+      loreIndex: {},
+      loreBudgetChars: 2000,
+      areaBudgetChars: 1000,
+      ceilingTokens: 8000,
+      autoCompact: false,
+      summarize: async () => "",
+    });
+    expect(contHere.memoryRecords).toBeNull();
+    expect(String(seeded.meta.memoryBlock?.content ?? "")).toBe(initialMemBlock);
+    expect(seeded.meta.upstreamMemoryHash).toBe(initialHash);
+
+    const docResolvedFuture = {
+      ...doc1,
+      records: doc1.records.map((r) => ({
+        ...r,
+        status: "done" as const,
+        resolvedInSceneId: "sn-future",
+        updatedAt: 1234,
+      })),
+    };
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, SHEN.id), SHEN.id, docResolvedFuture);
+    const contFuture = await prepareStoryContinuedHistory({
+      projectPath: PROJECT,
+      storyId: STORY_ID,
+      scene: timeline.scenes[1],
+      timeline,
+      shared: emptySharedKnowledge(),
+      member: SHEN,
+      castMap,
+      turns,
+      history: contHere.history,
+      meta: seeded.meta,
+      loreIndex: {},
+      loreBudgetChars: 2000,
+      areaBudgetChars: 1000,
+      ceilingTokens: 8000,
+      autoCompact: false,
+      summarize: async () => "",
+    });
+    expect(contFuture.memoryRecords).toBeNull();
+    expect(String(seeded.meta.memoryBlock?.content ?? "")).toBe(initialMemBlock);
+    expect(seeded.meta.upstreamMemoryHash).toBe(initialHash);
   });
 });

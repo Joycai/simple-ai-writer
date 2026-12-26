@@ -323,7 +323,7 @@ export interface StoryRoleplayState {
     awaitingTargetName: string | null;
     priorityQueue: Array<{ actorId: string; directorNote?: string }>;
   }>;
-  /** 每个角色在本场景的会话上下文状态（供 TurnTrace / ContextRing / MemoryPanel 读取） */
+  /** 每个角色在本场景的会话上下文状态（供 TurnTrace / MemoryPanel 读取） */
   actorContexts: Record<string, {
     memory: MemoryRecord[];
     memoryStale: boolean;

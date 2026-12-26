@@ -561,6 +561,9 @@ export async function discardStoryScene(opts: {
   scene: StoryScene;
   now?: number;
 }): Promise<TimelineFile> {
+  if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
+    throw new Error(`Cannot discard ${opts.scene.status} scene ${opts.scene.id}`);
+  }
   const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
   const storyId = opts.story.meta.id;
   const { sceneOrder } = sceneOrderMap(opts.timeline);

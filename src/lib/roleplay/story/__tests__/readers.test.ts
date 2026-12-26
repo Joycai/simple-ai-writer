@@ -348,5 +348,24 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     const noTlReader = storySceneReader(PROJECT, STORY_ID, () => story, () => null);
     expect(await noTlReader.memory("sc-a", true)).toEqual([]);
     expect(await noTlReader.area?.("sc-a")).toEqual([]);
+
+    // storyConversationReader fails closed when currentSceneId is discarded.
+    const timelineWithVoid: TimelineFile = {
+      ...timeline,
+      scenes: [
+        mkScene("sn-priv", "tn-1", "前场", "settled", ["sc-a"], 100),
+        mkScene("sn-void", "tn-2", "废场", "discarded", ["sc-a"], 200),
+      ],
+    };
+    const voidConv = storyConversationReader(
+      PROJECT,
+      STORY_ID,
+      "sn-void",
+      "sc-a",
+      timelineWithVoid,
+      new Map(story.cast.map((m) => [m.id, m] as const)),
+    );
+    expect(await voidConv.scenes()).toEqual({ current: 1, past: [] });
+    expect(await voidConv.read(1)).toEqual({ turns: [], renumbered: false });
   });
 });

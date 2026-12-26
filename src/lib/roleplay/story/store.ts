@@ -482,8 +482,21 @@ export async function loadTimelineFile(projectPath: string, storyId: string): Pr
         .map(coerceScene)
         .filter((s): s is StoryScene => s !== null && nodeSet.has(s.timelineNodeId)),
     );
-    if ((!nodes.length && raw.nodes.length > 0) || (!scenes.length && raw.scenes.length > 0)) {
+    if (!nodes.length && raw.nodes.length > 0) {
       return recoverTimelineFromScenes(projectPath, storyId);
+    }
+    if (!scenes.length && raw.scenes.length > 0) {
+      const recovered = await recoverTimelineFromScenes(projectPath, storyId);
+      if (!recovered.scenes.length) return { nodes, scenes: [] };
+      const mergedNodes = [...nodes];
+      const mergedNodeIds = new Set(nodes.map((n) => n.id));
+      for (const n of recovered.nodes) {
+        if (!mergedNodeIds.has(n.id)) {
+          mergedNodeIds.add(n.id);
+          mergedNodes.push(n);
+        }
+      }
+      return { nodes: mergedNodes, scenes: recovered.scenes };
     }
     return { nodes, scenes };
   } catch (e) {

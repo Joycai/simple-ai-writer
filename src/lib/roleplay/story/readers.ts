@@ -40,7 +40,10 @@ export function storyConversationReader(
   }> => {
     const tl = typeof timeline === "function" ? timeline() : timeline;
     const { sceneOrder, discarded } = sceneOrderMap(tl);
-    const currentOrder = sceneOrder.get(currentSceneId) ?? 0;
+    const currentOrder = sceneOrder.get(currentSceneId);
+    if (currentOrder === undefined || discarded.has(currentSceneId)) {
+      return { ordered: [], currentNo: 1 };
+    }
 
     // Collect non-discarded scenes at order <= currentOrder in causal order.
     const candidates = tl.scenes

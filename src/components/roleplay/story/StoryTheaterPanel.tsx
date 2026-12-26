@@ -477,7 +477,7 @@ export function StoryTheaterPanel({
               closeDrawer();
               return;
             }
-            if (!canLeaveNotebook()) return;
+            if (drawerOpen && drawerTab === "notebook" && !canLeaveNotebook()) return;
             setActiveTraceKey({ castId, turnIndex });
             setDrawerTab("trace");
             setDrawerOpen(true);
@@ -630,24 +630,25 @@ export function StoryTheaterPanel({
                 onOpenSettlement={() => setSettlementOpen(true)}
                 onDiscardScene={() => {
                   if (stageBusy) return;
-                  if (window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) {
-                    const startStoryId = activeStory.meta.id;
-                    const startSceneId = activeScene.id;
-                    setDiscarding(true);
-                    setActionError(null);
-                    setActiveTraceKey(null);
-                    setHighlightTurn(null);
-                    void discardScene(activeScene.id)
-                      .catch((e) => {
-                        const st = useStoryRoleplayStore.getState();
-                        if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
-                          setActionError(e instanceof Error ? e.message : String(e));
-                        }
-                      })
-                      .finally(() => {
-                        if (mountedRef.current) setDiscarding(false);
-                      });
-                  }
+                  if (!window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) return;
+                  if (!confirmLeaveNotebook()) return;
+                  resetNotebook();
+                  const startStoryId = activeStory.meta.id;
+                  const startSceneId = activeScene.id;
+                  setDiscarding(true);
+                  setActionError(null);
+                  setActiveTraceKey(null);
+                  setHighlightTurn(null);
+                  void discardScene(activeScene.id)
+                    .catch((e) => {
+                      const st = useStoryRoleplayStore.getState();
+                      if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
+                        setActionError(e instanceof Error ? e.message : String(e));
+                      }
+                    })
+                    .finally(() => {
+                      if (mountedRef.current) setDiscarding(false);
+                    });
                 }}
               />
             </div>

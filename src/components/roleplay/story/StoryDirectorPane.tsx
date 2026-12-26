@@ -335,7 +335,7 @@ export function StoryDirectorPane({
           </div>
         </section>
       )}
-      {!isDiscarded && (onOpenSettlement || onDiscardScene) && (
+      {!isDiscarded && scene.status !== "settled" && (onOpenSettlement || onDiscardScene) && (
         <section className={styles.section}>
           <header className={styles.sectionHead}>
             <span className={styles.sectionTitle}>
@@ -343,7 +343,7 @@ export function StoryDirectorPane({
             </span>
           </header>
           <div className={styles.actionRow}>
-            {onOpenSettlement && scene.status !== "settled" && (
+            {onOpenSettlement && (
               <button
                 type="button"
                 className={styles.settleBtn}

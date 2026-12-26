@@ -111,11 +111,11 @@ flowchart LR
 - **前置依赖**：PR2。
 - **既有文件改动**：
   - `src/components/layout/TitleBar.tsx`：将 `storyRoleplayStore` 的运行态/未读态汇总进 `roleplayAttention` 指示点。
-  - `src/stores/storyRoleplayStore.ts`：接入 `SceneOrchestrator` 循环、优先级插队队列与实时交互配置更新 `setLiveInteractionConfig`。
+  - `src/stores/storyRoleplayStore.ts`：接入 `runSceneOrchestration` 循环、优先级插队队列与实时交互配置更新 `setLiveInteractionConfig`。
   - `src/components/roleplay/story/StoryComposer.tsx`：底栏集成「自主互动开关 + 1–10 步进器 + 本波进度 + 停止接力」。
 - **新增文件**：
   - `src/lib/roleplay/story/router.ts`（`parseAddresseeTag`、`StreamTailGuard`、`heuristic`/`director` 兜底路由）
-  - `src/lib/roleplay/story/orchestrator.ts`（`SceneOrchestrator` 状态机与并发抢占）
+  - `src/lib/roleplay/story/orchestrator.ts`（`runSceneOrchestration` 状态机与并发抢占）
   - `src/components/roleplay/story/StoryDirectorPane.tsx`（场景目标、在场未点名角色一键「要求插话」、未入场角色「拉入并出场」）
 - **验收标准**：
   1. 角色 A 在台词末尾指定 `[@角色 B]`，开启自主互动（默认 3 轮）时 B 自动接力回应，达到实时上限 `N/N` 后安全停下。

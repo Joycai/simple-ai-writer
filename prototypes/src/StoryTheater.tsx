@@ -296,7 +296,7 @@ export function StoryTheater() {
       // 每次开始前实时检查开关与上限（第 0 步允许作者点名或导演插话先跑 1 轮）
       const liveLimit = opts.forceSteps ?? liveScene.autoTurnLimit;
       if (completed > 0 && (!liveScene.autoInteract || completed >= liveLimit)) {
-        setPauseReason("limit");
+        setPauseReason(!opts.forceSteps && liveScene.autoInteract && completed >= liveScene.autoTurnLimit ? "limit" : "idle");
         break;
       }
 
@@ -319,7 +319,7 @@ export function StoryTheater() {
       const blockedMemories = actorMemories.filter((m) => {
         if (!m.storySceneId) return false;
         const sc = liveStory.scenes.find((x) => x.id === m.storySceneId);
-        if (!sc) return true;
+        if (!sc || sc.status === "discarded") return true;
         return (liveOrder.get(sc.timelineNodeId) ?? 0) >= curSceneOrder && sc.id !== liveScene.id;
       }).length;
 
@@ -327,7 +327,7 @@ export function StoryTheater() {
         if (a.castId !== actor.id) return false;
         if (!a.storySceneId) return true;
         const sc = liveStory.scenes.find((x) => x.id === a.storySceneId);
-        return sc ? (liveOrder.get(sc.timelineNodeId) ?? 0) < curSceneOrder : false;
+        return sc ? sc.status !== "discarded" && (liveOrder.get(sc.timelineNodeId) ?? 0) < curSceneOrder : false;
       });
 
       const reply = simulateActorReply({
@@ -416,7 +416,7 @@ export function StoryTheater() {
 
       const currentCap = opts.forceSteps ?? afterScene.autoTurnLimit;
       if (!afterScene.autoInteract || completed >= currentCap) {
-        setPauseReason(afterScene.autoInteract ? "limit" : "idle");
+        setPauseReason(!opts.forceSteps && afterScene.autoInteract && completed >= afterScene.autoTurnLimit ? "limit" : "idle");
         break;
       }
 
@@ -617,7 +617,9 @@ export function StoryTheater() {
           ...s.turnsByScene,
           [scene.id]: kept,
         },
-        memories: s.memories.filter((m) => !(m.storySceneId === scene.id && m.turn >= keepBefore)),
+        memories: s.memories
+          .filter((m) => !(m.storySceneId === scene.id && m.turn > 0 && m.turn >= keepBefore))
+          .map((m) => (m.resolvedInSceneId === scene.id && m.status !== "open" ? { ...m, status: "open" as const, resolvedInSceneId: null } : m)),
       };
     });
     if (
@@ -784,6 +786,7 @@ export function StoryTheater() {
   };
 
   const discardCurrentScene = () => {
+    if (scene.status === "settled" || scene.status === "discarded") return;
     stopOrchestration("idle");
     updateStory(story.id, (s) => ({
       ...s,
@@ -1251,7 +1254,7 @@ export function StoryTheater() {
                 <button
                   type="button"
                   className="st-btn st-btn-sm"
-                  disabled={scene.status === "discarded"}
+                  disabled={scene.status === "settled" || scene.status === "discarded"}
                   onClick={discardCurrentScene}
                 >
                   作废本场
@@ -1828,7 +1831,7 @@ export function StoryTheater() {
                                       body: (noteForm.body ?? "").trim(),
                                       status: "open",
                                       storySceneId: scene.id,
-                                      turn: turns.length,
+                                      turn: 0,
                                       keys: [],
                                     },
                                     ...s.memories,
@@ -1888,7 +1891,7 @@ export function StoryTheater() {
                                         updateStory(story.id, (s) => ({
                                           ...s,
                                           memories: s.memories.map((m) =>
-                                            m.id === rec.id ? { ...m, status: "done" } : m,
+                                            m.id === rec.id ? { ...m, status: "done", resolvedInSceneId: scene.id } : m,
                                           ),
                                         }))
                                       }
@@ -1903,7 +1906,7 @@ export function StoryTheater() {
                                       updateStory(story.id, (s) => ({
                                         ...s,
                                         memories: s.memories.map((m) =>
-                                          m.id === rec.id ? { ...m, status: "void" } : m,
+                                          m.id === rec.id ? { ...m, status: "void", resolvedInSceneId: scene.id } : m,
                                         ),
                                       }))
                                     }
@@ -1919,7 +1922,7 @@ export function StoryTheater() {
                                     updateStory(story.id, (s) => ({
                                       ...s,
                                       memories: s.memories.map((m) =>
-                                        m.id === rec.id ? { ...m, status: "open" } : m,
+                                        m.id === rec.id ? { ...m, status: "open", resolvedInSceneId: null } : m,
                                       ),
                                     }))
                                   }
@@ -2013,7 +2016,7 @@ export function StoryTheater() {
                                         summary: (areaForm.body ?? "").trim().slice(0, 50),
                                         body: (areaForm.body ?? "").trim(),
                                         keys: [areaForm.title!.trim()],
-                                        storySceneId: scene.id,
+                                        storySceneId: null,
                                       },
                                     ],
                                   }));

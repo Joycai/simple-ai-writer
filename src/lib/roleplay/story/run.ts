@@ -81,11 +81,22 @@ export function computeUpstreamMemoryHash(
 ): string {
   const upstream = filterCausalRecords(records, sceneId, timeline)
     .filter((r) => r.storySceneId !== sceneId)
-    .map((r) => (
-      r.resolvedInSceneId === sceneId && r.status !== "open"
-        ? { ...r, status: "open" as const, resolvedInSceneId: null }
-        : r
-    ));
+    .map((r) => {
+      const resolvedHere = r.resolvedInSceneId === sceneId && r.status !== "open";
+      return {
+        id: r.id,
+        kind: r.kind,
+        title: r.title,
+        body: r.body,
+        status: resolvedHere ? ("open" as const) : r.status,
+        turn: r.turn,
+        scene: r.scene,
+        subject: r.subject,
+        keys: r.keys,
+        storySceneId: r.storySceneId ?? null,
+        resolvedInSceneId: resolvedHere ? null : (r.resolvedInSceneId ?? null),
+      };
+    });
   return hashText(JSON.stringify(upstream));
 }
 
@@ -171,7 +182,7 @@ export async function loadStoryActorSession(
     let minTurnStartIdx = Infinity;
     for (const ts of snapshot.meta.turnStarts) {
       const idx = snapshot.history.indexOf(ts);
-      if (idx < 1) return null;
+      if (!ts || ts.role !== "user" || idx < 1) return null;
       if (idx < minTurnStartIdx) minTurnStartIdx = idx;
     }
     if ((raw.boundBlock as number) >= minTurnStartIdx || (raw.memoryBlock as number) >= minTurnStartIdx) {
