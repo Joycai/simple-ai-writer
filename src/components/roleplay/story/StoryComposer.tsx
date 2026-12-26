@@ -297,7 +297,7 @@ export function StoryComposer({
             >
               {t("roleplay.story.composer.autoInteract", { defaultValue: "自主互动" })}
             </button>
-            <div className={styles.stepper} aria-label={t("roleplay.story.composer.autoLimitLabel", { defaultValue: "互动轮数上限" })}>
+            <div className={styles.stepper} role="group" aria-label={t("roleplay.story.composer.autoLimitLabel", { defaultValue: "互动轮数上限" })}>
               <button
                 type="button"
                 className={styles.stepBtn}

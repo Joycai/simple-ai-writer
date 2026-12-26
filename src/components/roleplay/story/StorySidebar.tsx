@@ -77,12 +77,20 @@ export function StorySidebar({
     .filter((a): a is RoleplayAgent => Boolean(a && a.kind === "character"));
 
   const activeScene = timeline.scenes.find((s) => s.id === activeSceneId) ?? null;
-  const locked = busy || disabled;
-  const storyLocked = busy || importing || disabled;
+  const locked = busy || importing || disabled;
+
+  const withBusy = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    setBusy(true);
+    try {
+      return await fn();
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
+  };
 
   const submitCreateStory = async () => {
     const trimmed = newTitle.trim();
-    if (!trimmed || storyLocked) return;
+    if (!trimmed || locked) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -104,7 +112,7 @@ export function StorySidebar({
         <Select
           value={story.meta.id}
           onChange={onSelectStory}
-          disabled={storyLocked}
+          disabled={locked}
           className={styles.storySelect}
           ariaLabel={t("roleplay.story.switcher", { defaultValue: "切换故事" })}
           options={storyIds.map((id) => ({
@@ -115,7 +123,7 @@ export function StorySidebar({
         <button
           type="button"
           className={styles.iconBtn}
-          disabled={storyLocked}
+          disabled={locked}
           aria-expanded={creatingStory}
           onClick={() => setCreatingStory((v) => !v)}
           aria-label={t("roleplay.story.newStory", { defaultValue: "新建故事" })}
@@ -126,9 +134,9 @@ export function StorySidebar({
         <button
           type="button"
           className={styles.iconBtn}
-          disabled={storyLocked}
+          disabled={locked}
           onClick={() => {
-            if (storyLocked) return;
+            if (locked) return;
             if (window.confirm(t("roleplay.story.deleteConfirm", {
               title: story.meta.title,
               defaultValue: `确定删除故事「${story.meta.title}」？（将移入 .ai-writer/backups，可恢复）`,
@@ -152,7 +160,7 @@ export function StorySidebar({
           <input
             className={styles.newStoryInput}
             autoFocus
-            disabled={storyLocked}
+            disabled={locked}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             aria-label={t("roleplay.story.titlePlaceholder", { defaultValue: "输入故事标题，如：雾港暗潮" })}
@@ -170,7 +178,7 @@ export function StorySidebar({
           <button
             type="button"
             className={styles.confirmBtn}
-            disabled={!newTitle.trim() || storyLocked}
+            disabled={!newTitle.trim() || locked}
             onClick={() => void submitCreateStory()}
           >
             {t("roleplay.story.confirm", { defaultValue: "确定" })}
@@ -206,7 +214,7 @@ export function StorySidebar({
             <button
               type="button"
               className={styles.smallBtn}
-              disabled={importing || locked}
+              disabled={locked}
               aria-expanded={showImport}
               onClick={() => setShowImport((v) => !v)}
               aria-label={t("roleplay.story.cast.importSolo", { defaultValue: "从单人剧场复制导入" })}
@@ -237,10 +245,10 @@ export function StorySidebar({
                 <button
                   key={agent.id}
                   type="button"
-                  disabled={importing || locked}
+                  disabled={locked}
                   className={styles.importChip}
                   onClick={async () => {
-                    if (importing || locked) return;
+                    if (locked) return;
                     const startStoryId = story.meta.id;
                     const startProjectPath = projectPath;
                     setImporting(true);
@@ -302,7 +310,7 @@ export function StorySidebar({
                       className={`${styles.sceneToggleBtn} ${inScene ? styles.sceneToggleBtnOn : ""}`}
                       aria-pressed={inScene}
                       aria-label={toggleTitle}
-                      disabled={activeScene.status === "discarded" || busy || disabled}
+                      disabled={activeScene.status === "discarded" || locked}
                       onClick={() => {
                         setBusy(true);
                         setActionError(null);
@@ -338,9 +346,9 @@ export function StorySidebar({
           activeSceneId={activeSceneId}
           disabled={locked}
           onSelectScene={onSelectScene}
-          onInsertNode={onInsertNode}
-          onCreateScene={onCreateScene}
-          onAdvanceCursor={onAdvanceCursor}
+          onInsertNode={(index, label) => withBusy(() => onInsertNode(index, label))}
+          onCreateScene={(nodeId, title) => withBusy(() => onCreateScene(nodeId, title))}
+          onAdvanceCursor={() => withBusy(onAdvanceCursor)}
         />
       </div>
     </aside>

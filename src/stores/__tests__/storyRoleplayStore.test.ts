@@ -1244,4 +1244,151 @@ describe("storyRoleplayStore", () => {
     expect(authoredTurn?.kind).toBe("director");
     expect(authoredTurn?.actorId).toBeNull();
   });
+
+  it("covers Pass 6 fixes: mid-append abort turn sync, awaiting-player suppresses relaunch, updateSceneMeta lock guard, seed rev isolation, and abort clearing priorityQueue", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    // 1) executeActorTurn aborted mid-appendStoryTurn still updates sceneRuns turns (no duplicate turn index) and skips session write.
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("已落盘一轮。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    const origWrite = fileio.writeFile;
+    const sn1Path = sceneTranscriptPath(PROJECT, STORY_ID, "sn-1");
+    let holdAppendOnce = true;
+    let releaseMidAppend!: () => void;
+    const writeSpy = vi.spyOn(fileio, "writeFile").mockImplementation(async (p, text) => {
+      if (p === sn1Path && holdAppendOnce) {
+        holdAppendOnce = false;
+        await new Promise<void>((r) => { releaseMidAppend = r; });
+      }
+      return origWrite(p, text);
+    });
+    try {
+      const pullP = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-shen");
+      await flushUntil(() => Boolean(releaseMidAppend));
+      const authorInterrupt = useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "打断补一句", { visibility: "public" });
+      releaseMidAppend();
+      await pullP;
+      await authorInterrupt;
+      await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    } finally {
+      releaseMidAppend?.();
+      writeSpy.mockRestore();
+    }
+    const sn1Turns = useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns ?? [];
+    expect(sn1Turns.map((t) => [t.index, t.text])).toEqual([
+      [1, "已落盘一轮。"],
+      [2, "打断补一句"],
+    ]);
+    expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-1", "sc-shen"))).toBe(false);
+
+    // 2) startOrchestration pausing with awaiting-player for taken-over sc-shen does NOT relaunch a queued sc-lin chime-in.
+    let releaseLinRun!: () => void;
+    let linStarted = false;
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      const sys = String(args.messages[0]?.content ?? "");
+      if (sys.includes("谨慎。")) {
+        linStarted = true;
+        await new Promise<void>((r) => { releaseLinRun = r; });
+        args.onOutputText?.("轮到林晚。\n[@停顿]");
+        return OK_AGENT_RESULT;
+      }
+      args.onOutputText?.("意外插队发言。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    const linRunP = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-lin");
+    await flushUntil(() => linStarted);
+    useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-shen" });
+    await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-shen");
+    await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-lin", "不应被自动重拉");
+    releaseLinRun();
+    await linRunP;
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.pauseReason).toBe("awaiting-player");
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.some((t) => t.text.includes("意外插队发言"))).toBe(false);
+
+    // 3) setStance takeover abort clears any stale priorityQueue before a subsequent chime-in.
+    useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
+    useStoryRoleplayStore.setState((st) => ({
+      sceneRuns: {
+        ...st.sceneRuns,
+        "sn-1": { ...st.sceneRuns["sn-1"]!, priorityQueue: [] },
+      },
+    }));
+    let releaseFirstLin!: () => void;
+    let firstLinRan = false;
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      if (!firstLinRan) {
+        firstLinRan = true;
+        await new Promise<void>((r) => { releaseFirstLin = r; });
+        return OK_AGENT_RESULT;
+      }
+      args.onOutputText?.("仅跑新插话。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    const linAbortTargetP = useStoryRoleplayStore.getState().pullCastAndSpeak("sn-1", "sc-lin");
+    await flushUntil(() =>
+      useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.runningActorId === "sc-lin" && Boolean(releaseFirstLin),
+    );
+    await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-shen", "过期旧队列");
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.priorityQueue).toHaveLength(1);
+    useStoryRoleplayStore.getState().setStance({ mode: "takeover", castId: "sc-lin" });
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.priorityQueue).toEqual([]);
+    releaseFirstLin();
+    await linAbortTargetP;
+    useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
+    await useStoryRoleplayStore.getState().requestDirectorChimeIn("sn-1", "sc-shen");
+    await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.turns.slice(-1)[0]?.text).toBe("仅跑新插话。");
+
+    // 4) updateSceneMeta queued against discardScene never resurrects a discarded scene in timeline.json.
+    useStoryRoleplayStore.getState().setStance({ mode: "director", targetCastId: null });
+    const discardP = useStoryRoleplayStore.getState().discardScene("sn-2");
+    const staleMetaP = useStoryRoleplayStore.getState().updateSceneMeta("sn-2", { status: "active", title: "不得复活" });
+    await Promise.all([discardP, staleMetaP]);
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-2")?.status).toBe("discarded");
+    const onDiskTimeline = await import("../../lib/roleplay/story/store").then((m) => m.loadTimelineFile(PROJECT, STORY_ID));
+    expect(onDiskTimeline.scenes.find((s) => s.id === "sn-2")?.status).toBe("discarded");
+
+    // 5) Concurrent addCastMemory during prepareStorySeededHistory preserves new memory & memoryStale=true.
+    await useStoryRoleplayStore.getState().createScene("tn-1", "并发播种场");
+    const freshSceneId = useStoryRoleplayStore.getState().activeSceneId!;
+    await useStoryRoleplayStore.getState().toggleCastInScene(freshSceneId, "sc-shen");
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-shen"), "sc-shen", {
+      next: 2,
+      records: [
+        { id: "m1", kind: "note", title: "播种前旧记事", body: "", subject: null, turn: 1, scene: 1, status: "open", keys: [], updatedAt: 1, storySceneId: "sn-1" },
+      ],
+    });
+    let releaseSeedRead!: (v: string) => void;
+    let holdSeedOnce = true;
+    const origRead = fileio.readFile;
+    const shenMemPath = castMemoryPath(PROJECT, STORY_ID, "sc-shen");
+    const seedSpy = vi.spyOn(fileio, "readFile").mockImplementation(async (p) => {
+      if (p === shenMemPath && holdSeedOnce) {
+        holdSeedOnce = false;
+        return await new Promise<string>((r) => { releaseSeedRead = r; });
+      }
+      return origRead(p);
+    });
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      args.onOutputText?.("完成并发播种回合。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    try {
+      const seedRunP = useStoryRoleplayStore.getState().requestDirectorChimeIn(freshSceneId, "sc-shen");
+      await flushUntil(() => Boolean(releaseSeedRead));
+      await useStoryRoleplayStore.getState().addCastMemory("sc-shen", { kind: "note", title: "播种期间新增", body: "", subject: null });
+      releaseSeedRead(files.get(shenMemPath) ?? "");
+      await seedRunP;
+      await flushUntil(() => !hasActiveStoryRuns(new Set()));
+    } finally {
+      releaseSeedRead?.(files.get(shenMemPath) ?? "");
+      seedSpy.mockRestore();
+    }
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memory.some((r) => r.title === "播种期间新增")).toBe(true);
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.memoryStale).toBe(true);
+  });
 });

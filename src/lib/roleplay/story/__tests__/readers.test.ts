@@ -349,14 +349,37 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     expect(await noTlReader.memory("sc-a", true)).toEqual([]);
     expect(await noTlReader.area?.("sc-a")).toEqual([]);
 
-    // storyConversationReader fails closed when currentSceneId is discarded.
+    // storyConversationReader fails closed when currentSceneId is discarded or missing,
+    // even when an upstream settled scene contains visible public turns.
+    const snPub = mkScene("sn-pub", "tn-1", "公开前场", "settled", ["sc-a"], 100);
+    files.set(
+      sceneTranscriptPath(PROJECT, STORY_ID, "sn-pub"),
+      renderStoryTranscript(STORY_ID, "sn-pub", [
+        { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 10, text: "公开上游对话。" },
+      ]),
+    );
     const timelineWithVoid: TimelineFile = {
-      ...timeline,
+      nodes: [
+        { id: "tn-1", label: "一", summary: "", status: "settled" },
+        { id: "tn-2", label: "二", summary: "", status: "active" },
+      ],
       scenes: [
-        mkScene("sn-priv", "tn-1", "前场", "settled", ["sc-a"], 100),
-        mkScene("sn-void", "tn-2", "废场", "discarded", ["sc-a"], 200),
+        snPub,
+        mkScene("sn-live", "tn-2", "有效场", "active", ["sc-a"], 200),
+        mkScene("sn-void", "tn-2", "废场", "discarded", ["sc-a"], 300),
       ],
     };
+    const liveConv = storyConversationReader(
+      PROJECT,
+      STORY_ID,
+      "sn-live",
+      "sc-a",
+      timelineWithVoid,
+      new Map(story.cast.map((m) => [m.id, m] as const)),
+    );
+    expect(await liveConv.scenes()).toEqual({ current: 2, past: [1] });
+    expect((await liveConv.read(1)).turns.map((t) => t.text)).toEqual(["公开上游对话。"]);
+
     const voidConv = storyConversationReader(
       PROJECT,
       STORY_ID,
@@ -367,5 +390,16 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     );
     expect(await voidConv.scenes()).toEqual({ current: 1, past: [] });
     expect(await voidConv.read(1)).toEqual({ turns: [], renumbered: false });
+
+    const missingConv = storyConversationReader(
+      PROJECT,
+      STORY_ID,
+      "sn-missing",
+      "sc-a",
+      timelineWithVoid,
+      new Map(story.cast.map((m) => [m.id, m] as const)),
+    );
+    expect(await missingConv.scenes()).toEqual({ current: 1, past: [] });
+    expect(await missingConv.read(1)).toEqual({ turns: [], renumbered: false });
   });
 });

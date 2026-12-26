@@ -711,7 +711,7 @@ export function StoryTheater() {
     setComposerTarget("public");
     setSelectedTraceTurn(null);
     const nextNode = story.nodes[idx + 1];
-    const nextScene = story.scenes.find((sc) => sc.timelineNodeId === nextNode.id);
+    const nextScene = story.scenes.find((sc) => sc.timelineNodeId === nextNode.id && sc.status !== "discarded");
     updateStory(story.id, (s) => ({
       ...s,
       nodes: s.nodes.map((n, i) =>
@@ -788,6 +788,8 @@ export function StoryTheater() {
   const discardCurrentScene = () => {
     if (scene.status === "settled" || scene.status === "discarded") return;
     stopOrchestration("idle");
+    setNoteForm(null);
+    setAreaForm(null);
     updateStory(story.id, (s) => ({
       ...s,
       scenes: s.scenes.map((sc) => (sc.id === scene.id ? { ...sc, status: "discarded" } : sc)),
@@ -1751,6 +1753,7 @@ export function StoryTheater() {
                       <button
                         type="button"
                         className="st-btn st-btn-sm st-btn-tinted"
+                        disabled={scene.status === "discarded"}
                         onClick={() =>
                           setNoteForm({
                             castId: notebookMember?.id,
@@ -1759,7 +1762,7 @@ export function StoryTheater() {
                             body: "",
                             status: "open",
                             storySceneId: scene.id,
-                            turn: turns.length,
+                            turn: 0,
                             keys: [],
                           })
                         }
@@ -1803,7 +1806,7 @@ export function StoryTheater() {
                             className="st-btn st-btn-sm st-btn-primary"
                             disabled={!noteForm.title?.trim()}
                             onClick={() => {
-                              if (!noteForm.title?.trim() || !notebookMember) return;
+                              if (scene.status === "discarded" || !noteForm.title?.trim() || !notebookMember) return;
                               updateStory(story.id, (s) => {
                                 if (noteForm.id) {
                                   return {
@@ -1887,8 +1890,9 @@ export function StoryTheater() {
                                     <button
                                       type="button"
                                       className="st-btn st-btn-sm st-btn-ghost"
+                                      disabled={scene.status === "discarded"}
                                       onClick={() =>
-                                        updateStory(story.id, (s) => ({
+                                        scene.status !== "discarded" && updateStory(story.id, (s) => ({
                                           ...s,
                                           memories: s.memories.map((m) =>
                                             m.id === rec.id ? { ...m, status: "done", resolvedInSceneId: scene.id } : m,
@@ -1902,8 +1906,9 @@ export function StoryTheater() {
                                   <button
                                     type="button"
                                     className="st-btn st-btn-sm st-btn-ghost"
+                                    disabled={scene.status === "discarded"}
                                     onClick={() =>
-                                      updateStory(story.id, (s) => ({
+                                      scene.status !== "discarded" && updateStory(story.id, (s) => ({
                                         ...s,
                                         memories: s.memories.map((m) =>
                                           m.id === rec.id ? { ...m, status: "void", resolvedInSceneId: scene.id } : m,
@@ -1918,8 +1923,9 @@ export function StoryTheater() {
                                 <button
                                   type="button"
                                   className="st-btn st-btn-sm st-btn-ghost"
+                                  disabled={scene.status === "discarded"}
                                   onClick={() =>
-                                    updateStory(story.id, (s) => ({
+                                    scene.status !== "discarded" && updateStory(story.id, (s) => ({
                                       ...s,
                                       memories: s.memories.map((m) =>
                                         m.id === rec.id ? { ...m, status: "open", resolvedInSceneId: null } : m,
@@ -1933,6 +1939,7 @@ export function StoryTheater() {
                               <button
                                 type="button"
                                 className="st-btn st-btn-sm st-btn-ghost"
+                                disabled={scene.status === "discarded"}
                                 style={{ marginLeft: "auto" }}
                                 onClick={() => setNoteForm(rec)}
                               >
@@ -1967,6 +1974,7 @@ export function StoryTheater() {
                         <button
                           type="button"
                           className="st-btn st-btn-sm"
+                          disabled={scene.status === "discarded"}
                           onClick={() =>
                             setAreaForm({
                               castId: notebookMember?.id,
@@ -1974,7 +1982,7 @@ export function StoryTheater() {
                               summary: "",
                               body: "",
                               keys: [],
-                              storySceneId: scene.id,
+                              storySceneId: null,
                             })
                           }
                         >
@@ -2004,7 +2012,7 @@ export function StoryTheater() {
                                 type="button"
                                 className="st-btn st-btn-sm st-btn-primary"
                                 onClick={() => {
-                                  if (!areaForm.title?.trim() || !notebookMember) return;
+                                  if (scene.status === "discarded" || !areaForm.title?.trim() || !notebookMember) return;
                                   updateStory(story.id, (s) => ({
                                     ...s,
                                     areaEntries: [
