@@ -47,7 +47,7 @@ export interface AreaBrowserNavigation {
   requestClose: () => void;
 }
 
-export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir, onAreaMutated }: {
+export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir, onAreaMutated, readOnly = false }: {
   meta: AreaMeta;
   /** 当前绑定它的角色名。`null` = 空闲。 */
   holderName: string | null;
@@ -57,6 +57,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
   rootDir?: string;
   /** Optional mutation callback used in story mode so 1:1 roster refresh is skipped. */
   onAreaMutated?: () => void | Promise<void>;
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const projectPath = useProjectStore((s) => s.projectPath);
@@ -127,7 +128,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
   }, [activePath, activeId, readAttempt]);
 
   const save = async () => {
-    if (!projectPath || !active || !draft || !original || draft.path !== active.dirPath || busy || !draft.title.trim()) return;
+    if (readOnly || !projectPath || !active || !draft || !original || draft.path !== active.dirPath || busy || !draft.title.trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -148,7 +149,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
   };
 
   const addManual = async () => {
-    if (!projectPath || busy || !canLeave()) return;
+    if (readOnly || !projectPath || busy || !canLeave()) return;
     setBusy(true);
     setError("");
     try {
@@ -167,7 +168,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
   };
 
   const remove = async () => {
-    if (!projectPath || !active || busy || !canLeave()) return;
+    if (readOnly || !projectPath || !active || busy || !canLeave()) return;
     setBusy(true);
     setError("");
     try {
@@ -290,7 +291,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
               );
             })}
             <div className={styles.listFoot}>
-              <button type="button" className={styles.addBtn} onClick={() => void addManual()} disabled={busy}>
+              <button type="button" className={styles.addBtn} onClick={() => void addManual()} disabled={busy || readOnly}>
                 <Plus size={11} strokeWidth={2} />
                 {t("roleplay.areaBrowser.addManual", { defaultValue: "手写一条" })}
               </button>
@@ -319,11 +320,11 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
                     className={styles.detailTitle}
                     value={draft.title}
                     aria-label={t("roleplay.transition.fieldTitle")}
-                    disabled={busy}
+                    disabled={busy || readOnly}
                     onChange={e => setDraft({...draft, title:e.target.value})}
                   />
                   <div className={styles.spacer} />
-                  <button type="button" className={styles.detailAction} onClick={() => void remove()} disabled={busy}>
+                  <button type="button" className={styles.detailAction} onClick={() => void remove()} disabled={busy || readOnly}>
                     {t("common.delete", { defaultValue: "删除" })}
                   </button>
                 </div>
@@ -349,7 +350,7 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
                     className={styles.bodyInput}
                     value={draft.body}
                     aria-label={t("roleplay.areaBrowser.bodyLabel")}
-                    disabled={busy}
+                    disabled={busy || readOnly}
                     onChange={e => setDraft({...draft, body:e.target.value})}
                   />
                 </div>
@@ -364,13 +365,13 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
                     </span>
                   </div>
                   <KeyEditor
-                    keys={draft.keys} disabled={busy}
+                    keys={draft.keys} disabled={busy || readOnly}
                     draft={pendingKey} onDraft={setPendingKey}
                     onChange={keys => setDraft({...draft, keys})}
                     addLabel={t("roleplay.transition.keys", { defaultValue: "关键字" })}
                   />
                 </div>
-                {dirty && <div className={styles.actions}>
+                {!readOnly && dirty && <div className={styles.actions}>
                   <button type="button" className={styles.addBtn} disabled={busy} onClick={() => { setDraft(original); setPendingKey(""); }}>{t("common.cancel")}</button>
                   <button type="button" className={styles.addBtn} disabled={busy || !draft.title.trim()} onClick={() => void save()}>{t("common.save")}</button>
                 </div>}

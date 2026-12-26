@@ -140,7 +140,6 @@ export function StoryTheater() {
     [story.cast, scene.castIds],
   );
   const aiCast = useMemo(() => story.cast.filter((c) => c.control === "agent"), [story.cast]);
-  const playerCast = useMemo(() => story.cast.filter((c) => c.control === "player"), [story.cast]);
 
   const lastTurn = turns[turns.length - 1];
   const unaddressedPresentAi = useMemo(() => {
@@ -562,10 +561,16 @@ export function StoryTheater() {
       ),
       turnsByScene: { ...s.turnsByScene, [scene.id]: [...(s.turnsByScene[scene.id] ?? []), sysTurn] },
     }));
-    if (present && stance.mode === "takeover" && stance.castId === member.id) {
+    if (
+      present
+      && (
+        (stance.mode === "takeover" && stance.castId === member.id)
+        || (stance.mode === "player-role" && stance.playerCastId === member.id)
+      )
+    ) {
       setStance({ mode: "director", targetCastId: null });
     }
-    if (present && (composerTarget === member.id || composerTarget === `private:${member.id}`)) {
+    if (present && (composerTarget === `at:${member.id}` || composerTarget === `private:${member.id}`)) {
       setComposerTarget("public");
     }
     if (!present && pullAndSpeak && member.control === "agent") {
@@ -615,8 +620,8 @@ export function StoryTheater() {
     }
     const targetActor = composerTarget.startsWith("private:")
       ? composerTarget.slice("private:".length)
-      : composerTarget !== "public"
-        ? composerTarget
+      : composerTarget.startsWith("at:")
+        ? composerTarget.slice("at:".length)
         : null;
     if (targetActor && !finalCastIds.includes(targetActor)) {
       setComposerTarget("public");
@@ -1440,17 +1445,19 @@ export function StoryTheater() {
                     >
                       导演
                     </button>
-                    {playerCast.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className="st-pill-btn"
-                        aria-pressed={stance.mode === "player-role" && stance.playerCastId === p.id}
-                        onClick={() => switchStance({ mode: "player-role", playerCastId: p.id })}
-                      >
-                        我扮演：{p.name}
-                      </button>
-                    ))}
+                    {presentCast
+                      .filter((c) => c.control === "player")
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="st-pill-btn"
+                          aria-pressed={stance.mode === "player-role" && stance.playerCastId === p.id}
+                          onClick={() => switchStance({ mode: "player-role", playerCastId: p.id })}
+                        >
+                          我扮演：{p.name}
+                        </button>
+                      ))}
                     {presentCast
                       .filter((c) => c.control === "agent")
                       .map((c) => (

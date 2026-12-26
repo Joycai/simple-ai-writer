@@ -336,5 +336,49 @@ describe("runSceneOrchestration", () => {
     const resSole = await hSoleTaken.run("auto-step");
     expect(hSoleTaken.spoken).toEqual([]);
     expect(resSole).toEqual({ burstCompleted: 0, pauseReason: "natural", awaitingTargetName: null });
+
+    // Re-read live autoInteract / autoTurnLimit after async router await.
+    const hLiveAfterRouter = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 3, fallbackMode: "heuristic", routerModelId: null },
+      initialTurns: [
+        { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 100, text: "谁来接话？" },
+      ],
+      getRouterConn: async () => {
+        await Promise.resolve();
+        hLiveAfterRouter.live.autoInteract = false;
+        return undefined;
+      },
+    });
+    const resLiveOff = await hLiveAfterRouter.run("continue");
+    expect(hLiveAfterRouter.spoken).toEqual([]);
+    expect(resLiveOff.pauseReason).toBe("natural");
+
+    // Clear stale aiFollowupQueue when redirected to a single explicit addressee.
+    const hClearFollowup = makeHarness({
+      cast: [AI_A, AI_B, { ...AI_B, id: "sc-c", name: "周宁" }, { ...AI_B, id: "sc-d", name: "陆沉" }],
+      interaction: { autoInteract: true, autoTurnLimit: 4, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (castId, step) => {
+        if (step === 1 && castId === "sc-a") return { targetActorIds: ["sc-b", "sc-c"] };
+        if (step === 2 && castId === "sc-b") return { targetActorIds: ["sc-d"] };
+        return {};
+      },
+    });
+    const resClear = await hClearFollowup.run("author-turn", ["sc-a"]);
+    expect(hClearFollowup.spoken).toEqual(["sc-a", "sc-b", "sc-d"]);
+    expect(resClear.pauseReason).toBe("natural");
+
+    // Late priority queue while-drain skips absent actor and runs valid follower.
+    const hLateDrain = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 2, fallbackMode: "heuristic", routerModelId: null },
+      getRouterConn: async () => {
+        await Promise.resolve();
+        hLateDrain.priorityQueue.push({ actorId: "sc-absent" }, { actorId: "sc-b", directorNote: "补位" });
+        hLateDrain.live.fallbackMode = "pause";
+        throw new Error("router unavailable");
+      },
+    });
+    const resDrain = await hLateDrain.run("continue");
+    expect(hLateDrain.spoken).toEqual(["sc-b"]);
+    expect(resDrain.burstCompleted).toBe(1);
   });
 });

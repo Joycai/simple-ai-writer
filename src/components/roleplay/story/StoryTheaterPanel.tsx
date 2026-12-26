@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, Sparkles, X } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
@@ -24,7 +24,13 @@ import styles from "./StoryTheaterPanel.module.css";
 
 const EMPTY_TURNS: StoryTurn[] = [];
 
-export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
+export function StoryTheaterPanel({
+  projectPath,
+  canLeaveRef,
+}: {
+  projectPath: string;
+  canLeaveRef?: MutableRefObject<(() => boolean) | null>;
+}) {
   const { t } = useTranslation();
   const ime = useImeGuard();
   const loreIndex = useLoreStore((s) => s.index);
@@ -86,6 +92,9 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const [discarding, setDiscarding] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notebookDirty, setNotebookDirty] = useState(false);
+  const [notebookResetKey, setNotebookResetKey] = useState(0);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
   const [sharedModalOpen, setSharedModalOpen] = useState(false);
   const [castEditorOpen, setCastEditorOpen] = useState(false);
   const [settlementOpen, setSettlementOpen] = useState(false);
@@ -178,7 +187,7 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
     const nodeById = new Map(activeTimeline.nodes.map((n) => [n.id, n] as const));
 
     return {
-      scopeKey: `${activeStory.meta.id}:${selectedNotebookCast.id}`,
+      scopeKey: `${activeStory.meta.id}:${activeSceneId ?? ""}:${selectedNotebookCast.id}`,
       title: selectedNotebookCast.name,
       records: ctx?.memory ?? [],
       memoryStale: Boolean(ctx?.memoryStale),
@@ -328,9 +337,24 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
     ? actorContexts[activeTraceKey.castId]?.contextTraceByTurn[activeTraceKey.turnIndex]
     : undefined;
   const stageBusy = rewinding || discarding;
-  const canLeaveNotebook = () =>
-    !(drawerOpen && drawerTab === "notebook" && notebookDirty)
-    || window.confirm(t("common.unsavedConfirm"));
+  const canLeaveNotebook = () => {
+    if (!notebookDirty) return true;
+    if (!window.confirm(t("common.unsavedConfirm"))) return false;
+    setNotebookResetKey((k) => k + 1);
+    return true;
+  };
+  useLayoutEffect(() => {
+    if (canLeaveRef) canLeaveRef.current = canLeaveNotebook;
+    return () => {
+      if (canLeaveRef) canLeaveRef.current = null;
+    };
+  });
+  const narratorActive = narratorPendingCount > 0 || Boolean(narratorRuns[activeStory.meta.id]?.running);
+  const canLeaveStoryRun = () =>
+    !narratorActive
+    || window.confirm(t("roleplay.story.narrator.pendingSwitchConfirm", {
+      defaultValue: "故事旁白正在生成或有待确认的审批卡，切换会取消当前生成，确定继续？",
+    }));
   const closeDrawer = () => {
     if (!canLeaveNotebook()) return;
     setDrawerOpen(false);
@@ -355,11 +379,19 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
         presentCastIds={presentCastIds}
         storyIds={storiesIndex.order}
         summaries={storySummaries}
-        onSelectStory={(id) => void selectStory(id)}
+        disabled={stageBusy}
+        onSelectStory={(id) => {
+          if (id === activeStory.meta.id) return;
+          if (!canLeaveNotebook() || !canLeaveStoryRun()) return;
+          void selectStory(id);
+        }}
         onCreateStory={async (title) => {
+          if (!canLeaveNotebook() || !canLeaveStoryRun()) return false;
           await createStory(title);
+          return true;
         }}
         onDeleteStory={async (id) => {
+          if (!canLeaveNotebook() || !canLeaveStoryRun()) return;
           await deleteStory(id);
         }}
         onOpenSharedKnowledge={() => setSharedModalOpen(true)}
@@ -376,6 +408,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
         }}
         onToggleCastInScene={toggleCastInScene}
         onSelectScene={(id) => {
+          if (id === activeSceneId) return;
+          if (!canLeaveNotebook()) return;
           setActiveTraceKey(null);
           setHighlightTurn(null);
           void selectScene(id);
@@ -384,9 +418,13 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
           await insertTimelineNode(index, label);
         }}
         onCreateScene={async (nodeId, title) => {
+          if (!canLeaveNotebook()) return;
           await createScene(nodeId, title);
         }}
-        onAdvanceCursor={advanceCursor}
+        onAdvanceCursor={async () => {
+          if (!canLeaveNotebook()) return;
+          await advanceCursor();
+        }}
       />
 
       {activeScene ? (
@@ -422,27 +460,46 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
             setDrawerOpen(true);
           }}
           onRefreshActorContext={(castId) => {
+            const startStoryId = activeStory.meta.id;
+            const startSceneId = activeScene.id;
             setActionError(null);
-            void refreshActorContext(castId).catch((e) =>
-              setActionError(e instanceof Error ? e.message : String(e)),
-            );
+            void refreshActorContext(castId).catch((e) => {
+              const st = useStoryRoleplayStore.getState();
+              if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
+                setActionError(e instanceof Error ? e.message : String(e));
+              }
+            });
           }}
           onRewindTurn={(turnIndex) => {
             if (stageBusy || activeScene.status === "discarded" || activeScene.status === "settled") return;
             if (!window.confirm(t("roleplay.story.stage.rewindConfirm", { n: turnIndex, defaultValue: `确认将本场回退到第 ${turnIndex} 轮之前？此操作会先自动备份。` }))) return;
+            const startStoryId = activeStory.meta.id;
+            const startSceneId = activeScene.id;
             setRewinding(true);
             setActionError(null);
             setActiveTraceKey(null);
             setHighlightTurn(null);
             void rewindScene(activeScene.id, turnIndex)
-              .catch((e) => setActionError(e instanceof Error ? e.message : String(e)))
-              .finally(() => setRewinding(false));
+              .catch((e) => {
+                const st = useStoryRoleplayStore.getState();
+                if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
+                  setActionError(e instanceof Error ? e.message : String(e));
+                }
+              })
+              .finally(() => {
+                if (mountedRef.current) setRewinding(false);
+              });
           }}
           onDismissStaleUpstream={() => {
+            const startStoryId = activeStory.meta.id;
+            const startSceneId = activeScene.id;
             setActionError(null);
-            void dismissStaleUpstream(activeScene.id).catch((e) =>
-              setActionError(e instanceof Error ? e.message : String(e)),
-            );
+            void dismissStaleUpstream(activeScene.id).catch((e) => {
+              const st = useStoryRoleplayStore.getState();
+              if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
+                setActionError(e instanceof Error ? e.message : String(e));
+              }
+            });
           }}
           onOpenDrawer={(tab) => {
             if (drawerOpen && drawerTab === tab) closeDrawer();
@@ -551,13 +608,22 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
                 onDiscardScene={() => {
                   if (stageBusy) return;
                   if (window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) {
+                    const startStoryId = activeStory.meta.id;
+                    const startSceneId = activeScene.id;
                     setDiscarding(true);
                     setActionError(null);
                     setActiveTraceKey(null);
                     setHighlightTurn(null);
                     void discardScene(activeScene.id)
-                      .catch((e) => setActionError(e instanceof Error ? e.message : String(e)))
-                      .finally(() => setDiscarding(false));
+                      .catch((e) => {
+                        const st = useStoryRoleplayStore.getState();
+                        if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
+                          setActionError(e instanceof Error ? e.message : String(e));
+                        }
+                      })
+                      .finally(() => {
+                        if (mountedRef.current) setDiscarding(false);
+                      });
                   }
                 }}
               />
@@ -569,45 +635,44 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
           )
         )}
 
-        {drawerTab === "notebook" && (
-          <div className={styles.drawerBody}>
-            {aiCast.length === 0 ? (
-              <div className={styles.drawerEmpty}>
-                {t("roleplay.story.notebook.noAiCast", { defaultValue: "还没有 AI 角色，请在左侧花名册添加。" })}
+        <div className={styles.drawerBody} hidden={drawerTab !== "notebook"}>
+          {aiCast.length === 0 ? (
+            <div className={styles.drawerEmpty}>
+              {t("roleplay.story.notebook.noAiCast", { defaultValue: "还没有 AI 角色，请在左侧花名册添加。" })}
+            </div>
+          ) : (
+            <>
+              <div className={styles.castPills}>
+                {aiCast.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={selectedNotebookCast?.id === c.id}
+                    className={`${styles.castPill} ${selectedNotebookCast?.id === c.id ? styles.castPillOn : ""}`}
+                    onClick={() => {
+                      if (selectedNotebookCast?.id === c.id) return;
+                      if (!canLeaveNotebook()) return;
+                      setNotebookCastId(c.id);
+                    }}
+                  >
+                    <span className={styles.pillAvatar}>{avatarGlyph(c.name)}</span>
+                    <span className={styles.pillName}>{c.name}</span>
+                  </button>
+                ))}
               </div>
-            ) : (
-              <>
-                <div className={styles.castPills}>
-                  {aiCast.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`${styles.castPill} ${selectedNotebookCast?.id === c.id ? styles.castPillOn : ""}`}
-                      onClick={() => {
-                        if (selectedNotebookCast?.id === c.id) return;
-                        if (notebookDirty && !window.confirm(t("common.unsavedConfirm"))) return;
-                        setNotebookCastId(c.id);
-                      }}
-                    >
-                      <span className={styles.pillAvatar}>{avatarGlyph(c.name)}</span>
-                      {c.name}
-                    </button>
-                  ))}
+              {selectedNotebookCast && notebookAdapter && (
+                <div className={styles.notebookWrap}>
+                  <MemoryPanel
+                    key={`${selectedNotebookCast.id}:${notebookResetKey}`}
+                    agentId={selectedNotebookCast.id}
+                    adapter={notebookAdapter}
+                    onDirtyChange={setNotebookDirty}
+                  />
                 </div>
-                {selectedNotebookCast && notebookAdapter && (
-                  <div className={styles.notebookWrap}>
-                    <MemoryPanel
-                      key={selectedNotebookCast.id}
-                      agentId={selectedNotebookCast.id}
-                      adapter={notebookAdapter}
-                      onDirtyChange={setNotebookDirty}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+              )}
+            </>
+          )}
+        </div>
 
         <div className={styles.drawerBody} hidden={drawerTab !== "narrator"}>
           <StoryNarratorPane

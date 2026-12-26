@@ -64,9 +64,11 @@ export function StoryNarratorPane({
     [pendingTruncations, surface],
   );
 
+  const sendingRef = useRef(false);
   const handleSend = async () => {
     const trimmed = text.trim();
-    if (!trimmed || running) return;
+    if (!trimmed || running || sendingRef.current) return;
+    sendingRef.current = true;
     const prev = text;
     setText("");
     try {
@@ -74,6 +76,8 @@ export function StoryNarratorPane({
       if (!ok) setText(prev);
     } catch {
       setText(prev);
+    } finally {
+      sendingRef.current = false;
     }
   };
 

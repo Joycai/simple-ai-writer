@@ -35,6 +35,20 @@ export function sceneOrderMap(timeline: TimelineFile): {
   return { nodeOrder, sceneOrder, discarded };
 }
 
+/** Sorted non-discarded scene IDs strictly upstream of `sceneId` on the timeline. */
+export function causalUpstreamSceneIds(sceneId: string, timeline: TimelineFile): string[] {
+  const { sceneOrder, discarded } = sceneOrderMap(timeline);
+  const currentOrder = sceneOrder.get(sceneId);
+  if (currentOrder === undefined) return [];
+  const ids: string[] = [];
+  for (const s of timeline.scenes) {
+    if (s.id === sceneId || discarded.has(s.id)) continue;
+    const order = sceneOrder.get(s.id);
+    if (order !== undefined && order < currentOrder) ids.push(s.id);
+  }
+  return ids.sort();
+}
+
 export function insertNodeAt(
   timeline: TimelineFile,
   index: number,

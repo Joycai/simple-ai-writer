@@ -53,7 +53,7 @@ import {
   loadCastPersonaCard,
   storyAreasRoot,
 } from "./store";
-import { filterCausalAreaEntities } from "./timeline";
+import { causalUpstreamSceneIds, filterCausalAreaEntities } from "./timeline";
 import { currentPresentCastIds, derivePresenceSpans } from "./transcript";
 
 interface StoryActorSessionData {
@@ -70,6 +70,7 @@ interface SerializedStorySession {
   lastSyncedTurnIndex: number;
   sharedKnowledgeHash: string;
   contextHash?: string;
+  causalUpstreamIds?: string[];
 }
 
 export async function saveStoryActorSession(
@@ -98,6 +99,7 @@ export async function saveStoryActorSession(
     lastSyncedTurnIndex: session.meta.lastSyncedTurnIndex,
     sharedKnowledgeHash: session.meta.sharedKnowledgeHash,
     ...(session.meta.contextHash ? { contextHash: session.meta.contextHash } : {}),
+    ...(session.meta.causalUpstreamIds ? { causalUpstreamIds: session.meta.causalUpstreamIds } : {}),
   };
   await writeFile(path, JSON.stringify(payload));
 }
@@ -107,12 +109,13 @@ export async function loadStoryActorSession(
   storyId: string,
   sceneId: string,
   castId: string,
+  timeline?: TimelineFile,
 ): Promise<StoryActorSessionData | null> {
   try {
     const path = actorSessionPath(projectPath, storyId, sceneId, castId);
     if (!(await fileExists(path))) return null;
     const raw = JSON.parse(await readFile(path)) as Partial<SerializedStorySession>;
-    if (raw.v !== 1 || typeof raw.chat !== "string") return null;
+    if (raw.v !== 1 || raw.castId !== castId || typeof raw.chat !== "string") return null;
     if (
       typeof raw.lastSyncedTurnIndex !== "number"
       || !Number.isInteger(raw.lastSyncedTurnIndex)
@@ -122,13 +125,57 @@ export async function loadStoryActorSession(
     }
     const snapshot = deserializeChatSession(raw.chat);
     if (!snapshot || snapshot.history[0]?.role !== "system") return null;
-    const at = (i: number | undefined): StreamMessage | null =>
-      Number.isInteger(i) && (i as number) >= 0 && (i as number) < snapshot.history.length
-        ? snapshot.history[i as number]
-        : null;
-    const boundBlock = at(raw.boundBlock);
-    const memoryBlock = at(raw.memoryBlock);
-    if (!boundBlock || !memoryBlock) return null;
+
+    if (
+      !Number.isInteger(raw.boundBlock)
+      || !Number.isInteger(raw.memoryBlock)
+      || raw.boundBlock === raw.memoryBlock
+      || (raw.boundBlock as number) < 1
+      || (raw.memoryBlock as number) < 1
+      || (raw.boundBlock as number) >= snapshot.history.length
+      || (raw.memoryBlock as number) >= snapshot.history.length
+    ) {
+      return null;
+    }
+    const boundBlock = snapshot.history[raw.boundBlock as number];
+    const memoryBlock = snapshot.history[raw.memoryBlock as number];
+    if (boundBlock.role !== "user" || memoryBlock.role !== "user") return null;
+    if (
+      boundBlock === snapshot.meta.seedContext
+      || memoryBlock === snapshot.meta.seedContext
+      || boundBlock === snapshot.meta.summary
+      || memoryBlock === snapshot.meta.summary
+    ) {
+      return null;
+    }
+    const turnStartSet = new Set(snapshot.meta.turnStarts);
+    if (turnStartSet.has(boundBlock) || turnStartSet.has(memoryBlock)) return null;
+    if (snapshot.meta.turnStarts.length > 0) {
+      let minTurnStartIdx = Infinity;
+      for (const ts of snapshot.meta.turnStarts) {
+        const idx = snapshot.history.indexOf(ts);
+        if (idx >= 0 && idx < minTurnStartIdx) minTurnStartIdx = idx;
+      }
+      if ((raw.boundBlock as number) >= minTurnStartIdx || (raw.memoryBlock as number) >= minTurnStartIdx) {
+        return null;
+      }
+    }
+
+    const savedUpstream = Array.isArray(raw.causalUpstreamIds)
+      && raw.causalUpstreamIds.every((id): id is string => typeof id === "string")
+      ? [...raw.causalUpstreamIds].sort()
+      : undefined;
+    if (timeline) {
+      const expected = causalUpstreamSceneIds(sceneId, timeline);
+      if (
+        !savedUpstream
+        || savedUpstream.length !== expected.length
+        || savedUpstream.some((id, i) => id !== expected[i])
+      ) {
+        return null;
+      }
+    }
+
     const meta: StoryActorSessionMeta = {
       ...snapshot.meta,
       boundBlock,
@@ -136,6 +183,7 @@ export async function loadStoryActorSession(
       lastSyncedTurnIndex: raw.lastSyncedTurnIndex,
       sharedKnowledgeHash: typeof raw.sharedKnowledgeHash === "string" ? raw.sharedKnowledgeHash : "",
       contextHash: typeof raw.contextHash === "string" ? raw.contextHash : "",
+      ...(savedUpstream ? { causalUpstreamIds: savedUpstream } : {}),
     };
     return { history: snapshot.history, meta };
   } catch (e) {
@@ -319,6 +367,7 @@ export async function prepareStorySeededHistory(opts: {
     loreBudgetChars: opts.loreBudgetChars,
   });
   seeded.meta.lastSyncedTurnIndex = Math.max(replay.syncedUpTo, delta.syncedUpTo);
+  seeded.meta.causalUpstreamIds = causalUpstreamSceneIds(opts.scene.id, opts.timeline);
 
   const recall = await injectStoryAreaRecall({
     projectPath: opts.projectPath,
@@ -407,7 +456,19 @@ export async function prepareStoryContinuedHistory(opts: {
     summaryToSave = meta.summaryText;
     const fresh = await loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id));
     refreshStoryMemoryBlock(meta, fresh.records, opts.scene.id, opts.timeline);
+    meta.causalUpstreamIds = causalUpstreamSceneIds(opts.scene.id, opts.timeline);
     memoryRecords = fresh.records;
+  } else if (meta.causalUpstreamIds) {
+    const expectedUpstream = causalUpstreamSceneIds(opts.scene.id, opts.timeline);
+    if (
+      meta.causalUpstreamIds.length !== expectedUpstream.length
+      || meta.causalUpstreamIds.some((id, i) => id !== expectedUpstream[i])
+    ) {
+      const fresh = await loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id));
+      refreshStoryMemoryBlock(meta, fresh.records, opts.scene.id, opts.timeline);
+      meta.causalUpstreamIds = expectedUpstream;
+      memoryRecords = fresh.records;
+    }
   }
 
   const spans = derivePresenceSpans(opts.scene.castIds, opts.turns);

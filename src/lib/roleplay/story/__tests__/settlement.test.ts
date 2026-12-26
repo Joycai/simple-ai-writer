@@ -498,4 +498,90 @@ describe("story scene settlement, discard & rewind", () => {
     await expect(rewindStoryScene({ projectPath: PROJECT, story, scene: settledSn1a, beforeTurnIndex: 1 })).rejects.toThrow(/Cannot rewind settled/);
     await expect(rewindStoryScene({ projectPath: PROJECT, story, scene: snVoid, beforeTurnIndex: 1 })).rejects.toThrow(/Cannot rewind discarded/);
   });
+
+  it("stamps resolvedInSceneId on sunk entries, keeps unsettled earlier and discarded-resolved records in memory, and clears downstream sessions on rewind/discard", async () => {
+    const areasRoot = storyAreasRoot(PROJECT, STORY_ID);
+    const areaA = await createArea(PROJECT, "沈砚的旧事", 10, 0.4, areasRoot);
+    await saveAreaMeta(PROJECT, { ...areaA, boundTo: "sc-a", lastScene: 0 }, areasRoot);
+    const story: StoryFile = { ...baseStory(), cast: [{ ...CAST_A, areaId: areaA.id }] };
+
+    const sn1 = makeScene("sn-1", "tn-1", "节点一（未结算）", "active", ["sc-a"]);
+    const sn2 = makeScene("sn-2", "tn-2", "节点二（先结算）", "active", ["sc-a"]);
+    const sn3 = makeScene("sn-3", "tn-3", "节点三（履约）", "active", ["sc-a"]);
+    const snVoid = makeScene("sn-void", "tn-2", "废案", "discarded", ["sc-a"]);
+    const timeline: TimelineFile = {
+      nodes: [
+        { id: "tn-1", label: "T1", summary: "", status: "active" },
+        { id: "tn-2", label: "T2", summary: "", status: "active" },
+        { id: "tn-3", label: "T3", summary: "", status: "active" },
+      ],
+      scenes: [sn1, sn2, sn3, snVoid],
+    };
+
+    let docA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    docA = addRecord(docA, { kind: "event", title: "T1 未结算事件", body: "不能被 T2 提前沉降", subject: null, turn: 1, scene: 1, storySceneId: "sn-1" }, 10).doc;
+    docA = addRecord(docA, { kind: "pact", title: "废案误标记已决", body: "应在 discard 时回开而非沉降", subject: null, turn: 1, scene: 1, storySceneId: "sn-1" }, 20).doc;
+    docA = addRecord(docA, { kind: "pact", title: "跨节点约定", body: "T1 约定在 T3 履约", subject: null, turn: 1, scene: 1, storySceneId: "sn-1" }, 30).doc;
+    docA = {
+      ...docA,
+      records: docA.records.map((r) => {
+        if (r.title === "废案误标记已决") return { ...r, status: "done" as const, resolvedInSceneId: "sn-void" };
+        if (r.title === "跨节点约定") return { ...r, status: "done" as const, resolvedInSceneId: "sn-3" };
+        return r;
+      }),
+    };
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+
+    // 1) Settle sn-2 first while sn-1 is still active: T1's unsettled event and discarded-resolved pact MUST stay in memory.
+    const resSn2 = await commitStorySettlement({
+      projectPath: PROJECT,
+      story,
+      timeline,
+      scene: sn2,
+      drafts: [{
+        castId: "sc-a", actorName: "沈砚", spokenTurns: 1, skipped: false, skipReason: null,
+        title: "T2 小结", body: "第二夜。", keys: [], sinkableCount: 0,
+      }],
+      summaryText: "# T2\n第二夜。",
+      now: 100,
+    });
+    const memAfterSn2 = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    expect(memAfterSn2.records.map((r) => r.title)).toEqual(["废案误标记已决", "跨节点约定", "T1 未结算事件"]);
+
+    // 2) Once sn-1 is settled, settling sn-3 sinks "跨节点约定" and stamps storySceneId: "sn-3" (NOT "sn-1") so T3 resolution never leaks back to T2!
+    const timelineSn1Settled: TimelineFile = {
+      ...resSn2.timeline,
+      scenes: resSn2.timeline.scenes.map((s) => (s.id === "sn-1" ? { ...s, status: "settled" as const } : s)),
+    };
+    await commitStorySettlement({
+      projectPath: PROJECT,
+      story: resSn2.story,
+      timeline: timelineSn1Settled,
+      scene: sn3,
+      drafts: [{
+        castId: "sc-a", actorName: "沈砚", spokenTurns: 1, skipped: false, skipReason: null,
+        title: "T3 履约总结", body: "第三夜履约。", keys: [], sinkableCount: 1,
+      }],
+      summaryText: "# T3\n第三夜。",
+      now: 200,
+    });
+    const entIdx = areaEntities(await scanArea(PROJECT, areaA.id, areasRoot));
+    const resolvedEntry = entIdx.find((e) => e.name === "跨节点约定");
+    expect(resolvedEntry).toBeDefined();
+    expect(files.get(`${resolvedEntry!.dirPath}/index.md`)).toContain('storySceneId: "sn-3"');
+
+    // 3) Rewind and discard on sn-1 also invalidate cached sessions on downstream sn-2 / sn-3.
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-1"), renderStoryTranscript(STORY_ID, "sn-1", [
+      { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 10, text: "试探。" },
+    ]));
+    files.set(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-a"), "{}");
+    files.set(actorSessionPath(PROJECT, STORY_ID, "sn-3", "sc-a"), "{}");
+    await rewindStoryScene({ projectPath: PROJECT, story, scene: sn1, beforeTurnIndex: 1, timeline });
+    expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-a"))).toBe(false);
+    expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-3", "sc-a"))).toBe(false);
+
+    files.set(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-a"), "{}");
+    await discardStoryScene({ projectPath: PROJECT, story, timeline, scene: sn1 });
+    expect(files.has(actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-a"))).toBe(false);
+  });
 });

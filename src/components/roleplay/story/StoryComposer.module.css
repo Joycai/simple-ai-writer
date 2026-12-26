@@ -21,6 +21,8 @@
 }
 
 .handbackBtn {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -32,6 +34,7 @@
   padding: 2px var(--space-2);
   cursor: pointer;
 }
+.handbackBtn:disabled { opacity: 0.45; cursor: default; }
 
 .stanceRow {
   display: flex;
@@ -48,7 +51,7 @@
   color: var(--color-text-muted);
   cursor: pointer;
 }
-.stanceBtn:hover { border-color: var(--color-border-accent); color: var(--color-text-primary); }
+.stanceBtn:hover:not(:disabled) { border-color: var(--color-border-accent); color: var(--color-text-primary); }
 .stanceBtnOn {
   border-color: var(--color-accent);
   background: var(--color-accent-tint);
@@ -79,6 +82,7 @@
   outline: none;
 }
 .textarea:focus-visible { box-shadow: none; }
+.textarea:disabled { opacity: 0.55; cursor: default; }
 
 .stanceBtn:disabled,
 .autoToggle:disabled { opacity: 0.45; cursor: default; }

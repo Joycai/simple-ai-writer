@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, Minus, Play, Plus, Send, Square, Undo2 } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
@@ -93,9 +93,19 @@ export function StoryComposer({
   );
   const effectivePrivateActorId =
     stance.mode === "director" && presentAi.some((m) => m.id === privateActorId) ? privateActorId : "";
+  useEffect(() => {
+    if (privateActorId && (stance.mode !== "director" || !presentAi.some((m) => m.id === privateActorId))) {
+      setPrivateActorId("");
+    }
+  }, [privateActorId, stance.mode, presentAi]);
   const effectiveTargetId = effectivePrivateActorId
     ? effectivePrivateActorId
     : (selectableTargets.some((m) => m.id === targetId) ? targetId : "");
+
+  const runAsyncControl = (fn: () => Promise<void>) => {
+    setSendError(null);
+    void fn().catch((e) => setSendError(e instanceof Error ? e.message : String(e)));
+  };
 
   const handleSend = async () => {
     const trimmed = text.trim();
@@ -132,6 +142,7 @@ export function StoryComposer({
           </span>
           <button
             type="button"
+            disabled={isDiscarded || sending}
             className={styles.handbackBtn}
             onClick={() => onChangeStance({ mode: "director", targetCastId: null })}
           >
@@ -224,8 +235,9 @@ export function StoryComposer({
           </span>
           <button
             type="button"
+            disabled={isDiscarded || sending}
             className={styles.handbackBtn}
-            onClick={() => void onContinueBurst()}
+            onClick={() => runAsyncControl(onContinueBurst)}
           >
             <Play size={11} />
             {t("roleplay.story.composer.continueBurst", { defaultValue: "继续" })}
@@ -273,7 +285,7 @@ export function StoryComposer({
               aria-checked={interaction.autoInteract}
               disabled={isDiscarded}
               className={`${styles.autoToggle} ${interaction.autoInteract ? styles.autoToggleOn : ""}`}
-              onClick={() => void onUpdateInteraction({ autoInteract: !interaction.autoInteract })}
+              onClick={() => runAsyncControl(() => onUpdateInteraction({ autoInteract: !interaction.autoInteract }))}
               title={t("roleplay.story.composer.autoInteractHint", {
                 defaultValue: "角色间自主接力开关（互动中可随时调整）",
               })}
@@ -286,9 +298,11 @@ export function StoryComposer({
                 className={styles.stepBtn}
                 disabled={isDiscarded || interaction.autoTurnLimit <= 1}
                 onClick={() =>
-                  void onUpdateInteraction({
-                    autoTurnLimit: clampAutoTurnLimit(interaction.autoTurnLimit - 1),
-                  })
+                  runAsyncControl(() =>
+                    onUpdateInteraction({
+                      autoTurnLimit: clampAutoTurnLimit(interaction.autoTurnLimit - 1),
+                    }),
+                  )
                 }
                 aria-label={t("roleplay.story.composer.decreaseLimit", { defaultValue: "减少上限" })}
               >
@@ -304,9 +318,11 @@ export function StoryComposer({
                 className={styles.stepBtn}
                 disabled={isDiscarded || interaction.autoTurnLimit >= MAX_AUTO_TURNS}
                 onClick={() =>
-                  void onUpdateInteraction({
-                    autoTurnLimit: clampAutoTurnLimit(interaction.autoTurnLimit + 1),
-                  })
+                  runAsyncControl(() =>
+                    onUpdateInteraction({
+                      autoTurnLimit: clampAutoTurnLimit(interaction.autoTurnLimit + 1),
+                    }),
+                  )
                 }
                 aria-label={t("roleplay.story.composer.increaseLimit", { defaultValue: "增加上限" })}
               >

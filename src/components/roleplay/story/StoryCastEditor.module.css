@@ -69,7 +69,7 @@
   padding: var(--space-1);
   border-radius: var(--radius-control);
 }
-.iconBtn:hover { color: var(--color-text-primary); background: var(--rp-row-hover); }
+.iconBtn:hover:not(:disabled) { color: var(--color-text-primary); background: var(--rp-row-hover); }
 
 .body {
   flex: 1;

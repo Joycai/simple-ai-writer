@@ -112,6 +112,7 @@ export function StoryStage({
         <div className={styles.bandActions}>
           <button
             type="button"
+            aria-pressed={drawerOpen && drawerTab === "director"}
             className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "director" ? styles.drawerBtnOn : ""}`}
             onClick={() => onOpenDrawer("director")}
           >
@@ -120,6 +121,7 @@ export function StoryStage({
           </button>
           <button
             type="button"
+            aria-pressed={drawerOpen && drawerTab === "notebook"}
             className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "notebook" ? styles.drawerBtnOn : ""}`}
             onClick={() => onOpenDrawer("notebook")}
           >
@@ -128,6 +130,7 @@ export function StoryStage({
           </button>
           <button
             type="button"
+            aria-pressed={drawerOpen && drawerTab === "trace"}
             className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "trace" ? styles.drawerBtnOn : ""}`}
             onClick={() => onOpenDrawer("trace")}
           >
@@ -136,6 +139,7 @@ export function StoryStage({
           </button>
           <button
             type="button"
+            aria-pressed={drawerOpen && drawerTab === "narrator"}
             className={`${styles.drawerBtn} ${drawerOpen && drawerTab === "narrator" ? styles.drawerBtnOn : ""}`}
             onClick={() => onOpenDrawer("narrator")}
           >

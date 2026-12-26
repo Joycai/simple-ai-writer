@@ -172,6 +172,8 @@
 }
 
 .castPill {
+  max-width: 100%;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
@@ -191,6 +193,7 @@
 }
 
 .pillAvatar {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -200,6 +203,13 @@
   align-items: center;
   justify-content: center;
   font-size: var(--font-size-2xs);
+}
+
+.pillName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notebookWrap,

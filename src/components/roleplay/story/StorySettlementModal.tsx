@@ -177,6 +177,7 @@ export function StorySettlementModal({
                         <button
                           type="button"
                           disabled={busy}
+                          aria-pressed={d.skipped}
                           className={`${styles.skipToggle} ${d.skipped ? styles.skipToggleOn : ""}`}
                           onClick={() =>
                             updateDraft(d.castId, {

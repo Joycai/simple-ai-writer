@@ -19,6 +19,7 @@ export function StorySidebar({
   presentCastIds,
   storyIds,
   summaries,
+  disabled = false,
   onSelectStory,
   onCreateStory,
   onDeleteStory,
@@ -38,8 +39,9 @@ export function StorySidebar({
   presentCastIds: readonly string[];
   storyIds: readonly string[];
   summaries: Record<string, StorySummary>;
+  disabled?: boolean;
   onSelectStory: (id: string) => void;
-  onCreateStory: (title: string) => Promise<void>;
+  onCreateStory: (title: string) => Promise<boolean | void>;
   onDeleteStory: (id: string) => Promise<void>;
   onOpenSharedKnowledge: () => void;
   onAddCast: () => void;
@@ -73,13 +75,15 @@ export function StorySidebar({
 
   const submitCreateStory = async () => {
     const trimmed = newTitle.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || disabled) return;
     setBusy(true);
     setActionError(null);
     try {
-      await onCreateStory(trimmed);
-      setNewTitle("");
-      setCreatingStory(false);
+      const ok = await onCreateStory(trimmed);
+      if (ok !== false) {
+        setNewTitle("");
+        setCreatingStory(false);
+      }
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -93,7 +97,7 @@ export function StorySidebar({
         <Select
           value={story.meta.id}
           onChange={onSelectStory}
-          disabled={busy || importing}
+          disabled={busy || importing || disabled}
           className={styles.storySelect}
           ariaLabel={t("roleplay.story.switcher", { defaultValue: "切换故事" })}
           options={storyIds.map((id) => ({
@@ -104,7 +108,8 @@ export function StorySidebar({
         <button
           type="button"
           className={styles.iconBtn}
-          disabled={busy}
+          disabled={busy || disabled}
+          aria-expanded={creatingStory}
           onClick={() => setCreatingStory((v) => !v)}
           aria-label={t("roleplay.story.newStory", { defaultValue: "新建故事" })}
           title={t("roleplay.story.newStory", { defaultValue: "新建故事" })}
@@ -114,9 +119,9 @@ export function StorySidebar({
         <button
           type="button"
           className={styles.iconBtn}
-          disabled={busy}
+          disabled={busy || disabled}
           onClick={() => {
-            if (busy) return;
+            if (busy || disabled) return;
             if (window.confirm(t("roleplay.story.deleteConfirm", {
               title: story.meta.title,
               defaultValue: `确定删除故事「${story.meta.title}」？（将移入 .ai-writer/backups，可恢复）`,
@@ -194,7 +199,8 @@ export function StorySidebar({
             <button
               type="button"
               className={styles.smallBtn}
-              disabled={importing}
+              disabled={importing || disabled}
+              aria-expanded={showImport}
               onClick={() => setShowImport((v) => !v)}
               aria-label={t("roleplay.story.cast.importSolo", { defaultValue: "从单人剧场复制导入" })}
               title={t("roleplay.story.cast.importSolo", { defaultValue: "从单人剧场复制导入" })}
@@ -205,6 +211,7 @@ export function StorySidebar({
           <button
             type="button"
             className={styles.smallBtn}
+            disabled={disabled}
             onClick={onAddCast}
             aria-label={t("roleplay.story.cast.add", { defaultValue: "添加角色" })}
             title={t("roleplay.story.cast.add", { defaultValue: "添加角色" })}
@@ -288,7 +295,7 @@ export function StorySidebar({
                       className={`${styles.sceneToggleBtn} ${inScene ? styles.sceneToggleBtnOn : ""}`}
                       aria-pressed={inScene}
                       aria-label={toggleTitle}
-                      disabled={activeScene.status === "discarded" || busy}
+                      disabled={activeScene.status === "discarded" || busy || disabled}
                       onClick={() => {
                         setBusy(true);
                         setActionError(null);
@@ -304,6 +311,7 @@ export function StorySidebar({
                   <button
                     type="button"
                     className={styles.castEditBtn}
+                    disabled={disabled}
                     onClick={() => onEditCast(member)}
                     aria-label={t("roleplay.editAgent")}
                   >
@@ -321,6 +329,7 @@ export function StorySidebar({
           timeline={timeline}
           cursorNodeId={story.meta.cursorNodeId}
           activeSceneId={activeSceneId}
+          disabled={disabled}
           onSelectScene={onSelectScene}
           onInsertNode={onInsertNode}
           onCreateScene={onCreateScene}

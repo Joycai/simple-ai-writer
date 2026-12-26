@@ -9,7 +9,7 @@ import {
   fileExists, makeDir, readDir, readFile, removeFile, renamePath, replaceFile, writeFile,
 } from "../../fs/fileio";
 import { toPosixPath } from "../../paths";
-import { isValidAreaId } from "../area";
+import { isValidAreaId, listAreas } from "../area";
 import { cleanFacetOverrides, defaultCharacterKnowledge, sanitizeKnowledge } from "../knowledge";
 import type { FacetVisibility, KnowledgePoolEntry, RoleKnowledgeConfig } from "../model";
 import {
@@ -333,6 +333,10 @@ function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
 async function recoverCastFromDisk(projectPath: string, storyId: string): Promise<StoryCastMember[]> {
   const root = `${storyDir(projectPath, storyId)}/cast`;
   try {
+    const areas = await listAreas(projectPath, storyAreasRoot(projectPath, storyId)).catch(() => []);
+    const areaByCast = new Map(
+      areas.filter((a): a is typeof a & { boundTo: string } => Boolean(a.boundTo)).map((a) => [a.boundTo, a.id] as const),
+    );
     const entries = await readDir(root);
     const out: StoryCastMember[] = [];
     for (const entry of entries) {
@@ -354,7 +358,7 @@ async function recoverCastFromDisk(projectPath: string, storyId: string): Promis
           primaryDirPath: null,
           ...(control === "agent" ? { knowledge: defaultCharacterKnowledge() } : {}),
           modelId: null,
-          areaId: null,
+          areaId: control === "agent" ? (areaByCast.get(entry.name) ?? null) : null,
           personaInstruction: body,
           createdAt: 0,
           updatedAt: 0,
@@ -383,7 +387,10 @@ export async function loadStoryFile(projectPath: string, storyId: string): Promi
 
   if (!raw) {
     const recoveredCast = await recoverCastFromDisk(projectPath, storyId);
-    if (!recoveredCast.length) return null;
+    if (!recoveredCast.length) {
+      const tl = await loadTimelineFile(projectPath, storyId);
+      if (!tl.nodes.length && !tl.scenes.length) return null;
+    }
     return { meta: coerceStoryMeta(storyId, {}), cast: recoveredCast };
   }
 

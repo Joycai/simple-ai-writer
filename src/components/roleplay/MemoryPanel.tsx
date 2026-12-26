@@ -157,10 +157,11 @@ function Record({
   );
 }
 
-function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseOverride }: {
+function RecordForm({ agentId, record, missing, readOnly, onDone, onAddOverride, onReviseOverride }: {
   agentId: string;
   record?: MemoryRecord;
   missing: boolean;
+  readOnly?: boolean;
   onDone: () => void;
   onAddOverride?: MemoryNotebookAdapter["onAdd"];
   onReviseOverride?: MemoryNotebookAdapter["onRevise"];
@@ -176,7 +177,7 @@ function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseO
   const [failed, setFailed] = useState(false);
 
   const submit = async () => {
-    if (!title.trim() || saving || missing) return;
+    if (!title.trim() || saving || missing || readOnly) return;
     setSaving(true);
     setFailed(false);
     try {
@@ -209,7 +210,7 @@ function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseO
             type="button"
             className={`${styles.kindChip} ${kind === k ? styles.kindChipOn : ""}`}
             aria-pressed={kind === k}
-            disabled={saving || (record?.status === "done" && !hasDoneState(k))}
+            disabled={saving || readOnly || (record?.status === "done" && !hasDoneState(k))}
             onClick={() => setKind(k)}
           >
             {kindLabel(k)}
@@ -220,7 +221,7 @@ function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseO
         className={styles.input}
         value={title}
         autoFocus
-        disabled={saving}
+        disabled={saving || readOnly}
         aria-label={t("roleplay.transition.fieldTitle")}
         onChange={(e) => setTitle(e.target.value)}
         placeholder={t("roleplay.memory.titlePlaceholder", { defaultValue: "一行话" })}
@@ -229,7 +230,7 @@ function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseO
       />
       <textarea
         className={styles.textarea}
-        disabled={saving}
+        disabled={saving || readOnly}
         aria-label={t("roleplay.memory.bodyPlaceholder")}
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -240,7 +241,7 @@ function RecordForm({ agentId, record, missing, onDone, onAddOverride, onReviseO
         <button type="button" className={styles.ghost} disabled={saving} onClick={onDone}>
           {t("roleplay.memory.cancel", { defaultValue: "取消" })}
         </button>
-        <button type="button" className={styles.primary} onClick={submit} disabled={saving || missing || !title.trim()}>
+        <button type="button" className={styles.primary} onClick={submit} disabled={saving || missing || readOnly || !title.trim()}>
           {record ? t("roleplay.notebookEditor.save", { defaultValue: "保存记录" }) : t("roleplay.memory.save", { defaultValue: "记下" })}
         </button>
       </div>
@@ -282,6 +283,12 @@ export function MemoryPanel({
   const effectiveJump = adapter?.onJump ?? onJump;
   const sceneNo = session?.sceneNo ?? 1;
   const isReadOnly = Boolean(adapter?.readOnly);
+  useEffect(() => {
+    if (isReadOnly) {
+      setForm(null);
+      setBrowsing(false);
+    }
+  }, [isReadOnly]);
   const open = useMemo(() => records.filter((r) => r.status === "open"), [records]);
   const activeCount = useMemo(
     () => open.filter((r) => !adapter?.describeRecord?.(r).futureLocked).length,
@@ -367,7 +374,7 @@ export function MemoryPanel({
       )}
 
       <div className={styles.scroll}>
-        {form && <RecordForm key={original?.id ?? "new"} agentId={agentId} record={original} missing={missing}
+        {form && <RecordForm key={original?.id ?? "new"} agentId={agentId} record={original} missing={missing} readOnly={isReadOnly}
           onDone={() => setForm(null)} onAddOverride={adapter?.onAdd} onReviseOverride={adapter?.onRevise} />}
 
         {!hasSession && <p role="status" className={styles.emptyHint}>{t("common.loading")}</p>}
@@ -494,6 +501,7 @@ export function MemoryPanel({
           meta={areaMeta}
           holderName={agentName}
           rootDir={areaRootDir}
+          readOnly={isReadOnly}
           onAreaMutated={adapter?.onAreaMutated}
           onClose={() => setBrowsing(false)}
         />

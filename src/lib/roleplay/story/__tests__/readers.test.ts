@@ -293,7 +293,24 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     let docA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
     docA = addRecord(docA, { kind: "note", title: "现存记忆", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-2" }, 10).doc;
     docA = addRecord(docA, { kind: "note", title: "已删节点记忆", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-deleted" }, 20).doc;
+    docA = addRecord(docA, { kind: "pact", title: "在已删场景履约的约定", body: "", subject: null, turn: 1, scene: 1, storySceneId: "sn-2" }, 30).doc;
+    docA = {
+      ...docA,
+      records: docA.records.map((r) =>
+        r.title === "在已删场景履约的约定" ? { ...r, status: "done" as const, resolvedInSceneId: "sn-deleted" } : r,
+      ),
+    };
     await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+
+    // Add an area entry whose index.md throws on readFile -> fail closed (excluded from reader.area).
+    await addAreaEntry(
+      PROJECT,
+      areaA.id,
+      { title: "损坏前端的旧事", body: "不可读", keys: [], scene: 1, storySceneId: "sn-2" },
+      30,
+      storyAreasRoot(PROJECT, STORY_ID),
+    );
+    files.delete(`${storyAreasRoot(PROJECT, STORY_ID)}/${areaA.id}/history/e003/index.md`);
 
     const snPriv = mkScene("sn-priv", "tn-1", "全私密前场", "settled", ["sc-a", "sc-b"], 100);
     const snNow = mkScene("sn-2", "tn-2", "当前场", "active", ["sc-a", "sc-b"], 200);
@@ -320,8 +337,12 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
 
     const reader = storySceneReader(PROJECT, STORY_ID, () => story, () => timeline);
     const listed = await reader.list();
-    expect(listed.find((x) => x.agentId === "sc-a")?.openMemory).toBe(1);
-    expect((await reader.memory("sc-a", true)).map((r) => r.title)).toEqual(["现存记忆"]);
+    expect(listed.find((x) => x.agentId === "sc-a")?.openMemory).toBe(2);
+    const openMemories = await reader.memory("sc-a", false);
+    expect(openMemories.map((r) => [r.title, r.status])).toEqual([
+      ["在已删场景履约的约定", "open"],
+      ["现存记忆", "open"],
+    ]);
     expect((await reader.area?.("sc-a"))?.map((a) => a.title)).toEqual(["现存节点旧事"]);
   });
 });

@@ -101,6 +101,8 @@
 
 .staleActions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .staleBtn {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -124,6 +126,7 @@
 .upstreamBanner {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -138,7 +141,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  min-width: 0;
 }
+.upstreamText svg { flex-shrink: 0; }
 
 .rewindBtn {
   border: none;
@@ -212,6 +217,7 @@
 .systemText { font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--color-text-hint); }
 
 .turn {
+  min-width: 0;
   padding: var(--space-3-5) var(--space-3);
   border-bottom: 1px solid var(--color-hairline);
   border-left: 2px solid transparent;
@@ -268,7 +274,7 @@
 .spacer { flex: 1; }
 .turnNo { font-family: var(--font-mono); font-size: var(--font-size-2xs); color: var(--color-text-hint); }
 
-.turnBody { font-family: var(--font-serif); font-size: var(--font-size-reading); line-height: var(--leading-relaxed); color: var(--rp-speech); }
+.turnBody { font-family: var(--font-serif); font-size: var(--font-size-reading); line-height: var(--leading-relaxed); color: var(--rp-speech); overflow-wrap: anywhere; }
 .traceRow { margin-top: var(--space-1-5); }
 .caretPulse { color: var(--color-text-hint); }
 

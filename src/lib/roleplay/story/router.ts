@@ -113,7 +113,7 @@ export function parseAddresseeTag(
  */
 export class StreamTailGuard {
   feed(accumulatedText: string): string {
-    const body = accumulatedText.replace(/[ \t]*[\r\n]+$/, "");
+    const body = accumulatedText.replace(/(?:[\r\n][ \t]*)+$/, "");
     const idx = Math.max(body.lastIndexOf("\n"), -1);
     const tail = body.slice(idx + 1).trimStart();
     if (

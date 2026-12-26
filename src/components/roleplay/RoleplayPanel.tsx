@@ -60,6 +60,7 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const [initialPage, setInitialPage] = useState<"notebook" | "bindings" | "settings">();
   const editorTrigger = useRef<HTMLElement | null>(null);
   const canLeaveEditor = useRef<((proceed?: () => void) => boolean) | null>(null);
+  const canLeaveStory = useRef<(() => boolean) | null>(null);
   const jumpFromNotebook = useRef<((turn: number) => void) | null>(null);
 
   useEffect(() => {
@@ -89,14 +90,16 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
       writePref("app:roleplayMode", next);
     };
     if (mode === "story" && next === "solo") {
+      if (canLeaveStory.current && !canLeaveStory.current()) return;
       const { pending, pendingRoundLimits, pendingTruncations } = useAgentStore.getState();
       const hasPending =
         pending.some((p) => p.surface?.startsWith("story-narrator:"))
         || pendingRoundLimits.some((p) => p.surface?.startsWith("story-narrator:"))
         || pendingTruncations.some((p) => p.surface?.startsWith("story-narrator:"));
-      if (hasPending) {
+      const hasRunning = Object.values(useStoryRoleplayStore.getState().narratorRuns).some((r) => r.running);
+      if (hasPending || hasRunning) {
         if (!window.confirm(t("roleplay.story.narrator.pendingSwitchConfirm", {
-          defaultValue: "故事旁白还有待确认的审批卡，切换模式会取消该生成，确定继续？",
+          defaultValue: "故事旁白正在生成或有待确认的审批卡，切换会取消当前生成，确定继续？",
         }))) {
           return;
         }
@@ -151,7 +154,7 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
     return (
       <div className={styles.root}>
         {modeBar}
-        <StoryTheaterPanel key={projectPath} projectPath={projectPath} />
+        <StoryTheaterPanel key={projectPath} projectPath={projectPath} canLeaveRef={canLeaveStory} />
       </div>
     );
   }

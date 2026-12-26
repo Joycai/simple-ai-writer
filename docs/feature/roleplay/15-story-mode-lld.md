@@ -23,7 +23,7 @@
 | `src/components/layout/TitleBar.tsx` | 顶栏指示点 | 汇总 `unreadByScene` 与故事活跃生成态进 `roleplayAttention` |
 | `src/lib/prefs.ts` | 偏好键 | `PREF_KEYS` 新增 `"app:roleplayMode"`（`"solo" \| "story"`，默认 `"solo"`），严禁直调 `localStorage` |
 | `src/lib/staleRefs.ts` | 失效引用清理 | `sweepStories` 就地扫描 `.ai-writer/roleplay/stories/*/story.json` 中失效的 `primaryDirPath`、`sharedKnowledge.pool` 与 `cast[*].knowledge.pool` |
-| `src/components/roleplay/MemoryPanel.tsx` 与 `AreaBrowser.tsx` | 适配器化 | `MemoryPanel` 增加可选 `adapter?: MemoryNotebookAdapter`（`scopeKey`、`title`、`records`、`memoryStale`、`compacting`、`areaId`、`areaRootDir`、`areaRevision`、`variant`、`describeRecord`、`onAdd`、`onRevise`、`onRefresh`、`onJump`、`onAreaMutated`）；`AreaBrowser` 增加可选 `rootDir?: string` 与 `onAreaMutated?: () => void`；未传时回退 `useRoleplayStore`，单人剧场行为零变化 |
+| `src/components/roleplay/MemoryPanel.tsx` 与 `AreaBrowser.tsx` | 适配器化 | `MemoryPanel` 增加可选 `adapter?: MemoryNotebookAdapter`（`scopeKey`、`title`、`records`、`memoryStale`、`compacting`、`areaId`、`areaRootDir`、`areaRevision`、`variant`、`readOnly`、`describeRecord`、`onAdd`、`onRevise`、`onRefresh`、`onJump`、`onAreaMutated`）；`AreaBrowser` 增加可选 `rootDir?: string`、`onAreaMutated?: () => void \| Promise<void>` 与 `readOnly?: boolean`；未传时回退 `useRoleplayStore`，单人剧场行为零变化 |
 | `src/components/roleplay/RoleplayPanel.tsx` | 顶栏模式切换 | 顶部提供「自由扮演 \| 故事」切换器（读写 `app:roleplayMode`），故事模式下挂载 `StoryTheaterPanel` |
 
 **零改动清单（显式锁定）**：`src/lib/agent/*`、`src/lib/roleplay/presets.ts`（`ROLEPLAY_PRESET` / `NARRATOR_PRESET` / `subAgentsFor`）、`src/lib/agent/toolTable/roleplay.ts`（工具名与 JSON Schema 零增量，守住 `agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 棘轮）。
@@ -89,13 +89,15 @@ export const DEFAULT_AUTO_TURNS = 3;
    }
    ```
 4. **`<storyId>/scenes/<sceneId>/sessions/<castId>.json`**：
-   在 `story/run.ts` 中复用 `chatSession.ts` 的 `serializeChatSession` / `deserializeChatSession`，在其 `ChatSessionMeta` 上扩展 `StoryActorSessionMeta`：
+   在 `story/context.ts` 定义 `StoryActorSessionMeta`（扩展 `ChatSessionMeta`），由 `story/run.ts` 复用 `chatSession.ts` 的 `serializeChatSession` / `deserializeChatSession` 序列化持久化：
    ```ts
    export interface StoryActorSessionMeta extends ChatSessionMeta {
      boundBlock: StreamMessage | null;
      memoryBlock: StreamMessage | null;
      lastSyncedTurnIndex: number;   // 已投影进该角色 wire history 的最高 transcript 轮号
-     sharedKnowledgeHash: string;   // 故事公共背景/知识池哈希，与角色私有哈希一起驱动刷新提示
+     sharedKnowledgeHash: string;   // 故事公共背景/知识池哈希
+     contextHash?: string;          // 完整上下文指纹（驱动重载后的「设定已更新」提示）
+     causalUpstreamIds?: string[];  // 非作废上游场景 ID 集合（上游变更时强制重播清除过期缓存）
    }
    ```
 
@@ -149,8 +151,9 @@ export const DEFAULT_AUTO_TURNS = 3;
    - 计算 `currentOrder = sceneOrder(currentSceneId)`；
    - `record.storySceneId` 为空（无场次归属的手写初始记录）→ **保留**；
    - `record.storySceneId === currentSceneId` → **保留**；
-   - `sceneOrder(record.storySceneId) < currentOrder` → **保留**，但若 `record.resolvedInSceneId` 满足 `sceneOrder(resolvedInSceneId) > currentOrder`（表示该约定是在未来节点才兑现或作废的），在当前上下文投影中将 `status` 还原为 `"open"`；
-   - 其余（同节点平行场景、或 `order > currentOrder` 的未来节点、或所属场景为 `discarded`）→ **过滤屏蔽**。
+   - `sceneOrder(record.storySceneId) < currentOrder` → **保留**；
+   - 对全部保留记录，若 `record.resolvedInSceneId` 属于未来节点、同节点平行场景、已作废或已删除场景（`resolvedOrder === undefined || resolvedOrder > currentOrder || (resolvedOrder === currentOrder && resolvedInSceneId !== currentSceneId) || discarded.has(resolvedInSceneId)`），在当前上下文投影中将 `status` 还原为 `"open"`、`resolvedInSceneId` 置 `null`；
+   - 其余（同节点平行场景、或 `order >= currentOrder` 的未来节点、或所属场景为 `discarded` / 已删除节点）→ **过滤屏蔽**。
 4. **`filterCausalAreaEntities(entities, sceneIdByEntryDir, currentSceneId, timeline)`**：基于 `run.ts` 预读的条目 frontmatter `storySceneId` 映射 `sceneIdByEntryDir`，仅保留满足 `sceneOrder(storySceneId) < currentOrder` 或无 `storySceneId` 且非作废场景的条目（读取失败的条目 fail-closed 过滤）。
 5. **`markDownstreamStale(scenes, nodes, settledSceneId, affectedCastIds, downstreamParticipants?)`**：当节点 `order = k` 上的场景完成结算并产生记忆变更时，对 `order > k` 且 `status === "settled"` 且与 `affectedCastIds` 共享参演角色（含通过 `downstreamParticipants` 识别的中途入场角色）的下游场景置 `staleUpstream = true`。
 
@@ -274,6 +277,7 @@ export interface MemoryNotebookAdapter {
   areaRootDir?: string;             // 指向 stories/<storyId>/areas
   areaRevision?: number;            // 结算或浏览变更后递增，触发记忆区重扫
   variant?: "drawer" | "embedded";  // 抽屉模式隐藏编辑器独立提示
+  readOnly?: boolean;               // 作废场景只读保护，禁用增删改与记忆区写入
   /** 解析每条记录的展示标签与是否超出当前时间线因果边界 */
   describeRecord?: (rec: MemoryRecord) => {
     sourceLabel: string;            // 如 "第一夜 · 客栈"
@@ -328,7 +332,7 @@ export interface StoryRoleplayState {
 }
 ```
 
-关键 Actions：`loadStories`、`createStory`、`updateSharedKnowledge`、`upsertCastMember`、`insertTimelineNode`、`createScene`、`advanceCursor`、`toggleCastInScene`（写入 `enter`/`leave` 轮）、`setStance`、`setLiveInteractionConfig`（互动中即时写入并触发状态条刷新）、`sendAuthorTurn`、`requestDirectorChimeIn`、`stopSceneRun`、`rewindScene`、`discardScene`、`previewSettlement`、`commitSettlement`、`addCastMemory`、`reviseCastMemory`、`refreshCastMemory`。全局并发通过 `lib/agent/scheduler.ts` 的 `MAX_CONCURRENT_RUNS` 与 `roleplayStore` 共用信号量，确保单人剧场与故事并行运行也不越界。
+关键 Actions：`loadStories`、`createStory`、`updateSharedKnowledge`、`upsertCastMember`、`insertTimelineNode`、`createScene`、`advanceCursor`、`toggleCastInScene`（写入 `enter`/`leave` 轮）、`setStance`、`setLiveInteractionConfig`（互动中即时写入并触发状态条刷新）、`sendAuthorTurn`、`requestDirectorChimeIn`、`stopSceneRun`、`rewindScene`、`discardScene`、`previewSettlement`、`commitSettlement`、`addCastMemory`、`reviseCastMemory`、`refreshCastMemory`。全局并发通过 `src/lib/roleplay/scheduler.ts`（底层复用 `lib/agent/scheduler.ts` 的 `MAX_CONCURRENT_RUNS`）与 `roleplayStore` 共用信号量，确保单人剧场与故事并行运行也不越界。
 
 ---
 

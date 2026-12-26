@@ -6365,7 +6365,7 @@
         "title": "Story Narrator",
         "clear": "Clear thread",
         "confirmClear": "Clear the Story Narrator conversation?",
-        "pendingSwitchConfirm": "Story Narrator has a pending approval card. Switching modes will cancel that run. Continue?",
+        "pendingSwitchConfirm": "Story Narrator is generating or has a pending approval card. Switching will cancel the run. Continue?",
         "emptyTitle": "Step outside the stage to assemble scenes into prose.",
         "emptyHint": "The Story Narrator can read every non-discarded timeline scene and each character's subjective memories, then draft prose into your manuscript via approval cards.",
         "placeholder": "Ask the narrator to compare character memories, check timeline scenes, or draft prose…"

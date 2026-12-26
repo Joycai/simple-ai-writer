@@ -222,8 +222,8 @@ export async function updateAreaEntry(
 ): Promise<void> {
   const path = `${entriesDir(projectPath, areaId, rootDir)}/${entryId}/index.md`;
   const raw = await readFile(path);
-  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
-  const front = m ? m[1].split("\n") : [];
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw);
+  const front = m ? m[1].split(/\r?\n/) : [];
   const body = patch.body !== undefined ? patch.body.trim() : (m ? m[2].trim() : raw.trim());
 
   const set = (key: string, value: string) => {

@@ -110,6 +110,7 @@ describe("StreamTailGuard", () => {
     expect(guard.feed("第一句。\n[@林微]")).toBe("第一句。");
     expect(guard.feed("第一句。\n[正常舞台动作]")).toBe("第一句。\n[正常舞台动作]");
     expect(guard.feed("正文。\n[@林微]\n\n")).toBe("正文。");
+    expect(guard.feed("正文。\n[@林微]\n ")).toBe("正文。");
     expect(guard.flush("正文。\n")).toBe("正文。");
   });
 });
@@ -183,7 +184,13 @@ describe("pickFallbackActor", () => {
     expect(parseAuthorMentions("请发邮件到 test@Li Wei.com 再叫 @Li Wei 过来", multiCast)).toEqual(["sc-li"]);
 
     const guard = new StreamTailGuard();
-    expect(guard.feed("正文开始。\n[这是一个尚未闭合的尾标可能会超过四十个字符的长度限制测试文本仍在继续")).toBe("正文开始。");
+    // 41..80 char band stays suppressed; >80 char unclosed bracket line passes through.
+    const band56 = `正文开始。\n[${"长".repeat(55)}`;
+    const over85 = `正文开始。\n[${"长".repeat(85)}`;
+    expect(band56.split("\n")[1].length).toBe(56);
+    expect(over85.split("\n")[1].length).toBe(86);
+    expect(guard.feed(band56)).toBe("正文开始。");
+    expect(guard.feed(over85)).toBe(over85);
 
     const threeAi: StoryCastMember[] = [
       ...CAST.filter((c) => c.control === "agent"),

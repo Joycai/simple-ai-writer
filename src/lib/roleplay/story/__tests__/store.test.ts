@@ -259,6 +259,12 @@ describe("story store persistence & rebuild", () => {
       "---\nname: 沈砚\ncontrol: agent\n---\n冷静守灯。",
     );
     dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/cast/sc-shen`);
+    dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/areas`);
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-shen/meta.json`,
+      JSON.stringify({ id: "rp-area-shen", name: "沈砚的旧事", boundTo: "sc-shen", lastScene: 1 }),
+    );
+    dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/areas/rp-area-shen`);
     files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "{ broken timeline");
     files.set(
       `/proj/.ai-writer/roleplay/stories/${storyId}/scenes/sn-1/scene.json`,
@@ -270,6 +276,7 @@ describe("story store persistence & rebuild", () => {
     expect(recoveredStory?.cast).toHaveLength(1);
     expect(recoveredStory?.cast[0].name).toBe("沈砚");
     expect(recoveredStory?.cast[0].personaInstruction).toBe("冷静守灯。");
+    expect(recoveredStory?.cast[0].areaId).toBe("rp-area-shen");
 
     const recoveredTimeline = await loadTimelineFile(PROJECT, storyId);
     expect(recoveredTimeline.scenes.map((s) => s.id)).toEqual(["sn-1"]);
@@ -281,6 +288,16 @@ describe("story store persistence & rebuild", () => {
 
     files.delete(`/proj/.ai-writer/roleplay/stories/${storyId}/story.json`);
     expect((await loadStoryFile(PROJECT, storyId))?.cast[0].name).toBe("沈砚");
+
+    // Recover castless story when timeline/scenes exist on disk.
+    const castlessId = "st-castless";
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${castlessId}/timeline.json`,
+      JSON.stringify({ nodes: [{ id: "tn-1", label: "序幕", summary: "", status: "active" }], scenes: [] }),
+    );
+    const recoveredCastless = await loadStoryFile(PROJECT, castlessId);
+    expect(recoveredCastless?.meta.id).toBe(castlessId);
+    expect(recoveredCastless?.cast).toEqual([]);
 
     files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "{}");
     expect((await loadTimelineFile(PROJECT, storyId)).scenes.map((s) => s.id)).toEqual(["sn-1"]);

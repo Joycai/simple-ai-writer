@@ -113,6 +113,7 @@ function partitionSinkableForScene(
   if (currentOrder === undefined) {
     return { remaining: { records: [...doc.records], next: doc.next }, sinking: [] };
   }
+  const sceneById = new Map(timeline.scenes.map((s) => [s.id, s] as const));
 
   const { sinking: globalSinkable } = takeSinkable(doc);
   const sinkableSet = new Set(globalSinkable.map((r) => r.id));
@@ -130,7 +131,8 @@ function partitionSinkableForScene(
     const resolvedLaterOrParallel = Boolean(
       rec.resolvedInSceneId
       && rec.resolvedInSceneId !== sceneId
-      && (resolvedOrder === undefined
+      && (discarded.has(rec.resolvedInSceneId)
+        || resolvedOrder === undefined
         || resolvedOrder > currentOrder
         || resolvedOrder === currentOrder),
     );
@@ -147,11 +149,11 @@ function partitionSinkableForScene(
       continue;
     }
     const originOrder = sceneOrder.get(origin);
-    if (originOrder !== undefined && originOrder < currentOrder) {
+    if (originOrder !== undefined && originOrder < currentOrder && sceneById.get(origin)?.status === "settled") {
       actuallySinking.push(rec);
       continue;
     }
-    // Same-node parallel or downstream record — leave untouched in memory.md!
+    // Unsettled earlier scene, same-node parallel, or downstream record — leave untouched in memory.md!
     kept.push(rec);
   }
 
@@ -401,7 +403,7 @@ export async function commitStorySettlement(opts: {
             body: rec.body || rec.title,
             keys,
             scene: sceneOrderNo,
-            storySceneId: rec.storySceneId ?? opts.scene.id,
+            storySceneId: rec.resolvedInSceneId ?? rec.storySceneId ?? opts.scene.id,
           },
           nowSec,
           areasRoot,
@@ -533,6 +535,16 @@ export async function discardStoryScene(opts: {
 }): Promise<TimelineFile> {
   const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
   const storyId = opts.story.meta.id;
+  const { sceneOrder } = sceneOrderMap(opts.timeline);
+  const currentOrder = sceneOrder.get(opts.scene.id);
+  const sessionsToClear = [
+    opts.scene.id,
+    ...(currentOrder !== undefined
+      ? opts.timeline.scenes
+          .filter((s) => s.id !== opts.scene.id && (sceneOrder.get(s.id) ?? -1) > currentOrder)
+          .map((s) => s.id)
+      : []),
+  ];
 
   for (const member of opts.story.cast) {
     if (member.control !== "agent") continue;
@@ -558,7 +570,9 @@ export async function discardStoryScene(opts: {
     if (changed) {
       await saveMemoryDoc(memPath, member.id, { records: nextRecords, next: doc.next });
     }
-    await removeFile(actorSessionPath(opts.projectPath, storyId, opts.scene.id, member.id)).catch(() => {});
+    await Promise.all(
+      sessionsToClear.map((sid) => removeFile(actorSessionPath(opts.projectPath, storyId, sid, member.id)).catch(() => {})),
+    );
   }
 
   const discardedScene: StoryScene = {
@@ -581,6 +595,7 @@ export async function rewindStoryScene(opts: {
   story: StoryFile;
   scene: StoryScene;
   beforeTurnIndex: number;
+  timeline?: TimelineFile;
   now?: number;
 }): Promise<StoryTurn[]> {
   if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
@@ -594,6 +609,20 @@ export async function rewindStoryScene(opts: {
   const { turns } = await loadStoryTranscript(tPath);
   const keptTurns = truncateStoryTurns(turns, opts.beforeTurnIndex);
   await writeFile(tPath, renderStoryTranscript(storyId, opts.scene.id, keptTurns));
+
+  const downstreamIds: string[] = [];
+  if (opts.timeline) {
+    const { sceneOrder } = sceneOrderMap(opts.timeline);
+    const currentOrder = sceneOrder.get(opts.scene.id);
+    if (currentOrder !== undefined) {
+      for (const s of opts.timeline.scenes) {
+        if (s.id !== opts.scene.id && (sceneOrder.get(s.id) ?? -1) > currentOrder) {
+          downstreamIds.push(s.id);
+        }
+      }
+    }
+  }
+  const sessionsToClear = [opts.scene.id, ...downstreamIds];
 
   for (const member of opts.story.cast) {
     if (member.control !== "agent") continue;
@@ -619,7 +648,9 @@ export async function rewindStoryScene(opts: {
     if (changed) {
       await saveMemoryDoc(memPath, member.id, { records: nextRecords, next: doc.next });
     }
-    await removeFile(actorSessionPath(opts.projectPath, storyId, opts.scene.id, member.id)).catch(() => {});
+    await Promise.all(
+      sessionsToClear.map((sid) => removeFile(actorSessionPath(opts.projectPath, storyId, sid, member.id)).catch(() => {})),
+    );
   }
 
   return keptTurns;

@@ -189,20 +189,21 @@ describe("story actor run & session persistence", () => {
       meta: seeded.meta,
     });
 
-    const loaded = await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen");
+    const loaded = await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline);
     expect(loaded).not.toBeNull();
     expect(loaded?.meta.lastSyncedTurnIndex).toBe(1);
     expect(loaded?.meta.boundBlock?.content).toBe(seeded.meta.boundBlock?.content);
     expect(loaded?.meta.memoryBlock?.content).toBe(seeded.meta.memoryBlock?.content);
     expect(loaded?.meta.sharedKnowledgeHash).toBe(seeded.meta.sharedKnowledgeHash);
     expect(loaded?.meta.contextHash).toBe(seeded.contextHash);
+    expect(loaded?.meta.causalUpstreamIds).toEqual(["sn-1"]);
 
     const p = actorSessionPath(PROJECT, STORY_ID, "sn-2", "sc-shen");
     files.set(p, "{ broken json");
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     files.set(p, JSON.stringify({ v: 99, chat: "{}" }));
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     await saveStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", {
       history: seeded.history,
@@ -210,23 +211,44 @@ describe("story actor run & session persistence", () => {
     });
     const basePayload = JSON.parse(files.get(p)!);
 
-    // Reject missing boundBlock, missing memoryBlock, negative/non-integer lastSyncedTurnIndex, or non-system history[0].
+    // Reject missing/corrupt/aliased block indices, castId mismatch, turnStarts overlap, or upstream timeline drift.
+    files.set(p, JSON.stringify({ ...basePayload, castId: "sc-other" }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    files.set(p, JSON.stringify({ ...basePayload, boundBlock: 0 }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    files.set(p, JSON.stringify({ ...basePayload, boundBlock: basePayload.memoryBlock }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
     files.set(p, JSON.stringify({ ...basePayload, boundBlock: -1 }));
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     files.set(p, JSON.stringify({ ...basePayload, memoryBlock: -1 }));
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     files.set(p, JSON.stringify({ ...basePayload, lastSyncedTurnIndex: -1 }));
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     files.set(p, JSON.stringify({ ...basePayload, lastSyncedTurnIndex: 1.5 }));
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
 
     const parsedChat = JSON.parse(basePayload.chat);
+    const firstTurnIdx = parsedChat.meta.turnStarts[0];
+    files.set(p, JSON.stringify({ ...basePayload, memoryBlock: firstTurnIdx }));
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
     parsedChat.history[0] = { role: "user", content: "tampered" };
     files.set(p, JSON.stringify({ ...basePayload, chat: JSON.stringify(parsedChat) }));
-    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen")).toBeNull();
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", timeline)).toBeNull();
+
+    // Restore valid payload, then discard upstream sn-1 -> causalUpstreamIds mismatch forces reseed (null).
+    files.set(p, JSON.stringify(basePayload));
+    const alteredTimeline: TimelineFile = {
+      ...timeline,
+      scenes: timeline.scenes.map((s) => (s.id === "sn-1" ? { ...s, status: "discarded" } : s)),
+    };
+    expect(await loadStoryActorSession(PROJECT, STORY_ID, "sn-2", "sc-shen", alteredTimeline)).toBeNull();
   });
 
   it("never leaks scenes/<id>/summary.md into actor seed history", async () => {

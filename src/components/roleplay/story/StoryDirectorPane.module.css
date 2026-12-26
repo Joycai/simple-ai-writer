@@ -186,7 +186,7 @@
   padding: 2px var(--space-1-5);
   cursor: pointer;
 }
-.ghostBtn:hover { color: var(--color-text-primary); border-color: var(--color-border-accent); }
+.ghostBtn:hover:not(:disabled) { color: var(--color-text-primary); border-color: var(--color-border-accent); }
 
 .cueRow {
   display: flex;

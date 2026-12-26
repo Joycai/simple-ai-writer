@@ -31,18 +31,19 @@ export function storyConversationReader(
   storyId: string,
   currentSceneId: string,
   castId: string,
-  timeline: TimelineFile,
+  timeline: TimelineFile | (() => TimelineFile),
   castMap: ReadonlyMap<string, Pick<StoryCastMember, "id" | "name">>,
 ): ConversationReader {
   const resolveScenes = async (): Promise<{
     ordered: { no: number; scene: StoryScene; visibleTurns: SceneTurn[]; renumbered: boolean }[];
     currentNo: number;
   }> => {
-    const { sceneOrder, discarded } = sceneOrderMap(timeline);
+    const tl = typeof timeline === "function" ? timeline() : timeline;
+    const { sceneOrder, discarded } = sceneOrderMap(tl);
     const currentOrder = sceneOrder.get(currentSceneId) ?? 0;
 
     // Collect non-discarded scenes at order <= currentOrder in causal order.
-    const candidates = timeline.scenes
+    const candidates = tl.scenes
       .filter((s) => {
         if (discarded.has(s.id)) return false;
         if (s.id === currentSceneId) return true;
@@ -136,6 +137,21 @@ function mapStoryTurnToNarrator(
   };
 }
 
+function projectNarratorRecord(
+  r: MemoryRecord,
+  sceneOrder: ReadonlyMap<string, number>,
+  discarded: ReadonlySet<string>,
+): MemoryRecord {
+  if (
+    r.resolvedInSceneId
+    && r.status !== "open"
+    && (discarded.has(r.resolvedInSceneId) || !sceneOrder.has(r.resolvedInSceneId))
+  ) {
+    return { ...r, status: "open", resolvedInSceneId: null };
+  }
+  return r;
+}
+
 /**
  * Build a read-only `SceneReader` over a Story's timeline-ordered non-discarded scenes
  * (`sn-*`) AND each AI cast member's subjective memory / story-isolated area (`sc-*`).
@@ -197,9 +213,11 @@ export function storySceneReader(
           .filter((c) => c.control === "agent")
           .map(async (member) => {
             const doc = await loadMemoryDoc(castMemoryPath(projectPath, storyId, member.id));
-            const openCount = doc.records.filter(
-              (r) => r.status === "open" && isLiveStoryScene(r.storySceneId),
-            ).length;
+            const openCount = doc.records
+              .filter((r) => isLiveStoryScene(r.storySceneId))
+              .map((r) => projectNarratorRecord(r, sceneOrder, discarded))
+              .filter((r) => r.status === "open")
+              .length;
             return {
               agentId: member.id,
               name: `${member.name}（角色主观记忆 · 仅为其以为之事，未必等同客观事实）`,
@@ -255,12 +273,10 @@ export function storySceneReader(
         ? sceneOrderMap(timeline)
         : { sceneOrder: new Map<string, number>(), discarded: new Set<string>() };
       const doc = await loadMemoryDoc(castMemoryPath(projectPath, storyId, id));
-      return doc.records.filter((r) => {
-        if (r.storySceneId && (discarded.has(r.storySceneId) || (timeline && !sceneOrder.has(r.storySceneId)))) {
-          return false;
-        }
-        return includeClosed || r.status === "open";
-      });
+      return doc.records
+        .filter((r) => !(r.storySceneId && (discarded.has(r.storySceneId) || (timeline && !sceneOrder.has(r.storySceneId)))))
+        .map((r) => (timeline ? projectNarratorRecord(r, sceneOrder, discarded) : r))
+        .filter((r) => includeClosed || r.status === "open");
     },
 
     area: async (id): Promise<AreaNote[]> => {
@@ -282,7 +298,9 @@ export function storySceneReader(
             const sid = typeof data.storySceneId === "string" ? data.storySceneId.trim() : "";
             if (sid && (discarded.has(sid) || (timeline && !sceneOrder.has(sid)))) return null;
             sceneOrderNo = typeof data.scene === "number" ? data.scene : Number(data.scene) || 0;
-          } catch { /* ignore */ }
+          } catch {
+            return null;
+          }
           return {
             order: sceneOrderNo,
             note: {

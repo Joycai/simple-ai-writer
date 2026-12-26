@@ -152,9 +152,7 @@ export async function runSceneOrchestration(
         );
         if (hits.length) {
           candidateId = hits[0];
-          if (hits.length > 1) {
-            aiFollowupQueue = hits.slice(1);
-          }
+          aiFollowupQueue = hits.slice(1);
         }
       }
 
@@ -221,19 +219,25 @@ export async function runSceneOrchestration(
 
     if (deps.signal.aborted) return finish("aborted");
     if (!candidateId) {
-      // Check if a director chime-in arrived while awaiting fallback router.
-      const latePriority = deps.popPriorityQueue();
-      if (latePriority && deps.getPresentCast().some((m) => m.id === latePriority.actorId)) {
-        candidateId = latePriority.actorId;
-        directorNote = latePriority.directorNote;
-        fromPriority = true;
-      } else {
-        return finish("natural");
+      // Check if a director chime-in arrived while awaiting fallback router (draining non-present entries).
+      const liveCastSet = new Set(deps.getPresentCast().map((m) => m.id));
+      while (true) {
+        const latePriority = deps.popPriorityQueue();
+        if (!latePriority) break;
+        if (liveCastSet.has(latePriority.actorId)) {
+          candidateId = latePriority.actorId;
+          directorNote = latePriority.directorNote;
+          fromPriority = true;
+          break;
+        }
       }
+      if (!candidateId) return finish("natural");
     }
 
     const target = deps.getPresentCast().find((m) => m.id === candidateId);
     const latestStance = deps.getStance();
+    const latestLive = deps.getLiveInteractionConfig();
+    const latestLimit = clampAutoTurnLimit(request.requestedLimit ?? latestLive.autoTurnLimit);
     if (!target) return finish("natural");
 
     if (
@@ -247,10 +251,10 @@ export async function runSceneOrchestration(
       burstCompleted === 0
       && (fromPriority || fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
 
-    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !live.autoInteract && request.trigger !== "auto-step" && request.requestedLimit === undefined) {
+    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !latestLive.autoInteract && request.trigger !== "auto-step" && request.requestedLimit === undefined) {
       return finish("natural");
     }
-    if (!fromPriority && burstCompleted >= effectiveLimit) {
+    if (!fromPriority && burstCompleted >= latestLimit) {
       return finish("limit");
     }
 

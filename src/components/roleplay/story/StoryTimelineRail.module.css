@@ -35,8 +35,8 @@
   padding: 2px var(--space-1-5);
   cursor: pointer;
 }
-.advanceBtn:hover,
-.addBtn:hover { border-color: var(--color-border-accent); color: var(--color-text-primary); }
+.advanceBtn:hover:not(:disabled),
+.addBtn:hover:not(:disabled) { border-color: var(--color-border-accent); color: var(--color-text-primary); }
 
 .rail {
   overflow-y: auto;
@@ -62,7 +62,7 @@
   cursor: pointer;
   transition: opacity var(--transition-fast), border-color var(--transition-fast);
 }
-.insertGapBtn:hover,
+.insertGapBtn:hover:not(:disabled),
 .insertGapBtn:focus-visible {
   opacity: 1;
   border-color: var(--color-border-subtle);
@@ -102,7 +102,7 @@
   padding: 2px;
   border-radius: var(--radius-micro);
 }
-.addSceneBtn:hover { color: var(--color-text-primary); background: var(--rp-row-hover); }
+.addSceneBtn:hover:not(:disabled) { color: var(--color-text-primary); background: var(--rp-row-hover); }
 
 .scenes {
   display: flex;
