@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, Sparkles, X } from "lucide-react";
+import { useImeGuard } from "../../../lib/ime";
 import { avatarGlyph, type MemoryRecord } from "../../../lib/roleplay/model";
-import type { StoryCastMember } from "../../../lib/roleplay/story/model";
+import type { StoryCastMember, StoryTurn } from "../../../lib/roleplay/story/model";
 import { storyAreasRoot } from "../../../lib/roleplay/story/store";
 import { sceneOrderMap } from "../../../lib/roleplay/story/timeline";
 import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
+import { useLoreStore } from "../../../stores/loreStore";
 import { useStoryRoleplayStore } from "../../../stores/storyRoleplayStore";
 import { MemoryPanel, type MemoryNotebookAdapter } from "../MemoryPanel";
 import { TraceBody } from "../TurnTrace";
@@ -19,8 +21,12 @@ import { StorySidebar } from "./StorySidebar";
 import { StoryStage } from "./StoryStage";
 import styles from "./StoryTheaterPanel.module.css";
 
+const EMPTY_TURNS: StoryTurn[] = [];
+
 export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const { t } = useTranslation();
+  const ime = useImeGuard();
+  const loreIndex = useLoreStore((s) => s.index);
   const loaded = useStoryRoleplayStore((s) => s.loaded);
   const loadError = useStoryRoleplayStore((s) => s.loadError);
   const storiesIndex = useStoryRoleplayStore((s) => s.storiesIndex);
@@ -32,9 +38,9 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const sceneRuns = useStoryRoleplayStore((s) => s.sceneRuns);
   const actorContexts = useStoryRoleplayStore((s) => s.actorContexts);
   const narratorRuns = useStoryRoleplayStore((s) => s.narratorRuns);
+  const areaRevision = useStoryRoleplayStore((s) => s.areaRevision);
 
   const loadStories = useStoryRoleplayStore((s) => s.loadStories);
-  const reset = useStoryRoleplayStore((s) => s.reset);
   const createStory = useStoryRoleplayStore((s) => s.createStory);
   const selectStory = useStoryRoleplayStore((s) => s.selectStory);
   const deleteStory = useStoryRoleplayStore((s) => s.deleteStory);
@@ -60,6 +66,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const reviseCastMemory = useStoryRoleplayStore((s) => s.reviseCastMemory);
   const refreshCastMemory = useStoryRoleplayStore((s) => s.refreshCastMemory);
   const refreshActorContext = useStoryRoleplayStore((s) => s.refreshActorContext);
+  const recheckActorContexts = useStoryRoleplayStore((s) => s.recheckActorContexts);
+  const bumpAreaRevision = useStoryRoleplayStore((s) => s.bumpAreaRevision);
   const previewSettlement = useStoryRoleplayStore((s) => s.previewSettlement);
   const commitSettlement = useStoryRoleplayStore((s) => s.commitSettlement);
   const discardScene = useStoryRoleplayStore((s) => s.discardScene);
@@ -72,6 +80,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
 
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [rewinding, setRewinding] = useState(false);
   const [sharedModalOpen, setSharedModalOpen] = useState(false);
   const [castEditorOpen, setCastEditorOpen] = useState(false);
   const [settlementOpen, setSettlementOpen] = useState(false);
@@ -80,12 +90,22 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   const [drawerTab, setDrawerTab] = useState<"director" | "notebook" | "trace" | "narrator">("director");
   const [notebookCastId, setNotebookCastId] = useState<string | null>(null);
   const [activeTraceKey, setActiveTraceKey] = useState<{ castId: string; turnIndex: number } | null>(null);
-  const [highlightTurn, setHighlightTurn] = useState<number | null>(null);
+  const [highlightTurn, setHighlightTurn] = useState<{ turn: number; nonce: number } | null>(null);
 
   useEffect(() => {
     void loadStories(projectPath);
-    return () => reset();
-  }, [projectPath, loadStories, reset]);
+  }, [projectPath, loadStories]);
+
+  useEffect(() => {
+    if (loaded && activeStory && activeSceneId) {
+      void recheckActorContexts();
+    }
+  }, [loreIndex, loaded, activeStory?.meta.id, activeSceneId, recheckActorContexts]);
+
+  useEffect(() => {
+    setActiveTraceKey(null);
+    setHighlightTurn(null);
+  }, [activeStory?.meta.id, activeSceneId]);
 
   const activeScene = useMemo(
     () => (activeTimeline && activeSceneId
@@ -94,7 +114,7 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
     [activeTimeline, activeSceneId],
   );
   const sceneRun = activeScene ? sceneRuns[activeScene.id] : undefined;
-  const turns = sceneRun?.turns ?? [];
+  const turns = sceneRun?.turns ?? EMPTY_TURNS;
   const presentCastIds = useMemo(
     () => (activeScene ? currentPresentCastIds(activeScene.castIds, turns) : []),
     [activeScene, turns],
@@ -144,6 +164,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
       compacting: Boolean(ctx?.compacting),
       areaId: selectedNotebookCast.areaId,
       areaRootDir: storyAreasRoot(projectPath, activeStory.meta.id),
+      areaRevision,
+      variant: "drawer",
       describeRecord: (rec: MemoryRecord) => {
         if (!rec.storySceneId) {
           return {
@@ -152,7 +174,15 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
             canJumpTurn: false,
           };
         }
-        if (activeScene && rec.storySceneId === activeScene.id) {
+        if (!activeScene) {
+          const originScene = sceneById.get(rec.storySceneId);
+          const originNode = originScene ? nodeById.get(originScene.timelineNodeId) : undefined;
+          const sourceLabel = originNode && originScene
+            ? `${originNode.label} · ${originScene.title}`
+            : (originScene?.title ?? rec.storySceneId);
+          return { sourceLabel, futureLocked: false, canJumpTurn: false };
+        }
+        if (rec.storySceneId === activeScene.id) {
           return {
             sourceLabel: rec.turn > 0
               ? t("roleplay.memory.jumpToTurn", { n: rec.turn })
@@ -175,8 +205,11 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
       onAdd: async (draft) => addCastMemory(selectedNotebookCast.id, draft),
       onRevise: async (id, patch) => reviseCastMemory(selectedNotebookCast.id, id, patch),
       onRefresh: async () => refreshCastMemory(selectedNotebookCast.id),
-      onJump: (turn) => setHighlightTurn(turn),
-      onAreaMutated: async () => refreshCastMemory(selectedNotebookCast.id),
+      onJump: (turn) => setHighlightTurn((cur) => ({ turn, nonce: (cur?.nonce ?? 0) + 1 })),
+      onAreaMutated: async () => {
+        bumpAreaRevision();
+        await refreshCastMemory(selectedNotebookCast.id);
+      },
     };
   }, [
     activeStory,
@@ -185,10 +218,12 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
     activeScene,
     actorContexts,
     projectPath,
+    areaRevision,
     sceneOrder,
     addCastMemory,
     reviseCastMemory,
     refreshCastMemory,
+    bumpAreaRevision,
     t,
   ]);
 
@@ -203,6 +238,21 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
       </div>
     );
   }
+
+  const submitEmptyStory = async () => {
+    const trimmed = newTitle.trim();
+    if (!trimmed || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      await createStory(trimmed);
+      setNewTitle("");
+    } catch (e) {
+      setCreateError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreating(false);
+    }
+  };
 
   if (!activeStory || !activeTimeline) {
     return (
@@ -223,14 +273,11 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
               value={newTitle}
               disabled={creating}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "输入第一个故事标题，如：雾港暗潮" })}
+              placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "故事标题，如：雾港暗潮" })}
+              {...ime.imeProps}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && newTitle.trim() && !creating) {
-                  setCreating(true);
-                  void createStory(newTitle.trim()).finally(() => {
-                    setNewTitle("");
-                    setCreating(false);
-                  });
+                if (e.key === "Enter" && newTitle.trim() && !creating && !ime.isComposing(e)) {
+                  void submitEmptyStory();
                 }
               }}
             />
@@ -238,19 +285,17 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
               type="button"
               className={styles.primaryBtn}
               disabled={creating || !newTitle.trim()}
-              onClick={() => {
-                if (!newTitle.trim() || creating) return;
-                setCreating(true);
-                void createStory(newTitle.trim()).finally(() => {
-                  setNewTitle("");
-                  setCreating(false);
-                });
-              }}
+              onClick={() => void submitEmptyStory()}
             >
               <Plus size={14} />
               {t("roleplay.story.createFirst", { defaultValue: "创建故事" })}
             </button>
           </div>
+          {createError && (
+            <div className={styles.errorBanner} role="alert">
+              {createError}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -266,6 +311,7 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
   return (
     <div className={styles.shell}>
       <StorySidebar
+        key={activeStory.meta.id}
         story={activeStory}
         timeline={activeTimeline}
         activeSceneId={activeSceneId}
@@ -328,9 +374,14 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
           }}
           onRefreshActorContext={(castId) => void refreshActorContext(castId)}
           onRewindTurn={(turnIndex) => {
-            if (window.confirm(t("roleplay.story.stage.rewindConfirm", { n: turnIndex, defaultValue: `确认将本场回退到第 ${turnIndex} 轮之前？此操作会先自动备份。` }))) {
-              void rewindScene(activeScene.id, turnIndex);
-            }
+            if (rewinding || activeScene.status === "discarded") return;
+            if (!window.confirm(t("roleplay.story.stage.rewindConfirm", { n: turnIndex, defaultValue: `确认将本场回退到第 ${turnIndex} 轮之前？此操作会先自动备份。` }))) return;
+            setRewinding(true);
+            setActiveTraceKey(null);
+            setHighlightTurn(null);
+            void rewindScene(activeScene.id, turnIndex)
+              .catch((e) => console.warn("[roleplay/story] rewind failed:", e))
+              .finally(() => setRewinding(false));
           }}
           onDismissStaleUpstream={() => void dismissStaleUpstream(activeScene.id)}
           onOpenDrawer={(tab) => {
@@ -342,6 +393,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
           }}
           composer={
             <StoryComposer
+              key={activeScene.id}
+              sceneStatus={activeScene.status}
               cast={activeStory.cast}
               presentCastIds={presentCastIds}
               stance={stance}
@@ -423,6 +476,7 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
             activeScene ? (
               <div className={styles.drawerBody}>
                 <StoryDirectorPane
+                  key={activeScene.id}
                   scene={activeScene}
                   cast={activeStory.cast}
                   presentCastIds={presentCastIds}
@@ -437,6 +491,8 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
                   onOpenSettlement={() => setSettlementOpen(true)}
                   onDiscardScene={() => {
                     if (window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) {
+                      setActiveTraceKey(null);
+                      setHighlightTurn(null);
                       void discardScene(activeScene.id);
                     }
                   }}
@@ -479,6 +535,7 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
           ) : drawerTab === "narrator" ? (
             <div className={styles.drawerBody}>
               <StoryNarratorPane
+                key={activeStory.meta.id}
                 storyId={activeStory.meta.id}
                 turns={narratorRuns[activeStory.meta.id]?.turns ?? []}
                 running={Boolean(narratorRuns[activeStory.meta.id]?.running)}
@@ -495,7 +552,13 @@ export function StoryTheaterPanel({ projectPath }: { projectPath: string }) {
             <div className={styles.drawerBody}>
               {activeTrace ? (
                 <div className={styles.traceWrap}>
-                  <TraceBody trace={activeTrace} />
+                  <TraceBody
+                    trace={activeTrace}
+                    onOpenArea={() => {
+                      if (activeTraceKey) setNotebookCastId(activeTraceKey.castId);
+                      setDrawerTab("notebook");
+                    }}
+                  />
                 </div>
               ) : (
                 <div className={styles.drawerEmpty}>

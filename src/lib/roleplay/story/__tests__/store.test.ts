@@ -21,6 +21,12 @@ vi.mock("../../../fs/fileio", () => ({
   removeFile: vi.fn(async (p: string) => {
     files.delete(p);
   }),
+  replaceFile: vi.fn(async (from: string, to: string) => {
+    if (files.has(from)) {
+      files.set(to, files.get(from)!);
+      files.delete(from);
+    }
+  }),
   renamePath: vi.fn(async (from: string, to: string) => {
     if (files.has(from)) {
       files.set(to, files.get(from)!);
@@ -243,5 +249,30 @@ describe("story store persistence & rebuild", () => {
     expect(backup).toBe("/proj/.ai-writer/backups/roleplay-story-123456-st-del");
     expect(files.has("/proj/.ai-writer/backups/roleplay-story-123456-st-del/story.json")).toBe(true);
     expect(files.has("/proj/.ai-writer/roleplay/stories/st-del/story.json")).toBe(false);
+  });
+
+  it("recovers cast persona files and timeline scenes from disk when story.json or timeline.json is corrupt", async () => {
+    const storyId = "st-recover";
+    files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/story.json`, "{ broken json");
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/cast/sc-shen/agent.md`,
+      "---\nname: 沈砚\ncontrol: agent\n---\n冷静守灯。",
+    );
+    dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/cast/sc-shen`);
+    files.set(`/proj/.ai-writer/roleplay/stories/${storyId}/timeline.json`, "{ broken timeline");
+    files.set(
+      `/proj/.ai-writer/roleplay/stories/${storyId}/scenes/sn-1/scene.json`,
+      JSON.stringify({ id: "sn-1", title: "断电夜", timelineNodeId: "tn-1", premise: "", goal: "", status: "active", castIds: ["sc-shen"], interaction: defaultSceneInteraction(), createdAt: 1, updatedAt: 1 }),
+    );
+    dirs.add(`/proj/.ai-writer/roleplay/stories/${storyId}/scenes/sn-1`);
+
+    const recoveredStory = await loadStoryFile(PROJECT, storyId);
+    expect(recoveredStory?.cast).toHaveLength(1);
+    expect(recoveredStory?.cast[0].name).toBe("沈砚");
+    expect(recoveredStory?.cast[0].personaInstruction).toBe("冷静守灯。");
+
+    const recoveredTimeline = await loadTimelineFile(PROJECT, storyId);
+    expect(recoveredTimeline.scenes.map((s) => s.id)).toEqual(["sn-1"]);
+    expect(recoveredTimeline.nodes.map((n) => n.id)).toEqual(["tn-1"]);
   });
 });

@@ -22,6 +22,7 @@ import { useAgentStore } from "./agentStore";
 import { useGoogleSlidesStore } from "./googleSlidesStore";
 import { useOutputRecoveryStore } from "./outputRecoveryStore";
 import { useProjectStore, type OpenProjectOutcome, type ProjectSwitchHooks } from "./projectStore";
+import { useStoryRoleplayStore } from "./storyRoleplayStore";
 import { useSyncStore } from "./syncStore";
 
 const chatHooks: ProjectSwitchHooks = {
@@ -34,6 +35,9 @@ const chatHooks: ProjectSwitchHooks = {
     // Pure local read/clear: never dials out on project open; clears the
     // previous project's stale binding/freshness immediately.
     void useSyncStore.getState().hydrate(projectPath ?? "", { skipRefresh: true });
+    if (!projectPath || useStoryRoleplayStore.getState().projectPath !== projectPath) {
+      useStoryRoleplayStore.getState().reset();
+    }
     await useAgentStore.getState().resetChatForProject(projectPath);
     void shutdownAllExternalAgents();
   },

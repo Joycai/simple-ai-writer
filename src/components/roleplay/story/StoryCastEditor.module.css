@@ -82,7 +82,7 @@
 }
 
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-.field { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.field { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
 .label { font-size: var(--font-size-sm); font-weight: 500; color: var(--color-text-secondary); }
 
 .controlGrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2-5); }
@@ -102,6 +102,7 @@
 .controlCard strong { font-size: var(--font-size-md); color: var(--color-text-primary); }
 .controlCard small { font-size: var(--font-size-xs); line-height: var(--leading-snug); color: var(--color-text-muted); }
 .controlCardOn { border-color: var(--color-border-accent); background: var(--color-bg-accent-wash); }
+.controlCard:disabled { opacity: 0.55; cursor: default; }
 
 .input,
 .textarea {
@@ -149,5 +150,9 @@
 }
 .ghostBtn { border: 1px solid var(--color-border-subtle); background: none; color: var(--color-text-secondary); }
 .primaryBtn { border: none; background: var(--color-accent); color: var(--color-on-accent); }
-.primaryBtn:hover { background: var(--color-accent-hover); }
+.primaryBtn:hover:not(:disabled) { background: var(--color-accent-hover); }
 .dangerBtn { border: 1px solid var(--color-border-subtle); background: none; color: var(--color-danger-text); }
+.primaryBtn:disabled,
+.ghostBtn:disabled,
+.dangerBtn:disabled,
+.iconBtn:disabled { opacity: 0.45; cursor: default; }

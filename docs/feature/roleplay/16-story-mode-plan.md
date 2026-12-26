@@ -9,7 +9,7 @@
 
 1. **分支与 PR 策略（对齐 [03-plan.md](03-plan.md)）**：
    - 仓库不做 stacked PR，每个实施 PR 都以可独立合入 `main` 为标准：前序 PR 不破坏现有单人「自由扮演」，中间态可通过实验室总开关或内部子开关藏起未完结入口。
-   - 当前分支 `feat/roleplay-story` 承载 **PR0（HLD + LLD + 实施计划 + `#story-theater` 交互原型）**；合入或切分后，后续 PR1–PR6 按依赖顺序逐片落地与验收。
+   - 前序设计文档与原型 PR0、PR1–PR5（实现与单测）、PR6（文档收尾）已全部落地并并入本地 `main`；本计划记录分期契约与回归防线。
 2. **开关与渐进可见性**：
    - 统一复用 Settings → AI 配置 → 实验室 的剧场 Beta 开关（`app:roleplayBeta`）；在 PR1–PR3 尚未跑通真实模型端到端闭环前，可保留一个内部子开关（或仅在开发环境暴露入口）确保主分支始终处于可发布状态。
 3. **每个 PR 的统一合并门禁（Merge Gate）**：
@@ -48,7 +48,7 @@ flowchart LR
 
 ## §2 分期实施清单（PR0–PR6）
 
-### PR0 — 设计文档与可交互原型（已完成，待合入）
+### PR0 — 设计文档与可交互原型（已完成）
 
 - **交付物**：[14-story-mode-hld.md](14-story-mode-hld.md)、[15-story-mode-lld.md](15-story-mode-lld.md)、[16-story-mode-plan.md](16-story-mode-plan.md)、`prototypes/src/StoryTheater.tsx`、`prototypes/src/storyTheaterFixtures.ts`、`prototypes/src/story-theater.css`、`prototypes/src/Studio.tsx`、`prototypes/README.md`。
 - **验收**：`pnpm prototypes:build`、`docStatus.test.ts`、`docSourceRefs.test.ts` 与禁用词扫描全绿；浏览器 `#story-theater` 可跑通全部核心流。
@@ -133,9 +133,8 @@ flowchart LR
 - **目标**：补全场景完整生命周期——多角色主观前情结算（预览与跳过）、作废清空本场记忆、按轮回退及中段插场结算后的下游提示。
 - **前置依赖**：PR3。
 - **既有文件改动**：
-  - `src/lib/roleplay/recap.ts`：新增支持传入预过滤多角色文本的 `recapStoryInput` / `transcriptText` 参数。
-  - `src/lib/roleplay/facetState.ts`：允许传入故事 `timelineKey` 与按参演过滤的祖先场景列表。
-  - `StoryStage.tsx` & `StoryTimelineRail.tsx`：挂接「结算本场 / 作废本场 / 回退到此轮」动作及下游 `staleUpstream` 提示横幅。
+  - `src/lib/roleplay/recap.ts`：新增支持传入预过滤多角色文本的 `transcriptText` 与 `accounting` 参数，并对文本做尾取 `RECAP_INPUT_CHAR_CAP` 保护。
+  - `StoryStage.tsx` & `StoryTimelineRail.tsx`：挂接「结算本场 / 作废本场 / 回退到此轮」动作及下游 `staleUpstream` 提示横幅（`facetState.ts` 状态组集成暂缓）。
 - **新增文件**：
   - `src/lib/roleplay/story/settlement.ts`（`previewStorySettlement`、`commitStorySettlement`、`discardStoryScene`、`rewindStoryScene`）
   - `src/components/roleplay/story/StorySettlementModal.tsx`
@@ -160,6 +159,7 @@ flowchart LR
   1. **工具预算棘轮零增量**：`agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 无需修改阈值或快照即全绿通过。
   2. 旁白调用 `list_scenes` 能按时间线顺序看到已结算与进行中场景（默认过滤作废场景），调用 `read_scene_memory` 读取角色记忆时返回「主观以为、未必等同客观事实」提示，并能通过审批卡写入项目正文。
 - **单测与护栏**：`readers.test.ts`；必跑 `agentToolBudget.test.ts`、`toolDefinitionsSnapshot.test.ts`、`presets.test.ts`。
+- **实际交付补充**：额外补齐了 [run.test.ts](src/lib/roleplay/story/__tests__/run.test.ts) 与 [storyRoleplayStore.test.ts](src/stores/__tests__/storyRoleplayStore.test.ts) 集成回归测试，并将故事模式 `agentMemory` / `repairToolCallPairing` 与跨视图后台保活（不在组件卸载时误调 `reset()`）一并闭环。
 - **预估规模**：约 450 行。
 
 ---

@@ -53,7 +53,7 @@ vi.mock("../../../fs/fileio", async () => {
 import { buildCompactedHistory, planFold } from "../../../agent/compact";
 import { selectLore } from "../../../context/loreSelect";
 import type { MemoryRecord } from "../../model";
-import { buildStorySystemPrompt, createStorySessionMeta, seedStoryActorHistory } from "../context";
+import { buildStorySystemPrompt, createStorySessionMeta, refreshStoryStaticContext, seedStoryActorHistory, seedStoryNarratorHistory } from "../context";
 import { injectStoryAreaRecall } from "../run";
 import {
   defaultSceneInteraction,
@@ -186,5 +186,52 @@ describe("story actor context isolation & compaction", () => {
     expect(joined).toContain("雾港封锁");
     expect(joined).toContain("T1 约定：子时见");
     expect(joined).not.toContain("雨夜交锋"); // seedContext dropped on compaction
+  });
+
+  it("refreshes history[0] primary core on static refresh and orders narrator scenes by timeline node", async () => {
+    const seeded = await seedStoryActorHistory({
+      member: { ...member, primaryDirPath: "/proj/lore/shen" },
+      personaCard: "旧人设",
+      primaryText: "旧主词条",
+      shared: { ...emptySharedKnowledge(), premise: "旧背景" },
+      scene: timeline.scenes[1],
+      timeline,
+      presentNames: ["沈砚"],
+      loreIndex: { characters: [{ id: "shen", category: "characters", name: "沈砚", summary: "", aliases: [], avatarPath: null, collections: [], images: [], dirPath: "/proj/lore/shen", mdFiles: ["index.md"], facets: [] }] },
+      memory: [],
+      replayMessages: [],
+      deltaMessages: [{ role: "user", content: "开场" }],
+      matchText: "码头",
+      loreBudgetChars: 2000,
+    });
+
+    await refreshStoryStaticContext({
+      history: seeded.messages,
+      meta: seeded.meta,
+      member: { ...member, primaryDirPath: "/proj/lore/shen" },
+      personaCard: "新人设",
+      primaryText: "新主词条",
+      shared: { ...emptySharedKnowledge(), premise: "新背景" },
+      loreIndex: { characters: [{ id: "shen", category: "characters", name: "沈砚", summary: "", aliases: [], avatarPath: null, collections: [], images: [], dirPath: "/proj/lore/shen", mdFiles: ["index.md"], facets: [] }] },
+    });
+    expect(String(seeded.messages[0].content)).toContain("新背景");
+    expect(String(seeded.messages[0].content)).toContain("新人设");
+
+    const unorderedTimeline: TimelineFile = {
+      nodes: [
+        { id: "tn-1", label: "第一节点", summary: "", status: "settled" },
+        { id: "tn-2", label: "第二节点", summary: "", status: "active" },
+      ],
+      scenes: [
+        { ...timeline.scenes[1], id: "sn-late", timelineNodeId: "tn-2", title: "后场", status: "active" },
+        { ...timeline.scenes[0], id: "sn-early", timelineNodeId: "tn-1", title: "前场", status: "settled" },
+      ],
+    };
+    const narratorMsgs = seedStoryNarratorHistory({
+      meta: { id: "st-1", title: "雾港", sharedKnowledge: emptySharedKnowledge(), cursorNodeId: "tn-2", activeSceneId: "sn-late", createdAt: 1, updatedAt: 1 },
+      cast: [member],
+    }, unorderedTimeline);
+    const sysText = String(narratorMsgs[0].content);
+    expect(sysText.indexOf("sn-early")).toBeLessThan(sysText.indexOf("sn-late"));
   });
 });

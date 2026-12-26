@@ -42,7 +42,7 @@ export function StoryStage({
   activeTraceKey: { castId: string; turnIndex: number } | null;
   drawerOpen: boolean;
   drawerTab: "director" | "notebook" | "trace" | "narrator";
-  highlightTurn: number | null;
+  highlightTurn: { turn: number; nonce: number } | null;
   onSelectTrace: (castId: string, turnIndex: number) => void;
   onRefreshActorContext: (castId: string) => void;
   onRewindTurn?: (turnIndex: number) => void;
@@ -50,30 +50,39 @@ export function StoryStage({
   onOpenDrawer: (tab: "director" | "notebook" | "trace" | "narrator") => void;
   composer: React.ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const listSep = i18n.language.startsWith("zh") ? "、" : ", ";
   const scrollRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
   const castById = useMemo(() => new Map(cast.map((c) => [c.id, c] as const)), [cast]);
   const presentIds = useMemo(
-    () => currentPresentCastIds(scene.castIds, turns),
-    [scene.castIds, turns],
+    () => currentPresentCastIds(scene.castIds, turns).filter((id) => castById.has(id)),
+    [scene.castIds, turns, castById],
   );
   const runningActor = runningActorId ? castById.get(runningActorId) : null;
+  const isDiscarded = scene.status === "discarded";
 
   useEffect(() => {
     if (highlightTurn === null) return;
-    const el = scrollRef.current?.querySelector(`[data-turn-index="${highlightTurn}"]`);
+    const el = scrollRef.current?.querySelector(`[data-turn-index="${highlightTurn.turn}"]`);
     if (el instanceof HTMLElement) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
     }
   }, [highlightTurn]);
 
   useEffect(() => {
-    if (!streamingText) return;
     const el = scrollRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
-    if (nearBottom) el.scrollTop = el.scrollHeight;
-  }, [streamingText, turns.length]);
+    nearBottomRef.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [scene.id]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (nearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [streamingText, turns.length, runningActorId]);
 
   return (
     <section className={styles.stage}>
@@ -123,6 +132,17 @@ export function StoryStage({
         </div>
       </header>
 
+      {isDiscarded && (
+        <div className={styles.upstreamBanner} role="status">
+          <span className={styles.upstreamText}>
+            <AlertTriangle size={13} />
+            {t("roleplay.story.stage.discardedReadonly", {
+              defaultValue: "本场已作废，仅供只读回看。",
+            })}
+          </span>
+        </div>
+      )}
+
       {scene.staleUpstream && (
         <div className={styles.upstreamBanner}>
           <span className={styles.upstreamText}>
@@ -135,6 +155,7 @@ export function StoryStage({
             <button
               type="button"
               className={styles.staleBtn}
+              disabled={Boolean(runningActorId)}
               onClick={onDismissStaleUpstream}
             >
               {t("roleplay.story.stage.dismissUpstream", { defaultValue: "知道了" })}
@@ -147,8 +168,8 @@ export function StoryStage({
         <div className={styles.staleBanner}>
           <span>
             {t("roleplay.story.stage.contextStale", {
-              names: staleCastIds.map((id) => castById.get(id)?.name ?? id).join("、"),
-              defaultValue: `背景或角色资料已改动：${staleCastIds.map((id) => castById.get(id)?.name ?? id).join("、")}`,
+              names: staleCastIds.map((id) => castById.get(id)?.name ?? id).join(listSep),
+              defaultValue: `背景或角色资料已改动：${staleCastIds.map((id) => castById.get(id)?.name ?? id).join(listSep)}`,
             })}
           </span>
           <div className={styles.staleActions}>
@@ -157,6 +178,7 @@ export function StoryStage({
                 key={id}
                 type="button"
                 className={styles.staleBtn}
+                disabled={Boolean(runningActorId) || isDiscarded}
                 onClick={() => onRefreshActorContext(id)}
               >
                 <RefreshCw size={11} />
@@ -176,7 +198,14 @@ export function StoryStage({
         </div>
       )}
 
-      <div className={styles.scroll} ref={scrollRef}>
+      <div
+        className={styles.scroll}
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+        }}
+      >
         <div className={styles.manuscript}>
           {scene.premise.trim() && (
             <div className={styles.premiseBox}>
@@ -214,7 +243,7 @@ export function StoryStage({
 
             const isPrivate = turn.visibility !== "public";
             const visNames = isPrivate
-              ? (turn.visibility as { only: string[] }).only.map((id) => castById.get(id)?.name ?? id).join("、")
+              ? (turn.visibility as { only: string[] }).only.map((id) => castById.get(id)?.name ?? id).join(listSep)
               : "";
             const isDirector = turn.kind === "director";
             const isTakeover = turn.kind === "dialogue" && turn.controlledBy === "author"
@@ -239,7 +268,7 @@ export function StoryStage({
                   isDirector ? styles.turnDirector : "",
                   isTakeover ? styles.turnTakeover : "",
                   isPrivate ? styles.turnPrivate : "",
-                  highlightTurn === turn.index ? styles.turnHighlight : "",
+                  highlightTurn?.turn === turn.index ? styles.turnHighlight : "",
                 ].filter(Boolean).join(" ")}
               >
                 <div className={styles.turnHead}>
@@ -252,7 +281,7 @@ export function StoryStage({
                     {isDirector ? t("roleplay.persona.none") : turn.actorName}
                   </span>
                   {targetNames.length > 0 && (
-                    <span className={styles.targetTag}>→ {targetNames.join("、")}</span>
+                    <span className={styles.targetTag}>→ {targetNames.join(listSep)}</span>
                   )}
                   {isTakeover && (
                     <span className={styles.takeoverBadge}>
@@ -266,11 +295,12 @@ export function StoryStage({
                     </span>
                   )}
                   <span className={styles.spacer} />
-                  {onRewindTurn && !runningActorId && (
+                  {onRewindTurn && !runningActorId && !isDiscarded && (
                     <button
                       type="button"
                       className={styles.rewindBtn}
                       onClick={() => onRewindTurn(turn.index)}
+                      aria-label={t("roleplay.story.stage.rewindBefore", { defaultValue: "回退到此轮之前" })}
                       title={t("roleplay.story.stage.rewindBefore", { defaultValue: "回退到此轮之前" })}
                     >
                       <RotateCcw size={11} />

@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useRoleplayStore, type AgentDraft } from "../../stores/roleplayStore";
+import { useStoryRoleplayStore } from "../../stores/storyRoleplayStore";
 import { readPref, writePref } from "../../lib/prefs";
 import { RoleplayRoster } from "./RoleplayRoster";
 import { RoleplayChat } from "./RoleplayChat";
@@ -61,8 +62,12 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const jumpFromNotebook = useRef<((turn: number) => void) | null>(null);
 
   useEffect(() => {
-    if (projectPath) void load(projectPath);
-    else reset();
+    if (projectPath) {
+      void load(projectPath);
+    } else {
+      reset();
+      useStoryRoleplayStore.getState().reset();
+    }
   }, [projectPath, load, reset]);
 
   // 知识库重扫过就重新比对绑定内容——「设定已更新」那条提示靠它出现。
@@ -76,8 +81,17 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const characters = Object.values(loreIndex).flat();
 
   const switchMode = (next: RoleplayMode) => {
-    setMode(next);
-    writePref("app:roleplayMode", next);
+    if (next === mode) return;
+    const go = () => {
+      if (composerOpen) closeEditor(false);
+      setMode(next);
+      writePref("app:roleplayMode", next);
+    };
+    if (mode === "solo" && composerOpen && canLeaveEditor.current) {
+      canLeaveEditor.current(go);
+      return;
+    }
+    go();
   };
 
   if (!projectPath) {

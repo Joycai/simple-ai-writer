@@ -24,6 +24,21 @@ vi.mock("../../../fs/fileio", () => ({
   removeFile: vi.fn(async (p: string) => {
     files.delete(p);
   }),
+  removeDir: vi.fn(async (p: string) => {
+    const prefix = `${p}/`;
+    for (const k of [...files.keys()]) {
+      if (k.startsWith(prefix)) files.delete(k);
+    }
+    for (const d of [...dirs]) {
+      if (d === p || d.startsWith(prefix)) dirs.delete(d);
+    }
+  }),
+  replaceFile: vi.fn(async (from: string, to: string) => {
+    if (files.has(from)) {
+      files.set(to, files.get(from)!);
+      files.delete(from);
+    }
+  }),
   renamePath: vi.fn(async (from: string, to: string) => {
     if (files.has(from)) {
       files.set(to, files.get(from)!);
@@ -314,5 +329,64 @@ describe("story scene settlement, discard & rewind", () => {
     expect(nextTimeline.scenes.find((s) => s.id === "sn-1")?.status).toBe("discarded");
     const afterDiscard = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
     expect(afterDiscard.records.map((r) => r.title)).toEqual(["早期约定"]);
+  });
+
+  it("rolls back memory/summary/areas on late settlement write failure and ignores turn: 0 author records on rewind", async () => {
+    const sn1 = makeScene("sn-1", "tn-1", "密谈", "active", ["sc-a"]);
+    const timeline: TimelineFile = {
+      nodes: [{ id: "tn-1", label: "今夜", summary: "", status: "active" }],
+      scenes: [sn1],
+    };
+    const story = baseStory();
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-1"), renderStoryTranscript(STORY_ID, "sn-1", [
+      { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 100, text: "钥匙归你。" },
+    ]));
+
+    let docA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    docA = addRecord(docA, { kind: "note", title: "作者静态便签", body: "永远保留", subject: null, turn: 0, scene: 1, storySceneId: "sn-1" }, 90).doc;
+    docA = addRecord(docA, { kind: "event", title: "本场经历", body: "会沉降", subject: "林微", keys: ["铜铃"], turn: 1, scene: 1, storySceneId: "sn-1" }, 100).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+
+    // Simulate rewind with beforeTurnIndex = 0: author's turn: 0 note MUST survive while turn >= 1 drops.
+    await rewindStoryScene({ projectPath: PROJECT, story, scene: sn1, beforeTurnIndex: 0 });
+    const afterZeroRewind = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+    expect(afterZeroRewind.records.map((r) => r.title)).toEqual(["作者静态便签"]);
+
+    // Restore sinking event so settlement actually writes memory/area/summary before failing on timeline.json.
+    docA = addRecord(afterZeroRewind, { kind: "event", title: "本场经历", body: "会沉降", subject: "林微", keys: ["铜铃"], turn: 1, scene: 1, storySceneId: "sn-1" }, 110).doc;
+    await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
+    const beforeMem = files.get(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
+
+    // Inject failure when saving timeline.json during commit -> rollback must restore memory & remove summary!
+    const fsMod = await import("../../../fs/fileio");
+    const origWrite = vi.mocked(fsMod.writeFile).getMockImplementation()!;
+    vi.mocked(fsMod.writeFile).mockImplementation(async (p, c) => {
+      if (p.includes("timeline.json")) throw new Error("disk full on timeline");
+      return origWrite(p, c);
+    });
+
+    await expect(commitStorySettlement({
+      projectPath: PROJECT,
+      story,
+      timeline,
+      scene: sn1,
+      drafts: [{
+        castId: "sc-a",
+        actorName: "沈砚",
+        spokenTurns: 1,
+        skipped: false,
+        skipReason: null,
+        title: "密谈总结",
+        body: "我记下了。",
+        keys: ["钥匙"],
+        sinkableCount: 1,
+      }],
+      summaryText: "# 密谈\n测试",
+      now: 300,
+    })).rejects.toThrow(/disk full/);
+
+    vi.mocked(fsMod.writeFile).mockImplementation(origWrite);
+    expect(files.get(castMemoryPath(PROJECT, STORY_ID, "sc-a"))).toBe(beforeMem);
+    expect(files.has(sceneSummaryPath(PROJECT, STORY_ID, "sn-1"))).toBe(false);
   });
 });

@@ -101,4 +101,39 @@ describe("mergeStoryKnowledge & storyContextSignature", () => {
     expect(base).toBe(same);
     expect(base).not.toBe(changed);
   });
+
+  it("ensures knowledge mode='all' unions shared + private pool + caller primary even with callerScope and keeps member primary facets", () => {
+    const member: Pick<StoryCastMember, "primaryDirPath" | "knowledge"> = {
+      primaryDirPath: LORE_SHEN,
+      knowledge: {
+        mode: "all",
+        primaryFacets: { "secret.md": "hidden" },
+        pool: [
+          {
+            dirPath: LORE_LIN,
+            core: "resident",
+          },
+        ],
+      },
+    };
+    const shared = {
+      ...emptySharedKnowledge(),
+      pool: [
+        { dirPath: LORE_HARBOR, core: "default" as const, facets: { "secret.md": "resident" as const } },
+        { dirPath: LORE_SHEN, core: "default" as const, facets: { "secret.md": "resident" as const } },
+      ],
+    };
+    const idx: LoreIndex = {
+      locations: [entity(LORE_HARBOR, "雾港", "secret.md")],
+      characters: [entity(LORE_SHEN, "沈砚", "secret.md"), entity(LORE_LIN, "林晚")],
+    };
+    const callerScope = ["unrelated"];
+    const merged = mergeStoryKnowledge(member, shared, idx, callerScope);
+    expect(merged.resolved.effectiveScope).toBeNull();
+    expect(merged.resolved.effectiveIndex.locations?.some((e) => e.dirPath === LORE_HARBOR)).toBe(true);
+    expect(merged.resolved.effectiveIndex.characters?.some((e) => e.dirPath === LORE_SHEN)).toBe(true);
+    expect(merged.resolved.effectiveIndex.characters?.some((e) => e.dirPath === LORE_LIN)).toBe(true);
+    expect(merged.privateResidentPaths).toContain(LORE_LIN);
+    expect(merged.resolved.hiddenAccess?.deniedFacets?.has(`${LORE_SHEN}#secret.md`)).toBe(true);
+  });
 });

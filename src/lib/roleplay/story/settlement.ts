@@ -8,9 +8,11 @@
 
 import { backupFile } from "../../agent/backup";
 import type { ConnOptions } from "../../ai/conn";
-import { fileExists, makeDir, removeFile, writeFile } from "../../fs/fileio";
+import type { StreamAccounting } from "../../ai/streamUsage";
+import { fileExists, makeDir, readFile, removeDir, removeFile, writeFile } from "../../fs/fileio";
 import type { LoreIndex } from "../../lore/model";
-import { addAreaEntry, createArea, saveAreaMeta } from "../area";
+import { dirName } from "../../paths";
+import { addAreaEntry, areaDir, createArea, loadAreaMeta, saveAreaMeta } from "../area";
 import { loadMemoryDoc, saveMemoryDoc, takeSinkable, type MemoryDoc } from "../memory";
 import type { MemoryRecord } from "../model";
 import { runSceneRecap } from "../recap";
@@ -64,9 +66,10 @@ function visibleLinesForActor(
   turns: readonly StoryTurn[],
   castId: string,
   castMap: ReadonlyMap<string, Pick<StoryCastMember, "id" | "name">>,
+  cap = 24000,
 ): string {
   const spans = derivePresenceSpans(scene.castIds, turns);
-  return turns
+  const formatted = turns
     .filter((t) => isTurnVisibleToActor(t, castId, spans))
     .map((t) => {
       const speaker =
@@ -78,8 +81,16 @@ function visibleLinesForActor(
               ? `${castMap.get(castId)?.name ?? "你"}（自己）`
               : (t.actorName || (t.actorId ? castMap.get(t.actorId)?.name : undefined) || "角色");
       return `[${t.index}] ${speaker}：${t.text}`;
-    })
-    .join("\n\n");
+    });
+  const picked: string[] = [];
+  let used = 0;
+  for (let i = formatted.length - 1; i >= 0; i--) {
+    const cost = formatted[i].length + (picked.length ? 2 : 0);
+    if (used + cost > cap && picked.length) break;
+    picked.unshift(formatted[i]);
+    used += cost;
+  }
+  return picked.join("\n\n");
 }
 
 function spokenTurnCount(turns: readonly StoryTurn[], castId: string): number {
@@ -96,8 +107,11 @@ function partitionSinkableForScene(
   sceneId: string,
   timeline: TimelineFile,
 ): { remaining: MemoryDoc; sinking: MemoryRecord[] } {
-  const { sceneOrder } = sceneOrderMap(timeline);
-  const currentOrder = sceneOrder.get(sceneId) ?? 0;
+  const { sceneOrder, discarded } = sceneOrderMap(timeline);
+  const currentOrder = sceneOrder.get(sceneId);
+  if (currentOrder === undefined) {
+    return { remaining: { records: [...doc.records], next: doc.next }, sinking: [] };
+  }
 
   const { sinking: globalSinkable } = takeSinkable(doc);
   const sinkableSet = new Set(globalSinkable.map((r) => r.id));
@@ -127,12 +141,16 @@ function partitionSinkableForScene(
       actuallySinking.push(rec);
       continue;
     }
+    if (discarded.has(origin)) {
+      kept.push(rec);
+      continue;
+    }
     const originOrder = sceneOrder.get(origin);
-    if (originOrder !== undefined && originOrder <= currentOrder) {
+    if (originOrder !== undefined && originOrder < currentOrder) {
       actuallySinking.push(rec);
       continue;
     }
-    // Downstream record — leave untouched in memory.md!
+    // Same-node parallel or downstream record — leave untouched in memory.md!
     kept.push(rec);
   }
 
@@ -149,7 +167,9 @@ export async function previewStorySettlement(opts: {
   scene: StoryScene;
   loreIndex: LoreIndex;
   brief?: string;
-  getConnForMember: (member: StoryCastMember) => Promise<ConnOptions | null>;
+  getConnForMember: (
+    member: StoryCastMember,
+  ) => Promise<(ConnOptions & { accounting?: StreamAccounting }) | { conn: ConnOptions; accounting?: StreamAccounting } | null>;
   signal?: AbortSignal;
 }): Promise<StorySettlementPreview> {
   const storyId = opts.story.meta.id;
@@ -181,7 +201,9 @@ export async function previewStorySettlement(opts: {
       continue;
     }
 
-    const conn = await opts.getConnForMember(member);
+    const rawConn = await opts.getConnForMember(member);
+    const conn = rawConn && "conn" in rawConn ? rawConn.conn : rawConn;
+    const accounting = rawConn && "accounting" in rawConn ? rawConn.accounting : undefined;
     const transcriptText = visibleLinesForActor(opts.scene, turns, member.id, castMap);
     const { primaryText, personaCard } = await loadStoryActorStatic(opts.projectPath, storyId, member);
 
@@ -208,6 +230,7 @@ export async function previewStorySettlement(opts: {
     });
     const recap = await runSceneRecap({
       ...conn,
+      ...(accounting ? { accounting } : {}),
       systemPrompt,
       turns: [],
       transcriptText,
@@ -247,10 +270,13 @@ export async function commitStorySettlement(opts: {
   summaryText: string;
   now?: number;
 }): Promise<{ story: StoryFile; timeline: TimelineFile; affectedDownstreamIds: string[] }> {
+  if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
+    throw new Error(`Scene ${opts.scene.id} is already ${opts.scene.status}`);
+  }
   const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
   const storyId = opts.story.meta.id;
   const areasRoot = storyAreasRoot(opts.projectPath, storyId);
-  const { sceneOrder } = sceneOrderMap(opts.timeline);
+  const { sceneOrder, nodeOrder } = sceneOrderMap(opts.timeline);
   const sceneOrderNo = (sceneOrder.get(opts.scene.id) ?? 0) + 1;
 
   // Validate active drafts before mutating any persistent files.
@@ -260,116 +286,232 @@ export async function commitStorySettlement(opts: {
     }
   }
 
-  let updatedCast = [...opts.story.cast];
-  const participatingIds = new Set<string>(opts.scene.castIds);
-
+  // Pre-load all participating memory files before making any disk changes.
+  type PreparedWrite = {
+    memberIdx: number;
+    member: StoryCastMember;
+    draft: ActorSettlementDraft;
+    memPath: string;
+    existed: boolean;
+    originalText: string | null;
+    remaining: MemoryDoc;
+    sinking: MemoryRecord[];
+  };
+  const prepared: PreparedWrite[] = [];
   for (const draft of opts.drafts) {
     if (draft.skipped) continue;
-    const memberIdx = updatedCast.findIndex((c) => c.id === draft.castId);
+    const memberIdx = opts.story.cast.findIndex((c) => c.id === draft.castId);
     if (memberIdx < 0) continue;
-    const member = updatedCast[memberIdx];
-    participatingIds.add(member.id);
-
+    const member = opts.story.cast[memberIdx];
     const memPath = castMemoryPath(opts.projectPath, storyId, member.id);
-    if (await fileExists(memPath)) {
-      await backupFile(opts.projectPath, memPath);
-    }
+    const existed = await fileExists(memPath);
+    const originalText = existed ? await readFile(memPath) : null;
     const memDoc = await loadMemoryDoc(memPath, true);
     const { remaining, sinking } = partitionSinkableForScene(memDoc, opts.scene.id, opts.timeline);
+    prepared.push({ memberIdx, member, draft, memPath, existed, originalText, remaining, sinking });
+  }
 
-    let areaId = member.areaId;
-    if (!areaId) {
-      const created = await createArea(
-        opts.projectPath,
-        `${member.name}的旧事`,
-        Date.now(),
-        Math.random(),
-        areasRoot,
-      );
-      await saveAreaMeta(opts.projectPath, { ...created, boundTo: member.id }, areasRoot);
-      areaId = created.id;
-      updatedCast[memberIdx] = { ...member, areaId, updatedAt: nowSec };
+  const createdEntryDirs: string[] = [];
+  const createdAreaDirs: string[] = [];
+  const touchedMemoryPaths: { path: string; existed: boolean; originalText: string | null }[] = [];
+  const restoredAreaMeta: { meta: Awaited<ReturnType<typeof loadAreaMeta>> }[] = [];
+  let touchedSummary: { path: string; existed: boolean; originalText: string | null } | null = null;
+  const wroteSceneMetas: StoryScene[] = [];
+  let wroteTimeline = false;
+  let wroteStory = false;
+
+  const rollback = async () => {
+    for (const m of touchedMemoryPaths) {
+      try {
+        if (m.existed && m.originalText !== null) await writeFile(m.path, m.originalText);
+        else await removeFile(m.path).catch(() => {});
+      } catch { /* best-effort rollback */ }
     }
+    if (touchedSummary) {
+      try {
+        if (touchedSummary.existed && touchedSummary.originalText !== null) {
+          await writeFile(touchedSummary.path, touchedSummary.originalText);
+        } else {
+          await removeFile(touchedSummary.path).catch(() => {});
+        }
+      } catch { /* best-effort rollback */ }
+    }
+    for (const prevScene of wroteSceneMetas) {
+      await saveSceneMeta(opts.projectPath, storyId, prevScene).catch(() => {});
+    }
+    if (wroteTimeline) {
+      await saveTimelineFile(opts.projectPath, storyId, opts.timeline).catch(() => {});
+    }
+    if (wroteStory) {
+      await saveStoryFile(opts.projectPath, opts.story).catch(() => {});
+    }
+    for (const dir of createdEntryDirs) {
+      await removeDir(dir).catch(() => {});
+    }
+    for (const dir of createdAreaDirs) {
+      await removeDir(dir).catch(() => {});
+    }
+    for (const { meta } of restoredAreaMeta) {
+      await saveAreaMeta(opts.projectPath, meta, areasRoot).catch(() => {});
+    }
+  };
 
-    for (const rec of sinking) {
-      await addAreaEntry(
+  let updatedCast = [...opts.story.cast];
+  const participatingIds = new Set<string>();
+  for (const p of prepared) participatingIds.add(p.member.id);
+
+  let affectedDownstreamIds: string[] = [];
+  let nextTimeline: TimelineFile = opts.timeline;
+  let nextStory: StoryFile = opts.story;
+
+  try {
+    for (const item of prepared) {
+      const { memberIdx, member, draft, memPath, existed, originalText, remaining, sinking } = item;
+      if (existed) await backupFile(opts.projectPath, memPath);
+
+      let areaId = member.areaId;
+      if (!areaId) {
+        const created = await createArea(
+          opts.projectPath,
+          `${member.name}的旧事`,
+          Date.now(),
+          Math.random(),
+          areasRoot,
+        );
+        await saveAreaMeta(opts.projectPath, { ...created, boundTo: member.id, lastScene: sceneOrderNo }, areasRoot);
+        areaId = created.id;
+        createdAreaDirs.push(areaDir(opts.projectPath, areaId, areasRoot));
+        updatedCast[memberIdx] = { ...member, areaId, updatedAt: nowSec };
+      } else {
+        const prevMeta = await loadAreaMeta(opts.projectPath, areaId, false, areasRoot);
+        restoredAreaMeta.push({ meta: prevMeta });
+        if (sceneOrderNo > prevMeta.lastScene) {
+          await saveAreaMeta(opts.projectPath, { ...prevMeta, lastScene: sceneOrderNo }, areasRoot);
+        }
+      }
+
+      for (const rec of sinking) {
+        const keys = [...new Set([...(rec.keys ?? []), ...(rec.subject ? [rec.subject] : [])])];
+        const entDir = await addAreaEntry(
+          opts.projectPath,
+          areaId,
+          {
+            title: rec.title,
+            body: rec.body || rec.title,
+            keys,
+            scene: sceneOrderNo,
+            storySceneId: rec.storySceneId ?? opts.scene.id,
+          },
+          nowSec,
+          areasRoot,
+        );
+        createdEntryDirs.push(entDir);
+      }
+
+      const recapEntDir = await addAreaEntry(
         opts.projectPath,
         areaId,
         {
-          title: rec.title,
-          body: rec.body || rec.title,
-          keys: rec.subject ? [rec.subject] : [],
+          title: draft.title.trim(),
+          body: draft.body.trim(),
+          keys: draft.keys,
+          summary: draft.body.trim().slice(0, 120),
           scene: sceneOrderNo,
-          storySceneId: rec.storySceneId ?? opts.scene.id,
+          storySceneId: opts.scene.id,
         },
         nowSec,
         areasRoot,
       );
+      createdEntryDirs.push(recapEntDir);
+
+      if (sinking.length > 0) {
+        touchedMemoryPaths.push({ path: memPath, existed, originalText });
+        await saveMemoryDoc(memPath, member.id, remaining);
+      }
     }
 
-    await addAreaEntry(
-      opts.projectPath,
-      areaId,
-      {
-        title: draft.title.trim(),
-        body: draft.body.trim(),
-        keys: draft.keys,
-        summary: draft.body.trim().slice(0, 120),
-        scene: sceneOrderNo,
-        storySceneId: opts.scene.id,
-      },
-      nowSec,
-      areasRoot,
+    // Persist scene summary.
+    const sumPath = sceneSummaryPath(opts.projectPath, storyId, opts.scene.id);
+    const sumDir = dirName(sumPath);
+    if (sumDir) await makeDir(sumDir);
+    if (opts.summaryText.trim()) {
+      const existed = await fileExists(sumPath);
+      const originalText = existed ? await readFile(sumPath) : null;
+      touchedSummary = { path: sumPath, existed, originalText };
+      await writeFile(sumPath, `${opts.summaryText.trim()}\n`);
+    }
+
+    // Derive ever-present participants on downstream settled scenes (including mid-scene entrants).
+    const currentNodeOrder = nodeOrder.get(opts.scene.timelineNodeId) ?? 0;
+    const downstreamParticipants = new Map<string, Set<string>>();
+    for (const s of opts.timeline.scenes) {
+      if (s.id === opts.scene.id || s.status !== "settled") continue;
+      const o = nodeOrder.get(s.timelineNodeId);
+      if (o === undefined || o <= currentNodeOrder) continue;
+      const { turns: dsTurns } = await loadStoryTranscript(sceneTranscriptPath(opts.projectPath, storyId, s.id));
+      const set = new Set<string>(s.castIds);
+      for (const t of dsTurns) {
+        if (t.kind === "system" && t.systemEvent?.type === "enter") {
+          const id = t.systemEvent.actorId ?? t.actorId;
+          if (id) set.add(id);
+        }
+      }
+      downstreamParticipants.set(s.id, set);
+    }
+
+    // Mark scene settled & flag downstream settled scenes sharing participating cast.
+    const updatedCurrent: StoryScene = {
+      ...opts.scene,
+      status: "settled",
+      staleUpstream: false,
+      updatedAt: nowSec,
+    };
+    const replaced = opts.timeline.scenes.map((s) => (s.id === opts.scene.id ? updatedCurrent : s));
+    const withStale = markDownstreamStale(
+      replaced,
+      opts.timeline.nodes,
+      opts.scene.id,
+      [...participatingIds],
+      downstreamParticipants,
     );
+    affectedDownstreamIds = withStale
+      .filter((s, idx) => s.staleUpstream && !replaced[idx].staleUpstream)
+      .map((s) => s.id);
 
-    if (sinking.length > 0) {
-      await saveMemoryDoc(memPath, member.id, remaining);
+    // Only mark TimelineNode "settled" when every non-discarded scene on that node is settled.
+    const nodeFullySettled = withStale
+      .filter((s) => s.timelineNodeId === opts.scene.timelineNodeId && s.status !== "discarded")
+      .every((s) => s.status === "settled");
+
+    nextTimeline = {
+      nodes: opts.timeline.nodes.map((n) =>
+        n.id === opts.scene.timelineNodeId && nodeFullySettled
+          ? { ...n, status: "settled" as const }
+          : n,
+      ),
+      scenes: withStale,
+    };
+    nextStory = {
+      meta: { ...opts.story.meta, updatedAt: nowSec },
+      cast: updatedCast,
+    };
+
+    const origSceneById = new Map(opts.timeline.scenes.map((s) => [s.id, s] as const));
+    for (const s of withStale) {
+      if (s.id === opts.scene.id || affectedDownstreamIds.includes(s.id)) {
+        const orig = origSceneById.get(s.id);
+        if (orig) wroteSceneMetas.push(orig);
+        await saveSceneMeta(opts.projectPath, storyId, s);
+      }
     }
+    wroteTimeline = true;
+    await saveTimelineFile(opts.projectPath, storyId, nextTimeline);
+    wroteStory = true;
+    await saveStoryFile(opts.projectPath, nextStory);
+  } catch (err) {
+    await rollback();
+    throw err;
   }
-
-  // Persist scene summary.
-  const sumPath = sceneSummaryPath(opts.projectPath, storyId, opts.scene.id);
-  await makeDir(sumPath.slice(0, sumPath.lastIndexOf("/")));
-  if (opts.summaryText.trim()) {
-    await writeFile(sumPath, `${opts.summaryText.trim()}\n`);
-  }
-
-  // Mark scene settled & flag only downstream settled scenes sharing participating cast.
-  const updatedCurrent: StoryScene = {
-    ...opts.scene,
-    status: "settled",
-    staleUpstream: false,
-    updatedAt: nowSec,
-  };
-  const replaced = opts.timeline.scenes.map((s) => (s.id === opts.scene.id ? updatedCurrent : s));
-  const withStale = markDownstreamStale(
-    replaced,
-    opts.timeline.nodes,
-    opts.scene.id,
-    [...participatingIds],
-  );
-  const affectedDownstreamIds = withStale
-    .filter((s, idx) => s.staleUpstream && !replaced[idx].staleUpstream)
-    .map((s) => s.id);
-
-  const nextTimeline: TimelineFile = {
-    nodes: opts.timeline.nodes.map((n) =>
-      n.id === opts.scene.timelineNodeId ? { ...n, status: "settled" as const } : n,
-    ),
-    scenes: withStale,
-  };
-  const nextStory: StoryFile = {
-    meta: { ...opts.story.meta, updatedAt: nowSec },
-    cast: updatedCast,
-  };
-
-  for (const s of withStale) {
-    if (s.id === opts.scene.id || affectedDownstreamIds.includes(s.id)) {
-      await saveSceneMeta(opts.projectPath, storyId, s);
-    }
-  }
-  await saveTimelineFile(opts.projectPath, storyId, nextTimeline);
-  await saveStoryFile(opts.projectPath, nextStory);
 
   // Drop cached wire sessions for settled scene so any later revisit reseeds cleanly.
   await Promise.all(
@@ -459,7 +601,7 @@ export async function rewindStoryScene(opts: {
     let changed = false;
     const nextRecords: MemoryRecord[] = [];
     for (const r of doc.records) {
-      if (r.storySceneId === opts.scene.id && r.turn >= opts.beforeTurnIndex) {
+      if (r.storySceneId === opts.scene.id && r.turn > 0 && r.turn >= opts.beforeTurnIndex) {
         changed = true;
         continue;
       }

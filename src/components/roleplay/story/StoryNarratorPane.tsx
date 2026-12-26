@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Feather, RotateCcw, Send, Square } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
@@ -38,6 +38,13 @@ export function StoryNarratorPane({
   const ime = useImeGuard();
   const [text, setText] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (nearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [turns.length, running, streaming, error]);
 
   const surface = `story-narrator:${storyId}`;
   const pending = useAgentStore((s) => s.pending);
@@ -75,7 +82,8 @@ export function StoryNarratorPane({
         </div>
         <div className={styles.topRight}>
           <ModelSelector
-            paper
+            compactPill
+            disabled={running}
             value={modelId ?? ""}
             onChange={(v) => onSelectModel(v)}
             onFollowGlobal={() => onSelectModel(null)}
@@ -84,7 +92,12 @@ export function StoryNarratorPane({
             <button
               type="button"
               className={styles.clearBtn}
-              onClick={onClear}
+              onClick={() => {
+                if (window.confirm(t("roleplay.story.narrator.confirmClear", { defaultValue: "确定清空当前故事旁白记录？" }))) {
+                  onClear();
+                }
+              }}
+              aria-label={t("roleplay.story.narrator.clear", { defaultValue: "清空对话" })}
               title={t("roleplay.story.narrator.clear", { defaultValue: "清空对话" })}
             >
               <RotateCcw size={12} />
@@ -93,7 +106,14 @@ export function StoryNarratorPane({
         </div>
       </header>
 
-      <div className={styles.scroll} ref={scrollRef}>
+      <div
+        className={styles.scroll}
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+        }}
+      >
         {turns.length === 0 && !running && (
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>
@@ -113,7 +133,9 @@ export function StoryNarratorPane({
             className={`${styles.turn} ${turn.speaker === "author" ? styles.turnAuthor : styles.turnNarrator}`}
           >
             <div className={styles.turnSpeaker}>
-              {turn.speaker === "author" ? t("roleplay.persona.none") : turn.speakerName}
+              {turn.speaker === "author"
+                ? t("roleplay.persona.none")
+                : t("roleplay.story.narrator.title", { defaultValue: "故事旁白" })}
             </div>
             <div className={styles.turnBody}>
               <ScriptText text={turn.text} />

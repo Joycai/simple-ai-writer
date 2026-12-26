@@ -26,6 +26,7 @@ import { selectWithNarrativeState, type TaskExtras } from "../../context/rag";
 import type { LoreScope } from "../../lore/collections";
 import type { LoreIndex } from "../../lore/model";
 import { buildBoundContent, buildSystemPrompt, recordPrimaryCore, type BoundContent } from "../context";
+import { isSamePath } from "../../paths";
 import { renderMemoryBlock } from "../memory";
 import { NO_PERSONA, type MemoryRecord } from "../model";
 import { indexByDir, type ResidentPiece } from "../trace";
@@ -281,15 +282,21 @@ export async function seedStoryActorHistory(opts: {
   }
 
   const pushMessage = (msg: StreamMessage) => {
-    const copy: StreamMessage = { ...msg };
+    let copy: StreamMessage = { ...msg };
+    const prev = messages[messages.length - 1];
+    if (copy.role === "assistant") {
+      // Never wedge a leading `assistant` into prelude (before any turnStart) or
+      // emit two adjacent `assistant` messages.
+      if (!prev || prev.role === "assistant" || !meta.turnStarts.length) {
+        const text = typeof copy.content === "string" ? copy.content.trim() : "";
+        if (!text) return;
+        copy = { role: "user", content: `【你刚才的言行】\n${text}` };
+      } else {
+        messages.push(copy);
+        return;
+      }
+    }
     if (copy.role === "user") {
-      // Ensure alternation if previous message in `messages` is `assistant` vs `user`.
-      // Note: prelude ends with `user`, so if first replay/delta message is `user`, merge?
-      // Never merge into seedContext or prelude! Actually prelude `[1]/[2]/[3]` are `user`,
-      // and compaction only scans from first `noteTurnStart`. Having multiple `user` prelude blocks
-      // followed by turnStart `user` works identically to solo Theater (`seedRoleplayHistory`).
-      // For two consecutive `user` messages inside `replay`/`delta`, merge cleanly into prev turnStart.
-      const prev = messages[messages.length - 1];
       if (prev && prev.role === "user" && meta.turnStarts.includes(prev)) {
         const prevText = typeof prev.content === "string" ? prev.content : "";
         const nextText = typeof copy.content === "string" ? copy.content : "";
@@ -314,7 +321,7 @@ export async function seedStoryActorHistory(opts: {
   const sharedPieces = sharedBound.pieces.map((p) => ({ ...p }));
   const privatePieces = privateBound.pieces.map((p) => ({ ...p }));
   const entity = opts.member.primaryDirPath
-    ? indexByDir(opts.loreIndex).get(opts.member.primaryDirPath)
+    ? [...indexByDir(opts.loreIndex).values()].find((e) => isSamePath(e.dirPath, opts.member.primaryDirPath!))
     : undefined;
   const primaryRes: ResidentPiece[] = entity && opts.primaryText.trim()
     ? [{
@@ -368,6 +375,8 @@ export async function refreshStoryStaticContext(opts: {
       primaryText: opts.primaryText,
       shared: opts.shared,
     });
+    clearCarrier(opts.meta, opts.history[0]);
+    recordPrimaryCore(opts.meta, opts.loreIndex, opts.member.primaryDirPath, opts.primaryText, opts.history[0]);
   }
   const merged = mergeStoryKnowledge(opts.member, opts.shared, opts.loreIndex);
   const [sharedBound, privateBound] = await Promise.all([
@@ -422,9 +431,12 @@ export function seedStoryNarratorHistory(
   timeline: TimelineFile,
 ): StreamMessage[] {
   const isZh = i18n.language === "zh-CN";
+  const nodeOrder = new Map(timeline.nodes.map((n, idx) => [n.id, idx] as const));
   const nodeMap = new Map(timeline.nodes.map((n, idx) => [n.id, `T${idx + 1} ${n.label}`] as const));
   const sceneLines = timeline.scenes
     .filter((s) => s.status !== "discarded")
+    .slice()
+    .sort((a, b) => (nodeOrder.get(a.timelineNodeId) ?? 0) - (nodeOrder.get(b.timelineNodeId) ?? 0))
     .map((s) => `- ${s.id}: [${nodeMap.get(s.timelineNodeId) ?? ""}] ${s.title} (${s.status})`)
     .join("\n");
   const castLines = story.cast

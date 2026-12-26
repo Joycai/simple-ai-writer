@@ -94,6 +94,10 @@
   background: var(--rp-input);
   color: var(--color-text-muted);
 }
+.searchRow:focus-within {
+  border-color: var(--color-border-accent);
+  box-shadow: var(--shadow-focus);
+}
 
 .searchInput {
   flex: 1;
@@ -104,6 +108,7 @@
   font-size: var(--font-size-sm);
   outline: none;
 }
+.searchInput:focus-visible { box-shadow: none; }
 
 .list {
   max-height: 240px;
@@ -215,4 +220,11 @@
 }
 .ghostBtn { border: 1px solid var(--color-border-subtle); background: none; color: var(--color-text-secondary); }
 .primaryBtn { border: none; background: var(--color-accent); color: var(--color-on-accent); }
-.primaryBtn:hover { background: var(--color-accent-hover); }
+.primaryBtn:hover:not(:disabled) { background: var(--color-accent-hover); }
+.primaryBtn:disabled,
+.ghostBtn:disabled,
+.clearStaleBtn:disabled,
+.checkBtn:disabled,
+.segBtn:disabled,
+.iconBtn:disabled { opacity: 0.45; cursor: default; }
+.entryMain:disabled { opacity: 0.72; cursor: default; }

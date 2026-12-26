@@ -49,6 +49,8 @@ export function projectDeltaForActor(opts: {
   castMap: ReadonlyMap<string, Pick<StoryCastMember, "id" | "name">>;
   presenceSpans: ReadonlyMap<string, readonly PresenceSpan[]>;
   previousRole: "user" | "assistant";
+  /** True when the caller's trailing `user` message is an actual conversation turn (not prelude). */
+  hasOpenUserTurn?: boolean;
   directorNote?: string;
 }): ProjectionDeltaResult {
   const visible = opts.turns.filter(
@@ -72,38 +74,36 @@ export function projectDeltaForActor(opts: {
       // Avoid consecutive `user` messages by appending cleanly to the previous user delta.
       const prev = typeof out[out.length - 1].content === "string" ? out[out.length - 1].content : "";
       out[out.length - 1].content = prev ? `${prev}\n\n${text}` : text;
-    } else if (lastRole === "user") {
-      // Caller's existing history ends with `user`: emit combined text, caller merges or folds if needed.
-      out.push({ role: "user", content: text });
     } else {
+      // Caller merges `out[0]` with any open trailing `user` message on `history`.
       out.push({ role: "user", content: text });
     }
     lastRole = "user";
   };
 
   for (const turn of visible) {
-    const isTakenOverSelf =
-      turn.kind === "dialogue" && turn.actorId === opts.actorId && turn.controlledBy === "author";
-    if (isTakenOverSelf) {
+    const body = turn.text.trim();
+    if (turn.kind === "dialogue" && turn.actorId === opts.actorId && turn.controlledBy === "author") {
+      if (!body) continue;
       flushUser();
-      if (lastRole === "user") {
-        out.push({ role: "assistant", content: turn.text.trim() });
+      if (lastRole === "user" && (out.length > 0 || opts.hasOpenUserTurn !== false)) {
+        out.push({ role: "assistant", content: body });
         lastRole = "assistant";
       } else {
-        // Adjacent assistant would violate Anthropic/Gemini polarity -> fold into next user prefix.
-        pendingUserLines.push(`【你刚才的接续动作与台词】\n${turn.text.trim()}`);
+        // Fold into next user prefix rather than emitting leading/adjacent assistant.
+        pendingUserLines.push(`【你刚才的接续动作与台词】\n${body}`);
       }
       continue;
     }
 
     if (turn.kind === "dialogue" && turn.actorId === opts.actorId && turn.controlledBy === "agent") {
-      // Agent's own prior AI turns already live in its wire history unless replaying from scratch.
+      if (!body) continue;
       flushUser();
-      if (lastRole === "user") {
-        out.push({ role: "assistant", content: turn.text.trim() });
+      if (lastRole === "user" && (out.length > 0 || opts.hasOpenUserTurn !== false)) {
+        out.push({ role: "assistant", content: body });
         lastRole = "assistant";
       } else {
-        pendingUserLines.push(`【你刚才说过的话】\n${turn.text.trim()}`);
+        pendingUserLines.push(`【你刚才说过的话】\n${body}`);
       }
       continue;
     }
@@ -116,12 +116,7 @@ export function projectDeltaForActor(opts: {
 
   // Ensure wire history always ends on a `user` turn when prompting the model to reply.
   if (out.length === 0 || out[out.length - 1].role !== "user") {
-    const fallbackPrompt = note ?? "（轮到你作出反应。）";
-    if (lastRole === "user" && out.length === 0 && opts.previousRole === "user") {
-      out.push({ role: "user", content: fallbackPrompt });
-    } else {
-      out.push({ role: "user", content: fallbackPrompt });
-    }
+    out.push({ role: "user", content: "（轮到你作出反应。）" });
   }
 
   const matchText = visible.map((t) => t.text).concat(opts.directorNote ?? "").filter(Boolean).join("\n");
@@ -153,9 +148,10 @@ export function selectStoryReplayTurns(opts: {
     used += t.text.length;
   }
 
-  // Ensure replay slice starts on an external/non-self-agent turn so `[3]/[4]` maintains clean polarity.
+  // Trim excess leading self-agent turns only when more than 1 turn remains;
+  // a lone self turn folds cleanly into `user` below instead of emptying replay.
   while (
-    picked.length
+    picked.length > 1
     && picked[0].kind === "dialogue"
     && picked[0].actorId === opts.actorId
     && picked[0].controlledBy === "agent"
@@ -175,20 +171,30 @@ export function selectStoryReplayTurns(opts: {
   let lastRole: "user" | "assistant" = "user"; // Preceding prelude blocks are `user`.
 
   const flushPending = () => {
-    if (!pending.length) return;
-    projected.push({ role: "user", content: pending.join("\n\n") });
+    const text = pending.join("\n\n").trim();
     pending = [];
+    if (!text) return;
+    if (lastRole === "user" && projected.length > 0 && projected[projected.length - 1].role === "user") {
+      const prev = typeof projected[projected.length - 1].content === "string"
+        ? projected[projected.length - 1].content
+        : "";
+      projected[projected.length - 1].content = prev ? `${prev}\n\n${text}` : text;
+    } else {
+      projected.push({ role: "user", content: text });
+    }
     lastRole = "user";
   };
 
   for (const t of picked) {
     if (t.kind === "dialogue" && t.actorId === opts.actorId) {
+      const body = t.text.trim();
+      if (!body) continue;
       flushPending();
       if (lastRole === "user" && projected.length > 0) {
-        projected.push({ role: "assistant", content: t.text.trim() });
+        projected.push({ role: "assistant", content: body });
         lastRole = "assistant";
       } else {
-        pending.push(`【你刚才的言行】\n${t.text.trim()}`);
+        pending.push(`【你刚才的言行】\n${body}`);
       }
     } else {
       pending.push(formatVisibleTurn(t, opts.castMap));

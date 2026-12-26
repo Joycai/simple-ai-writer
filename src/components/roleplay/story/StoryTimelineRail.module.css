@@ -167,3 +167,9 @@
   cursor: pointer;
 }
 .inlineOk:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent-text); }
+.inlineOk:disabled,
+.inlineCancel:disabled,
+.advanceBtn:disabled,
+.addBtn:disabled,
+.addSceneBtn:disabled,
+.insertGapBtn:disabled { opacity: 0.45; cursor: default; }

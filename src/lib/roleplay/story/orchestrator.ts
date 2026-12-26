@@ -7,6 +7,7 @@
  */
 
 import type { ConnOptions } from "../../ai/conn";
+import type { StreamAccounting } from "../../ai/streamUsage";
 import {
   clampAutoTurnLimit,
   type PlayerStance,
@@ -48,7 +49,13 @@ interface OrchestratorDeps {
   getStance: () => PlayerStance;
   getTurns: () => StoryTurn[];
   popPriorityQueue: () => PriorityQueueItem | undefined;
-  getRouterConn?: (modelId: string | null) => ConnOptions | undefined;
+  getRouterConn?: (
+    modelId: string | null,
+  ) =>
+    | Promise<{ conn: ConnOptions; accounting?: StreamAccounting } | ConnOptions | undefined>
+    | { conn: ConnOptions; accounting?: StreamAccounting }
+    | ConnOptions
+    | undefined;
   runActorTurn: (
     castId: string,
     opts: { directorNote?: string; signal: AbortSignal },
@@ -65,6 +72,8 @@ export async function runSceneOrchestration(
   let lastActorId: string | null = null;
   let lastExplicitPause = false;
   const explicitQueue = [...(request.explicitTargets ?? [])];
+  let aiFollowupQueue: string[] = [];
+  let deferredPriority: PriorityQueueItem | undefined;
   let pendingExplicitNote = request.directorNote;
 
   const finish = (
@@ -87,45 +96,93 @@ export async function runSceneOrchestration(
     const lastTurn = turns[turns.length - 1];
     const lastTurnSpeaker = lastTurn?.kind === "dialogue" ? lastTurn.actorId : null;
 
-    // Priority 1: director chime-in / pull-in
-    const priorityItem = deps.popPriorityQueue();
+    // Priority 1: director chime-in / pull-in (drain non-present stale entries cleanly).
+    let priorityItem: PriorityQueueItem | undefined;
+    while (true) {
+      const popped = deferredPriority ?? deps.popPriorityQueue();
+      deferredPriority = undefined;
+      if (!popped) break;
+      if (presentMap.has(popped.actorId)) {
+        priorityItem = popped;
+        break;
+      }
+    }
+
     let fromPriority = false;
     let fromExplicit = false;
     let candidateId: string | null = null;
     let directorNote: string | undefined;
 
-    if (priorityItem && presentMap.has(priorityItem.actorId)) {
+    if (priorityItem) {
       fromPriority = true;
       lastExplicitPause = false;
+      aiFollowupQueue = [];
       candidateId = priorityItem.actorId;
       directorNote = priorityItem.directorNote;
     } else {
-      // Priority 2: author `@` targets (consumed sequentially)
-      while (explicitQueue.length && !candidateId) {
-        const nextId = explicitQueue.shift()!;
-        if (presentMap.has(nextId)) {
-          fromExplicit = true;
-          lastExplicitPause = false;
-          candidateId = nextId;
-          directorNote = pendingExplicitNote;
-          pendingExplicitNote = undefined;
+      // Priority 2: author `@` targets (run even if autoInteract is false, capped by effectiveLimit).
+      const canRunExplicit = burstCompleted < effectiveLimit
+        || (burstCompleted === 0 && (request.trigger === "author-turn" || request.trigger === "director-join"));
+      if (canRunExplicit) {
+        while (explicitQueue.length && !candidateId) {
+          const nextId = explicitQueue.shift()!;
+          if (presentMap.has(nextId)) {
+            fromExplicit = true;
+            lastExplicitPause = false;
+            aiFollowupQueue = [];
+            candidateId = nextId;
+            directorNote = pendingExplicitNote;
+            pendingExplicitNote = undefined;
+          }
         }
       }
 
-      // If previous AI ended with explicit `[@停顿]` and neither director nor author `@` overrode it, stop here.
       if (!candidateId && lastExplicitPause) {
         return finish("natural");
       }
 
-      // Priority 3: last turn's explicit `targetActorIds`
+      // Priority 3: last AI turn's explicit `targetActorIds` (plus queued multi-addressee follow-ups).
       if (!candidateId && lastTurn?.targetActorIds?.length) {
-        const hit = lastTurn.targetActorIds.find(
+        const hits = lastTurn.targetActorIds.filter(
           (id) => presentMap.has(id) && id !== lastTurnSpeaker,
         );
-        if (hit) candidateId = hit;
+        if (hits.length) {
+          candidateId = hits[0];
+          if (hits.length > 1) {
+            aiFollowupQueue = hits.slice(1);
+          }
+        }
       }
 
-      // Priority 4: fallback routing when `auto-step` (or director continue with non-paused fallback)
+      if (!candidateId) {
+        while (aiFollowupQueue.length && !candidateId) {
+          const nextId = aiFollowupQueue.shift()!;
+          if (presentMap.has(nextId) && nextId !== lastTurnSpeaker) candidateId = nextId;
+        }
+      }
+
+      // Evaluate player handoff BEFORE budget/autoInteract gate when AI/author explicitly targeted human,
+      // and check budget/autoInteract gate BEFORE calling paid fallback routing.
+      if (candidateId) {
+        const prelim = presentMap.get(candidateId);
+        if (
+          prelim
+          && (prelim.control === "player" || (stance.mode === "takeover" && stance.castId === prelim.id))
+        ) {
+          return finish("awaiting-player", prelim.name);
+        }
+      }
+
+      const isDirectFirst = burstCompleted === 0
+        && (fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
+      if (!isDirectFirst && !fromExplicit && !live.autoInteract && request.requestedLimit === undefined) {
+        return finish("natural");
+      }
+      if (burstCompleted >= effectiveLimit) {
+        return finish("limit");
+      }
+
+      // Priority 4: fallback routing.
       if (!candidateId) {
         const nonTakenOverAi = presentCast.filter(
           (m) => m.control === "agent" && !(stance.mode === "takeover" && stance.castId === m.id),
@@ -138,25 +195,45 @@ export async function runSceneOrchestration(
             ? "heuristic"
             : live.fallbackMode;
         if (request.trigger === "auto-step" || live.fallbackMode !== "pause") {
-          candidateId = await pickFallbackActor({
-            fallbackMode,
-            turns,
-            presentAi,
-            lastSpeakerId: lastTurnSpeaker,
-            routerConn: deps.getRouterConn?.(live.routerModelId),
-            signal: deps.signal,
-          });
+          try {
+            const rawRouter = await deps.getRouterConn?.(live.routerModelId);
+            const routerConn = rawRouter && "conn" in rawRouter ? rawRouter.conn : rawRouter;
+            const routerAccounting = rawRouter && "conn" in rawRouter ? rawRouter.accounting : undefined;
+            candidateId = await pickFallbackActor({
+              fallbackMode,
+              turns,
+              presentAi,
+              lastSpeakerId: lastTurnSpeaker,
+              routerConn,
+              accounting: routerAccounting,
+              signal: deps.signal,
+            });
+          } catch (e) {
+            if ((e as Error).name === "AbortError" || deps.signal.aborted) {
+              return finish("aborted");
+            }
+            candidateId = null;
+          }
         }
       }
     }
 
     if (deps.signal.aborted) return finish("aborted");
-    if (!candidateId) return finish("natural");
+    if (!candidateId) {
+      // Check if a director chime-in arrived while awaiting fallback router.
+      const latePriority = deps.popPriorityQueue();
+      if (latePriority && deps.getPresentCast().some((m) => m.id === latePriority.actorId)) {
+        candidateId = latePriority.actorId;
+        directorNote = latePriority.directorNote;
+        fromPriority = true;
+      } else {
+        return finish("natural");
+      }
+    }
 
-    const target = presentMap.get(candidateId);
+    const target = deps.getPresentCast().find((m) => m.id === candidateId);
     if (!target) return finish("natural");
 
-    // Player Role or Taken-Over AI -> immediately hand back to human player!
     if (
       target.control === "player"
       || (stance.mode === "takeover" && stance.castId === target.id)
@@ -164,12 +241,11 @@ export async function runSceneOrchestration(
       return finish("awaiting-player", target.name);
     }
 
-    // Live budget & auto-interact gate (checked right before launching each turn, D4).
     const isDirectFirstTurn =
       burstCompleted === 0
       && (fromPriority || fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
 
-    if (!isDirectFirstTurn && !fromPriority && !live.autoInteract && request.requestedLimit === undefined) {
+    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !live.autoInteract && request.requestedLimit === undefined) {
       return finish("natural");
     }
     if (!fromPriority && burstCompleted >= effectiveLimit) {
@@ -178,7 +254,8 @@ export async function runSceneOrchestration(
 
     // Anti-monopoly: prevent same AI from speaking >2 turns in a row unless director explicitly cued them.
     if (!fromPriority && target.id === lastActorId && consecutiveSameActor >= 2) {
-      const alternate = presentCast.find(
+      const latestCast = deps.getPresentCast();
+      const alternate = latestCast.find(
         (m) =>
           m.control === "agent"
           && m.id !== target.id
@@ -190,7 +267,14 @@ export async function runSceneOrchestration(
 
     const outcome = await deps.runActorTurn(candidateId, { directorNote, signal: deps.signal });
     if (deps.signal.aborted) return finish("aborted");
-    if (outcome?.failed) return finish("natural");
+    if (outcome?.failed) {
+      const nextPri = deps.popPriorityQueue();
+      if (nextPri) {
+        deferredPriority = nextPri;
+        continue;
+      }
+      return finish("natural");
+    }
 
     lastExplicitPause = Boolean(outcome?.explicitPause);
     burstCompleted++;

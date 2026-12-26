@@ -180,4 +180,40 @@ describe("nonlinear timeline & causal filtering", () => {
     expect(updated.find((s) => s.id === "sn-2b")?.staleUpstream).toBeUndefined();
     expect(updated.find((s) => s.id === "sn-2c")?.staleUpstream).toBeUndefined();
   });
+
+  it("restores future- or discarded-resolved records for !origin and current-scene records in filterCausalRecords", () => {
+    const nodes = [makeNode("tn-1", "T1", "settled"), makeNode("tn-2", "T2", "active")];
+    const timeline: TimelineFile = {
+      nodes,
+      scenes: [
+        makeScene("sn-1", "tn-1", ["sc-a"], "settled"),
+        makeScene("sn-2", "tn-2", ["sc-a"], "active"),
+        makeScene("sn-void", "tn-1", ["sc-a"], "discarded"),
+      ],
+    };
+    const seedRec: MemoryRecord = {
+      id: "m1", kind: "pact", title: "初始契约", body: "", status: "done",
+      turn: 0, scene: 0, subject: null, updatedAt: 1, keys: [],
+      storySceneId: undefined, resolvedInSceneId: "sn-2",
+    };
+    const sameSceneRec: MemoryRecord = {
+      id: "m2", kind: "todo", title: "同场悬案", body: "", status: "done",
+      turn: 1, scene: 1, subject: null, updatedAt: 2, keys: [],
+      storySceneId: "sn-1", resolvedInSceneId: "sn-void",
+    };
+    const out = filterCausalRecords([seedRec, sameSceneRec], "sn-1", timeline);
+    expect(out).toHaveLength(2);
+    expect(out.every((r) => r.status === "open" && r.resolvedInSceneId === null)).toBe(true);
+  });
+
+  it("marks downstream scenes via mid-scene entrant participants map even if absent from castIds", () => {
+    const nodes = [makeNode("tn-1", "T1"), makeNode("tn-2", "T2")];
+    const scenes = [
+      makeScene("sn-1", "tn-1", ["sc-a"], "settled"),
+      makeScene("sn-2", "tn-2", ["sc-c"], "settled"),
+    ];
+    const entrants = new Map<string, ReadonlySet<string>>([["sn-2", new Set(["sc-c", "sc-a"])]]);
+    const updated = markDownstreamStale(scenes, nodes, "sn-1", ["sc-a"], entrants);
+    expect(updated.find((s) => s.id === "sn-2")?.staleUpstream).toBe(true);
+  });
 });

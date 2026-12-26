@@ -93,4 +93,64 @@ describe("story transcript & presence spans", () => {
     const rewound = truncateStoryTurns(parsed.turns, 4);
     expect(currentPresentCastIds(["sc-shen", "sc-lin"], rewound)).toEqual(["sc-shen", "sc-lin"]);
   });
+
+  it("preserves fenced fake headings, names with middle dots, vis=none, system actor=, and deduped spans", () => {
+    const tricky: StoryTurn[] = [
+      {
+        index: 1,
+        kind: "dialogue",
+        actorId: "sc-alex",
+        actorName: "亚历克斯 · 莫斯",
+        controlledBy: "agent",
+        visibility: { only: [] },
+        at: 1700000000,
+        text: "正文第一段\n```\n## [T99] 假标题 · 2025-01-01 00:00\n```\n## 假一级小节\n~~~ts\n## [T100] 另一个假标题 · 2025-01-01 00:00\n~~~",
+      },
+      {
+        index: 2,
+        kind: "system",
+        actorId: "sc-wei",
+        actorName: "魏三",
+        controlledBy: "author",
+        visibility: "public",
+        systemEvent: { type: "enter", actorId: "sc-wei" },
+        at: 1700000060,
+        text: "魏三入场。",
+      },
+    ];
+    const md = renderStoryTranscript("st-1", "sn-2", tricky);
+    expect(md).toContain("vis=none");
+    expect(md).toContain("actor=sc-wei");
+    const parsed = parseStoryTranscript(md);
+    expect(parsed.turns).toHaveLength(2);
+    expect(parsed.turns[0].actorName).toBe("亚历克斯 · 莫斯");
+    expect(parsed.turns[0].visibility).toEqual({ only: [] });
+    expect(parsed.turns[0].text).toContain("## [T99] 假标题");
+    expect(parsed.turns[1].systemEvent).toEqual({ type: "enter", actorId: "sc-wei" });
+    expect(parsed.turns[1].actorId).toBe("sc-wei");
+
+    const deduped = derivePresenceSpans(["sc-alex", "sc-alex"], [
+      {
+        index: 1,
+        kind: "dialogue",
+        actorId: "sc-alex",
+        actorName: "亚历克斯 · 莫斯",
+        controlledBy: "author",
+        visibility: { only: ["sc-wei"] },
+        at: 1,
+        text: "（接管低语）",
+      },
+    ]);
+    expect(deduped.get("sc-alex")).toHaveLength(1);
+    expect(isTurnVisibleToActor({
+      index: 1,
+      kind: "dialogue",
+      actorId: "sc-alex",
+      actorName: "亚历克斯 · 莫斯",
+      controlledBy: "author",
+      visibility: { only: ["sc-wei"] },
+      at: 1,
+      text: "（接管低语）",
+    }, "sc-alex", deduped)).toBe(true);
+  });
 });

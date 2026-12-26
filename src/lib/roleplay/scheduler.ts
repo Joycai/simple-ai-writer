@@ -27,7 +27,11 @@ export function tryAcquireRoleplaySlot(slotKey: string): boolean {
 export function releaseRoleplaySlot(slotKey: string): void {
   if (!activeSlots.delete(slotKey)) return;
   for (const listener of [...releaseListeners]) {
-    listener();
+    try {
+      listener();
+    } catch (e) {
+      console.warn("[roleplay/scheduler] slot release listener failed:", e);
+    }
   }
 }
 

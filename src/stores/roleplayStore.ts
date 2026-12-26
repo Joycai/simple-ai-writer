@@ -647,14 +647,18 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
     const release = () => {
       if (activeSlotKeys.delete(slotKey)) releaseRoleplaySlot(slotKey);
     };
-    if (!distributionAllows("roleplay")) {
+    const finishEarly = () => {
+      set((st) => ({ running: st.running.filter((x) => x !== job.agentId) }));
       release();
+    };
+    if (!distributionAllows("roleplay")) {
+      finishEarly();
       return;
     }
     const { projectPath } = get();
     const agent = get().agents[job.agentId];
     if (!projectPath || !agent) {
-      release();
+      finishEarly();
       return;
     }
 
@@ -666,9 +670,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const lifetime = pendingSends;
       patchSession(job.agentId, (s) => ({ ...s, error: resolved.error, stopped: false, lastJob: job }));
       await persistRun();
-      release();
-      if (lifetime !== pendingSends) return;
+      if (lifetime !== pendingSends) {
+        release();
+        return;
+      }
       set((st) => ({ running: st.running.filter((x) => x !== job.agentId) }));
+      release();
       void pump();
       return;
     }

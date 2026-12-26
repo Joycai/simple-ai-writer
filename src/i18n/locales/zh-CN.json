@@ -6244,6 +6244,7 @@
         "notesPlaceholder": "例如：江湖礼俗、共同约定的暗号或世界运行准则…",
         "poolLabel": "公共知识池（{{n}}）",
         "onlySelected": "只看已选",
+        "clearStale": "清理失效项",
         "searchLore": "搜索知识库条目…",
         "noLore": "没有符合条件的知识库条目。"
       },
@@ -6268,7 +6269,6 @@
         "nameLabel": "角色名",
         "namePlaceholder": "例如：沈砚",
         "noPrimary": "不绑定知识库人物",
-        "followGlobalModel": "跟随全局模型",
         "playerBio": "角色简述（对 AI 可见）",
         "playerBioPlaceholder": "简述这个玩家角色在故事里的公开身份或外貌特征…"
       },
@@ -6291,10 +6291,9 @@
         "staleUpstream": "上游前置已变更"
       },
       "stage": {
-        "presentCount": "本场在场角色：{{n}}",
-        "pr1Hint": "已完成故事公共知识、角色花名册与非线性时间线结构配置。",
         "pickScene": "从左侧时间线选择或创建一个场景。",
         "noPresent": "暂无在场角色",
+        "discardedReadonly": "本场已作废，仅供只读回看。",
         "contextStale": "背景或角色资料已改动：{{names}}",
         "refreshActor": "刷新 {{name}}",
         "premiseTag": "本场前提",
@@ -6340,6 +6339,7 @@
       "narrator": {
         "title": "故事旁白",
         "clear": "清空对话",
+        "confirmClear": "确定清空当前故事旁白记录？",
         "emptyTitle": "站到故事之外，整理各场成章。",
         "emptyHint": "故事旁白可按时间线查阅全部非作废场景的场记，以及各角色以为的主观记忆，并通过审批卡写入项目正文。",
         "placeholder": "让旁白对照时间线场记梳理冲突、对比角色记忆，或起草一章正文…"

@@ -38,6 +38,8 @@ export interface MemoryNotebookAdapter {
   compacting: boolean;
   areaId: string | null;
   areaRootDir?: string;
+  areaRevision?: number;
+  variant?: "drawer" | "embedded";
   describeRecord?: (rec: MemoryRecord) => {
     sourceLabel: string;
     futureLocked: boolean;
@@ -301,7 +303,10 @@ export function MemoryPanel({
     void loadAreaMeta(projectPath, areaId, false, areaRootDir).then((m) => { if (alive) setAreaMeta(m); }).catch(() => {});
     return () => { alive = false; };
     // 换场、切换绑定区或从浏览器返回时重新读取。
-  }, [projectPath, areaId, areaRootDir, sceneNo, browsing, areaOpen, adapter?.scopeKey]);
+  }, [projectPath, areaId, areaRootDir, sceneNo, browsing, areaOpen, adapter?.scopeKey, adapter?.areaRevision]);
+
+  const isDrawer = Boolean(onClose) || adapter?.variant === "drawer";
+  const asideClass = onClose ? styles.panel : isDrawer ? styles.drawerEmbedded : styles.embedded;
 
   // Keep the focused draft outside mutable kind/status groups. A model can
   // reclassify the record while the author is editing its text.
@@ -313,7 +318,7 @@ export function MemoryPanel({
       onReviseOverride={adapter?.onRevise} description={adapter?.describeRecord?.(record)} />
   );
   return (
-    <aside className={onClose ? styles.panel : styles.embedded}>
+    <aside className={asideClass}>
       <header className={styles.head}>
         <span className={styles.title}>{t("roleplay.memory.title", { defaultValue: "记事本" })}</span>
         <span className={styles.count}>
@@ -327,13 +332,13 @@ export function MemoryPanel({
           title={t("roleplay.memory.add", { defaultValue: "手动记一条" })}
         >
           <Plus size={13} strokeWidth={1.8} />
-          {!onClose && t("roleplay.memory.add")}
+          {!isDrawer && t("roleplay.memory.add")}
         </button>
         {onClose && <button type="button" className={styles.iconBtn} onClick={onClose} aria-label={t("common.close")}>
           <X size={13} strokeWidth={1.8} />
         </button>}
       </header>
-      {!onClose && <p className={styles.independent}>{t("roleplay.notebookEditor.immediate", { defaultValue: "记事本中的修改单独保存。" })}</p>}
+      {!isDrawer && <p className={styles.independent}>{t("roleplay.notebookEditor.immediate", { defaultValue: "记事本中的修改单独保存。" })}</p>}
 
       {memoryStale && (
         <div className={styles.staleBar}>

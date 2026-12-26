@@ -13,7 +13,7 @@
 
 import { hashText } from "../../agent/backup";
 import { facetKey } from "../../context/loreSelect";
-import type { LoreScope } from "../../lore/collections";
+import { inScope, scopeLoreIndex, type LoreScope } from "../../lore/collections";
 import type { LoreIndex } from "../../lore/model";
 import { isSamePath, pathKey, toPosixPath } from "../../paths";
 import {
@@ -51,10 +51,14 @@ export function mergeStoryKnowledge(
   const priv = sanitizeKnowledge(member.knowledge ?? defaultCharacterKnowledge(), member.primaryDirPath);
   const byKey = new Map<string, { shared?: KnowledgePoolEntry; priv?: KnowledgePoolEntry }>();
 
+  let primarySharedFacets: Record<string, FacetVisibility> | undefined;
   for (const s of shared.pool) {
     const dir = toPosixPath(s.dirPath);
     if (!dir) continue;
-    if (member.primaryDirPath && isSamePath(dir, member.primaryDirPath)) continue;
+    if (member.primaryDirPath && isSamePath(dir, member.primaryDirPath)) {
+      primarySharedFacets = s.facets;
+      continue;
+    }
     byKey.set(pathKey(dir), { shared: { ...s, dirPath: dir } });
   }
   for (const p of priv.pool) {
@@ -70,9 +74,14 @@ export function mergeStoryKnowledge(
   const sharedResidentPaths: string[] = [];
   const privateResidentPaths: string[] = [];
 
-  if (member.primaryDirPath && priv.primaryFacets) {
-    for (const [file, vis] of Object.entries(priv.primaryFacets)) {
-      if (vis === "resident") privateResidentPaths.push(facetKey(toPosixPath(member.primaryDirPath), file));
+  const mergedPrimaryFacets = mergeFacetOverrides(primarySharedFacets, priv.primaryFacets);
+  if (member.primaryDirPath && mergedPrimaryFacets) {
+    const primaryPosix = toPosixPath(member.primaryDirPath);
+    for (const [file, vis] of Object.entries(mergedPrimaryFacets)) {
+      if (vis !== "resident") continue;
+      const key = facetKey(primaryPosix, file);
+      if (priv.primaryFacets?.[file] === "resident") privateResidentPaths.push(key);
+      else sharedResidentPaths.push(key);
     }
   }
 
@@ -101,12 +110,14 @@ export function mergeStoryKnowledge(
   const mergedConfig: RoleKnowledgeConfig = sanitizeKnowledge(
     {
       mode: priv.mode,
-      ...(priv.primaryFacets ? { primaryFacets: priv.primaryFacets } : {}),
+      ...(mergedPrimaryFacets ? { primaryFacets: mergedPrimaryFacets } : {}),
       pool: mergedPool,
     },
     member.primaryDirPath,
   );
 
+  // Ensure shared pool entries stay reachable for `mode: "all"` even when
+  // `callerScope` excludes their collection, keeping `"all"` >= `"restricted"`.
   const resolved = resolveCharacterKnowledge(
     {
       kind: "character",
@@ -118,6 +129,24 @@ export function mergeStoryKnowledge(
     null,
     callerScope,
   );
+
+  if (priv.mode === "all" && callerScope?.length && (shared.pool.length || priv.pool.length || member.primaryDirPath)) {
+    const poolKeys = new Set<string>(byKey.keys());
+    if (member.primaryDirPath) poolKeys.add(pathKey(member.primaryDirPath));
+    const scopedIndex = scopeLoreIndex(loreIndex, callerScope);
+    const unionIndex: LoreIndex = {};
+    for (const [cat, entities] of Object.entries(loreIndex)) {
+      const kept = new Map<string, (typeof entities)[number]>();
+      for (const e of scopedIndex[cat] ?? []) kept.set(pathKey(e.dirPath), e);
+      for (const e of entities ?? []) {
+        const k = pathKey(e.dirPath);
+        if (poolKeys.has(k) && (!callerScope || !inScope(e, callerScope))) kept.set(k, e);
+      }
+      unionIndex[cat] = [...kept.values()];
+    }
+    resolved.effectiveIndex = unionIndex;
+    resolved.effectiveScope = null;
+  }
 
   return {
     resolved,

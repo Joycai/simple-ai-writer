@@ -191,4 +191,8 @@
   padding: var(--space-1-5) var(--space-3-5);
   cursor: pointer;
 }
-.commitBtn:disabled { opacity: 0.45; cursor: default; }
+.commitBtn:disabled,
+.cancelBtn:disabled,
+.iconBtn:disabled,
+.skipToggle:disabled,
+.genBtn:disabled { opacity: 0.45; cursor: default; }

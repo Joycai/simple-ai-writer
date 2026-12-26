@@ -83,6 +83,8 @@
 .primaryBtn { border: none; background: var(--color-accent); color: var(--color-on-accent); display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-2) var(--space-3-5); border-radius: var(--radius-control); font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; }
 .primaryBtn:hover { background: var(--color-accent-hover); }
 
+.primaryBtn:disabled { opacity: 0.45; cursor: default; }
+
 .drawer {
   width: clamp(310px, 26vw, 390px);
   flex: none;
@@ -104,6 +106,9 @@
 }
 
 .drawerTabs {
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
   display: inline-flex;
   gap: 2px;
   padding: 2px;
@@ -113,6 +118,8 @@
 }
 
 .drawerTabBtn {
+  flex: none;
+  white-space: nowrap;
   border: none;
   background: none;
   padding: var(--space-1) var(--space-2-5);

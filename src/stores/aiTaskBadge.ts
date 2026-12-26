@@ -9,6 +9,7 @@ import { useImageStore } from "./imageStore";
 import { useMemoryStore } from "./memoryStore";
 import { useOutputRecoveryStore } from "./outputRecoveryStore";
 import { useRoleplayStore } from "./roleplayStore";
+import { hasActiveStoryRuns, useStoryRoleplayStore } from "./storyRoleplayStore";
 
 const RETRY_DELAYS_MS = [100, 500, 1500];
 
@@ -30,6 +31,7 @@ function isAiRunning(): boolean {
   return (task.isRunning && active(task.abortController))
     || chat.runningChats.some((id) => active(chat.chatAborts[id]))
     || roleplay.running.some((id) => active(roleplay.aborts[id]))
+    || hasActiveStoryRuns(waiting)
     || chat.compactingChats.length > 0
     || roleplay.compacting.length > 0
     || useImageStore.getState().running
@@ -102,6 +104,7 @@ export function installAiTaskBadge(): void {
   useMemoryStore.subscribe(schedule);
   useOutputRecoveryStore.subscribe(schedule);
   useRoleplayStore.subscribe(schedule);
+  useStoryRoleplayStore.subscribe(schedule);
   subscribeAiActivity(schedule);
 
   requested = isAiRunning();

@@ -110,4 +110,54 @@ describe("projectDeltaForActor & selectStoryReplayTurns", () => {
     expect(replay.messages.length).toBeGreaterThanOrEqual(2);
     expect(replay.messages[0].role).toBe("user");
   });
+
+  it("skips whitespace-only self turns, keeps lone oversized turn in replay, and guards hasOpenUserTurn=false", () => {
+    const spans = derivePresenceSpans(["sc-shen", "sc-lin"], [
+      {
+        index: 1, kind: "dialogue", actorId: "sc-shen", actorName: "沈砚",
+        controlledBy: "agent", visibility: "public", at: 1, text: "   \n  ",
+      },
+      {
+        index: 2, kind: "dialogue", actorId: "sc-shen", actorName: "沈砚",
+        controlledBy: "author", visibility: "public", at: 2, text: "接管回复",
+      },
+    ]);
+
+    const deltaNoOpenUser = projectDeltaForActor({
+      turns: [
+        {
+          index: 1, kind: "dialogue", actorId: "sc-shen", actorName: "沈砚",
+          controlledBy: "agent", visibility: "public", at: 1, text: "   ",
+        },
+        {
+          index: 2, kind: "dialogue", actorId: "sc-shen", actorName: "沈砚",
+          controlledBy: "author", visibility: "public", at: 2, text: "接管回复",
+        },
+      ],
+      lastSyncedTurnIndex: 0,
+      actorId: "sc-shen",
+      castMap,
+      presenceSpans: spans,
+      previousRole: "user",
+      hasOpenUserTurn: false,
+    });
+    expect(deltaNoOpenUser.messages).toHaveLength(1);
+    expect(deltaNoOpenUser.messages[0].role).toBe("user");
+    expect(String(deltaNoOpenUser.messages[0].content)).toContain("接管回复");
+
+    const huge = "x".repeat(15000);
+    const replayHuge = selectStoryReplayTurns({
+      turns: [{
+        index: 1, kind: "dialogue", actorId: "sc-shen", actorName: "沈砚",
+        controlledBy: "agent", visibility: "public", at: 1, text: huge,
+      }],
+      actorId: "sc-shen",
+      castMap,
+      presenceSpans: derivePresenceSpans(["sc-shen"], []),
+      charCap: 12000,
+    });
+    expect(replayHuge.messages).toHaveLength(1);
+    expect(replayHuge.messages[0].role).toBe("user");
+    expect(String(replayHuge.messages[0].content)).toContain("x".repeat(100));
+  });
 });

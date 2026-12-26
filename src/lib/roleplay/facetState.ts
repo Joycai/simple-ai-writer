@@ -150,17 +150,13 @@ export async function roleplayStateContext(opts: {
   initial?: readonly FacetStateChange[]; turnText: string; matchText: string; refDirs: readonly string[];
   loreIndex: LoreIndex; scope: StateGroupRequest["scope"]; persona?: AuthorPersona | null; conn: StateGroupRequest["conn"];
   signal: AbortSignal; maxChars: number; isCurrent: () => boolean;
-  timelineKey?: string;
-  priorSceneNarratives?: readonly string[];
 }) {
   const { agent, loreIndex, projectPath, sceneNo } = opts;
   const resolved = resolveCharacterKnowledge(agent, loreIndex, opts.persona ?? null, opts.scope);
   if (agent.kind !== "character" || !Object.values(resolved.effectiveIndex).flat().some((e) => e.stateGroups?.length)) return {};
   const scenes = [narrative(opts.prior, opts.initial ?? [], agent, loreIndex)];
   let incomplete = false;
-  if (opts.priorSceneNarratives) {
-    scenes.push(...opts.priorSceneNarratives);
-  } else if (sceneNo > 1) {
+  if (sceneNo > 1) {
     try {
       for (const archive of await listArchives(projectPath, agent.id)) {
         if (archive.no >= sceneNo) continue;
@@ -178,7 +174,7 @@ export async function roleplayStateContext(opts: {
   const { visible, hidden, realKeys, memberLabels, unidentifiedDirs, boundDirs, primaryDir } = await visibleStateIndex(agent, resolved.effectiveIndex, [acceptedText, opts.turnText, opts.matchText].join("\n"));
   for (const dir of opts.refDirs) unidentifiedDirs.delete(dir);
   const state = await prepareStateGroups({
-    projectPath, timeline: opts.timelineKey ?? `roleplay:${agent.id}:${sceneNo}`, acceptedText, turnText: opts.turnText,
+    projectPath, timeline: `roleplay:${agent.id}:${sceneNo}`, acceptedText, turnText: opts.turnText,
     // Quoted/referenced material can select details but cannot enact a change.
     rewriteText: opts.matchText !== opts.turnText ? opts.matchText : undefined,
     loreIndex: visible, scope: resolved.effectiveScope, explicitDirs: [

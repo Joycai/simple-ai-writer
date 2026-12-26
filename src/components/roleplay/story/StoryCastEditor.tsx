@@ -41,11 +41,13 @@ export function StoryCastEditor({
   const [primaryDirPath, setPrimaryDirPath] = useState<string | null>(editing?.primaryDirPath ?? null);
   const [modelId, setModelId] = useState<string | null>(editing?.modelId ?? null);
   const [personaInstruction, setPersonaInstruction] = useState(editing?.personaInstruction ?? "");
-  const [knowledge, setKnowledge] = useState<RoleKnowledgeConfig>(() =>
-    editing?.knowledge
+  const initialKnowledge = useMemo(
+    () => (editing?.knowledge
       ? sanitizeKnowledge(editing.knowledge, editing.primaryDirPath)
-      : defaultCharacterKnowledge(),
+      : defaultCharacterKnowledge()),
+    [editing],
   );
+  const [knowledge, setKnowledge] = useState<RoleKnowledgeConfig>(() => initialKnowledge);
   const [tab, setTab] = useState<"profile" | "knowledge">("profile");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -61,8 +63,15 @@ export function StoryCastEditor({
       || primaryDirPath !== editing.primaryDirPath
       || modelId !== editing.modelId
       || personaInstruction !== editing.personaInstruction
-      || JSON.stringify(knowledge) !== JSON.stringify(editing.knowledge ?? defaultCharacterKnowledge())
-    : Boolean(name.trim() || primaryDirPath || personaInstruction.trim());
+      || JSON.stringify(knowledge) !== JSON.stringify(initialKnowledge)
+    : Boolean(
+        name.trim()
+        || primaryDirPath
+        || personaInstruction.trim()
+        || control !== "agent"
+        || modelId !== null
+        || JSON.stringify(knowledge) !== JSON.stringify(defaultCharacterKnowledge()),
+      );
 
   const handlePrimaryChange = (nextPath: string) => {
     const next = nextPath || null;
@@ -222,6 +231,8 @@ export function StoryCastEditor({
                     value={primaryDirPath ?? ""}
                     onChange={handlePrimaryChange}
                     searchable
+                    disabled={saving}
+                    ariaLabel={t("roleplay.composer.primary")}
                     className={styles.selectField}
                     searchPlaceholder={t("roleplay.story.shared.searchLore", { defaultValue: "搜索知识库条目…" })}
                     options={[
@@ -237,6 +248,7 @@ export function StoryCastEditor({
                   <span className={styles.label}>{t("roleplay.composer.model")}</span>
                   <ModelSelector
                     paper
+                    disabled={saving}
                     value={modelId ?? ""}
                     onChange={(v) => setModelId(v)}
                     onFollowGlobal={() => setModelId(null)}

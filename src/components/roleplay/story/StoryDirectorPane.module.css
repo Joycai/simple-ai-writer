@@ -223,3 +223,11 @@
   background: none;
   color: var(--color-error);
 }
+
+.settleBtn:disabled,
+.discardBtn:disabled,
+.ghostBtn:disabled,
+.chimeBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

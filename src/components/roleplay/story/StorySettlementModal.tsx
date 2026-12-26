@@ -23,9 +23,12 @@ export function StorySettlementModal({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<StorySettlementPreview | null>(null);
   const [drafts, setDrafts] = useState<ActorSettlementDraft[]>([]);
+  const [keysTextByActor, setKeysTextByActor] = useState<Record<string, string>>({});
   const [summaryText, setSummaryText] = useState("");
+  const busy = loading || committing;
 
   const handleGenerate = async () => {
+    if (busy) return;
     setLoading(true);
     setError(null);
     try {
@@ -33,6 +36,9 @@ export function StorySettlementModal({
       if (out) {
         setPreview(out);
         setDrafts(out.drafts);
+        const keyMap: Record<string, string> = {};
+        for (const d of out.drafts) keyMap[d.castId] = d.keys.join("、");
+        setKeysTextByActor(keyMap);
         setSummaryText(out.summaryDraft);
       }
     } catch (e) {
@@ -47,11 +53,17 @@ export function StorySettlementModal({
   };
 
   const handleCommit = async () => {
-    if (!preview || committing) return;
+    if (!preview || busy) return;
     setCommitting(true);
     setError(null);
     try {
-      await onCommit(drafts, summaryText);
+      const finalDrafts = drafts.map((d) => {
+        const raw = keysTextByActor[d.castId];
+        if (raw === undefined) return d;
+        const keys = raw.split(/[,，、\s]+/).map((k) => k.trim()).filter(Boolean);
+        return { ...d, keys };
+      });
+      await onCommit(finalDrafts, summaryText);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -65,9 +77,11 @@ export function StorySettlementModal({
       overlayClassName={styles.overlay}
       onClose={onClose}
       isDirty={Boolean(preview)}
-      closeOnBackdrop={!loading && !committing}
+      closeOnBackdrop={!busy}
+      closeOnEscape={!busy}
+      focusScopeLabel={t("roleplay.story.settlement.title", { defaultValue: "结算本场" })}
     >
-      <div className={styles.panel} role="dialog" aria-modal="true" aria-label={t("roleplay.story.settlement.title", { defaultValue: "结算本场" })}>
+      <div className={styles.panel}>
         <header className={styles.head}>
           <div className={styles.headText}>
             <h3 className={styles.title}>
@@ -85,6 +99,7 @@ export function StorySettlementModal({
           <button
             type="button"
             className={styles.iconBtn}
+            disabled={busy}
             onClick={onClose}
             aria-label={t("common.close")}
           >
@@ -98,6 +113,7 @@ export function StorySettlementModal({
               type="text"
               className={styles.briefInput}
               value={brief}
+              disabled={busy}
               onChange={(e) => setBrief(e.target.value)}
               placeholder={t("roleplay.story.settlement.briefPlaceholder", {
                 defaultValue: "可选侧重（如：重点记住谁拿走了钥匙、有哪些约定未了）…",
@@ -106,7 +122,7 @@ export function StorySettlementModal({
             <button
               type="button"
               className={styles.genBtn}
-              disabled={loading || committing}
+              disabled={busy}
               onClick={() => void handleGenerate()}
             >
               <Sparkles size={13} />
@@ -143,6 +159,7 @@ export function StorySettlementModal({
                       {d.spokenTurns > 0 && (
                         <button
                           type="button"
+                          disabled={busy}
                           className={`${styles.skipToggle} ${d.skipped ? styles.skipToggleOn : ""}`}
                           onClick={() =>
                             updateDraft(d.castId, {
@@ -164,6 +181,7 @@ export function StorySettlementModal({
                           type="text"
                           className={styles.fieldInput}
                           value={d.title}
+                          disabled={busy}
                           onChange={(e) => updateDraft(d.castId, { title: e.target.value })}
                           placeholder={t("roleplay.story.settlement.recapTitle", { defaultValue: "记忆标题" })}
                         />
@@ -171,20 +189,17 @@ export function StorySettlementModal({
                           className={styles.fieldTextarea}
                           rows={3}
                           value={d.body}
+                          disabled={busy}
                           onChange={(e) => updateDraft(d.castId, { body: e.target.value })}
                           placeholder={t("roleplay.story.settlement.recapBody", { defaultValue: "第一人称主观记忆内容…" })}
                         />
                         <input
                           type="text"
                           className={styles.fieldInput}
-                          value={d.keys.join("、")}
+                          value={keysTextByActor[d.castId] ?? d.keys.join("、")}
+                          disabled={busy}
                           onChange={(e) =>
-                            updateDraft(d.castId, {
-                              keys: e.target.value
-                                .split(/[,，、\s]+/)
-                                .map((k) => k.trim())
-                                .filter(Boolean),
-                            })
+                            setKeysTextByActor((cur) => ({ ...cur, [d.castId]: e.target.value }))
                           }
                           placeholder={t("roleplay.story.settlement.recapKeys", {
                             defaultValue: "回忆关键字（用逗号或顿号分隔，用于后续触发）",
@@ -204,6 +219,7 @@ export function StorySettlementModal({
                   className={styles.fieldTextarea}
                   rows={4}
                   value={summaryText}
+                  disabled={busy}
                   onChange={(e) => setSummaryText(e.target.value)}
                 />
               </label>
@@ -215,7 +231,7 @@ export function StorySettlementModal({
           <button
             type="button"
             className={styles.cancelBtn}
-            disabled={committing}
+            disabled={busy}
             onClick={onClose}
           >
             {t("common.cancel")}
@@ -223,7 +239,7 @@ export function StorySettlementModal({
           <button
             type="button"
             className={styles.commitBtn}
-            disabled={!preview || loading || committing}
+            disabled={!preview || busy}
             onClick={() => void handleCommit()}
           >
             {committing

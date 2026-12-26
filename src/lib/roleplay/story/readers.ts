@@ -62,7 +62,7 @@ export function storyConversationReader(
 
       const visible = turns
         .filter((t) => isTurnVisibleToActor(t, castId, spans))
-        .map((t): SceneTurn => {
+        .map((t, idx): SceneTurn => {
           const isSelf = t.kind === "dialogue" && t.actorId === castId;
           const label = t.kind === "director"
             ? (t.visibility === "public" ? "导演" : "导演（私密）")
@@ -70,7 +70,7 @@ export function storyConversationReader(
               ? "系统"
               : (t.actorName || (t.actorId ? castMap.get(t.actorId)?.name : undefined) || "角色");
           return {
-            index: t.index,
+            index: idx + 1,
             speaker: isSelf ? "agent" : "author",
             speakerName: label,
             at: t.at,
@@ -128,7 +128,7 @@ function mapStoryTurnToNarrator(
     : "";
   return {
     index: t.index,
-    speaker: t.kind === "director" ? "author" : "agent",
+    speaker: "agent",
     speakerName: `${baseName}${priv}`,
     at: t.at,
     text: t.text,
@@ -216,7 +216,8 @@ export function storySceneReader(
       const story = getStory();
       const timeline = getTimeline();
       if (!story || !timeline) return { turns: [], total: 0, renumbered: false };
-      if (!timeline.scenes.some((s) => s.id === id)) {
+      const scene = timeline.scenes.find((s) => s.id === id && s.status !== "discarded");
+      if (!scene) {
         return { turns: [], total: 0, renumbered: false };
       }
       const castMap = new Map(story.cast.map((c) => [c.id, c] as const));
@@ -229,7 +230,7 @@ export function storySceneReader(
 
     summary: async (id): Promise<string> => {
       const timeline = getTimeline();
-      const scene = timeline?.scenes.find((s) => s.id === id);
+      const scene = timeline?.scenes.find((s) => s.id === id && s.status !== "discarded");
       if (!scene) return "";
       const sPath = sceneSummaryPath(projectPath, storyId, id);
       if (await fileExists(sPath)) {
@@ -242,35 +243,51 @@ export function storySceneReader(
 
     memory: async (id, includeClosed): Promise<MemoryRecord[]> => {
       const story = getStory();
+      const timeline = getTimeline();
       const member = story?.cast.find((c) => c.id === id && c.control === "agent");
       if (!member) return [];
+      const discarded = timeline ? sceneOrderMap(timeline).discarded : new Set<string>();
       const doc = await loadMemoryDoc(castMemoryPath(projectPath, storyId, id));
-      return includeClosed ? doc.records : doc.records.filter((r) => r.status === "open");
+      return doc.records.filter((r) => {
+        if (r.storySceneId && discarded.has(r.storySceneId)) return false;
+        return includeClosed || r.status === "open";
+      });
     },
 
     area: async (id): Promise<AreaNote[]> => {
       const story = getStory();
+      const timeline = getTimeline();
       const member = story?.cast.find((c) => c.id === id && c.control === "agent");
       if (!member?.areaId) return [];
+      const discarded = timeline ? sceneOrderMap(timeline).discarded : new Set<string>();
       const rootDir = storyAreasRoot(projectPath, storyId);
       const idx = await scanArea(projectPath, member.areaId, rootDir);
-      return Promise.all(
-        areaEntities(idx).map(async (entity): Promise<AreaNote> => {
-          let scene = 0;
+      const rows = await Promise.all(
+        areaEntities(idx).map(async (entity): Promise<{ note: AreaNote; order: number } | null> => {
+          let sceneOrderNo = 0;
           try {
             const md = await readFile(`${entity.dirPath}/index.md`);
             const { data } = parseFrontmatter(md);
-            scene = typeof data.scene === "number" ? data.scene : Number(data.scene) || 0;
+            const sid = typeof data.storySceneId === "string" ? data.storySceneId.trim() : "";
+            if (sid && discarded.has(sid)) return null;
+            sceneOrderNo = typeof data.scene === "number" ? data.scene : Number(data.scene) || 0;
           } catch { /* ignore */ }
-          const firstFacet = entity.facets[0];
           return {
-            title: entity.name,
-            summary: entity.summary ?? firstFacet?.summary ?? "",
-            keys: firstFacet?.keys ?? [],
-            scene,
+            order: sceneOrderNo,
+            note: {
+              title: entity.name,
+              summary: entity.summary ?? "",
+              keys: entity.aliases,
+              // Scene 0 stops `search_scenes` from fabricating invalid `→ sc-*#N` links.
+              scene: 0,
+            },
           };
         }),
       );
+      return rows
+        .filter((r): r is { note: AreaNote; order: number } => r !== null)
+        .sort((a, b) => b.order - a.order)
+        .map((r) => r.note);
     },
   };
 }

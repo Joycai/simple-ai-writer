@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BookOpen, CopyPlus, Pencil, Plus, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { useImeGuard } from "../../../lib/ime";
 import { avatarGlyph, type RoleplayAgent } from "../../../lib/roleplay/model";
 import { loadPersonaCard } from "../../../lib/roleplay/store";
 import type { StoryCastMember, StoryFile, StorySummary, TimelineFile } from "../../../lib/roleplay/story/model";
@@ -50,18 +51,38 @@ export function StorySidebar({
   onAdvanceCursor: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const ime = useImeGuard();
   const projectPath = useProjectStore((s) => s.projectPath);
   const soloOrder = useRoleplayStore((s) => s.order);
   const soloAgents = useRoleplayStore((s) => s.agents);
   const [creatingStory, setCreatingStory] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [showImport, setShowImport] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const soloCharacters = soloOrder
     .map((id) => soloAgents[id])
     .filter((a): a is RoleplayAgent => Boolean(a && a.kind === "character"));
 
   const activeScene = timeline.scenes.find((s) => s.id === activeSceneId) ?? null;
+
+  const submitCreateStory = async () => {
+    const trimmed = newTitle.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await onCreateStory(trimmed);
+      setNewTitle("");
+      setCreatingStory(false);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <aside className={styles.sidebar}>
@@ -73,13 +94,15 @@ export function StorySidebar({
           ariaLabel={t("roleplay.story.switcher", { defaultValue: "切换故事" })}
           options={storyIds.map((id) => ({
             value: id,
-            label: summaries[id]?.title ?? story.meta.title ?? id,
+            label: summaries[id]?.title ?? (id === story.meta.id ? story.meta.title : id),
           }))}
         />
         <button
           type="button"
           className={styles.iconBtn}
+          disabled={busy}
           onClick={() => setCreatingStory((v) => !v)}
+          aria-label={t("roleplay.story.newStory", { defaultValue: "新建故事" })}
           title={t("roleplay.story.newStory", { defaultValue: "新建故事" })}
         >
           <Plus size={14} />
@@ -87,14 +110,21 @@ export function StorySidebar({
         <button
           type="button"
           className={styles.iconBtn}
+          disabled={busy}
           onClick={() => {
+            if (busy) return;
             if (window.confirm(t("roleplay.story.deleteConfirm", {
               title: story.meta.title,
               defaultValue: `确定删除故事「${story.meta.title}」？（将移入 .ai-writer/backups，可恢复）`,
             }))) {
-              void onDeleteStory(story.meta.id);
+              setBusy(true);
+              setActionError(null);
+              void onDeleteStory(story.meta.id)
+                .catch((e) => setActionError(e instanceof Error ? e.message : String(e)))
+                .finally(() => setBusy(false));
             }
           }}
+          aria-label={t("roleplay.story.deleteStory", { defaultValue: "删除当前故事" })}
           title={t("roleplay.story.deleteStory", { defaultValue: "删除当前故事" })}
         >
           <Trash2 size={13} />
@@ -106,15 +136,15 @@ export function StorySidebar({
           <input
             className={styles.newStoryInput}
             autoFocus
+            disabled={busy}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "输入新故事标题…" })}
+            placeholder={t("roleplay.story.titlePlaceholder", { defaultValue: "故事标题，如：雾港暗潮" })}
+            {...ime.imeProps}
             onKeyDown={(e) => {
+              if (ime.isComposing(e)) return;
               if (e.key === "Enter" && newTitle.trim()) {
-                const title = newTitle.trim();
-                setNewTitle("");
-                setCreatingStory(false);
-                void onCreateStory(title);
+                void submitCreateStory();
               } else if (e.key === "Escape") {
                 setCreatingStory(false);
               }
@@ -123,16 +153,17 @@ export function StorySidebar({
           <button
             type="button"
             className={styles.confirmBtn}
-            disabled={!newTitle.trim()}
-            onClick={() => {
-              const title = newTitle.trim();
-              setNewTitle("");
-              setCreatingStory(false);
-              void onCreateStory(title);
-            }}
+            disabled={!newTitle.trim() || busy}
+            onClick={() => void submitCreateStory()}
           >
             {t("roleplay.story.confirm", { defaultValue: "确定" })}
           </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className={styles.errorBanner} role="alert">
+          {actionError}
         </div>
       )}
 
@@ -158,7 +189,9 @@ export function StorySidebar({
             <button
               type="button"
               className={styles.smallBtn}
+              disabled={importing}
               onClick={() => setShowImport((v) => !v)}
+              aria-label={t("roleplay.story.cast.importSolo", { defaultValue: "从单人剧场复制导入" })}
               title={t("roleplay.story.cast.importSolo", { defaultValue: "从单人剧场复制导入" })}
             >
               <CopyPlus size={12} />
@@ -168,6 +201,7 @@ export function StorySidebar({
             type="button"
             className={styles.smallBtn}
             onClick={onAddCast}
+            aria-label={t("roleplay.story.cast.add", { defaultValue: "添加角色" })}
             title={t("roleplay.story.cast.add", { defaultValue: "添加角色" })}
           >
             <UserPlus size={12} />
@@ -184,11 +218,23 @@ export function StorySidebar({
                 <button
                   key={agent.id}
                   type="button"
+                  disabled={importing}
                   className={styles.importChip}
                   onClick={async () => {
-                    const card = projectPath ? await loadPersonaCard(projectPath, agent.id) : "";
-                    setShowImport(false);
-                    await onImportSoloAgent(agent, card);
+                    if (importing) return;
+                    const startStoryId = story.meta.id;
+                    setImporting(true);
+                    setActionError(null);
+                    try {
+                      const card = projectPath ? await loadPersonaCard(projectPath, agent.id) : "";
+                      if (story.meta.id !== startStoryId) return;
+                      await onImportSoloAgent(agent, card);
+                      setShowImport(false);
+                    } catch (e) {
+                      setActionError(e instanceof Error ? e.message : String(e));
+                    } finally {
+                      setImporting(false);
+                    }
                   }}
                 >
                   {agent.name}
@@ -206,6 +252,9 @@ export function StorySidebar({
           ) : (
             story.cast.map((member) => {
               const inScene = Boolean(activeScene && presentCastIds.includes(member.id));
+              const toggleTitle = inScene
+                ? t("roleplay.story.cast.inScene", { defaultValue: "在本场（点击离场）" })
+                : t("roleplay.story.cast.notInScene", { defaultValue: "未入场（点击加入本场）" });
               return (
                 <div key={member.id} className={styles.castRow}>
                   <span className={`${styles.avatar} ${member.control === "player" ? styles.avatarPlayer : ""}`}>
@@ -226,10 +275,16 @@ export function StorySidebar({
                       type="button"
                       className={`${styles.sceneToggleBtn} ${inScene ? styles.sceneToggleBtnOn : ""}`}
                       aria-pressed={inScene}
-                      onClick={() => void onToggleCastInScene(activeScene.id, member.id)}
-                      title={inScene
-                        ? t("roleplay.story.cast.inScene", { defaultValue: "在本场（点击离场）" })
-                        : t("roleplay.story.cast.notInScene", { defaultValue: "未入场（点击加入本场）" })}
+                      aria-label={toggleTitle}
+                      disabled={activeScene.status === "discarded" || busy}
+                      onClick={() => {
+                        setBusy(true);
+                        setActionError(null);
+                        void onToggleCastInScene(activeScene.id, member.id)
+                          .catch((e) => setActionError(e instanceof Error ? e.message : String(e)))
+                          .finally(() => setBusy(false));
+                      }}
+                      title={toggleTitle}
                     >
                       <UserCheck size={12} />
                     </button>

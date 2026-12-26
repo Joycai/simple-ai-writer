@@ -164,13 +164,32 @@ export function StoryTheater() {
   stanceRef.current = stance;
 
   useEffect(() => {
+    return () => {
+      runTokenRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (settlementDrafts) setSettlementDrafts(null);
+      else if (editingCast) setEditingCast(null);
+      else if (sharedModalOpen) setSharedModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settlementDrafts, editingCast, sharedModalOpen]);
+
+  useEffect(() => {
     if (!aiCast.some((c) => c.id === notebookCastId)) {
       setNotebookCastId(aiCast[0]?.id ?? story.cast[0]?.id ?? "");
     }
   }, [story.id, aiCast, notebookCastId, story.cast]);
 
   const updateStory = (storyId: string, updater: (prev: ProtoStory) => ProtoStory) => {
-    setStories((prev) => prev.map((s) => (s.id === storyId ? updater(s) : s)));
+    const next = storiesRef.current.map((s) => (s.id === storyId ? updater(s) : s));
+    storiesRef.current = next;
+    setStories(next);
   };
 
   const updateScene = (storyId: string, sceneId: string, updater: (prev: ProtoScene) => ProtoScene) => {
@@ -196,7 +215,10 @@ export function StoryTheater() {
 
   const resetAll = () => {
     stopOrchestration("idle");
-    setStories(createInitialStories());
+    const fresh = createInitialStories();
+    storiesRef.current = fresh;
+    activeStoryIdRef.current = "st-fog-harbor";
+    setStories(fresh);
     setActiveStoryId("st-fog-harbor");
     setStance({ mode: "director", targetCastId: null });
     setComposerTarget("public");
@@ -204,6 +226,13 @@ export function StoryTheater() {
     setAwaitingLabel("");
     setSelectedTraceTurn(null);
     setSettlementDrafts(null);
+    setNoteForm(null);
+    setAreaForm(null);
+    setSharedModalOpen(false);
+    setEditingCast(null);
+    setNewCastOpen(false);
+    setNewStoryOpen(false);
+    setSoloNotice(false);
   };
 
   // 切换或接管角色时，如果正在运行则抢占中止
@@ -543,14 +572,32 @@ export function StoryTheater() {
 
   const rewindToTurn = (keepBefore: number) => {
     stopOrchestration("idle");
-    updateStory(story.id, (s) => ({
-      ...s,
-      turnsByScene: {
-        ...s.turnsByScene,
-        [scene.id]: (s.turnsByScene[scene.id] ?? []).filter((t) => t.index < keepBefore),
-      },
-      memories: s.memories.filter((m) => !(m.storySceneId === scene.id && m.turn >= keepBefore)),
-    }));
+    updateStory(story.id, (s) => {
+      const allTurns = s.turnsByScene[scene.id] ?? [];
+      const kept = allTurns.filter((t) => t.index < keepBefore);
+      const dropped = allTurns.filter((t) => t.index >= keepBefore);
+      const restoredCastIds = [...(s.scenes.find((sc) => sc.id === scene.id)?.castIds ?? [])];
+      for (let i = dropped.length - 1; i >= 0; i--) {
+        const t = dropped[i];
+        if (t.kind !== "system" || !t.systemEvent?.actorId) continue;
+        const cid = t.systemEvent.actorId;
+        if (t.systemEvent.type === "enter") {
+          const idx = restoredCastIds.indexOf(cid);
+          if (idx >= 0) restoredCastIds.splice(idx, 1);
+        } else if (t.systemEvent.type === "leave") {
+          if (!restoredCastIds.includes(cid)) restoredCastIds.push(cid);
+        }
+      }
+      return {
+        ...s,
+        scenes: s.scenes.map((sc) => (sc.id === scene.id ? { ...sc, castIds: restoredCastIds } : sc)),
+        turnsByScene: {
+          ...s.turnsByScene,
+          [scene.id]: kept,
+        },
+        memories: s.memories.filter((m) => !(m.storySceneId === scene.id && m.turn >= keepBefore)),
+      };
+    });
   };
 
   const insertTimelineNode = (atIndex: number) => {
@@ -748,7 +795,7 @@ export function StoryTheater() {
               type="button"
               className="st-mode-btn"
               aria-pressed={soloNotice}
-              onClick={() => setSoloNotice((v) => !v)}
+              onClick={() => setSoloNotice(true)}
             >
               自由扮演
             </button>
@@ -786,9 +833,12 @@ export function StoryTheater() {
             type="button"
             className="st-btn st-btn-sm st-btn-ghost"
             aria-label="切换日夜明暗"
-            onClick={() => chooseTheme(theme === "night" ? "paper" : "night")}
+            onClick={() => {
+              const isDark = themes.find((t) => t.value === theme)?.scheme === "dark";
+              chooseTheme(isDark ? "paper" : "night");
+            }}
           >
-            {theme === "night" || theme === "ink" || theme === "indigo" ? <Sun size={14} /> : <Moon size={14} />}
+            {themes.find((t) => t.value === theme)?.scheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
           </button>
           <button type="button" className="st-btn st-btn-sm" onClick={resetAll}>
             <RotateCcw size={12} />
@@ -857,47 +907,51 @@ export function StoryTheater() {
                       const stId = `st-${Date.now().toString(36)}`;
                       const tnId = `tn-${Date.now().toString(36)}`;
                       const snId = `sn-${Date.now().toString(36)}`;
-                      setStories((prev) => [
-                        ...prev,
-                        {
-                          id: stId,
-                          title,
-                          sharedKnowledge: { premise: "新故事开篇背景。", notes: "", pool: [] },
-                          cast: [
-                            {
-                              id: `sc-${Date.now().toString(36)}`,
-                              control: "agent",
-                              name: "新角色",
-                              roleDesc: "故事主角",
-                              modelId: "跟随全局 · Qwen3",
-                              personaInstruction: "按故事背景扮演。",
-                              privatePool: [],
-                              areaName: `${title} · 记忆区`,
-                            },
-                          ],
-                          nodes: [{ id: tnId, label: "T1 · 开篇", summary: "故事起点。", status: "active" }],
-                          scenes: [
-                            {
-                              id: snId,
-                              title: "序幕",
-                              timelineNodeId: tnId,
-                              premise: "等待导演写入开场。",
-                              goal: "建立初始冲突。",
-                              status: "active",
-                              castIds: [],
-                              autoInteract: true,
-                              autoTurnLimit: 3,
-                              fallbackMode: "pause",
-                            },
-                          ],
-                          turnsByScene: { [snId]: [] },
-                          memories: [],
-                          areaEntries: [],
-                          cursorNodeId: tnId,
-                          activeSceneId: snId,
-                        },
-                      ]);
+                      const firstCastId = `sc-${Date.now().toString(36)}`;
+                      const created: ProtoStory = {
+                        id: stId,
+                        title,
+                        sharedKnowledge: { premise: "新故事开篇背景。", notes: "", pool: [] },
+                        cast: [
+                          {
+                            id: firstCastId,
+                            control: "agent",
+                            name: "新角色",
+                            roleDesc: "故事主角",
+                            modelId: "跟随全局 · Qwen3",
+                            personaInstruction: "按故事背景扮演。",
+                            privatePool: [],
+                            areaName: `${title} · 记忆区`,
+                          },
+                        ],
+                        nodes: [{ id: tnId, label: "T1 · 开篇", summary: "故事起点。", status: "active" }],
+                        scenes: [
+                          {
+                            id: snId,
+                            title: "序幕",
+                            timelineNodeId: tnId,
+                            premise: "等待导演写入开场。",
+                            goal: "建立初始冲突。",
+                            status: "active",
+                            castIds: [firstCastId],
+                            autoInteract: true,
+                            autoTurnLimit: 3,
+                            fallbackMode: "pause",
+                          },
+                        ],
+                        turnsByScene: { [snId]: [] },
+                        memories: [],
+                        areaEntries: [],
+                        cursorNodeId: tnId,
+                        activeSceneId: snId,
+                      };
+                      const nextStories = [...storiesRef.current, created];
+                      storiesRef.current = nextStories;
+                      activeStoryIdRef.current = stId;
+                      setStories(nextStories);
                       setActiveStoryId(stId);
+                      setStance({ mode: "director", targetCastId: null });
+                      setComposerTarget("public");
                       setNewStoryTitle("");
                       setNewStoryOpen(false);
                     }}
@@ -1058,6 +1112,8 @@ export function StoryTheater() {
                               onClick={() => {
                                 stopOrchestration("idle");
                                 updateStory(story.id, (s) => ({ ...s, activeSceneId: sc.id }));
+                                setStance({ mode: "director", targetCastId: null });
+                                setComposerTarget("public");
                               }}
                             >
                               <span>
@@ -1177,6 +1233,7 @@ export function StoryTheater() {
                         <button
                           type="button"
                           aria-label={`让 ${member.name} 离场`}
+                          disabled={scene.status === "settled" || scene.status === "discarded"}
                           style={{ border: 0, background: "none", padding: 0, cursor: "pointer", color: "inherit" }}
                           onClick={() => toggleCastPresence(member)}
                         >
@@ -1410,6 +1467,7 @@ export function StoryTheater() {
                     value={composerText}
                     onChange={(e) => setComposerText(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                         e.preventDefault();
                         handleSend(true);
@@ -1516,6 +1574,7 @@ export function StoryTheater() {
                         type="button"
                         className="st-btn st-btn-sm st-btn-tinted"
                         style={{ flex: 1 }}
+                        disabled={scene.status === "settled" || scene.status === "discarded"}
                         onClick={() => triggerStepOrBurst()}
                       >
                         <Sparkles size={12} />
@@ -1524,6 +1583,7 @@ export function StoryTheater() {
                       <button
                         type="button"
                         className="st-btn st-btn-sm"
+                        disabled={scene.status === "settled" || scene.status === "discarded"}
                         onClick={() => triggerStepOrBurst(1)}
                       >
                         单步
@@ -1537,6 +1597,7 @@ export function StoryTheater() {
                       className="st-input"
                       placeholder="可选：给插话角色的简短动作/动机提示…"
                       value={chimeNote}
+                      disabled={scene.status === "settled" || scene.status === "discarded"}
                       onChange={(e) => setChimeNote(e.target.value)}
                     />
                     {unaddressedPresentAi.length === 0 ? (
@@ -1553,6 +1614,7 @@ export function StoryTheater() {
                           <button
                             type="button"
                             className="st-btn st-btn-sm st-btn-primary"
+                            disabled={scene.status === "settled" || scene.status === "discarded"}
                             onClick={() => requestChimeIn(c.id)}
                           >
                             <MessageSquarePlus size={12} />
@@ -1582,6 +1644,7 @@ export function StoryTheater() {
                           <button
                             type="button"
                             className="st-btn st-btn-sm st-btn-tinted"
+                            disabled={scene.status === "settled" || scene.status === "discarded"}
                             onClick={() => toggleCastPresence(c, true)}
                           >
                             <UserPlus size={12} />
@@ -1963,11 +2026,19 @@ export function StoryTheater() {
 
       {/* ── Modal 1: Shared Knowledge Editor ── */}
       {sharedModalOpen && (
-        <div className="st-modal-backdrop" role="dialog" aria-modal="true" aria-label="编辑故事公共背景与知识">
+        <div
+          className="st-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑故事公共背景与知识"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSharedModalOpen(false);
+          }}
+        >
           <div className="st-modal">
             <div className="st-modal-head">
               <h2>故事公共背景与公共知识（{story.title}）</h2>
-              <button type="button" className="st-btn st-btn-sm st-btn-ghost" onClick={() => setSharedModalOpen(false)}>
+              <button type="button" className="st-btn st-btn-sm st-btn-ghost" aria-label="关闭" onClick={() => setSharedModalOpen(false)}>
                 <X size={15} />
               </button>
             </div>
@@ -2061,11 +2132,19 @@ export function StoryTheater() {
 
       {/* ── Modal 2: Cast Editor ── */}
       {editingCast && (
-        <div className="st-modal-backdrop" role="dialog" aria-modal="true" aria-label="编辑故事角色">
+        <div
+          className="st-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑故事角色"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingCast(null);
+          }}
+        >
           <div className="st-modal">
             <div className="st-modal-head">
               <h2>编辑角色 · {editingCast.name}</h2>
-              <button type="button" className="st-btn st-btn-sm st-btn-ghost" onClick={() => setEditingCast(null)}>
+              <button type="button" className="st-btn st-btn-sm st-btn-ghost" aria-label="关闭" onClick={() => setEditingCast(null)}>
                 <X size={15} />
               </button>
             </div>
@@ -2107,10 +2186,14 @@ export function StoryTheater() {
               <button
                 type="button"
                 className="st-btn st-btn-primary"
+                disabled={!editingCast.name.trim()}
                 onClick={() => {
+                  const trimmed = editingCast.name.trim();
+                  if (!trimmed) return;
+                  const saved = { ...editingCast, name: trimmed };
                   updateStory(story.id, (s) => ({
                     ...s,
-                    cast: s.cast.map((c) => (c.id === editingCast.id ? editingCast : c)),
+                    cast: s.cast.map((c) => (c.id === saved.id ? saved : c)),
                   }));
                   setEditingCast(null);
                 }}
@@ -2125,11 +2208,19 @@ export function StoryTheater() {
 
       {/* ── Modal 3: Multi-Actor Settlement Preview ── */}
       {settlementDrafts && (
-        <div className="st-modal-backdrop" role="dialog" aria-modal="true" aria-label="多角色场景结算预览">
+        <div
+          className="st-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="多角色场景结算预览"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSettlementDrafts(null);
+          }}
+        >
           <div className="st-modal">
             <div className="st-modal-head">
               <h2>结算本场 · {scene.title}</h2>
-              <button type="button" className="st-btn st-btn-sm st-btn-ghost" onClick={() => setSettlementDrafts(null)}>
+              <button type="button" className="st-btn st-btn-sm st-btn-ghost" aria-label="关闭" onClick={() => setSettlementDrafts(null)}>
                 <X size={15} />
               </button>
             </div>

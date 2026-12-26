@@ -26,7 +26,7 @@ import { parseFrontmatter } from "../../fs/markdown";
 import type { LoreScope } from "../../lore/collections";
 import { readEntityFile } from "../../lore/entity";
 import type { LoreIndex } from "../../lore/model";
-import { dirName } from "../../paths";
+import { isSamePath } from "../../paths";
 import { areaEntities, scanArea } from "../area";
 import { buildBoundContent } from "../context";
 import { loadMemoryDoc } from "../memory";
@@ -51,7 +51,6 @@ import {
   actorSessionPath,
   castMemoryPath,
   loadCastPersonaCard,
-  sceneSummaryPath,
   storyAreasRoot,
 } from "./store";
 import { filterCausalAreaEntities } from "./timeline";
@@ -80,7 +79,8 @@ export async function saveStoryActorSession(
   session: StoryActorSessionData,
 ): Promise<void> {
   const path = actorSessionPath(projectPath, storyId, sceneId, castId);
-  await makeDir(dirName(path));
+  const slash = path.lastIndexOf("/");
+  if (slash > 0) await makeDir(path.slice(0, slash));
   const snapshot: ChatSnapshot = {
     turns: [],
     history: session.history,
@@ -145,7 +145,7 @@ export async function loadStoryActorStatic(
   const diskCard = await loadCastPersonaCard(projectPath, storyId, member.id);
   return {
     primaryText,
-    personaCard: diskCard || member.personaInstruction,
+    personaCard: diskCard ?? member.personaInstruction,
   };
 }
 
@@ -252,12 +252,6 @@ export async function prepareStorySeededHistory(opts: {
     loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id)),
   ]);
 
-  let priorSummary = "";
-  try {
-    const sPath = sceneSummaryPath(opts.projectPath, opts.storyId, opts.scene.id);
-    if (await fileExists(sPath)) priorSummary = (await readFile(sPath)).trim();
-  } catch { /* ignore */ }
-
   const spans = derivePresenceSpans(opts.scene.castIds, opts.turns);
   const replay = selectStoryReplayTurns({
     turns: opts.turns,
@@ -266,7 +260,8 @@ export async function prepareStorySeededHistory(opts: {
     presenceSpans: spans,
   });
 
-  // If directorNote isn't already part of replay, add a driving delta when replay didn't just include it.
+  // Never load multi-actor scene `summary.md` into an individual actor's private
+  // `priorSummary` (prevents leaking offstage/private turns on reseed).
   const lastReplayRole = replay.messages[replay.messages.length - 1]?.role === "assistant"
     ? "assistant"
     : "user";
@@ -278,6 +273,7 @@ export async function prepareStorySeededHistory(opts: {
         castMap: opts.castMap,
         presenceSpans: spans,
         previousRole: lastReplayRole,
+        hasOpenUserTurn: replay.messages.length > 0,
         directorNote: opts.directorNote,
       })
     : { messages: [] as StreamMessage[], syncedUpTo: replay.syncedUpTo, matchText: "" };
@@ -305,7 +301,6 @@ export async function prepareStorySeededHistory(opts: {
     replayMessages: replay.messages,
     deltaMessages: delta.messages,
     matchText,
-    priorSummary,
     loreBudgetChars: opts.loreBudgetChars,
   });
   seeded.meta.lastSyncedTurnIndex = Math.max(replay.syncedUpTo, delta.syncedUpTo);
@@ -401,6 +396,7 @@ export async function prepareStoryContinuedHistory(opts: {
 
   const spans = derivePresenceSpans(opts.scene.castIds, opts.turns);
   const previousRole = history[history.length - 1]?.role === "assistant" ? "assistant" : "user";
+  const hasOpenUserTurn = previousRole === "user" && meta.turnStarts.some((m) => history.includes(m));
   const delta = projectDeltaForActor({
     turns: opts.turns,
     lastSyncedTurnIndex: meta.lastSyncedTurnIndex,
@@ -408,8 +404,36 @@ export async function prepareStoryContinuedHistory(opts: {
     castMap: opts.castMap,
     presenceSpans: spans,
     previousRole,
+    hasOpenUserTurn,
     directorNote: opts.directorNote,
   });
+
+  // Push any delta turns preceding the final driving `user` message first so
+  // retrieval carriers sit cleanly before the new `user` turnStart (and are never
+  // merged with dialogue messages, which would cause compaction to drop turns).
+  const hasTrailingUser = delta.messages.length > 0 && delta.messages[delta.messages.length - 1].role === "user";
+  const leadingDelta = hasTrailingUser ? delta.messages.slice(0, -1) : delta.messages;
+  const trailingUser = hasTrailingUser ? delta.messages[delta.messages.length - 1] : null;
+
+  const pushDialogueMsg = (m: StreamMessage) => {
+    let copy: StreamMessage = { ...m };
+    const prev = history[history.length - 1];
+    if (copy.role === "user" && prev && prev.role === "user" && meta.turnStarts.includes(prev)) {
+      const prevText = typeof prev.content === "string" ? prev.content : "";
+      const nextText = typeof copy.content === "string" ? copy.content : "";
+      prev.content = prevText && nextText ? `${prevText}\n\n${nextText}` : (prevText || nextText);
+      return;
+    }
+    if (copy.role === "assistant" && (!prev || prev.role === "assistant")) {
+      const body = typeof copy.content === "string" ? copy.content.trim() : "";
+      if (!body) return;
+      copy = { role: "user", content: `【你刚才的言行】\n${body}` };
+    }
+    if (copy.role === "user") noteTurnStart(meta, copy);
+    history.push(copy);
+  };
+
+  for (const m of leadingDelta) pushDialogueMsg(m);
 
   const merged = mergeStoryKnowledge(opts.member, opts.shared, opts.loreIndex, opts.loreScope);
   const coreDone = coreDoneFor(meta, opts.loreIndex);
@@ -426,15 +450,8 @@ export async function prepareStoryContinuedHistory(opts: {
   });
   if (inj.text) {
     const carrier: StreamMessage = { role: "user", content: inj.text };
-    const prev = history[history.length - 1];
-    if (prev && prev.role === "user") {
-      const prevText = typeof prev.content === "string" ? prev.content : "";
-      prev.content = prevText ? `${prevText}\n\n${inj.text}` : inj.text;
-      recordInjectionsFromReport(meta, inj.loreReport, opts.loreIndex, prev);
-    } else {
-      history.push(carrier);
-      recordInjectionsFromReport(meta, inj.loreReport, opts.loreIndex, carrier);
-    }
+    history.push(carrier);
+    recordInjectionsFromReport(meta, inj.loreReport, opts.loreIndex, carrier);
   }
 
   const recall = await injectStoryAreaRecall({
@@ -450,18 +467,10 @@ export async function prepareStoryContinuedHistory(opts: {
     budgetChars: opts.areaBudgetChars,
   });
 
-  for (const m of delta.messages) {
-    const copy: StreamMessage = { ...m };
-    const prev = history[history.length - 1];
-    if (copy.role === "user" && prev && prev.role === "user") {
-      const prevText = typeof prev.content === "string" ? prev.content : "";
-      const nextText = typeof copy.content === "string" ? copy.content : "";
-      prev.content = prevText && nextText ? `${prevText}\n\n${nextText}` : (prevText || nextText);
-      if (!meta.turnStarts.includes(prev)) noteTurnStart(meta, prev);
-    } else {
-      if (copy.role === "user") noteTurnStart(meta, copy);
-      history.push(copy);
-    }
+  if (trailingUser) {
+    const copy: StreamMessage = { ...trailingUser };
+    noteTurnStart(meta, copy);
+    history.push(copy);
   }
 
   meta.lastSyncedTurnIndex = delta.syncedUpTo;
@@ -484,7 +493,7 @@ export async function inspectStoryActor(opts: {
   shared: StorySharedKnowledge;
   member: StoryCastMember;
   loreIndex: LoreIndex;
-}): Promise<{ signature: string; preflight: PreflightEstimate }> {
+}): Promise<{ signature: string; contextHash: string; preflight: PreflightEstimate }> {
   const [{ primaryText, personaCard }, memoryDoc] = await Promise.all([
     loadStoryActorStatic(opts.projectPath, opts.storyId, opts.member),
     loadMemoryDoc(castMemoryPath(opts.projectPath, opts.storyId, opts.member.id)),
@@ -496,7 +505,7 @@ export async function inspectStoryActor(opts: {
   ]);
   const boundText = `${sharedBound.text}\n${privateBound.text}`;
   const entity = opts.member.primaryDirPath
-    ? indexByDir(opts.loreIndex).get(opts.member.primaryDirPath)
+    ? [...indexByDir(opts.loreIndex).values()].find((e) => isSamePath(e.dirPath, opts.member.primaryDirPath!))
     : undefined;
   const primaryRes: ResidentPiece[] = entity && primaryText.trim()
     ? [{
@@ -509,14 +518,17 @@ export async function inspectStoryActor(opts: {
       }]
     : [];
 
+  const signature = storyContextSignature({
+    member: opts.member,
+    personaCard,
+    primaryText,
+    shared: opts.shared,
+    boundText,
+  });
+
   return {
-    signature: storyContextSignature({
-      member: opts.member,
-      personaCard,
-      primaryText,
-      shared: opts.shared,
-      boundText,
-    }),
+    signature,
+    contextHash: hashText(signature),
     preflight: {
       ...storyBlockSizes({
         system: { member: opts.member, personaCard, primaryText, shared: opts.shared },

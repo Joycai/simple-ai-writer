@@ -6,9 +6,10 @@
  */
 
 import {
-  fileExists, makeDir, readDir, readFile, removeFile, renamePath, writeFile,
+  fileExists, makeDir, readDir, readFile, removeFile, renamePath, replaceFile, writeFile,
 } from "../../fs/fileio";
 import { toPosixPath } from "../../paths";
+import { isValidAreaId } from "../area";
 import { cleanFacetOverrides, defaultCharacterKnowledge, sanitizeKnowledge } from "../knowledge";
 import type { FacetVisibility, KnowledgePoolEntry, RoleKnowledgeConfig } from "../model";
 import {
@@ -69,6 +70,10 @@ export function castMemoryPath(projectPath: string, storyId: string, castId: str
   return `${castDir(projectPath, storyId, castId)}/memory.md`;
 }
 
+export function storyNarratorMemoryPath(projectPath: string, storyId: string): string {
+  return `${storyDir(projectPath, storyId)}/narrator/memory.md`;
+}
+
 function sceneDir(projectPath: string, storyId: string, sceneId: string): string {
   if (!isValidSceneId(sceneId)) throw new Error(`invalid scene id: ${sceneId}`);
   return `${storyDir(projectPath, storyId)}/scenes/${sceneId}`;
@@ -100,7 +105,7 @@ async function writeJsonAtomic(dir: string, path: string, payload: unknown): Pro
   const temporary = `${path}.${crypto.randomUUID()}.tmp`;
   try {
     await writeFile(temporary, `${JSON.stringify(payload, null, 2)}\n`);
-    await renamePath(temporary, path);
+    await replaceFile(temporary, path);
   } finally {
     await removeFile(temporary).catch(() => {});
   }
@@ -171,7 +176,7 @@ function coerceCastMember(raw: unknown): StoryCastMember | null {
     primaryDirPath,
     ...(control === "agent" ? { knowledge: coerceRoleKnowledge(c.knowledge, primaryDirPath) } : {}),
     modelId: control === "agent" && typeof c.modelId === "string" && c.modelId.trim() ? c.modelId : null,
-    areaId: control === "agent" && typeof c.areaId === "string" && c.areaId.trim() ? c.areaId : null,
+    areaId: control === "agent" && typeof c.areaId === "string" && isValidAreaId(c.areaId.trim()) ? c.areaId.trim() : null,
     ...(typeof c.sourceAgentId === "string" && c.sourceAgentId.trim() ? { sourceAgentId: c.sourceAgentId } : {}),
     personaInstruction: typeof c.personaInstruction === "string" ? c.personaInstruction : "",
     createdAt: typeof c.createdAt === "number" ? c.createdAt : 0,
@@ -281,11 +286,13 @@ export async function loadStoriesIndex(projectPath: string): Promise<{
       const raw = JSON.parse(await readFile(path)) as Record<string, unknown>;
       if (raw && typeof raw === "object" && Array.isArray(raw.order)) {
         const order = [...new Set(raw.order.filter((id): id is string => typeof id === "string" && isValidStoryId(id)))];
-        const activeStoryId =
-          typeof raw.activeStoryId === "string" && order.includes(raw.activeStoryId)
-            ? raw.activeStoryId
-            : (order[0] ?? null);
-        return { index: { activeStoryId, order }, rebuilt: false };
+        if (order.length > 0 || raw.order.length === 0) {
+          const activeStoryId =
+            typeof raw.activeStoryId === "string" && order.includes(raw.activeStoryId)
+              ? raw.activeStoryId
+              : (order[0] ?? null);
+          return { index: { activeStoryId, order }, rebuilt: false };
+        }
       }
     }
   } catch (e) {
@@ -316,22 +323,82 @@ export async function loadStorySummary(projectPath: string, storyId: string): Pr
   }
 }
 
+function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+async function recoverCastFromDisk(projectPath: string, storyId: string): Promise<StoryCastMember[]> {
+  const root = `${storyDir(projectPath, storyId)}/cast`;
+  try {
+    const entries = await readDir(root);
+    const out: StoryCastMember[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory || !isValidCastId(entry.name)) continue;
+      const pPath = castPersonaPath(projectPath, storyId, entry.name);
+      if (!(await fileExists(pPath))) continue;
+      try {
+        const md = await readFile(pPath);
+        const front = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+        const header = front?.[1] ?? "";
+        const body = (front ? md.slice(front[0].length) : md).trim();
+        const nameMatch = header.match(/^name:\s*(.+)$/m);
+        const controlMatch = header.match(/^control:\s*(player|agent)$/m);
+        const control = controlMatch?.[1] === "player" ? "player" : "agent";
+        out.push({
+          id: entry.name,
+          control,
+          name: nameMatch?.[1]?.trim() || entry.name,
+          primaryDirPath: null,
+          ...(control === "agent" ? { knowledge: defaultCharacterKnowledge() } : {}),
+          modelId: null,
+          areaId: null,
+          personaInstruction: body,
+          createdAt: 0,
+          updatedAt: 0,
+        });
+      } catch { /* skip unreadable member */ }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function loadStoryFile(projectPath: string, storyId: string): Promise<StoryFile | null> {
   const path = storyFilePath(projectPath, storyId);
   if (!(await fileExists(path))) return null;
-  const raw = JSON.parse(await readFile(path)) as Record<string, unknown>;
-  if (!raw || typeof raw !== "object") return null;
-  const meta = coerceStoryMeta(storyId, raw.meta);
-  const cast = (Array.isArray(raw.cast) ? raw.cast : [])
-    .map(coerceCastMember)
-    .filter((m): m is StoryCastMember => m !== null);
+  let raw: Record<string, unknown> | null = null;
+  try {
+    const parsed = JSON.parse(await readFile(path)) as unknown;
+    if (parsed && typeof parsed === "object") raw = parsed as Record<string, unknown>;
+  } catch (e) {
+    console.warn(`[roleplay/story] story.json unreadable for ${storyId}, attempting cast recovery:`, e);
+  }
 
-  // Fill personaInstruction from `cast/<castId>/agent.md` whenever it exists on disk.
+  if (!raw) {
+    const recoveredCast = await recoverCastFromDisk(projectPath, storyId);
+    if (!recoveredCast.length) return null;
+    return { meta: coerceStoryMeta(storyId, {}), cast: recoveredCast };
+  }
+
+  const meta = coerceStoryMeta(storyId, raw.meta);
+  const cast = dedupeById(
+    (Array.isArray(raw.cast) ? raw.cast : [])
+      .map(coerceCastMember)
+      .filter((m): m is StoryCastMember => m !== null),
+  );
+
+  // Fill personaInstruction from `cast/<castId>/agent.md` when readable on disk.
   const hydratedCast = await Promise.all(cast.map(async (member) => {
-    const pPath = castPersonaPath(projectPath, storyId, member.id);
-    if (!(await fileExists(pPath))) return member;
     const diskCard = await loadCastPersonaCard(projectPath, storyId, member.id);
-    return { ...member, personaInstruction: diskCard };
+    return diskCard !== null ? { ...member, personaInstruction: diskCard } : member;
   }));
   return { meta, cast: hydratedCast };
 }
@@ -341,22 +408,63 @@ export async function saveStoryFile(projectPath: string, file: StoryFile): Promi
   await writeJsonAtomic(dir, storyFilePath(projectPath, file.meta.id), { v: 1, ...file });
 }
 
+async function recoverTimelineFromScenes(projectPath: string, storyId: string): Promise<TimelineFile> {
+  const root = `${storyDir(projectPath, storyId)}/scenes`;
+  try {
+    const entries = await readDir(root);
+    const recovered: StoryScene[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory || !isValidSceneId(entry.name)) continue;
+      try {
+        const sPath = sceneFilePath(projectPath, storyId, entry.name);
+        if (!(await fileExists(sPath))) continue;
+        const scene = coerceScene(JSON.parse(await readFile(sPath)));
+        if (scene) recovered.push(scene);
+      } catch { /* skip unreadable scene */ }
+    }
+    recovered.sort((a, b) => a.createdAt - b.createdAt);
+    const scenes = dedupeById(recovered);
+    const nodes: TimelineNode[] = [];
+    const seenNodes = new Set<string>();
+    for (const s of scenes) {
+      if (seenNodes.has(s.timelineNodeId)) continue;
+      seenNodes.add(s.timelineNodeId);
+      nodes.push({
+        id: s.timelineNodeId,
+        label: s.title || s.timelineNodeId,
+        summary: "",
+        status: s.status === "settled" ? "settled" : "active",
+      });
+    }
+    return { nodes, scenes };
+  } catch {
+    return { nodes: [], scenes: [] };
+  }
+}
+
 export async function loadTimelineFile(projectPath: string, storyId: string): Promise<TimelineFile> {
   const path = timelineFilePath(projectPath, storyId);
-  if (!(await fileExists(path))) return { nodes: [], scenes: [] };
+  if (!(await fileExists(path))) return recoverTimelineFromScenes(projectPath, storyId);
   try {
     const raw = JSON.parse(await readFile(path)) as Record<string, unknown>;
-    const nodes = (Array.isArray(raw?.nodes) ? raw.nodes : [])
-      .map(coerceTimelineNode)
-      .filter((n): n is TimelineNode => n !== null);
+    const nodes = dedupeById(
+      (Array.isArray(raw?.nodes) ? raw.nodes : [])
+        .map(coerceTimelineNode)
+        .filter((n): n is TimelineNode => n !== null),
+    );
     const nodeSet = new Set(nodes.map((n) => n.id));
-    const scenes = (Array.isArray(raw?.scenes) ? raw.scenes : [])
-      .map(coerceScene)
-      .filter((s): s is StoryScene => s !== null && nodeSet.has(s.timelineNodeId));
+    const scenes = dedupeById(
+      (Array.isArray(raw?.scenes) ? raw.scenes : [])
+        .map(coerceScene)
+        .filter((s): s is StoryScene => s !== null && nodeSet.has(s.timelineNodeId)),
+    );
+    if (!nodes.length && Array.isArray(raw?.nodes) && raw.nodes.length > 0) {
+      return recoverTimelineFromScenes(projectPath, storyId);
+    }
     return { nodes, scenes };
   } catch (e) {
     console.warn(`[roleplay/story] timeline.json unreadable for ${storyId}:`, e);
-    return { nodes: [], scenes: [] };
+    return recoverTimelineFromScenes(projectPath, storyId);
   }
 }
 
@@ -382,15 +490,15 @@ export async function loadCastPersonaCard(
   projectPath: string,
   storyId: string,
   castId: string,
-): Promise<string> {
+): Promise<string | null> {
   try {
     const path = castPersonaPath(projectPath, storyId, castId);
-    if (!(await fileExists(path))) return "";
+    if (!(await fileExists(path))) return null;
     const md = await readFile(path);
     const m = md.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
     return (m ? md.slice(m[0].length) : md).trim();
   } catch {
-    return "";
+    return null;
   }
 }
 

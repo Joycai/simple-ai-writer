@@ -216,4 +216,60 @@ describe("story readers & sceneTools integration (zero new tool schemas)", () =>
     const pastSlice = await convA.read(1);
     expect(pastSlice.turns.map((t) => t.text)).toEqual(["铜铃不在我这里。"]);
   });
+
+  it("densely re-indexes conversation turns when private turns sit in the middle and orders area() newest-first with aliases", async () => {
+    const areaB = await createArea(PROJECT, "林微旧事", 100, 0.2, storyAreasRoot(PROJECT, STORY_ID));
+    await addAreaEntry(
+      PROJECT,
+      areaB.id,
+      { title: "旧事一", body: "早年细节", keys: ["旧钥匙"], summary: "很早的事", scene: 1, storySceneId: "sn-1" },
+      10,
+      storyAreasRoot(PROJECT, STORY_ID),
+    );
+    await addAreaEntry(
+      PROJECT,
+      areaB.id,
+      { title: "新事二", body: "昨晚细节", keys: ["铜钥匙"], summary: "昨晚的事", scene: 2, storySceneId: "sn-1" },
+      20,
+      storyAreasRoot(PROJECT, STORY_ID),
+    );
+    await addAreaEntry(
+      PROJECT,
+      areaB.id,
+      { title: "废案旧事", body: "应被隐藏", keys: ["作废"], summary: "应被隐藏", scene: 1, storySceneId: "sn-void" },
+      30,
+      storyAreasRoot(PROJECT, STORY_ID),
+    );
+    const sn1 = mkScene("sn-1", "tn-1", "场一", "settled", ["sc-a", "sc-b"], 100);
+    const snVoid = mkScene("sn-void", "tn-1", "废案", "discarded", ["sc-b"], 150);
+    const sn2 = mkScene("sn-2", "tn-2", "场二", "active", ["sc-a"], 200);
+    const timeline: TimelineFile = {
+      nodes: [
+        { id: "tn-1", label: "一", summary: "", status: "settled" },
+        { id: "tn-2", label: "二", summary: "", status: "active" },
+      ],
+      scenes: [sn1, snVoid, sn2],
+    };
+    const turns: StoryTurn[] = [
+      { index: 1, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 100, text: "第一句可见" },
+      { index: 2, kind: "dialogue", actorId: "sc-b", actorName: "林微", controlledBy: "agent", visibility: { only: ["sc-b"] }, at: 101, text: "私密" },
+      { index: 3, kind: "dialogue", actorId: "sc-a", actorName: "沈砚", controlledBy: "agent", visibility: "public", at: 102, text: "第三句可见" },
+    ];
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-1"), renderStoryTranscript(STORY_ID, "sn-1", turns));
+    const story: StoryFile = {
+      meta: { id: STORY_ID, title: "雾港", createdAt: 1, updatedAt: 1, cursorNodeId: "tn-2", activeSceneId: "sn-2", sharedKnowledge: emptySharedKnowledge() },
+      cast: [CAST_A, { ...CAST_B, areaId: areaB.id }],
+    };
+
+    const convA = storyConversationReader(PROJECT, STORY_ID, "sn-2", "sc-a", timeline, new Map(story.cast.map((m) => [m.id, m] as const)));
+    const slice = await convA.read(1);
+    expect(slice.turns.map((t) => t.index)).toEqual([1, 2]);
+    expect(slice.turns.map((t) => t.text)).toEqual(["第一句可见", "第三句可见"]);
+
+    const reader = storySceneReader(PROJECT, STORY_ID, () => story, () => timeline);
+    const areaRes = await reader.area?.("sc-b");
+    expect(areaRes?.map((e) => e.title)).toEqual(["新事二", "旧事一"]);
+    expect(areaRes?.[0].keys).toEqual(["铜钥匙"]);
+    expect(areaRes?.[0].summary).toBe("昨晚的事");
+  });
 });

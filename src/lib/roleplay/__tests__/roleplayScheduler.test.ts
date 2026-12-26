@@ -49,4 +49,21 @@ describe("roleplay scheduler", () => {
     unsub();
     resetRoleplaySlotsForTest();
   });
+
+  it("continues notifying downstream listeners when one slot-release listener throws", () => {
+    resetRoleplaySlotsForTest();
+    tryAcquireRoleplaySlot("solo:rp-1");
+    const bad = vi.fn(() => { throw new Error("listener boom"); });
+    const good = vi.fn();
+    const u1 = onRoleplaySlotReleased(bad);
+    const u2 = onRoleplaySlotReleased(good);
+
+    expect(() => releaseRoleplaySlot("solo:rp-1")).not.toThrow();
+    expect(bad).toHaveBeenCalledTimes(1);
+    expect(good).toHaveBeenCalledTimes(1);
+
+    u1();
+    u2();
+    resetRoleplaySlotsForTest();
+  });
 });

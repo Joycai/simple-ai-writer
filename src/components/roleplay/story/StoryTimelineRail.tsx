@@ -1,43 +1,50 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, ChevronRight, CircleDot, GitBranch, Plus } from "lucide-react";
+import { useImeGuard } from "../../../lib/ime";
 import type { TimelineFile, TimelineNode } from "../../../lib/roleplay/story/model";
 import { scenesForNode } from "../../../lib/roleplay/story/timeline";
 import styles from "./StoryTimelineRail.module.css";
 
 function InsertNodeInline({
   placeholder,
+  disabled,
   onSubmit,
   onCancel,
 }: {
   placeholder: string;
+  disabled?: boolean;
   onSubmit: (label: string) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const ime = useImeGuard();
   const [label, setLabel] = useState("");
   return (
     <div className={styles.inlineAdd}>
       <input
         className={styles.inlineInput}
         autoFocus
+        disabled={disabled}
         value={label}
         onChange={(e) => setLabel(e.target.value)}
         placeholder={placeholder}
+        {...ime.imeProps}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && label.trim()) onSubmit(label.trim());
+          if (ime.isComposing(e)) return;
+          if (e.key === "Enter" && label.trim() && !disabled) onSubmit(label.trim());
           else if (e.key === "Escape") onCancel();
         }}
       />
       <button
         type="button"
         className={styles.inlineOk}
-        disabled={!label.trim()}
+        disabled={disabled || !label.trim()}
         onClick={() => onSubmit(label.trim())}
       >
         {t("roleplay.story.confirm", { defaultValue: "确定" })}
       </button>
-      <button type="button" className={styles.inlineCancel} onClick={onCancel}>
+      <button type="button" className={styles.inlineCancel} disabled={disabled} onClick={onCancel}>
         {t("common.cancel")}
       </button>
     </div>
@@ -64,6 +71,7 @@ export function StoryTimelineRail({
   const { t } = useTranslation();
   const [insertAt, setInsertAt] = useState<number | null>(null);
   const [addingSceneNodeId, setAddingSceneNodeId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const cursorIdx = cursorNodeId ? timeline.nodes.findIndex((n) => n.id === cursorNodeId) : -1;
   const canAdvance = timeline.nodes.length > 1 && cursorIdx >= 0 && cursorIdx < timeline.nodes.length - 1;
@@ -73,6 +81,18 @@ export function StoryTimelineRail({
     if (status === "discarded") return t("roleplay.story.scene.discarded", { defaultValue: "已作废" });
     if (status === "active") return t("roleplay.story.scene.active", { defaultValue: "演进中" });
     return t("roleplay.story.scene.draft", { defaultValue: "草稿" });
+  };
+
+  const runAction = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      console.warn("[roleplay/story] timeline action failed:", e);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -86,7 +106,8 @@ export function StoryTimelineRail({
           <button
             type="button"
             className={styles.advanceBtn}
-            onClick={() => void onAdvanceCursor()}
+            disabled={busy}
+            onClick={() => void runAction(onAdvanceCursor)}
             title={t("roleplay.story.timeline.advanceHint", { defaultValue: "推进故事游标到下一节点" })}
           >
             {t("roleplay.story.timeline.advance", { defaultValue: "推进" })}
@@ -96,7 +117,9 @@ export function StoryTimelineRail({
         <button
           type="button"
           className={styles.addBtn}
+          disabled={busy}
           onClick={() => setInsertAt(timeline.nodes.length)}
+          aria-label={t("roleplay.story.timeline.appendNode", { defaultValue: "追加时间线节点" })}
           title={t("roleplay.story.timeline.appendNode", { defaultValue: "追加时间线节点" })}
         >
           <Plus size={12} />
@@ -107,9 +130,10 @@ export function StoryTimelineRail({
         {insertAt === 0 && (
           <InsertNodeInline
             placeholder={t("roleplay.story.timeline.nodePlaceholder", { defaultValue: "节点标签，如：三日前 · 雾港" })}
-            onSubmit={async (label) => {
+            disabled={busy}
+            onSubmit={(label) => {
               setInsertAt(null);
-              await onInsertNode(0, label);
+              void runAction(() => onInsertNode(0, label));
             }}
             onCancel={() => setInsertAt(null)}
           />
@@ -118,6 +142,7 @@ export function StoryTimelineRail({
           <button
             type="button"
             className={styles.insertGapBtn}
+            disabled={busy}
             onClick={() => setInsertAt(0)}
           >
             <Plus size={10} />
@@ -139,7 +164,9 @@ export function StoryTimelineRail({
                 <button
                   type="button"
                   className={styles.addSceneBtn}
+                  disabled={busy}
                   onClick={() => setAddingSceneNodeId(node.id)}
+                  aria-label={t("roleplay.story.timeline.addParallelScene", { defaultValue: "在此节点添加场景" })}
                   title={t("roleplay.story.timeline.addParallelScene", { defaultValue: "在此节点添加场景" })}
                 >
                   <Plus size={11} />
@@ -172,9 +199,10 @@ export function StoryTimelineRail({
                 {addingSceneNodeId === node.id && (
                   <InsertNodeInline
                     placeholder={t("roleplay.story.timeline.scenePlaceholder", { defaultValue: "场景名称，如：码头暗巷" })}
-                    onSubmit={async (title) => {
+                    disabled={busy}
+                    onSubmit={(title) => {
                       setAddingSceneNodeId(null);
-                      await onCreateScene(node.id, title);
+                      void runAction(() => onCreateScene(node.id, title));
                     }}
                     onCancel={() => setAddingSceneNodeId(null)}
                   />
@@ -183,10 +211,11 @@ export function StoryTimelineRail({
 
               {insertAt === idx + 1 ? (
                 <InsertNodeInline
-                  placeholder={t("roleplay.story.timeline.nodePlaceholder", { defaultValue: "节点标签，如：次日黎明" })}
-                  onSubmit={async (label) => {
+                  placeholder={t("roleplay.story.timeline.nodePlaceholder", { defaultValue: "节点标签，如：三日前 · 雾港" })}
+                  disabled={busy}
+                  onSubmit={(label) => {
                     setInsertAt(null);
-                    await onInsertNode(idx + 1, label);
+                    void runAction(() => onInsertNode(idx + 1, label));
                   }}
                   onCancel={() => setInsertAt(null)}
                 />
@@ -194,6 +223,7 @@ export function StoryTimelineRail({
                 <button
                   type="button"
                   className={styles.insertGapBtn}
+                  disabled={busy}
                   onClick={() => setInsertAt(idx + 1)}
                 >
                   <Plus size={10} />

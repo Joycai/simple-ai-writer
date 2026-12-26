@@ -3,8 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Play, FastForward, UserPlus, UserMinus, MessageSquarePlus, CheckSquare, Trash2 } from "lucide-react";
 import { avatarGlyph } from "../../../lib/roleplay/model";
 import {
-  clampAutoTurnLimit,
-  MAX_AUTO_TURNS,
   type SceneInteractionConfig,
   type StoryCastMember,
   type StoryScene,
@@ -62,6 +60,8 @@ export function StoryDirectorPane({
   );
 
   const dirtyMeta = premise !== scene.premise || goal !== scene.goal;
+  const isDiscarded = scene.status === "discarded";
+  const isRunning = Boolean(runningActorId);
 
   return (
     <div className={styles.pane}>
@@ -70,13 +70,14 @@ export function StoryDirectorPane({
           <span className={styles.sectionTitle}>
             {t("roleplay.story.director.sceneMeta", { defaultValue: "场景背景与目标" })}
           </span>
-          {dirtyMeta && (
+          {dirtyMeta && !isDiscarded && (
             <button
               type="button"
               className={styles.saveBtn}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => void onUpdateSceneMeta({ premise, goal })}
             >
-              {t("roleplay.story.confirm", { defaultValue: "保存" })}
+              {t("common.save")}
             </button>
           )}
         </header>
@@ -86,9 +87,10 @@ export function StoryDirectorPane({
             className={styles.textarea}
             rows={2}
             value={premise}
+            disabled={isDiscarded}
             onChange={(e) => setPremise(e.target.value)}
             onBlur={() => {
-              if (premise !== scene.premise) void onUpdateSceneMeta({ premise });
+              if (!isDiscarded && premise !== scene.premise) void onUpdateSceneMeta({ premise });
             }}
             placeholder={t("roleplay.story.director.premisePlaceholder", {
               defaultValue: "地点、时间、氛围或开场状况…",
@@ -101,9 +103,10 @@ export function StoryDirectorPane({
             type="text"
             className={styles.input}
             value={goal}
+            disabled={isDiscarded}
             onChange={(e) => setGoal(e.target.value)}
             onBlur={() => {
-              if (goal !== scene.goal) void onUpdateSceneMeta({ goal });
+              if (!isDiscarded && goal !== scene.goal) void onUpdateSceneMeta({ goal });
             }}
             placeholder={t("roleplay.story.director.goalPlaceholder", {
               defaultValue: "这场戏想推进到什么节点？",
@@ -134,6 +137,7 @@ export function StoryDirectorPane({
           </span>
           <Select
             value={scene.interaction.fallbackMode}
+            disabled={isDiscarded}
             onChange={(v) =>
               void onUpdateInteraction({ fallbackMode: v as SceneInteractionConfig["fallbackMode"] })
             }
@@ -160,7 +164,7 @@ export function StoryDirectorPane({
           <button
             type="button"
             className={styles.actionBtn}
-            disabled={presentAi.length === 0}
+            disabled={isDiscarded || presentAi.length === 0}
             onClick={() => void onStepAutoInteract(1)}
           >
             <Play size={12} />
@@ -169,12 +173,8 @@ export function StoryDirectorPane({
           <button
             type="button"
             className={styles.actionBtn}
-            disabled={presentAi.length === 0}
-            onClick={() =>
-              void onStepAutoInteract(
-                clampAutoTurnLimit(Math.min(MAX_AUTO_TURNS, scene.interaction.autoTurnLimit)),
-              )
-            }
+            disabled={isDiscarded || presentAi.length === 0}
+            onClick={() => void onStepAutoInteract()}
           >
             <FastForward size={12} />
             {t("roleplay.story.director.stepN", {
@@ -212,6 +212,7 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.ghostBtn}
+                      disabled={isDiscarded}
                       onClick={() => void onToggleCast(member.id)}
                       title={t("roleplay.story.director.leaveScene", { defaultValue: "离场" })}
                     >
@@ -224,6 +225,7 @@ export function StoryDirectorPane({
                       type="text"
                       className={styles.cueInput}
                       value={note}
+                      disabled={isDiscarded}
                       onChange={(e) =>
                         setCueByActor((cur) => ({ ...cur, [member.id]: e.target.value }))
                       }
@@ -234,6 +236,7 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.chimeBtn}
+                      disabled={isDiscarded}
                       onClick={() => {
                         const trimmed = note.trim();
                         setCueByActor((cur) => ({ ...cur, [member.id]: "" }));
@@ -269,6 +272,7 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.ghostBtn}
+                      disabled={isDiscarded}
                       onClick={() => void onToggleCast(member.id)}
                     >
                       <UserPlus size={11} />
@@ -280,6 +284,7 @@ export function StoryDirectorPane({
                       type="text"
                       className={styles.cueInput}
                       value={note}
+                      disabled={isDiscarded}
                       onChange={(e) =>
                         setCueByActor((cur) => ({ ...cur, [member.id]: e.target.value }))
                       }
@@ -290,6 +295,7 @@ export function StoryDirectorPane({
                     <button
                       type="button"
                       className={styles.chimeBtn}
+                      disabled={isDiscarded}
                       onClick={() => {
                         const trimmed = note.trim();
                         setCueByActor((cur) => ({ ...cur, [member.id]: "" }));
@@ -306,7 +312,7 @@ export function StoryDirectorPane({
           </div>
         </section>
       )}
-      {(onOpenSettlement || onDiscardScene) && (
+      {!isDiscarded && (onOpenSettlement || onDiscardScene) && (
         <section className={styles.section}>
           <header className={styles.sectionHead}>
             <span className={styles.sectionTitle}>
@@ -314,20 +320,22 @@ export function StoryDirectorPane({
             </span>
           </header>
           <div className={styles.actionRow}>
-            {onOpenSettlement && scene.status !== "discarded" && (
+            {onOpenSettlement && scene.status !== "settled" && (
               <button
                 type="button"
                 className={styles.settleBtn}
+                disabled={isRunning}
                 onClick={onOpenSettlement}
               >
                 <CheckSquare size={12} />
                 {t("roleplay.story.director.settleScene", { defaultValue: "结算本场" })}
               </button>
             )}
-            {onDiscardScene && scene.status !== "discarded" && (
+            {onDiscardScene && (
               <button
                 type="button"
                 className={styles.discardBtn}
+                disabled={isRunning}
                 onClick={onDiscardScene}
               >
                 <Trash2 size={12} />

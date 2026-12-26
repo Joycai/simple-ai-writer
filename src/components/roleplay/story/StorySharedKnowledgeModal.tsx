@@ -8,6 +8,7 @@ import { isSamePath, pathKey } from "../../../lib/paths";
 import type { CoreVisibility, FacetVisibility, KnowledgePoolEntry } from "../../../lib/roleplay/model";
 import type { StorySharedKnowledge } from "../../../lib/roleplay/story/model";
 import { useLoreStore } from "../../../stores/loreStore";
+import { useProjectStore } from "../../../stores/projectStore";
 import { ModalShell } from "../../common/ModalShell";
 import { FacetVisibilityRow } from "../RoleKnowledgePicker";
 import styles from "./StorySharedKnowledgeModal.module.css";
@@ -23,10 +24,11 @@ export function StorySharedKnowledgeModal({
 }) {
   const { t, i18n } = useTranslation();
   const loreIndex = useLoreStore((s) => s.index);
+  const workspace = useProjectStore((s) => s.workspace);
   const isZh = i18n.language.startsWith("zh");
   const categoryNames = useMemo(
     () => new Map(indexCategories(loreIndex).map((c) => [c.id, categoryLabel(c, isZh)])),
-    [loreIndex, isZh],
+    [loreIndex, workspace, isZh],
   );
 
   const [premise, setPremise] = useState(initial.premise);
@@ -194,16 +196,18 @@ export function StorySharedKnowledgeModal({
               {staleEntries.length > 0 && (
                 <button
                   type="button"
+                  disabled={saving}
                   className={styles.clearStaleBtn}
                   onClick={() => setPool((prev) => prev.filter((item) => byKey.has(pathKey(item.dirPath))))}
                 >
-                  {t("roleplay.knowledge.staleSummary", { n: staleEntries.length })} · {t("roleplay.bindPicker.clearFilters")}
+                  {t("roleplay.knowledge.staleSummary", { n: staleEntries.length })} · {t("roleplay.story.shared.clearStale", { defaultValue: "清理失效项" })}
                 </button>
               )}
               <label className={styles.onlyToggle}>
                 <input
                   type="checkbox"
                   checked={onlySelected}
+                  disabled={saving}
                   onChange={(e) => setOnlySelected(e.target.checked)}
                 />
                 {t("roleplay.story.shared.onlySelected", { defaultValue: "只看已选" })}
@@ -216,6 +220,7 @@ export function StorySharedKnowledgeModal({
                 type="search"
                 className={styles.searchInput}
                 value={query}
+                disabled={saving}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t("roleplay.story.shared.searchLore", { defaultValue: "搜索知识库条目…" })}
               />
@@ -230,12 +235,13 @@ export function StorySharedKnowledgeModal({
                 visibleEntries.map((entity: LoreEntity) => {
                   const item = poolByKey.get(pathKey(entity.dirPath));
                   const checked = Boolean(item);
-                  const expanded = expandedDir === entity.dirPath;
+                  const expanded = checked && expandedDir === entity.dirPath;
                   return (
                     <div key={entity.dirPath} className={styles.entry}>
                       <div className={styles.entryRow}>
                         <button
                           type="button"
+                          disabled={saving}
                           className={`${styles.checkBtn} ${checked ? styles.checkBtnOn : ""}`}
                           aria-pressed={checked}
                           onClick={() => togglePool(entity.dirPath)}
@@ -245,9 +251,10 @@ export function StorySharedKnowledgeModal({
                         </button>
                         <button
                           type="button"
+                          disabled={saving || !checked}
                           className={styles.entryMain}
                           onClick={() => setExpandedDir(expanded ? null : entity.dirPath)}
-                          aria-expanded={expanded}
+                          aria-expanded={checked ? expanded : undefined}
                         >
                           <ChevronRight
                             size={13}
@@ -264,7 +271,7 @@ export function StorySharedKnowledgeModal({
                           )}
                         </button>
                       </div>
-                      {expanded && checked && item && (
+                      {expanded && item && (
                         <div className={styles.entryDetails}>
                           <div className={styles.coreBar}>
                             <span>{t("roleplay.composer.core")}</span>
@@ -273,6 +280,7 @@ export function StorySharedKnowledgeModal({
                                 <button
                                   key={mode}
                                   type="button"
+                                  disabled={saving}
                                   className={`${styles.segBtn} ${item.core === mode ? styles.segBtnOn : ""}`}
                                   onClick={() => setCore(entity.dirPath, mode)}
                                 >

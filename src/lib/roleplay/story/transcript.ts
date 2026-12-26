@@ -41,10 +41,11 @@ function renderMetadata(turn: StoryTurn): string {
     `kind=${turn.kind}`,
     `by=${turn.controlledBy}`,
   ];
-  if (turn.actorId) tags.push(`actor=${turn.actorId}`);
+  const actor = turn.actorId ?? turn.systemEvent?.actorId;
+  if (actor) tags.push(`actor=${actor}`);
   if (turn.targetActorIds?.length) tags.push(`to=${turn.targetActorIds.join(",")}`);
-  if (turn.visibility !== "public" && turn.visibility.only.length) {
-    tags.push(`vis=${turn.visibility.only.join(",")}`);
+  if (turn.visibility !== "public") {
+    tags.push(`vis=${turn.visibility.only.length ? turn.visibility.only.join(",") : "none"}`);
   }
   if (turn.systemEvent) tags.push(`event=${turn.systemEvent.type}`);
   if (turn.replyTo !== undefined) tags.push(`reply-to=${turn.replyTo}`);
@@ -86,9 +87,13 @@ function parseMetadata(comments: string[]): {
       else if (k === "to" && v) {
         const list = v.split(",").map((x) => x.trim()).filter(Boolean);
         if (list.length) targetActorIds = list;
-      } else if (k === "vis" && v && v !== "public") {
-        const list = v.split(",").map((x) => x.trim()).filter(Boolean);
-        if (list.length) visibility = { only: list };
+      } else if (k === "vis" && v !== "public") {
+        if (v === "none" || v === "") {
+          visibility = { only: [] };
+        } else {
+          const list = v.split(",").map((x) => x.trim()).filter(Boolean);
+          visibility = { only: list };
+        }
       } else if (k === "event" && (v === "enter" || v === "leave" || v === "beat")) {
         systemEventType = v;
       } else if (k === "reply-to") {
@@ -115,24 +120,36 @@ function parseMetadata(comments: string[]): {
   };
 }
 
+function sanitizeHeadingName(name: string): string {
+  return name.replace(/[\r\n]+/g, " ").replace(/<!--|-->/g, "").trim();
+}
+
+function escapeBodyLine(line: string): string {
+  return HEADING_RE.test(line) || /^<!--\s*roleplay-story-transcript/.test(line)
+    ? ` ${line}`
+    : line;
+}
+
 function headingLabel(turn: StoryTurn): string {
+  const safeName = sanitizeHeadingName(turn.actorName);
   if (turn.kind === "system") {
     const label = turn.systemEvent?.type === "enter"
       ? "系统 · 入场"
       : turn.systemEvent?.type === "leave"
         ? "系统 · 离场"
         : "系统 · 场记";
-    return turn.actorName ? `${label} · ${turn.actorName}` : label;
+    return safeName ? `${label} · ${safeName}` : label;
   }
   if (turn.kind === "director") {
     return turn.visibility === "public" ? "导演" : "导演 · 私密提示";
   }
-  return turn.actorName || "角色";
+  return safeName || "角色";
 }
 
 export function renderStoryTurn(turn: StoryTurn): string {
   const fields = [headingLabel(turn), formatStamp(turn.at)];
-  return `\n## [${turn.index}] ${fields.join(" · ")} ${renderMetadata(turn)}\n\n${turn.text.trim()}\n`;
+  const escapedBody = turn.text.trim().split(/\r?\n/).map(escapeBodyLine).join("\n");
+  return `\n## [${turn.index}] ${fields.join(" · ")} ${renderMetadata(turn)}\n\n${escapedBody}\n`;
 }
 
 export function renderStoryTranscript(
@@ -185,8 +202,21 @@ export function parseStoryTranscript(md: string): ParsedStoryTranscript {
     current = null;
   };
 
+  const TRAILING_STAMP_RE = /\s*·\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*$/;
+  const SYSTEM_PREFIX_RE = /^系统\s*·\s*(?:入场|离场|场记)(?:\s*·\s*)?/;
+  const FENCE_RE = /^\s*(```|~~~)/;
+  let activeFence: string | null = null;
+
   for (const line of lines) {
-    const m = line.match(HEADING_RE);
+    const fenceMatch = line.match(FENCE_RE);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!activeFence) activeFence = marker;
+      else if (activeFence === marker) activeFence = null;
+      if (current) current.buf.push(line);
+      continue;
+    }
+    const m = activeFence ? null : line.match(HEADING_RE);
     if (!m) {
       if (current) current.buf.push(line);
       continue;
@@ -201,15 +231,17 @@ export function parseStoryTranscript(md: string): ParsedStoryTranscript {
     }).trim();
 
     const meta = parseMetadata(comments);
-    const fields = stripped.split("·").map((f) => f.trim()).filter(Boolean);
-    const stamp = fields.length ? parseStamp(fields[fields.length - 1]) : null;
-    const headParts = stamp === null ? fields : fields.slice(0, -1);
+    const stampMatch = stripped.match(TRAILING_STAMP_RE);
+    const stamp = stampMatch ? parseStamp(stampMatch[1]) : null;
+    const headWithoutStamp = stamp !== null && stampMatch
+      ? stripped.slice(0, stampMatch.index).trim()
+      : stripped;
 
     let actorName = "";
     if (meta.kind === "dialogue") {
-      actorName = headParts[0] ?? "";
-    } else if (meta.kind === "system" && headParts.length > 2) {
-      actorName = headParts.slice(2).join(" · ");
+      actorName = headWithoutStamp;
+    } else if (meta.kind === "system") {
+      actorName = headWithoutStamp.replace(SYSTEM_PREFIX_RE, "").trim();
     } else if (meta.kind === "director") {
       actorName = "导演";
     }
@@ -298,7 +330,7 @@ export function derivePresenceSpans(
     return list;
   };
 
-  for (const id of initialCastIds) {
+  for (const id of new Set(initialCastIds)) {
     ensure(id).push({ fromTurn: 1, toTurn: Infinity });
   }
 
@@ -355,6 +387,7 @@ export function isTurnVisibleToActor(
   spans: ReadonlyMap<string, readonly PresenceSpan[]>,
 ): boolean {
   if (!isActorPresentAt(spans, actorId, turn.index)) return false;
+  if (turn.kind === "dialogue" && turn.actorId === actorId) return true;
   if (turn.visibility === "public") return true;
   return turn.visibility.only.includes(actorId);
 }

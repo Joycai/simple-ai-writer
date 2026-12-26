@@ -491,4 +491,19 @@ describe("round-trip 加固", () => {
     expect(parsed.records[1].storySceneId).toBe("sn-t1");
     expect(parsed.records[1].resolvedInSceneId).toBeUndefined();
   });
+
+  it("ignores empty subject segments on parse and clears resolvedInSceneId when revising status back to open", () => {
+    const raw = `<!-- roleplay-memory agent=rp-a-0001 next=2 -->\n## 事件 <!-- event -->\n### [m1] 码头会面 · · open · scene 1 · turn 2 · storyScene=sn-1\n见面细节\n`;
+    const parsed = parseMemory(raw);
+    expect(parsed.records).toHaveLength(1);
+    expect(parsed.records[0].subject).toBeNull();
+    expect(parsed.records[0].status).toBe("open");
+
+    const closed = doc([
+      rec({ id: "m1", kind: "pact", status: "done", storySceneId: "sn-1", resolvedInSceneId: "sn-2" }),
+    ], 2);
+    const reopened = reviseRecord(closed, "m1", { status: "open" }, 500);
+    expect(reopened?.record.status).toBe("open");
+    expect(reopened?.record.resolvedInSceneId).toBeNull();
+  });
 });

@@ -6269,6 +6269,7 @@
         "notesPlaceholder": "e.g. customs, shared code words, or world rules…",
         "poolLabel": "Shared knowledge pool ({{n}})",
         "onlySelected": "Selected only",
+        "clearStale": "Remove missing",
         "searchLore": "Search knowledge base entries…",
         "noLore": "No matching knowledge base entries."
       },
@@ -6293,7 +6294,6 @@
         "nameLabel": "Name",
         "namePlaceholder": "e.g. Shen Yan",
         "noPrimary": "No linked lore character",
-        "followGlobalModel": "Follow global model",
         "playerBio": "Character brief (visible to AI)",
         "playerBioPlaceholder": "Public appearance or role this player character carries in the story…"
       },
@@ -6316,10 +6316,9 @@
         "staleUpstream": "Upstream timeline changed"
       },
       "stage": {
-        "presentCount": "Present in scene: {{n}}",
-        "pr1Hint": "Story shared knowledge, cast roster, and nonlinear timeline foundation ready.",
         "pickScene": "Select or create a scene from the timeline.",
         "noPresent": "No characters in scene",
+        "discardedReadonly": "This scene was discarded and is read-only.",
         "contextStale": "Background or profile changed: {{names}}",
         "refreshActor": "Refresh {{name}}",
         "premiseTag": "Scene premise",
@@ -6365,6 +6364,7 @@
       "narrator": {
         "title": "Story Narrator",
         "clear": "Clear thread",
+        "confirmClear": "Clear the Story Narrator conversation?",
         "emptyTitle": "Step outside the stage to assemble scenes into prose.",
         "emptyHint": "The Story Narrator can read every non-discarded timeline scene and each character's subjective memories, then draft chapters into your manuscript via approval cards.",
         "placeholder": "Ask the narrator to compare character memories, check timeline scenes, or draft a chapter…"

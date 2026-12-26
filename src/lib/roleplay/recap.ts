@@ -16,6 +16,7 @@
 import i18n from "../../i18n";
 import { runStructuredTask } from "../agent/structured";
 import { pickConnOptions, type ConnOptions } from "../ai/conn";
+import type { StreamAccounting } from "../ai/streamUsage";
 import type { ToolDefinition } from "../ai/types";
 import { renderTurn } from "./transcript";
 import type { MemoryRecord, SceneTurn } from "./model";
@@ -74,6 +75,22 @@ export function recapInput(turns: readonly SceneTurn[], cap = RECAP_INPUT_CHAR_C
   return picked.join("");
 }
 
+function capTranscriptText(raw: string, cap = RECAP_INPUT_CHAR_CAP): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= cap) return trimmed;
+  const blocks = trimmed.split("\n\n");
+  const picked: string[] = [];
+  let used = 0;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const cost = blocks[i].length + (picked.length ? 2 : 0);
+    if (used + cost > cap && picked.length) break;
+    picked.unshift(blocks[i]);
+    used += cost;
+  }
+  const joined = picked.join("\n\n");
+  return joined.length <= cap ? joined : joined.slice(-cap);
+}
+
 /**
  * 跑一次前情。
  *
@@ -89,6 +106,7 @@ export async function runSceneRecap(args: ConnOptions & {
   brief?: string;
   /** 现有的记忆，让它别把已经记着的东西再抄一遍。 */
   memory: readonly MemoryRecord[];
+  accounting?: StreamAccounting;
   signal?: AbortSignal;
   onText?: (accumulated: string) => void;
 }): Promise<SceneRecap> {
@@ -98,7 +116,7 @@ export async function runSceneRecap(args: ConnOptions & {
     .join("\n");
 
   const sceneBody = args.transcriptText !== undefined
-    ? args.transcriptText
+    ? capTranscriptText(args.transcriptText)
     : recapInput(args.turns);
 
   const userContent = [
@@ -134,6 +152,7 @@ export async function runSceneRecap(args: ConnOptions & {
       '{"title": string, "body": string, "keys": string[]}.',
     outputTool: OUTPUT_TOOL,
     userContent,
+    ...(args.accounting ? { accounting: args.accounting } : {}),
     signal: args.signal,
     onText: args.onText,
   });

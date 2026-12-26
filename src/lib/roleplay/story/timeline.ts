@@ -105,25 +105,25 @@ export function filterCausalRecords(
 ): MemoryRecord[] {
   const { sceneOrder, discarded } = sceneOrderMap(timeline);
   const currentOrder = sceneOrder.get(currentSceneId);
-  if (currentOrder === undefined) return records.filter((r) => !r.storySceneId);
+  if (currentOrder === undefined) {
+    return records
+      .filter((r) => !r.storySceneId)
+      .map((r) => (r.resolvedInSceneId && r.status !== "open" ? { ...r, status: "open" as const, resolvedInSceneId: null } : r));
+  }
 
   const out: MemoryRecord[] = [];
   for (const r of records) {
     const origin = r.storySceneId;
-    if (!origin) {
-      out.push(r);
-      continue;
+    if (origin) {
+      if (discarded.has(origin)) continue;
+      if (origin !== currentSceneId) {
+        const originOrder = sceneOrder.get(origin);
+        if (originOrder === undefined || originOrder >= currentOrder) continue;
+      }
     }
-    if (discarded.has(origin)) continue;
-    if (origin === currentSceneId) {
-      out.push(r);
-      continue;
-    }
-    const originOrder = sceneOrder.get(origin);
-    if (originOrder === undefined || originOrder >= currentOrder) continue;
 
-    // If this record was marked done/void in a downstream scene or parallel branch
-    // relative to currentSceneId, project it as `open` from this vantage point.
+    // If this record was marked done/void in a downstream scene, parallel branch,
+    // or discarded scene relative to currentSceneId, project it as `open`.
     if (r.resolvedInSceneId && r.status !== "open") {
       const resolvedOrder = sceneOrder.get(r.resolvedInSceneId);
       if (
@@ -132,7 +132,7 @@ export function filterCausalRecords(
         || (resolvedOrder === currentOrder && r.resolvedInSceneId !== currentSceneId)
         || discarded.has(r.resolvedInSceneId)
       ) {
-        out.push({ ...r, status: "open" });
+        out.push({ ...r, status: "open", resolvedInSceneId: null });
         continue;
       }
     }
@@ -166,6 +166,7 @@ export function markDownstreamStale(
   nodes: readonly TimelineNode[],
   settledSceneId: string,
   affectedCastIds: readonly string[],
+  downstreamParticipants?: ReadonlyMap<string, ReadonlySet<string>>,
 ): StoryScene[] {
   const nodeOrder = nodeOrderMap(nodes);
   const settled = scenes.find((s) => s.id === settledSceneId);
@@ -177,7 +178,10 @@ export function markDownstreamStale(
     if (scene.id === settledSceneId || scene.status !== "settled") return scene;
     const order = nodeOrder.get(scene.timelineNodeId);
     if (order === undefined || order <= settledOrder) return scene;
-    if (!scene.castIds.some((id) => affected.has(id))) return scene;
+    const extra = downstreamParticipants?.get(scene.id);
+    const sharesCast = scene.castIds.some((id) => affected.has(id))
+      || (extra ? [...extra].some((id) => affected.has(id)) : false);
+    if (!sharesCast) return scene;
     return scene.staleUpstream ? scene : { ...scene, staleUpstream: true };
   });
 }

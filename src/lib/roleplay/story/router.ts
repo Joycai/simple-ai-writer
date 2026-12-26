@@ -5,6 +5,7 @@
 
 import { runStructuredTask } from "../../agent/structured";
 import { pickConnOptions, type ConnOptions } from "../../ai/conn";
+import type { StreamAccounting } from "../../ai/streamUsage";
 import type { ToolDefinition } from "../../ai/types";
 import type { StoryCastMember, StoryTurn } from "./model";
 
@@ -22,7 +23,7 @@ interface ParsedAddresseeResult {
 
 const TAIL_TAG_LINE_RE = /^\s*[\[【]([^\]】]+)[\]】]\s*$/;
 const PARTIAL_TAG_START_RE = /^[\[【]/;
-const PARTIAL_TAG_MAX_CHARS = 40;
+const PARTIAL_TAG_MAX_CHARS = 80;
 const PAUSE_TOKENS = new Set(["停顿", "暂停", "pause", "yield", "none"]);
 
 function resolveActorToken(
@@ -65,7 +66,7 @@ export function parseAddresseeTag(
   }
 
   const tokens = inner
-    .split(/[,，、\s]+/)
+    .split(/[,，、]+|(?=[@＠])/)
     .map((s) => s.trim())
     .filter((s) => s.startsWith("@") || s.startsWith("＠"));
 
@@ -96,8 +97,9 @@ export function parseAddresseeTag(
  */
 export class StreamTailGuard {
   feed(accumulatedText: string): string {
-    const idx = Math.max(accumulatedText.lastIndexOf("\n"), -1);
-    const tail = accumulatedText.slice(idx + 1).trimStart();
+    const body = accumulatedText.replace(/[ \t]*[\r\n]+$/, "");
+    const idx = Math.max(body.lastIndexOf("\n"), -1);
+    const tail = body.slice(idx + 1).trimStart();
     if (
       tail.length > 0
       && tail.length <= PARTIAL_TAG_MAX_CHARS
@@ -105,13 +107,13 @@ export class StreamTailGuard {
       && !tail.includes("]")
       && !tail.includes("】")
     ) {
-      return idx >= 0 ? accumulatedText.slice(0, idx) : "";
+      return idx >= 0 ? body.slice(0, idx) : "";
     }
     const completeMatch = tail.match(TAIL_TAG_LINE_RE);
     if (completeMatch && (completeMatch[1].includes("@") || completeMatch[1].includes("＠"))) {
-      return idx >= 0 ? accumulatedText.slice(0, idx).trimEnd() : "";
+      return idx >= 0 ? body.slice(0, idx).trimEnd() : "";
     }
-    return accumulatedText;
+    return body;
   }
 
   flush(finalText: string): string {
@@ -130,11 +132,17 @@ export function parseAuthorMentions(
   const hits: string[] = [];
   for (let i = 0; i < text.length; i++) {
     if (text[i] !== "@" && text[i] !== "＠") continue;
+    const prevChar = i > 0 ? text[i - 1] : "";
+    if (prevChar && /[A-Za-z0-9_.-]/.test(prevChar)) continue;
     const slice = text.slice(i + 1).toLowerCase();
     for (const actor of ordered) {
       const name = actor.name.trim().toLowerCase();
       if (!name) continue;
       if (slice.startsWith(name)) {
+        const afterChar = slice[name.length] ?? "";
+        if (/^[a-z0-9_]$/i.test(name[name.length - 1] ?? "") && afterChar && /[A-Za-z0-9_]/.test(afterChar)) {
+          continue;
+        }
         if (!hits.includes(actor.id)) hits.push(actor.id);
         break;
       }
@@ -167,16 +175,20 @@ export async function pickFallbackActor(opts: {
   presentAi: readonly Pick<StoryCastMember, "id" | "name">[];
   lastSpeakerId: string | null;
   routerConn?: ConnOptions;
+  accounting?: StreamAccounting;
   signal?: AbortSignal;
 }): Promise<string | null> {
   if (opts.fallbackMode === "pause" || !opts.presentAi.length) return null;
 
+  // Exclude private whispers so off-limits text never influences speaker selection.
+  const publicTurns = opts.turns.filter((t) => t.visibility === "public");
+
   const heuristicPick = (): string | null => {
-    const lastTurn = opts.turns[opts.turns.length - 1];
+    const lastTurn = publicTurns[publicTurns.length - 1];
     const pool = opts.presentAi.filter((m) => m.id !== opts.lastSpeakerId);
     const candidates = pool.length ? pool : opts.presentAi;
 
-    // 1. Name mentioned in last turn text.
+    // 1. Name mentioned in last public turn text.
     if (lastTurn?.text) {
       const text = lastTurn.text.toLowerCase();
       const mentioned = candidates.find((m) => text.includes(m.name.toLowerCase()));
@@ -186,7 +198,7 @@ export async function pickFallbackActor(opts: {
     // 2. Least recently spoken present AI actor.
     const lastIndexByActor = new Map<string, number>();
     for (const m of candidates) lastIndexByActor.set(m.id, -1);
-    for (const t of opts.turns) {
+    for (const t of publicTurns) {
       if (t.kind === "dialogue" && t.actorId && lastIndexByActor.has(t.actorId)) {
         lastIndexByActor.set(t.actorId, t.index);
       }
@@ -198,7 +210,7 @@ export async function pickFallbackActor(opts: {
 
   if (opts.fallbackMode === "director" && opts.routerConn) {
     try {
-      const recent = opts.turns.slice(-6).map((t) => `[${t.actorName || t.kind}] ${t.text}`).join("\n");
+      const recent = publicTurns.slice(-6).map((t) => `[${t.actorName || t.kind}] ${t.text}`).join("\n");
       const roster = opts.presentAi.map((m) => `${m.id}: ${m.name}`).join("\n");
       const raw = await runStructuredTask({
         ...pickConnOptions(opts.routerConn),
@@ -207,6 +219,7 @@ export async function pickFallbackActor(opts: {
         jsonInstruction: 'Respond with ONLY JSON: {"nextActorId": string | null}.',
         outputTool: DIRECTOR_ROUTE_TOOL,
         userContent: `Candidates:\n${roster}\n\nRecent turns:\n${recent}`,
+        ...(opts.accounting ? { accounting: opts.accounting } : {}),
         signal: opts.signal,
       });
       const parsed = JSON.parse(raw) as { nextActorId?: string | null };

@@ -128,4 +128,46 @@ describe("pickFallbackActor", () => {
       }),
     ).toBe("sc-b");
   });
+
+  it("handles multi-word actor names in [@...], checks email boundaries in @mentions, trims newlines in StreamTailGuard, and ignores private whispers in heuristic fallback", async () => {
+    const multiCast: StoryCastMember[] = [
+      ...CAST,
+      {
+        id: "sc-li",
+        control: "agent",
+        name: "Li Wei",
+        primaryDirPath: null,
+        knowledge: { mode: "restricted", pool: [] },
+        areaId: null,
+        modelId: null,
+        personaInstruction: "",
+        createdAt: 0,
+        updatedAt: 0,
+      },
+    ];
+    const parsedTag = parseAddresseeTag("请收下。\n[@Li Wei @林微]", multiCast, "sc-a");
+    expect(parsedTag.targetActorIds).toEqual(["sc-li", "sc-b"]);
+
+    expect(parseAuthorMentions("请发邮件到 test@Li Wei.com 再叫 @Li Wei 过来", multiCast)).toEqual(["sc-li"]);
+
+    const guard = new StreamTailGuard();
+    expect(guard.feed("正文开始。\n[这是一个尚未闭合的尾标可能会超过四十个字符的长度限制测试文本仍在继续")).toBe("正文开始。");
+
+    const turnsWithPrivate: StoryTurn[] = [
+      {
+        index: 1, kind: "dialogue", actorId: "sc-b", actorName: "林微",
+        controlledBy: "agent", visibility: "public", at: 1, text: "先由林微公开说话",
+      },
+      {
+        index: 2, kind: "dialogue", actorId: "sc-a", actorName: "沈砚",
+        controlledBy: "agent", visibility: { only: ["sc-b"] }, at: 2, text: "这条私密话只提及 沈砚 和 旅行者，但私密对白不应影响选角。",
+      },
+    ];
+    expect(await pickFallbackActor({
+      fallbackMode: "heuristic",
+      turns: turnsWithPrivate,
+      presentAi: CAST.filter((c) => c.control === "agent"),
+      lastSpeakerId: "sc-b",
+    })).toBe("sc-a");
+  });
 });

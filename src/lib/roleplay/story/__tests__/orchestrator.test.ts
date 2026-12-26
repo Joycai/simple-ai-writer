@@ -228,4 +228,41 @@ describe("runSceneOrchestration", () => {
     const r2 = await h2.run("author-turn", ["sc-a"], controller);
     expect(r2.pauseReason).toBe("aborted");
   });
+
+  it("preserves queued chime-ins on failed turn, respects multi-addressee followup queue, and exempts explicit targets from autoInteract=false", async () => {
+    const hFail = makeHarness({
+      onTurnRun: (_castId, step) => {
+        if (step === 1) {
+          hFail.priorityQueue.push({ actorId: "sc-b", directorNote: "插话" });
+          return { failed: true };
+        }
+        return {};
+      },
+    });
+    const resFail = await hFail.run("author-turn", ["sc-a"]);
+    expect(hFail.spoken).toEqual(["sc-a", "sc-b"]);
+    expect(resFail.pauseReason).toBe("natural");
+
+    const hExplicitOff = makeHarness({
+      interaction: { autoInteract: false, autoTurnLimit: 3, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: () => ({}),
+    });
+    await hExplicitOff.run("author-turn", ["sc-a", "sc-b"]);
+    expect(hExplicitOff.spoken).toEqual(["sc-a", "sc-b"]);
+
+    const hMulti = makeHarness({
+      interaction: { autoInteract: true, autoTurnLimit: 3, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (castId, step) => {
+        if (step === 1 && castId === "sc-a") return { targetActorIds: ["sc-b", "sc-c"] };
+        return {};
+      },
+      cast: [
+        AI_A,
+        AI_B,
+        { ...AI_B, id: "sc-c", name: "周宁" },
+      ],
+    });
+    await hMulti.run("author-turn", ["sc-a"]);
+    expect(hMulti.spoken).toEqual(["sc-a", "sc-b", "sc-c"]);
+  });
 });

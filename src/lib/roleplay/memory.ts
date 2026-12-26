@@ -137,7 +137,7 @@ export function parseMemory(md: string): MemoryDoc {
       // `scene N` 同理——subject 是「剩下那个字段」，每加一个具名字段就要同时加进这份排除表。
       const keysField = fields.find((f) => f.startsWith(KEYS_PREFIX));
       const subject = fields.find(
-        (f) => !isStatus(f) && !TURN_FIELD_RE.test(f)
+        (f) => Boolean(f) && !isStatus(f) && !TURN_FIELD_RE.test(f)
           && !SCENE_FIELD_RE.test(f)
           && !f.startsWith(STORY_SCENE_PREFIX)
           && !f.startsWith(RESOLVED_SCENE_PREFIX)
@@ -355,13 +355,18 @@ export function reviseRecord(
 ): { doc: MemoryDoc; record: MemoryRecord } | null {
   const i = doc.records.findIndex((r) => r.id === id);
   if (i < 0) return null;
+  const resolvedInSceneId = patch.resolvedInSceneId !== undefined
+    ? patch.resolvedInSceneId
+    : patch.status === "open"
+      ? null
+      : doc.records[i].resolvedInSceneId;
   const record: MemoryRecord = {
     ...doc.records[i],
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
     ...(patch.body !== undefined ? { body: patch.body } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
-    ...(patch.resolvedInSceneId !== undefined ? { resolvedInSceneId: patch.resolvedInSceneId } : {}),
+    ...(resolvedInSceneId !== undefined ? { resolvedInSceneId } : {}),
     updatedAt: now,
   };
   if (record.status === "done" && !hasDoneState(record.kind)) return null;

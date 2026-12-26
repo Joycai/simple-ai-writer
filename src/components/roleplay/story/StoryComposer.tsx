@@ -8,6 +8,7 @@ import {
   type PlayerStance,
   type SceneInteractionConfig,
   type StoryCastMember,
+  type StoryScene,
   type TurnVisibility,
 } from "../../../lib/roleplay/story/model";
 import type { OrchestratorPauseReason } from "../../../lib/roleplay/story/orchestrator";
@@ -15,6 +16,7 @@ import { Select } from "../../common/Select";
 import styles from "./StoryComposer.module.css";
 
 export function StoryComposer({
+  sceneStatus,
   cast,
   presentCastIds,
   stance,
@@ -30,6 +32,7 @@ export function StoryComposer({
   onStop,
   extraFooter,
 }: {
+  sceneStatus?: StoryScene["status"];
   cast: readonly StoryCastMember[];
   presentCastIds: readonly string[];
   stance: PlayerStance;
@@ -51,6 +54,8 @@ export function StoryComposer({
   const [targetId, setTargetId] = useState("");
   const [privateActorId, setPrivateActorId] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const isDiscarded = sceneStatus === "discarded";
 
   const presentCast = useMemo(
     () => cast.filter((m) => presentCastIds.includes(m.id)),
@@ -61,12 +66,12 @@ export function StoryComposer({
     [presentCast],
   );
   const playerRoles = useMemo(
-    () => cast.filter((m) => m.control === "player"),
-    [cast],
+    () => presentCast.filter((m) => m.control === "player"),
+    [presentCast],
   );
 
   const takeoverMember = stance.mode === "takeover"
-    ? cast.find((m) => m.id === stance.castId) ?? null
+    ? presentCast.find((m) => m.id === stance.castId) ?? null
     : null;
 
   const placeholder = stance.mode === "director"
@@ -85,8 +90,10 @@ export function StoryComposer({
 
   const handleSend = async () => {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || isDiscarded) return;
     setSending(true);
+    setSendError(null);
+    const prevText = text;
     try {
       const visibility: TurnVisibility =
         stance.mode === "director" && effectivePrivateActorId ? { only: [effectivePrivateActorId] } : "public";
@@ -97,6 +104,9 @@ export function StoryComposer({
         visibility,
         ...(explicitTarget ? { targetActorIds: [explicitTarget] } : {}),
       });
+    } catch (e) {
+      setText(prevText);
+      setSendError(e instanceof Error ? e.message : String(e));
     } finally {
       setSending(false);
     }
@@ -126,6 +136,7 @@ export function StoryComposer({
       <div className={styles.stanceRow}>
         <button
           type="button"
+          disabled={isDiscarded}
           className={`${styles.stanceBtn} ${stance.mode === "director" ? styles.stanceBtnOn : ""}`}
           onClick={() => onChangeStance({ mode: "director", targetCastId: null })}
         >
@@ -135,6 +146,7 @@ export function StoryComposer({
           <button
             key={pc.id}
             type="button"
+            disabled={isDiscarded}
             className={`${styles.stanceBtn} ${stance.mode === "player-role" && stance.playerCastId === pc.id ? styles.stanceBtnOn : ""}`}
             onClick={() => onChangeStance({ mode: "player-role", playerCastId: pc.id })}
           >
@@ -145,6 +157,7 @@ export function StoryComposer({
           <button
             key={ai.id}
             type="button"
+            disabled={isDiscarded}
             className={`${styles.stanceBtn} ${stance.mode === "takeover" && stance.castId === ai.id ? styles.stanceBtnOn : ""}`}
             onClick={() => onChangeStance({ mode: "takeover", castId: ai.id })}
           >
@@ -158,6 +171,7 @@ export function StoryComposer({
           className={styles.textarea}
           rows={2}
           value={text}
+          disabled={isDiscarded}
           onChange={(e) => setText(e.target.value)}
           placeholder={placeholder}
           {...ime.imeProps}
@@ -170,7 +184,13 @@ export function StoryComposer({
         />
       </div>
 
-      {pauseReason === "awaiting-player" && awaitingTargetName && (
+      {sendError && (
+        <div className={styles.statusBanner} role="alert">
+          <span>{sendError}</span>
+        </div>
+      )}
+
+      {pauseReason === "awaiting-player" && !running && awaitingTargetName && (
         <div className={styles.statusBanner}>
           <span>
             {t("roleplay.story.composer.awaitingPlayer", {
@@ -206,6 +226,7 @@ export function StoryComposer({
           <Select
             value={effectiveTargetId}
             onChange={setTargetId}
+            disabled={isDiscarded}
             className={styles.compactSelect}
             ariaLabel={t("roleplay.story.composer.targetActor", { defaultValue: "指定回应角色" })}
             options={[
@@ -219,6 +240,7 @@ export function StoryComposer({
               <Select
                 value={effectivePrivateActorId}
                 onChange={setPrivateActorId}
+                disabled={isDiscarded}
                 className={styles.compactSelect}
                 ariaLabel={t("roleplay.story.composer.visibilityLabel", { defaultValue: "可见范围" })}
                 options={[
@@ -237,6 +259,7 @@ export function StoryComposer({
               type="button"
               role="switch"
               aria-checked={interaction.autoInteract}
+              disabled={isDiscarded}
               className={`${styles.autoToggle} ${interaction.autoInteract ? styles.autoToggleOn : ""}`}
               onClick={() => void onUpdateInteraction({ autoInteract: !interaction.autoInteract })}
               title={t("roleplay.story.composer.autoInteractHint", {
@@ -249,7 +272,7 @@ export function StoryComposer({
               <button
                 type="button"
                 className={styles.stepBtn}
-                disabled={interaction.autoTurnLimit <= 1}
+                disabled={isDiscarded || interaction.autoTurnLimit <= 1}
                 onClick={() =>
                   void onUpdateInteraction({
                     autoTurnLimit: clampAutoTurnLimit(interaction.autoTurnLimit - 1),
@@ -267,7 +290,7 @@ export function StoryComposer({
               <button
                 type="button"
                 className={styles.stepBtn}
-                disabled={interaction.autoTurnLimit >= MAX_AUTO_TURNS}
+                disabled={isDiscarded || interaction.autoTurnLimit >= MAX_AUTO_TURNS}
                 onClick={() =>
                   void onUpdateInteraction({
                     autoTurnLimit: clampAutoTurnLimit(interaction.autoTurnLimit + 1),
@@ -293,7 +316,7 @@ export function StoryComposer({
           <button
             type="button"
             className={styles.sendBtn}
-            disabled={!text.trim() || sending}
+            disabled={isDiscarded || !text.trim() || sending}
             onClick={() => void handleSend()}
           >
             <Send size={12} />

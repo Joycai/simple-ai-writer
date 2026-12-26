@@ -14,11 +14,12 @@
 | `src/lib/roleplay/model.ts` | 增量字段 | `MemoryRecord` 增加可选 `storySceneId?: string \| null` 与 `resolvedInSceneId?: string \| null`。单人剧场写入时不传或置 `null` |
 | `src/lib/roleplay/memory.ts` | 增量文法 + 过滤 | 新增 `STORY_SCENE_PREFIX = "storyScene="` 与 `RESOLVED_SCENE_PREFIX = "resolvedIn="`；**坑点必守**：两个前缀必须在 `parseMemory` 的 `subject` 排除条件里先于 `subject` 过滤，否则会被误认为主语；缺席时不输出该字段，保证单人剧场 `memory.md` 往返逐字节不变 |
 | `src/lib/roleplay/area.ts` | 可选根路径参数 | `areasRoot`、`areaDir`、`loadAreaMeta`、`saveAreaMeta`、`listAreas`、`createArea`、`scanArea`、`addAreaEntry`、`updateAreaEntry`、`deleteAreaEntry` 末尾增加可选 `rootDir?: string`；`NewAreaEntry` 增加可选 `storySceneId?: string` frontmatter。缺省沿用 `${projectPath}/.ai-writer/roleplay/areas` |
-| `src/lib/roleplay/recap.ts` | 增量入口 | 抽出可接受自定义可见文本块的 `recapStoryInput` / `transcriptText` 参数，供多角色结算按每个角色可见轮次独立生成第一人称前情 |
-| `src/lib/roleplay/facetState.ts` | 增量入口 | `roleplayStateContext` 支持传入自定义 `timelineKey` 与已按参演、因果过滤后的历史场次序列 |
+| `src/lib/roleplay/recap.ts` | 增量入口 | `runSceneRecap` 新增可选 `transcriptText?: string` 与 `accounting?: StreamAccounting`，按角色各自可见多角色切片独立生成第一人称前情（同步受 `RECAP_INPUT_CHAR_CAP` 尾取截断） |
+| `src/lib/roleplay/facetState.ts` | 暂缓未接入 | 单人剧场叙事状态组模块保持原状未改动；故事模式状态组集成延期至后续迭代 |
+| `src/lib/roleplay/scheduler.ts` | 跨 store 信号量 | `tryAcquireRoleplaySlot` / `releaseRoleplaySlot` / `onRoleplaySlotReleased`（基于 `lib/agent/scheduler.ts` 的 `MAX_CONCURRENT_RUNS = 3`），由 `roleplayStore` 与 `storyRoleplayStore` 共用 |
 | `src/lib/prefs.ts` | 偏好键 | `PREF_KEYS` 新增 `"app:roleplayMode"`（`"solo" \| "story"`，默认 `"solo"`），严禁直调 `localStorage` |
-| `src/lib/staleRefs.ts` | 失效引用清理 | 扩展扫描 `.ai-writer/roleplay/stories/*/story.json` 中失效的 `primaryDirPath`、`sharedKnowledge.pool` 与 `cast[*].knowledge.pool` |
-| `src/components/roleplay/MemoryPanel.tsx` 与 `AreaBrowser.tsx` | 适配器化 | `MemoryPanel` 增加可选 `adapter?: MemoryNotebookAdapter`（包含 `records`、`addMemory`、`reviseMemory`、`refreshMemory`、`areaId`、`areaRootDir`、`scopeLabel`、`onJump` 等）；`AreaBrowser` 增加可选 `rootDir?: string`；未传时回退 `useRoleplayStore`，单人剧场行为零变化 |
+| `src/lib/staleRefs.ts` | 失效引用清理 | `sweepStories` 就地扫描 `.ai-writer/roleplay/stories/*/story.json` 中失效的 `primaryDirPath`、`sharedKnowledge.pool` 与 `cast[*].knowledge.pool` |
+| `src/components/roleplay/MemoryPanel.tsx` 与 `AreaBrowser.tsx` | 适配器化 | `MemoryPanel` 增加可选 `adapter?: MemoryNotebookAdapter`（`scopeKey`、`title`、`records`、`memoryStale`、`compacting`、`areaId`、`areaRootDir`、`areaRevision`、`variant`、`describeRecord`、`onAdd`、`onRevise`、`onRefresh`、`onJump`、`onAreaMutated`）；`AreaBrowser` 增加可选 `rootDir?: string` 与 `onAreaMutated?: () => void`；未传时回退 `useRoleplayStore`，单人剧场行为零变化 |
 | `src/components/roleplay/RoleplayPanel.tsx` | 顶栏模式切换 | 顶部提供「自由扮演 \| 故事」切换器（读写 `app:roleplayMode`），故事模式下挂载 `StoryTheaterPanel` |
 
 **零改动清单（显式锁定）**：`src/lib/agent/*`、`src/lib/roleplay/presets.ts`（`ROLEPLAY_PRESET` / `NARRATOR_PRESET` / `subAgentsFor`）、`src/lib/agent/toolTable/roleplay.ts`（工具名与 JSON Schema 零增量，守住 `agentToolBudget.test.ts` 与 `toolDefinitionsSnapshot.test.ts` 棘轮）。
@@ -28,19 +29,19 @@
 | 目录 / 文件 | 职责 |
 |---|---|
 | `src/lib/roleplay/story/model.ts` | 故事核心类型、ID 正则校验（`st-` / `tn-` / `sc-` / `sn-`）、并发与轮数硬上限常量（`MAX_AUTO_TURNS = 10`、`DEFAULT_AUTO_TURNS = 3`） |
-| `src/lib/roleplay/story/store.ts` | `.ai-writer/roleplay/stories/` 磁盘 CRUD、`stories.json` 损坏扫盘重建、`sessions/<castId>.json` 序列化与 `agent.md` 人设卡读写 |
+| `src/lib/roleplay/story/store.ts` | `.ai-writer/roleplay/stories/` 磁盘 CRUD（原子写盘 `replaceFile`）、`stories.json` / `story.json` / `timeline.json` 损坏恢复，与 `agent.md` 人设卡及故事旁白 `narrator/memory.md` 路径工具 |
 | `src/lib/roleplay/story/timeline.ts` | 时间线节点任意位置插删、游标推进、`nodeOrderMap`、因果记忆/记忆区过滤纯函数、上游标脏 `markDownstreamStale` |
-| `src/lib/roleplay/story/transcript.ts` | 多角色 `transcript.md` 渲染、容错解析、在场区间推算 `derivePresenceSpans`、按轮回退截断 |
+| `src/lib/roleplay/story/transcript.ts` | 多角色 `transcript.md` 渲染、容错解析、在场区间推算 `derivePresenceSpans`、按轮回退截断 `truncateStoryTurns` |
 | `src/lib/roleplay/story/knowledge.ts` | `mergeStoryKnowledge`（故事公共知识与角色私有知识池合并、私有覆写优先）与 `storyContextSignature` |
-| `src/lib/roleplay/story/router.ts` | 尾行指定协议 `parseAddresseeTag`（含流式尾行防闪烁缓冲）、`@` 点名解析、轮询/导演兜底路由 |
+| `src/lib/roleplay/story/router.ts` | 尾行指定协议 `parseAddresseeTag`（含流式尾行防闪烁 `StreamTailGuard`）、`parseAuthorMentions`、轮询/导演兜底路由 |
 | `src/lib/roleplay/story/projection.ts` | `projectDeltaForActor`（一对多视角增量投影、连续非己方轮次合并、玩家接管极性对齐）、缓存损坏回放 `selectStoryReplayTurns` |
-| `src/lib/roleplay/story/context.ts` | `buildStorySystemPrompt`（无系统时钟、无玩家姿态）、`seedStoryActorHistory`、刷新 `[1]` 合并知识块与 `[2]` 因果记忆块 |
-| `src/lib/roleplay/story/run.ts` | `prepareStorySeededHistory` 与 `prepareStoryContinuedHistory`（严格保序执行） |
-| `src/lib/roleplay/story/orchestrator.ts` | `SceneOrchestrator` 状态机、优先级队列、实时读取 `autoTurnLimit`、防垄断与抢占中止 |
-| `src/lib/roleplay/story/settlement.ts` | `previewStorySettlement`、`commitStorySettlement`、`discardStoryScene`、`rewindStoryScene` |
+| `src/lib/roleplay/story/context.ts` | `buildStorySystemPrompt`（无系统时钟、无玩家姿态）、`seedStoryActorHistory`、`seedStoryNarratorHistory`、刷新 `[1]` 合并知识块与 `[2]` 因果记忆块 |
+| `src/lib/roleplay/story/run.ts` | `prepareStorySeededHistory`、`prepareStoryContinuedHistory`、`inspectStoryActor` 与 `sessions/<castId>.json` 序列化持久化 |
+| `src/lib/roleplay/story/orchestrator.ts` | `runSceneOrchestration` 状态机、优先级队列、实时读取 `autoTurnLimit`、防垄断与抢占中止 |
+| `src/lib/roleplay/story/settlement.ts` | `previewStorySettlement`、`commitStorySettlement`（含预校验与异常回滚）、`discardStoryScene`、`rewindStoryScene` |
 | `src/lib/roleplay/story/readers.ts` | `storyConversationReader`（角色回看自己参演且不超前时间线的历史）与 `storySceneReader`（P5 故事旁白） |
-| `src/stores/storyRoleplayStore.ts` | 故事模式 Zustand 状态树、并发调度（复用 `lib/agent/scheduler.ts`）、记忆记事本适配器构造 |
-| `src/components/roleplay/story/` | `StoryTheaterPanel.tsx`、`StorySidebar.tsx`、`StoryTimelineRail.tsx`、`StoryStage.tsx`、`StoryComposer.tsx`、`StoryDirectorPane.tsx`、`StorySharedKnowledgeModal.tsx`、`StoryCastEditor.tsx`、`StorySettlementModal.tsx` |
+| `src/stores/storyRoleplayStore.ts` | 故事模式 Zustand 状态树、跨 store 并发调度（通过 `lib/roleplay/scheduler.ts`）、故事旁白与记忆记事本动作 |
+| `src/components/roleplay/story/` | `StoryTheaterPanel.tsx`、`StorySidebar.tsx`、`StoryTimelineRail.tsx`、`StoryStage.tsx`、`StoryComposer.tsx`、`StoryDirectorPane.tsx`、`StorySharedKnowledgeModal.tsx`、`StoryCastEditor.tsx`、`StorySettlementModal.tsx`、`StoryNarratorPane.tsx` |
 
 ---
 
@@ -83,15 +84,17 @@ export const DEFAULT_AUTO_TURNS = 3;
    }
    ```
 4. **`<storyId>/scenes/<sceneId>/sessions/<castId>.json`**：
-   复用 `chatSession.ts` 的 `serializeChatSession` / `deserializeChatSession`，在其 `meta` 上扩展故事会话字段：
+   在 `story/run.ts` 中复用 `chatSession.ts` 的 `serializeChatSession` / `deserializeChatSession`，在其 `ChatSessionMeta` 上扩展 `StoryActorSessionMeta`：
    ```ts
-   export interface StoryActorSessionMeta extends RoleplaySessionMeta {
+   export interface StoryActorSessionMeta extends ChatSessionMeta {
+     boundBlock: StreamMessage | null;
+     memoryBlock: StreamMessage | null;
      lastSyncedTurnIndex: number;   // 已投影进该角色 wire history 的最高 transcript 轮号
      sharedKnowledgeHash: string;   // 故事公共背景/知识池哈希，与角色私有哈希一起驱动刷新提示
    }
    ```
 
-**崩溃重建机制（`rebuildStoriesIndex`）**：当 `stories.json` 缺失或 JSON 解析失败时，扫描 `.ai-writer/roleplay/stories/` 下的合法 `st-*` 目录，读取各自的 `story.json`（若 `cast` 元信息缺损则补扫 `cast/sc-*/agent.md` 的 frontmatter）并按 `updatedAt` 降序重建索引；`store.ts` 的 `coerceStory` / `coerceTimeline` / `coerceScene` 对缺省字段做无损兜底，永不抛异常导致白屏。
+**崩溃重建机制（`rebuildStoriesIndex`）**：当 `stories.json` 缺失、格式受损或有效 ID 为空时，扫描 `.ai-writer/roleplay/stories/` 下的合法 `st-*` 目录；`loadStoryFile` / `loadTimelineFile` 分别通过 `coerceStoryMeta`、`coerceTimelineNode`、`coerceScene` 对缺省字段兜底，并在 `story.json` 或 `timeline.json` 损坏时分别从 `cast/sc-*/agent.md` 与 `scenes/sn-*/scene.json` 尽力恢复。
 
 ### 2.3 多角色 `transcript.md` 持久化文法
 
@@ -199,19 +202,24 @@ export interface ParsedAddresseeResult {
 - **`buildStorySystemPrompt`**：包含角色身份 + 主条目正文 + `agent.md` 扮演指令 + `sharedKnowledge.premise/notes` + 多角色剧本格式说明（含 `[@角色名]` 尾行协议）+ 记忆与事实隔离声明。**不包含真实世界系统时间（满足 `currentTime.test.ts` 护栏）**，也**不包含玩家当前姿态**。
 - **`prepareStorySeededHistory`**：
   `[0] system` → `[1] user (【故事公共知识】+【绑定条目】)` → `[2] user (【记忆】经 filterCausalRecords 过滤后的两级清单)` → `[3] user (meta.seedContext: 首轮自动命中知识库 + premise + 在场名单)` → `[4..] selectStoryReplayTurns + 本轮 delta` → 在末尾 `user` 前插入因果过滤后的记忆区检索结果（`filterCausalAreaEntities`）。
-- **`prepareStoryContinuedHistory`**：严格沿用 `run.ts` 中 `prepareContinuedHistory` 的排序不变量：
-  `repairToolCallPairing` → `compactChatHistory` →（若发生了压缩）`afterCompaction` 落盘 `summary.md` 并用 `filterCausalRecords` 刷新 `[2]` 记忆块 → `assembleTurnInjection`（基于合并后的 `MergedStoryKnowledge`）→ 故事记忆区因果检索 → `projectDeltaForActor` 追加最新 `user` 增量。
+- **`prepareStoryContinuedHistory`**：严格遵循保序与不污染规则：
+  `repairToolCallPairing` → `compactChatHistory` →（若发生了压缩）通过 `filterCausalRecords` 刷新 `[2]` 记忆块 → 先压入前置非末尾 `delta` 轮次 → `assembleTurnInjection`（基于合并后的 `MergedStoryKnowledge`，单独作为 `user` 载体）→ 故事记忆区因果检索（单独 `user` 载体）→ 最后压入本轮驱动 `user` 消息并标记 `turnStart`（检索载体绝不与对话 `turnStart` 合并，防止压缩误删轮次）。
 
 ### 3.6 场景编排器与实时轮数控制（`story/orchestrator.ts`）
 
 ```ts
+export type OrchestratorPauseReason =
+  | "idle"
+  | "limit"
+  | "awaiting-player"
+  | "natural"
+  | "aborted";
+
 export interface OrchestratorRequest {
-  storyId: string;
-  sceneId: string;
   trigger: "author-turn" | "director-join" | "auto-step" | "continue";
   explicitTargets?: string[];   // 来自作者 @ 或导演面板点名
   directorNote?: string;        // 导演要求插话时附带的局部引导
-  requestedLimit?: number;      // 单次点「推进 N 轮」时覆盖本波上限
+  requestedLimit?: number;      // 单次点「推进 1 轮」等固定步数时覆盖本波上限
 }
 ```
 
@@ -220,33 +228,33 @@ export interface OrchestratorRequest {
 2. 循环入口优先消费 `priorityQueue`（导演面板「要求 TA 插话」或「拉入后发言」写入的队列项）。
 3. 若队列为空，取上一轮 `targetActorIds`：
    - 过滤不在场或等于上一位发言者的目标；
-   - 若命中**玩家角色**或**当前处于接管状态的角色** → 置状态为 `paused-awaiting-player`，记录提示信息并退出循环；
+   - 若命中**玩家角色**或**当前处于接管状态的角色** → 返回 `"awaiting-player"` 并退出循环；
    - 若命中 AI 角色 → 加入待发言队列。
 4. 若既无队列也无 `targetActorIds`：
-   - 当 `trigger === "auto-step"` 时按 `scene.interaction.fallbackMode` 兜底（`heuristic`：匹配台词中呼唤的角色名，否则选在场最久未发言的 AI；`director`：调 `structured.ts` 轻量判断）；
-   - 否则按 `pause` 自然停下（`paused-natural`）。
+   - 当 `trigger === "auto-step"` 或非 `"pause"` 模式时按 `scene.interaction.fallbackMode` 兜底（`heuristic`：匹配公开发言中的角色名，否则选在场最久未发言的 AI；`director`：调 `structured.ts` 轻量判断）；
+   - 否则按 `pause` 自然停下（`"natural"`）。
 5. 预算与防垄断实时校验：
-   - **每次启动下一位角色前，实时读取 Store 中的最新 `liveConfig = getLiveInteractionConfig(sceneId)`**：
-   - 若非首次作者直接触发且 `!liveConfig.autoInteract` → 停下（`paused-manual`）；
-   - 若 `burstCompleted >= (requestedLimit ?? liveConfig.autoTurnLimit)` → 停下（`paused-limit`，支持调高上限后继续）；
+   - **每次启动下一位角色前，实时读取 Store 中的最新 `liveConfig = getLiveInteractionConfig()`**：
+   - 若非首次作者/导演直接触发且 `!liveConfig.autoInteract` → 停下（`"natural"`）；
+   - 若 `burstCompleted >= (requestedLimit ?? liveConfig.autoTurnLimit)` → 停下（`"limit"`，支持调高上限后继续）；
    - 若 `nextActorId === lastActorId && consecutiveSameActor >= 2` 且场内存在其他活跃 AI → 改选次优在场 AI 或自然暂停。
-6. 通过 `lib/agent/scheduler.ts` 的 `MAX_CONCURRENT_RUNS = 3` 全局信号量申请执行槽位，运行该角色一轮；完成后将清洗后文本与 `targetActorIds` 追加写入 `transcript.md`，`burstCompleted++`，进入下一循环迭代。
+6. 通过 `lib/roleplay/scheduler.ts` 的 `MAX_CONCURRENT_RUNS = 3` 跨 store 全局信号量申请执行槽位，运行该角色一轮；完成后将清洗后文本与 `targetActorIds` 串行追加写入 `transcript.md`，`burstCompleted++`，进入下一循环迭代。
 7. 作者点击「停止」、提交新输入、将目标角色切为「接管」或移出场景时，调用 `abort()` 立即中止在途模型请求并清空 `priorityQueue`。
 
 ### 3.7 结算、作废与按轮回退（`story/settlement.ts`）
 
-- **`previewStorySettlement(projectPath, storyId, sceneId)`**：
-  - 筛选本场 `transcript.md` 中发言轮数 `>= 1` 的 AI 角色；
-  - 对每位角色 `C` 单独过滤出其可见的 `transcript` 片段，并发（受 `MAX_CONCURRENT_RUNS` 约束）调用 `recap.ts` 生成第一人称 `{ title, body, keys }`；同时生成场景客观 `summaryDraft`。
-- **`commitStorySettlement(projectPath, storyId, sceneId, edits)`**：
-  1. 校验各角色预览编辑结果（未跳过前情者追加一条 `kind: "scene"` 记录，带 `storySceneId: sceneId`）；
-  2. 对每位参演 AI 角色先 `backupFile` 再执行 `takeSinkable`，将本场 `event` / `note` / 已完结条目沉降进 `stories/<storyId>/areas/<areaId>/`（带 `storySceneId: sceneId`），落盘新 `memory.md`；
+- **`previewStorySettlement`**：
+  - 筛选本场 `transcript.md` 中发言轮数 `>= 1` 的 AI 角色（0 轮角色自动标注跳过）；
+  - 按时间线顺序为每位发言角色单独过滤出其可见的 `transcript` 片段（受 `RECAP_INPUT_CHAR_CAP` 尾取截断），调用 `recap.ts` 生成第一人称 `{ title, body, keys }`；同时汇总场景 `summaryDraft`。
+- **`commitStorySettlement`**：
+  1. 预校验草稿（非跳过草稿 `title`/`body` 必填）并预读取相关角色的 `memory.md`（禁止对已结算或已作废场景重复提交）；
+  2. 对每位未跳过角色先 `backupFile` 再通过 `partitionSinkableForScene` 分拣出严格早于或属于本场的 `event` / `note` / 已完成记录（绝不误沉平行或下游记录），沉降该记录及本场第一人称前情至 `stories/<storyId>/areas/<areaId>/`，并写回 `memory.md`；任意角色写入报错时按回滚日志还原；
   3. 写入场景 `summary.md`；
-  4. 更新 `timeline.json` 中该场景 `status = "settled"`，并执行 `markDownstreamStale` 提示受影响下游场景。
-- **`discardStoryScene(projectPath, storyId, sceneId)`**：
-  - 对所有相关角色的 `memory.md` 执行 `backupFile` → 剔除 `r.storySceneId === sceneId` 的记录 → `scene.status = "discarded"`（不沉降记忆区，保留 `transcript.md` 资产）。
-- **`rewindStoryScene(projectPath, storyId, sceneId, keepBefore)`**：
-  - `backupFile` 场景 `transcript.md` 与所有角色 `memory.md` → `truncateTurns(keepBefore)` 重写 `transcript.md` → 移除 `r.storySceneId === sceneId && r.turn >= keepBefore` 的记忆（若某条在更早场次创建但在本场第 `>= keepBefore` 轮被改为 `done`/`void` 且 `resolvedInSceneId === sceneId`，可按需求恢复或由作者在记事本调整）→ 删除或截断 `sessions/<castId>.json` 缓存。
+  4. 更新 `timeline.json` 与 `scene.json` 中该场景 `status = "settled"`（同节点全部非作废场景都结算时节点置 `settled`），并执行 `markDownstreamStale` 提示受影响下游场景。
+- **`discardStoryScene`**：
+  - 对所有相关角色的 `memory.md` 执行 `backupFile` → 剔除 `r.storySceneId === sceneId` 的记录（并将 `resolvedInSceneId === sceneId` 还原为 `open`）→ `scene.status = "discarded"`（不沉降记忆区，保留 `transcript.md` 资产）。
+- **`rewindStoryScene`**：
+  - `backupFile` 场景 `transcript.md` 与所有角色 `memory.md` → `truncateStoryTurns(turns, keepBefore)` 重写 `transcript.md` → 移除 `r.storySceneId === sceneId && r.turn > 0 && r.turn >= keepBefore` 的记忆（保留 `turn: 0` 手写记录），清理会话缓存并修剪 `contextTraceByTurn`。
 
 ### 3.8 1:1 记事本适配器（`MemoryPanel.tsx`）
 
@@ -259,16 +267,19 @@ export interface MemoryNotebookAdapter {
   compacting: boolean;
   areaId: string | null;
   areaRootDir?: string;             // 指向 stories/<storyId>/areas
+  areaRevision?: number;            // 结算或浏览变更后递增，触发记忆区重扫
+  variant?: "drawer" | "embedded";  // 抽屉模式隐藏编辑器独立提示
   /** 解析每条记录的展示标签与是否超出当前时间线因果边界 */
   describeRecord?: (rec: MemoryRecord) => {
-    sourceLabel: string;            // 如 "T1 · 客栈暗谈 · 第 6 轮"
-    futureLocked: boolean;          // true = 属于下游节点，本场上下文未生效
+    sourceLabel: string;            // 如 "第一夜 · 客栈"
+    futureLocked: boolean;          // true = 属于下游或作废节点，本场上下文未生效
     canJumpTurn: boolean;           // 仅当属于当前正在查看的场景时允许跳转
   };
   onAdd: (draft: { kind: MemoryKind; title: string; body: string; subject: string | null }) => Promise<void>;
   onRevise: (id: string, patch: MemoryPatch) => Promise<void>;
   onRefresh: () => Promise<void>;
   onJump?: (turn: number) => void;
+  onAreaMutated?: () => void | Promise<void>;
 }
 ```
 
@@ -320,12 +331,19 @@ export interface StoryRoleplayState {
 
 | 测试文件 | 覆盖重点 |
 |---|---|
-| `src/lib/roleplay/__tests__/memory.test.ts` | 扩展 `storyScene=` 与 `resolvedIn=` 往返、不与 `subject` 混淆；单人旧格式缺省时零字节漂移 |
-| `src/lib/roleplay/story/__tests__/timeline.test.ts` | 任意位置插节点重排、`filterCausalRecords` 屏蔽未来与平行场景、未来已兑现记录在早期视角还原为 `open`、中段插场标脏下游 |
-| `src/lib/roleplay/story/__tests__/knowledge.test.ts` | 公共知识放行 `restricted` 角色、私有 `hidden` 覆写优先于公共、分源 `TurnTrace` 输出 |
-| `src/lib/roleplay/story/__tests__/projection.test.ts` | 入离场区间、私密提示 `vis`、玩家接管轮次相邻极性对齐（严禁双 `user`/双 `assistant`）、`[@目标]` 解析与流式尾行防闪烁 |
-| `src/lib/roleplay/story/__tests__/orchestrator.test.ts` | 显式目标接力、目标为玩家/接管时停止、导演插话插队、互动中实时增减 `autoTurnLimit` 立即生效、连续 2 轮防垄断、硬上限 `10`、`AbortController` 抢占 |
-| `src/lib/roleplay/story/__tests__/settlement.test.ts` | 跳过 0 轮角色、按各自可见片段生成前情、提交失败原子中止、作废与回退精准清理记忆 |
+| `src/lib/roleplay/__tests__/memory.test.ts` | 扩展 `storyScene=` 与 `resolvedIn=` 往返、不与 `subject` 混淆、`reviseRecord` 重开清除 `resolvedInSceneId` |
+| `src/lib/roleplay/story/__tests__/store.test.ts` | `stories.json` / `story.json` / `timeline.json` 持久化、部分损坏恢复、备份删除 |
+| `src/lib/roleplay/story/__tests__/timeline.test.ts` | 任意位置插节点重排、`filterCausalRecords` 屏蔽未来与平行场景、无归属/本场未来已兑现记录还原为 `open`、中段插场标脏下游 |
+| `src/lib/roleplay/story/__tests__/knowledge.test.ts` | 公共知识放行 `restricted` 角色、私有 `hidden` 覆写优先于公共、主角公共特征及 `mode: "all"` scope 兼容 |
+| `src/lib/roleplay/story/__tests__/transcript.test.ts` | 多角色 `transcript.md` 渲染与解析、含 `·` 角色名、代码围栏与正文标题转义、入离场区间、私密 `vis=none` 与代演密语可见性 |
+| `src/lib/roleplay/story/__tests__/projection.test.ts` | 增量投影极性对齐、连续非己方合并、空自言与超长单轮重播 |
+| `src/lib/roleplay/story/__tests__/context.test.ts` | 常驻公共知识与因果记忆压缩存活、`refreshStoryStaticContext` 主角账本刷新、叙事时钟隔离 |
+| `src/lib/roleplay/story/__tests__/run.test.ts` | `sessions/<castId>.json` 序列化恢复、`prepareStoryContinuedHistory` 压缩保轮、重播不泄漏 `summary.md`、`contextHash` 一致性 |
+| `src/lib/roleplay/story/__tests__/router.test.ts` | `[@目标]` 解析（含多词名与别名）、`StreamTailGuard` 流式缓冲、`parseAuthorMentions` 边界、`director` 兜底路由 |
+| `src/lib/roleplay/story/__tests__/orchestrator.test.ts` | 显式目标接力、多 `@` 豁免、目标为玩家/接管时停止、导演插话与失败保留队列、互动中实时增减 `autoTurnLimit`、`AbortError` 收尾 |
+| `src/lib/roleplay/story/__tests__/settlement.test.ts` | 跳过 0 轮角色、平行场景不提前沉降、失败回滚原子性、作废与按轮回退精准清理（保留 `turn: 0`） |
+| `src/lib/roleplay/story/__tests__/readers.test.ts` | `storyConversationReader` 稀疏轮号重排、`storySceneReader` 关键字检索、作废场景隔离与无失效 `sc-*#N` 链接 |
+| `src/stores/__tests__/storyRoleplayStore.test.ts` | 故事 Store 因果 `agentMemory`、超前会话重播、并发抢占防护、旁白 `rejectAll` 与配对修复、非阻塞发送与跨 store 信号量竞争 |
 | **既有仓库护栏（必跑）** | `agentToolBudget.test.ts`、`toolDefinitionsSnapshot.test.ts`、`currentTime.test.ts`、`localeTerms.test.ts`、`localeParity.test.ts`、`docStatus.test.ts`、`docSourceRefs.test.ts`、`uiContract.test.ts`、`focusRing.test.ts` |
 
 ---
@@ -335,7 +353,7 @@ export interface StoryRoleplayState {
 1. **PR 1（P1 · 底座与管理）**：`area.ts` 参数化、`story/{model,store,timeline,knowledge}.ts`、`prefs.ts`（`app:roleplayMode`）、`staleRefs.ts`、P1 store 骨架、左栏故事/公共知识/角色/时间线与平行场景 UI、`RoleplayPanel` 模式切换。验收：可新建多故事、导入/创建角色、配置公共知识、任意插入节点与平行场景，单人剧场无回归。
 2. **PR 2（P2 · 投影、隔离与记事本复用）**：`memory.ts` 扩展、`story/{transcript,projection,context,run,readers}.ts`、`MemoryPanel` / `AreaBrowser` 适配器化、中栏剧本稿面与三种姿态切换（含接管）。验收：单步发言完美运转；未入场/私密/未来节点严格隔离；切换姿态零系统消息重算；玩家可查看与修改任意角色记事本。
 3. **PR 3（P3 · 显式互动与导演编排）**：`story/{router,orchestrator}.ts`、`[@目标]` 解析、底栏实时可调自主互动与轮数步进器、右栏「导演与进度」面板（要求在场未发言角色插话、拉入未入场角色）。验收：两 AI 自动接力至上限停下，点向玩家立即交棒，互动中动态调整轮数实时生效。
-4. **PR 4（P4 · 结算、作废与回退）**：`story/settlement.ts`、`facetState.ts` 适配、`StorySettlementModal` 多角色预览落盘、作废与按轮回退、中段回插下游 `staleUpstream` 提示条。验收：结算写入各自记忆区与场记摘要；回退与作废保留备份且不误伤早期记录。
+4. **PR 4（P4 · 结算、作废与回退）**：`story/settlement.ts`、`StorySettlementModal` 多角色预览落盘、作废与按轮回退、中段回插下游 `staleUpstream` 提示条（状态组 `facetState` 集成暂缓）。验收：结算写入各自记忆区与场记摘要；回退与作废保留备份且不误伤早期记录。
 5. **PR 5（P5 · 故事旁白闭环）**：`storySceneReader` 接入 `NARRATOR_PRESET`，验证工具预算与快照零增量后开放故事旁白转写正文。
 
 ---
