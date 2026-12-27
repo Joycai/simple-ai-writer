@@ -30,16 +30,18 @@ export interface PriorityQueueItem {
 }
 
 export interface OrchestratorRequest {
-  trigger: "author-turn" | "director-join" | "auto-step" | "continue";
+  trigger: "author-turn" | "director-join" | "auto-step" | "continue" | "director-beat";
   explicitTargets?: string[];
   directorNote?: string;
   requestedLimit?: number;
+  beatContext?: { approach?: string; beatTitle: string; beatDetail: string };
 }
 
 interface OrchestratorProgress {
   burstCompleted: number;
   pauseReason: OrchestratorPauseReason;
   awaitingTargetName: string | null;
+  failed?: boolean;
 }
 
 interface OrchestratorDeps {
@@ -82,8 +84,14 @@ export async function runSceneOrchestration(
   const finish = (
     pauseReason: OrchestratorPauseReason,
     awaitingTargetName: string | null = null,
+    failed = false,
   ): OrchestratorProgress => {
-    const progress: OrchestratorProgress = { burstCompleted, pauseReason, awaitingTargetName };
+    const progress: OrchestratorProgress = {
+      burstCompleted,
+      pauseReason,
+      awaitingTargetName,
+      ...(failed ? { failed: true } : {}),
+    };
     deps.onProgress?.(progress);
     return progress;
   };
@@ -177,7 +185,7 @@ export async function runSceneOrchestration(
 
       const isDirectFirst = burstCompleted === 0
         && (fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
-      if (!isDirectFirst && !fromExplicit && !live.autoInteract && request.trigger !== "auto-step" && request.requestedLimit === undefined) {
+      if (!isDirectFirst && !fromExplicit && !live.autoInteract && request.trigger !== "auto-step" && request.trigger !== "director-beat" && request.requestedLimit === undefined) {
         return finish("natural");
       }
       if (burstCompleted >= effectiveLimit) {
@@ -192,8 +200,10 @@ export async function runSceneOrchestration(
         const fallbackMode =
           request.trigger === "auto-step" && live.fallbackMode === "pause"
             ? "heuristic"
-            : live.fallbackMode;
-        if (request.trigger === "auto-step" || live.fallbackMode !== "pause") {
+            : request.trigger === "director-beat" && live.fallbackMode === "pause"
+              ? "director"
+              : live.fallbackMode;
+        if (request.trigger === "auto-step" || request.trigger === "director-beat" || live.fallbackMode !== "pause") {
           try {
             const rawRouter = await deps.getRouterConn?.(live.routerModelId);
             const routerConn = rawRouter && "conn" in rawRouter ? rawRouter.conn : rawRouter;
@@ -203,6 +213,7 @@ export async function runSceneOrchestration(
               turns,
               presentAi,
               lastSpeakerId: lastTurnSpeaker,
+              ...(request.beatContext ? { beatContext: request.beatContext } : {}),
               routerConn,
               accounting: routerAccounting,
               signal: deps.signal,
@@ -251,7 +262,7 @@ export async function runSceneOrchestration(
       burstCompleted === 0
       && (fromPriority || fromExplicit || request.trigger === "director-join" || request.trigger === "author-turn");
 
-    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !latestLive.autoInteract && request.trigger !== "auto-step" && request.requestedLimit === undefined) {
+    if (!isDirectFirstTurn && !fromPriority && !fromExplicit && !latestLive.autoInteract && request.trigger !== "auto-step" && request.trigger !== "director-beat" && request.requestedLimit === undefined) {
       return finish("natural");
     }
     if (!fromPriority && burstCompleted >= latestLimit) {
@@ -288,7 +299,7 @@ export async function runSceneOrchestration(
         deferredPriority = nextValid;
         continue;
       }
-      return finish("natural");
+      return finish("natural", null, true);
     }
 
     lastExplicitPause = Boolean(outcome?.explicitPause);

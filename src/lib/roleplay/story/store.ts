@@ -13,16 +13,26 @@ import { isValidAreaId, listAreas } from "../area";
 import { cleanFacetOverrides, defaultCharacterKnowledge, sanitizeKnowledge } from "../knowledge";
 import type { FacetVisibility, KnowledgePoolEntry, RoleKnowledgeConfig } from "../model";
 import {
+  MAX_DIRECTOR_BEATS,
   clampAutoTurnLimit,
+  defaultDirectorConfig,
   defaultSceneInteraction,
   emptySharedKnowledge,
+  generatePlanId,
   isValidCastId,
   isValidNodeId,
+  isValidPlanId,
   isValidSceneId,
   isValidStoryId,
+  type DirectorBeat,
+  type DirectorBeatKind,
+  type DirectorBeatStatus,
+  type DirectorPlanStatus,
   type SceneInteractionConfig,
   type StoriesIndex,
   type StoryCastMember,
+  type StoryDirectorConfig,
+  type StoryDirectorPlan,
   type StoryFile,
   type StoryMeta,
   type StoryScene,
@@ -30,6 +40,7 @@ import {
   type StorySummary,
   type TimelineFile,
   type TimelineNode,
+  type TransitionSuggestion,
 } from "./model";
 
 function storiesRoot(projectPath: string): string {
@@ -89,6 +100,10 @@ export function sceneTranscriptPath(projectPath: string, storyId: string, sceneI
 
 export function sceneSummaryPath(projectPath: string, storyId: string, sceneId: string): string {
   return `${sceneDir(projectPath, storyId, sceneId)}/summary.md`;
+}
+
+function sceneDirectorPlanPath(projectPath: string, storyId: string, sceneId: string): string {
+  return `${sceneDir(projectPath, storyId, sceneId)}/director-plan.json`;
 }
 
 export function actorSessionPath(projectPath: string, storyId: string, sceneId: string, castId: string): string {
@@ -180,12 +195,22 @@ function coerceCastMember(raw: unknown): StoryCastMember | null {
   };
 }
 
+function coerceDirectorConfig(raw: unknown): StoryDirectorConfig {
+  if (!raw || typeof raw !== "object") return defaultDirectorConfig();
+  const r = raw as Record<string, unknown>;
+  return {
+    modelId: typeof r.modelId === "string" && r.modelId.trim() ? r.modelId.trim() : null,
+    instruction: typeof r.instruction === "string" ? r.instruction : "",
+  };
+}
+
 function coerceStoryMeta(storyId: string, raw: unknown): StoryMeta {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return {
     id: storyId,
     title: typeof r.title === "string" && r.title.trim() ? r.title.trim() : storyId,
     sharedKnowledge: coerceSharedKnowledge(r.sharedKnowledge),
+    director: coerceDirectorConfig(r.director),
     cursorNodeId: typeof r.cursorNodeId === "string" && isValidNodeId(r.cursorNodeId) ? r.cursorNodeId : null,
     activeSceneId: typeof r.activeSceneId === "string" && isValidSceneId(r.activeSceneId) ? r.activeSceneId : null,
     createdAt: typeof r.createdAt === "number" ? r.createdAt : 0,
@@ -519,6 +544,128 @@ export async function saveTimelineFile(
 export async function saveSceneMeta(projectPath: string, storyId: string, scene: StoryScene): Promise<void> {
   const dir = sceneDir(projectPath, storyId, scene.id);
   await writeJsonAtomic(dir, sceneFilePath(projectPath, storyId, scene.id), { v: 1, ...scene });
+}
+
+// ─── Director Progression Plan ───────────────────────────────────────────────
+
+const BEAT_KINDS = new Set<DirectorBeatKind>(["narration", "cast-change", "interact", "transition"]);
+const BEAT_STATUSES = new Set<DirectorBeatStatus>(["pending", "active", "done", "skipped", "blocked-player"]);
+const PLAN_STATUSES = new Set<DirectorPlanStatus>(["draft", "running", "paused", "completed"]);
+
+function filterCastIdArray(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const ids = [...new Set(raw.filter((id): id is string => typeof id === "string" && isValidCastId(id)))];
+  return ids.length ? ids : undefined;
+}
+
+function coerceDirectorBeat(raw: unknown, idx: number): DirectorBeat | null {
+  if (!raw || typeof raw !== "object") return null;
+  const b = raw as Record<string, unknown>;
+  const kind = BEAT_KINDS.has(b.kind as DirectorBeatKind) ? (b.kind as DirectorBeatKind) : "narration";
+  const status = BEAT_STATUSES.has(b.status as DirectorBeatStatus) ? (b.status as DirectorBeatStatus) : "pending";
+  const id = typeof b.id === "string" && b.id.trim() ? b.id.trim() : `b${idx + 1}`;
+  const title = typeof b.title === "string" ? b.title.trim() : "";
+  const detail = typeof b.detail === "string" ? b.detail.trim() : "";
+  if (!title && !detail) return null;
+  const targetCastIds = filterCastIdArray(b.targetCastIds);
+  const enterCastIds = filterCastIdArray(b.enterCastIds);
+  const leaveCastIds = filterCastIdArray(b.leaveCastIds);
+  const producedTurnIndices = Array.isArray(b.producedTurnIndices)
+    ? [...new Set(b.producedTurnIndices.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0))]
+    : undefined;
+  return {
+    id,
+    kind,
+    title: title || detail.slice(0, 24),
+    detail,
+    status,
+    ...(targetCastIds ? { targetCastIds } : {}),
+    ...(enterCastIds ? { enterCastIds } : {}),
+    ...(leaveCastIds ? { leaveCastIds } : {}),
+    ...(kind === "interact" ? { maxTurns: clampAutoTurnLimit(typeof b.maxTurns === "number" ? b.maxTurns : 2) } : {}),
+    ...(typeof b.directorCue === "string" && b.directorCue.trim() ? { directorCue: b.directorCue.trim() } : {}),
+    ...(typeof b.turnsExecuted === "number" && Number.isFinite(b.turnsExecuted) && b.turnsExecuted >= 0
+      ? { turnsExecuted: Math.round(b.turnsExecuted) }
+      : {}),
+    ...(producedTurnIndices?.length ? { producedTurnIndices } : {}),
+  };
+}
+
+function coerceTransitionSuggestion(raw: unknown): TransitionSuggestion | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const nextSceneTitle = typeof r.nextSceneTitle === "string" ? r.nextSceneTitle.trim() : "";
+  const nextScenePremise = typeof r.nextScenePremise === "string" ? r.nextScenePremise.trim() : "";
+  if (!nextSceneTitle && !nextScenePremise) return null;
+  return {
+    nextSceneTitle: nextSceneTitle || "下一场",
+    nextScenePremise,
+    suggestedCastIds: filterCastIdArray(r.suggestedCastIds) ?? [],
+    suggestSettleCurrent: typeof r.suggestSettleCurrent === "boolean" ? r.suggestSettleCurrent : true,
+  };
+}
+
+function coerceDirectorPlan(sceneId: string, raw: unknown): StoryDirectorPlan | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === "string" && isValidPlanId(r.id)
+    ? r.id
+    : generatePlanId(typeof r.createdAt === "number" ? r.createdAt : Date.now(), 0.5);
+  const status = PLAN_STATUSES.has(r.status as DirectorPlanStatus) ? (r.status as DirectorPlanStatus) : "draft";
+  const rawBeats = Array.isArray(r.beats) ? r.beats : [];
+  const rawCoerced: DirectorBeat[] = [];
+  for (let i = 0; i < rawBeats.length && rawCoerced.length < MAX_DIRECTOR_BEATS; i++) {
+    const coerced = coerceDirectorBeat(rawBeats[i], i);
+    if (coerced) rawCoerced.push(coerced);
+  }
+  const beats = dedupeById(rawCoerced);
+  const transitionSuggestion = coerceTransitionSuggestion(r.transitionSuggestion);
+  if (!beats.length && !transitionSuggestion) return null;
+  return {
+    id,
+    sceneId,
+    authorIdea: typeof r.authorIdea === "string" ? r.authorIdea : "",
+    approach: typeof r.approach === "string" ? r.approach : "",
+    status,
+    beats,
+    ...(transitionSuggestion ? { transitionSuggestion } : {}),
+    createdAt: typeof r.createdAt === "number" ? r.createdAt : 0,
+    updatedAt: typeof r.updatedAt === "number" ? r.updatedAt : 0,
+  };
+}
+
+export async function loadDirectorPlan(
+  projectPath: string,
+  storyId: string,
+  sceneId: string,
+): Promise<StoryDirectorPlan | null> {
+  const path = sceneDirectorPlanPath(projectPath, storyId, sceneId);
+  try {
+    if (!(await fileExists(path))) return null;
+    const parsed = JSON.parse(await readFile(path)) as unknown;
+    return coerceDirectorPlan(sceneId, parsed);
+  } catch (e) {
+    console.warn(`[roleplay/story] director-plan.json unreadable for ${sceneId}:`, e);
+    return null;
+  }
+}
+
+export async function saveDirectorPlan(
+  projectPath: string,
+  storyId: string,
+  sceneId: string,
+  plan: StoryDirectorPlan,
+): Promise<void> {
+  const dir = sceneDir(projectPath, storyId, sceneId);
+  await writeJsonAtomic(dir, sceneDirectorPlanPath(projectPath, storyId, sceneId), { v: 1, ...plan });
+}
+
+export async function clearDirectorPlan(
+  projectPath: string,
+  storyId: string,
+  sceneId: string,
+): Promise<void> {
+  await removeFile(sceneDirectorPlanPath(projectPath, storyId, sceneId)).catch(() => {});
 }
 
 // ─── Cast Persona Card ───────────────────────────────────────────────────────

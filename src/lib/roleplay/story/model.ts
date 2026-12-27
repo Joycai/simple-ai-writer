@@ -7,11 +7,13 @@ import type { FacetStateChange, KnowledgePoolEntry, RoleKnowledgeConfig } from "
 
 export const MAX_AUTO_TURNS = 10;
 export const DEFAULT_AUTO_TURNS = 3;
+export const MAX_DIRECTOR_BEATS = 8;
 
 const STORY_ID_RE = /^st-[a-z0-9-]{1,60}$/;
 const NODE_ID_RE = /^tn-[a-z0-9-]{1,60}$/;
 const CAST_ID_RE = /^sc-[a-z0-9-]{1,60}$/;
 const SCENE_ID_RE = /^sn-[a-z0-9-]{1,60}$/;
+const PLAN_ID_RE = /^dp-[a-z0-9-]{1,60}$/;
 
 export function isValidStoryId(id: string): boolean {
   return STORY_ID_RE.test(id);
@@ -27,6 +29,10 @@ export function isValidCastId(id: string): boolean {
 
 export function isValidSceneId(id: string): boolean {
   return SCENE_ID_RE.test(id);
+}
+
+export function isValidPlanId(id: string): boolean {
+  return PLAN_ID_RE.test(id);
 }
 
 function prefixedId(prefix: string, now: number, rand: number): string {
@@ -51,6 +57,10 @@ export function generateSceneId(now: number, rand: number): string {
   return prefixedId("sn", now, rand);
 }
 
+export function generatePlanId(now: number, rand: number): string {
+  return prefixedId("dp", now, rand);
+}
+
 export function clampAutoTurnLimit(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_AUTO_TURNS;
   return Math.max(1, Math.min(MAX_AUTO_TURNS, Math.round(value)));
@@ -69,10 +79,22 @@ export function emptySharedKnowledge(): StorySharedKnowledge {
   return { premise: "", notes: "", pool: [] };
 }
 
+export interface StoryDirectorConfig {
+  /** Null = follow global activeModelId. */
+  modelId: string | null;
+  /** Optional pacing/style direction for the built-in Director agent. */
+  instruction: string;
+}
+
+export function defaultDirectorConfig(): StoryDirectorConfig {
+  return { modelId: null, instruction: "" };
+}
+
 export interface StoryMeta {
   id: string;
   title: string;
   sharedKnowledge: StorySharedKnowledge;
+  director?: StoryDirectorConfig;
   cursorNodeId: string | null;
   activeSceneId: string | null;
   createdAt: number;
@@ -180,4 +202,44 @@ export type PlayerStance =
   | { mode: "director"; targetCastId?: string | null }
   | { mode: "player-role"; playerCastId: string }
   | { mode: "takeover"; castId: string };
+
+export type DirectorBeatKind = "narration" | "cast-change" | "interact" | "transition";
+
+export type DirectorBeatStatus = "pending" | "active" | "done" | "skipped" | "blocked-player";
+
+export interface DirectorBeat {
+  id: string;
+  kind: DirectorBeatKind;
+  title: string;
+  detail: string;
+  status: DirectorBeatStatus;
+  targetCastIds?: string[];
+  enterCastIds?: string[];
+  leaveCastIds?: string[];
+  maxTurns?: number;
+  directorCue?: string;
+  turnsExecuted?: number;
+  producedTurnIndices?: number[];
+}
+
+export type DirectorPlanStatus = "draft" | "running" | "paused" | "completed";
+
+export interface TransitionSuggestion {
+  nextSceneTitle: string;
+  nextScenePremise: string;
+  suggestedCastIds: string[];
+  suggestSettleCurrent: boolean;
+}
+
+export interface StoryDirectorPlan {
+  id: string;
+  sceneId: string;
+  authorIdea: string;
+  approach: string;
+  status: DirectorPlanStatus;
+  beats: DirectorBeat[];
+  transitionSuggestion?: TransitionSuggestion | null;
+  createdAt: number;
+  updatedAt: number;
+}
 

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoreIndex } from "../../lib/lore/model";
 import * as fileio from "../../lib/fs/fileio";
 import { repairToolCallPairing, runAgent } from "../../lib/agent/runtime";
+import { runStructuredTask } from "../../lib/agent/structured";
+import { streamCompletion } from "../../lib/ai";
 import { runSceneRecap } from "../../lib/roleplay/recap";
 import { addRecord, loadMemoryDoc, saveMemoryDoc } from "../../lib/roleplay/memory";
 import {
@@ -128,6 +130,12 @@ vi.mock("../../lib/distribution", async (original) => ({
 vi.mock("../../lib/agent/runtime", () => ({
   runAgent: vi.fn(),
   repairToolCallPairing: vi.fn(),
+}));
+vi.mock("../../lib/agent/structured", () => ({
+  runStructuredTask: vi.fn(),
+}));
+vi.mock("../../lib/ai", () => ({
+  streamCompletion: vi.fn(),
 }));
 vi.mock("../../lib/agent/compactRun", () => ({
   summarizeForCompaction: vi.fn(async () => "阶段摘要"),
@@ -1174,6 +1182,10 @@ describe("storyRoleplayStore", () => {
             awaitingTargetName: null,
             burstCompleted: 0,
             priorityQueue: [],
+            directorPlan: null,
+            directorPlanLoaded: false,
+            directorBusy: "idle",
+            directorStreamingText: "",
           },
         },
       }));
@@ -1626,5 +1638,364 @@ describe("storyRoleplayStore", () => {
       files.get(`${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/scenes/sn-1/scene.json`) ?? "{}",
     ) as { staleUpstream?: boolean };
     expect(metaAfterDismiss.staleUpstream).toBe(false);
+  });
+
+  it("setCastModel updates and resets cast modelId without marking contextStale, serializes concurrent writes, and resetAllCastModels resets pinned AI cast", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    const playerId = (await useStoryRoleplayStore.getState().upsertCastMember({
+      control: "player",
+      name: "陆行舟",
+      primaryDirPath: null,
+      modelId: null,
+      personaInstruction: "旅人。",
+    }))!;
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-lin"]?.contextStale).toBe(false);
+
+    // 1. Set custom model on an AI cast member, verify persistence and no contextStale.
+    await useStoryRoleplayStore.getState().setCastModel("sc-shen", "claude-sonnet");
+    let cast = useStoryRoleplayStore.getState().activeStory!.cast;
+    expect(cast.find((c) => c.id === "sc-shen")?.modelId).toBe("claude-sonnet");
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+    const storeMod = await import("../../lib/roleplay/story/store");
+    let diskStory = await storeMod.loadStoryFile(PROJECT, STORY_ID);
+    expect(diskStory!.cast.find((c) => c.id === "sc-shen")?.modelId).toBe("claude-sonnet");
+
+    // Reset back to global (null).
+    await useStoryRoleplayStore.getState().setCastModel("sc-shen", "   ");
+    expect(useStoryRoleplayStore.getState().activeStory!.cast.find((c) => c.id === "sc-shen")?.modelId).toBeNull();
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+
+    // 2. Player cast member is a no-op.
+    await useStoryRoleplayStore.getState().setCastModel(playerId, "claude-sonnet");
+    expect(useStoryRoleplayStore.getState().activeStory!.cast.find((c) => c.id === playerId)?.modelId).toBeNull();
+
+    // 3. Concurrent setCastModel calls on two AI cast members serialize cleanly without clobbering each other.
+    const storyPath = `${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/story.json`;
+    const origReplace = fileio.replaceFile;
+    let holdFirstWrite = true;
+    let releaseFirstWrite!: () => void;
+    const replaceSpy = vi.spyOn(fileio, "replaceFile").mockImplementation(async (from, to) => {
+      if (to === storyPath && holdFirstWrite) {
+        holdFirstWrite = false;
+        await new Promise<void>((r) => { releaseFirstWrite = r; });
+      }
+      return origReplace(from, to);
+    });
+    try {
+      const p1 = useStoryRoleplayStore.getState().setCastModel("sc-shen", "model-a");
+      await flushUntil(() => Boolean(releaseFirstWrite));
+      const p2 = useStoryRoleplayStore.getState().setCastModel("sc-lin", "model-b");
+      releaseFirstWrite();
+      await Promise.all([p1, p2]);
+    } finally {
+      releaseFirstWrite?.();
+      replaceSpy.mockRestore();
+    }
+    cast = useStoryRoleplayStore.getState().activeStory!.cast;
+    expect(cast.find((c) => c.id === "sc-shen")?.modelId).toBe("model-a");
+    expect(cast.find((c) => c.id === "sc-lin")?.modelId).toBe("model-b");
+    diskStory = await storeMod.loadStoryFile(PROJECT, STORY_ID);
+    expect(diskStory!.cast.find((c) => c.id === "sc-shen")?.modelId).toBe("model-a");
+    expect(diskStory!.cast.find((c) => c.id === "sc-lin")?.modelId).toBe("model-b");
+
+    // 4. resetAllCastModels resets all pinned AI cast members without contextStale; second call is a no-op.
+    await useStoryRoleplayStore.getState().resetAllCastModels();
+    cast = useStoryRoleplayStore.getState().activeStory!.cast;
+    expect(cast.find((c) => c.id === "sc-shen")?.modelId).toBeNull();
+    expect(cast.find((c) => c.id === "sc-lin")?.modelId).toBeNull();
+    expect(cast.find((c) => c.id === playerId)?.modelId).toBeNull();
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-lin"]?.contextStale).toBe(false);
+    diskStory = await storeMod.loadStoryFile(PROJECT, STORY_ID);
+    expect(diskStory!.cast.every((c) => c.modelId === null)).toBe(true);
+
+    const writeCountSpy = vi.spyOn(fileio, "writeFile");
+    await useStoryRoleplayStore.getState().resetAllCastModels();
+    expect(writeCountSpy).not.toHaveBeenCalled();
+    writeCountSpy.mockRestore();
+  });
+
+  it("setDirectorModel, setDirectorInstruction, and resetAllCastModels include the built-in Director", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    await useStoryRoleplayStore.getState().setDirectorModel("director-opus");
+    await useStoryRoleplayStore.getState().setDirectorInstruction("冷峻克制，注重环境音。");
+    expect(useStoryRoleplayStore.getState().activeStory?.meta.director).toEqual({
+      modelId: "director-opus",
+      instruction: "冷峻克制，注重环境音。",
+    });
+
+    const storeMod = await import("../../lib/roleplay/story/store");
+    let diskStory = await storeMod.loadStoryFile(PROJECT, STORY_ID);
+    expect(diskStory?.meta.director).toEqual({
+      modelId: "director-opus",
+      instruction: "冷峻克制，注重环境音。",
+    });
+
+    // Pin an AI cast member too, then resetAllCastModels resets BOTH director and cast while preserving director.instruction.
+    await useStoryRoleplayStore.getState().setCastModel("sc-shen", "model-a");
+    await useStoryRoleplayStore.getState().resetAllCastModels();
+    expect(useStoryRoleplayStore.getState().activeStory?.meta.director).toEqual({
+      modelId: null,
+      instruction: "冷峻克制，注重环境音。",
+    });
+    expect(useStoryRoleplayStore.getState().activeStory?.cast.find((c) => c.id === "sc-shen")?.modelId).toBeNull();
+    diskStory = await storeMod.loadStoryFile(PROJECT, STORY_ID);
+    expect(diskStory?.meta.director?.modelId).toBeNull();
+    expect(diskStory?.meta.director?.instruction).toBe("冷峻克制，注重环境音。");
+
+    // Second call when only director was previously pinned and now both null is a no-op.
+    await useStoryRoleplayStore.getState().setDirectorModel("director-only");
+    await useStoryRoleplayStore.getState().resetAllCastModels();
+    expect(useStoryRoleplayStore.getState().activeStory?.meta.director?.modelId).toBeNull();
+
+    const writeCountSpy = vi.spyOn(fileio, "writeFile");
+    await useStoryRoleplayStore.getState().resetAllCastModels();
+    expect(writeCountSpy).not.toHaveBeenCalled();
+    writeCountSpy.mockRestore();
+  });
+
+  it("orchestrates plan -> edit -> narration/cast-change/interact -> player handoff pause -> manual resume -> rewind -> transition", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    const playerId = (await useStoryRoleplayStore.getState().upsertCastMember({
+      control: "player",
+      name: "陆行舟",
+      primaryDirPath: null,
+      modelId: null,
+      personaInstruction: "旅人。",
+    }))!;
+
+    // 1. Plan progression with user idea -> draft status synced to scene.goal.
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(
+      JSON.stringify({
+        approach: "先渲染雨夜氛围，再由旅人入场并与沈砚交谈，最后收束转入钟楼。",
+        beats: [
+          { kind: "narration", title: "雨夜铺陈", detail: "描写码头冷雨" },
+          { kind: "cast-change", title: "旅人登台", detail: "旅人踏上木栈道", enterCastIds: [playerId] },
+          { kind: "interact", title: "旅人开口", detail: "玩家与沈砚打照面", targetCastIds: [playerId, "sc-shen"], maxTurns: 2 },
+          { kind: "transition", title: "转场收束", detail: "前往钟楼" },
+        ],
+      }),
+    );
+
+    await useStoryRoleplayStore.getState().planDirectorProgression("sn-1", "让旅人冒雨赶来接洽");
+    let run = useStoryRoleplayStore.getState().sceneRuns["sn-1"];
+    expect(run.directorPlan?.status).toBe("draft");
+    expect(run.directorPlan?.beats).toHaveLength(4);
+    expect(useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === "sn-1")?.goal).toBe(
+      "让旅人冒雨赶来接洽",
+    );
+
+    // 2. User tweaks draft beat title before approving.
+    await useStoryRoleplayStore.getState().updateDirectorPlanDraft("sn-1", (cur) => ({
+      ...cur,
+      beats: cur.beats.map((b, i) => (i === 0 ? { ...b, title: "暴雨压境" } : b)),
+    }));
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"].directorPlan?.beats[0].title).toBe("暴雨压境");
+
+    // 3. Approve and execute: narration -> cast-change (enter player + prose) -> hits interact targeting player -> blocks as blocked-player & pauses!
+    vi.mocked(streamCompletion)
+      .mockImplementationOnce(async ({ onChunk }) => {
+        onChunk?.({ text: "暴雨敲打着港口的灯笼。" });
+        return { content: "暴雨敲打着港口的灯笼。", structured: undefined } as never;
+      })
+      .mockImplementationOnce(async ({ onChunk }) => {
+        onChunk?.({ text: "湿透的风衣在码头尽头停下。" });
+        return { content: "湿透的风衣在码头尽头停下。", structured: undefined } as never;
+      });
+
+    await useStoryRoleplayStore.getState().approveAndRunDirectorPlan("sn-1");
+    run = useStoryRoleplayStore.getState().sceneRuns["sn-1"];
+    expect(run.directorPlan?.status).toBe("paused");
+    expect(run.directorPlan?.beats[0].status).toBe("done");
+    expect(run.directorPlan?.beats[1].status).toBe("done");
+    expect(run.directorPlan?.beats[2].status).toBe("blocked-player");
+    expect(run.pauseReason).toBe("awaiting-player");
+    expect(run.awaitingTargetName).toBe("陆行舟");
+
+    // Verify AI director turns recorded controlledBy: "agent".
+    expect(run.turns.some((t) => t.kind === "director" && t.controlledBy === "agent" && t.text.includes("灯笼"))).toBe(true);
+
+    // 4. Player sends reply -> beat progresses, plan STAYS PAUSED (does NOT auto-resume AI orchestration!).
+    useStoryRoleplayStore.getState().setStance({ mode: "player-role", playerCastId: playerId });
+    await useStoryRoleplayStore.getState().sendAuthorTurn("sn-1", "我带着信物来了。", { visibility: "public" });
+    run = useStoryRoleplayStore.getState().sceneRuns["sn-1"];
+    expect(run.directorPlan?.status).toBe("paused");
+    expect(run.directorPlan?.beats[2].turnsExecuted).toBe(1);
+    expect(run.directorPlan?.beats[2].status).toBe("pending");
+    expect(vi.mocked(runAgent)).not.toHaveBeenCalled();
+
+    // 5. User manually clicks Continue -> finishes interact beat's remaining turn + transition beat!
+    vi.mocked(runAgent).mockImplementationOnce(async ({ onOutputText }) => {
+      onOutputText?.("让我看看那枚信物。\n[@停顿]");
+      return OK_AGENT_RESULT as never;
+    });
+    vi.mocked(streamCompletion).mockImplementationOnce(async ({ onChunk }) => {
+      onChunk?.({ text: "两人转身朝钟楼走去。" });
+      return { content: "两人转身朝钟楼走去。", structured: undefined } as never;
+    });
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(
+      JSON.stringify({
+        nextSceneTitle: "钟楼地下室",
+        nextScenePremise: "雨水顺着台阶往下淌，信物在暗处微光闪烁。",
+        suggestedCastIds: ["sc-shen", playerId],
+        suggestSettleCurrent: true,
+      }),
+    );
+
+    await useStoryRoleplayStore.getState().resumeDirectorPlan("sn-1");
+    run = useStoryRoleplayStore.getState().sceneRuns["sn-1"];
+    expect(run.directorPlan?.status).toBe("completed");
+    expect(run.pauseReason).toBe("idle");
+    expect(run.awaitingTargetName).toBeNull();
+    expect(run.burstCompleted).toBe(0);
+    expect(run.directorPlan?.beats.every((b) => b.status === "done")).toBe(true);
+    expect(run.directorPlan?.transitionSuggestion).toEqual({
+      nextSceneTitle: "钟楼地下室",
+      nextScenePremise: "雨水顺着台阶往下淌，信物在暗处微光闪烁。",
+      suggestedCastIds: ["sc-shen", playerId],
+      suggestSettleCurrent: true,
+    });
+
+    // 6. Rewind before last transition turn rolls back the transition beat and clears suggestion.
+    const transTurnIdx = run.directorPlan!.beats[3].producedTurnIndices![0];
+    await useStoryRoleplayStore.getState().rewindScene("sn-1", transTurnIdx);
+    run = useStoryRoleplayStore.getState().sceneRuns["sn-1"];
+    expect(run.directorPlan?.status).toBe("paused");
+    expect(run.directorPlan?.beats[3].status).toBe("pending");
+    expect(run.directorPlan?.transitionSuggestion ?? null).toBeNull();
+
+    // 7. Apply transition suggestion switches active scene into next node/scene, initializes run flags, and serializes with setCastModel.
+    const [nextSceneId] = await Promise.all([
+      useStoryRoleplayStore.getState().applyTransitionSuggestion("sn-1", {
+        nextSceneTitle: "钟楼密室",
+        nextScenePremise: "门锁咔哒作响。",
+        suggestedCastIds: ["sc-shen"],
+        suggestSettleCurrent: false,
+      }),
+      useStoryRoleplayStore.getState().setCastModel("sc-shen", "model-concurrent"),
+    ]);
+    expect(nextSceneId).toBeTruthy();
+    expect(useStoryRoleplayStore.getState().activeSceneId).toBe(nextSceneId);
+    expect(useStoryRoleplayStore.getState().activeStory?.cast.find((c) => c.id === "sc-shen")?.modelId).toBe(
+      "model-concurrent",
+    );
+    expect(useStoryRoleplayStore.getState().sceneRuns[nextSceneId!]?.loaded).toBe(true);
+    expect(useStoryRoleplayStore.getState().sceneRuns[nextSceneId!]?.directorPlanLoaded).toBe(true);
+    const nextScene = useStoryRoleplayStore.getState().activeTimeline?.scenes.find((s) => s.id === nextSceneId);
+    expect(nextScene?.title).toBe("钟楼密室");
+    expect(nextScene?.premise).toBe("门锁咔哒作响。");
+    expect(nextScene?.castIds).toEqual(["sc-shen"]);
+  });
+
+  it("handles clear-during-run without resurrection, superseding narration ownership, actor error pausing on interact beat, and serialized selectScene + setCastModel", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+    const storeMod = await import("../../lib/roleplay/story/store");
+
+    // 1. clearDirectorPlan mid-execution must not allow the unwinding runner to resurrect directorPlan.
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(
+      JSON.stringify({
+        approach: "测试中断清理",
+        beats: [{ kind: "narration", title: "雨夜", detail: "细雨" }],
+      }),
+    );
+    await useStoryRoleplayStore.getState().planDirectorProgression("sn-1");
+
+    let releaseFirstStream!: () => void;
+    vi.mocked(streamCompletion).mockImplementationOnce(async ({ signal }) => {
+      await new Promise<void>((resolve) => {
+        releaseFirstStream = resolve;
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      throw new DOMException("Aborted", "AbortError");
+    });
+
+    const execPromise = useStoryRoleplayStore.getState().approveAndRunDirectorPlan("sn-1");
+    await flushUntil(() => Boolean(releaseFirstStream));
+    await useStoryRoleplayStore.getState().clearDirectorPlan("sn-1");
+    releaseFirstStream();
+    await execPromise;
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.directorPlan).toBeNull();
+    expect(await storeMod.loadDirectorPlan(PROJECT, STORY_ID, "sn-1")).toBeNull();
+
+    // 2. Superseding writeDirectorNarration must not have its live directorBusy wiped by the superseded run's finally.
+    let releaseN1!: () => void;
+    let releaseN2!: () => void;
+    vi.mocked(streamCompletion)
+      .mockImplementationOnce(async ({ signal }) => {
+        await new Promise<void>((resolve) => {
+          releaseN1 = resolve;
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        throw new DOMException("Aborted", "AbortError");
+      })
+      .mockImplementationOnce(async ({ onChunk }) => {
+        await new Promise<void>((resolve) => { releaseN2 = resolve; });
+        onChunk?.({ text: "第二次旁白落定。" });
+        return { content: "第二次旁白落定。", structured: undefined } as never;
+      });
+
+    const pN1 = useStoryRoleplayStore.getState().writeDirectorNarration("sn-1");
+    await flushUntil(() => Boolean(releaseN1));
+    const pN2 = useStoryRoleplayStore.getState().writeDirectorNarration("sn-1");
+    await flushUntil(() => Boolean(releaseN2));
+    releaseN1();
+    await pN1;
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.directorBusy).toBe("narrating");
+    releaseN2();
+    await pN2;
+    expect(useStoryRoleplayStore.getState().sceneRuns["sn-1"]?.directorBusy).toBe("idle");
+
+    // 3. Actor failure during interact beat pauses plan with beat kept pending instead of marking done.
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(
+      JSON.stringify({
+        approach: "失败保护",
+        beats: [
+          { kind: "interact", title: "双人对手", detail: "核对线索", targetCastIds: ["sc-shen"], maxTurns: 2 },
+          { kind: "narration", title: "后续", detail: "收尾" },
+        ],
+      }),
+    );
+    await useStoryRoleplayStore.getState().planDirectorProgression("sn-1");
+    vi.mocked(runAgent).mockRejectedValueOnce(new Error("upstream 502"));
+    await useStoryRoleplayStore.getState().approveAndRunDirectorPlan("sn-1");
+    const runAfterFail = useStoryRoleplayStore.getState().sceneRuns["sn-1"];
+    expect(runAfterFail.error).toContain("upstream 502");
+    expect(runAfterFail.directorPlan?.status).toBe("paused");
+    expect(runAfterFail.directorPlan?.beats[0].status).toBe("pending");
+    expect(runAfterFail.directorPlan?.beats[1].status).toBe("pending");
+
+    // 4. selectScene and concurrent setCastModel serialize writes without clobbering story.json.
+    const storyPath = `${PROJECT}/.ai-writer/roleplay/stories/${STORY_ID}/story.json`;
+    const origReplace = fileio.replaceFile;
+    let holdSelectWrite = true;
+    let releaseSelectWrite!: () => void;
+    const replaceSpy = vi.spyOn(fileio, "replaceFile").mockImplementation(async (from, to) => {
+      if (to === storyPath && holdSelectWrite) {
+        holdSelectWrite = false;
+        await new Promise<void>((r) => { releaseSelectWrite = r; });
+      }
+      return origReplace(from, to);
+    });
+    try {
+      const pSel = useStoryRoleplayStore.getState().selectScene("sn-2");
+      await flushUntil(() => Boolean(releaseSelectWrite));
+      const pModel = useStoryRoleplayStore.getState().setCastModel("sc-shen", "model-after-switch");
+      releaseSelectWrite();
+      await Promise.all([pSel, pModel]);
+    } finally {
+      releaseSelectWrite?.();
+      replaceSpy.mockRestore();
+    }
+    const diskStory = await storeMod.loadStoryFile(PROJECT, STORY_ID);
+    expect(diskStory?.meta.activeSceneId).toBe("sn-2");
+    expect(diskStory?.cast.find((c) => c.id === "sc-shen")?.modelId).toBe("model-after-switch");
   });
 });

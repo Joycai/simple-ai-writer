@@ -25,11 +25,38 @@
 }
 
 .sectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--font-size-2xs);
   font-weight: 600;
   letter-spacing: var(--letter-label);
   color: var(--color-text-hint);
 }
+.sectionIcon { color: var(--color-accent-text); }
+
+.directorPrimaryRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.planPrimaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-2-5);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.planPrimaryBtn:hover:not(:disabled) { background: var(--color-accent-hover); }
+.planPrimaryBtn:disabled { opacity: 0.45; cursor: default; }
 
 .saveBtn {
   border: none;

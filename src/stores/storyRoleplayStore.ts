@@ -47,16 +47,20 @@ import {
 import { indexByDir, type TurnContextTrace } from "../lib/roleplay/trace";
 import {
   clampAutoTurnLimit,
+  defaultDirectorConfig,
   defaultSceneInteraction,
   emptySharedKnowledge,
   generateCastId,
   generateNodeId,
+  generatePlanId,
   generateSceneId,
   generateStoryId,
+  type DirectorBeat,
   type PlayerStance,
   type SceneInteractionConfig,
   type StoriesIndex,
   type StoryCastMember,
+  type StoryDirectorPlan,
   type StoryFile,
   type StoryScene,
   type StorySharedKnowledge,
@@ -64,8 +68,15 @@ import {
   type StoryTurn,
   type TimelineFile,
   type TimelineNode,
+  type TransitionSuggestion,
   type TurnVisibility,
 } from "../lib/roleplay/story/model";
+import {
+  buildDirectorContext,
+  draftTransitionSuggestion,
+  planSceneProgression,
+  streamDirectorNarration,
+} from "../lib/roleplay/story/director";
 import {
   refreshStoryMemoryBlock,
   refreshStoryStaticContext,
@@ -103,12 +114,15 @@ import {
 import {
   actorSessionPath,
   castMemoryPath,
+  clearDirectorPlan as removeDirectorPlanFile,
   deleteStoryDir,
+  loadDirectorPlan,
   loadStoriesIndex,
   loadStoryFile,
   loadStorySummary,
   loadTimelineFile,
   saveCastPersonaCard,
+  saveDirectorPlan,
   saveSceneMeta,
   saveStoriesIndex,
   saveStoryFile,
@@ -155,6 +169,10 @@ interface SceneRunState {
   priorityQueue: PriorityQueueItem[];
   loaded: boolean;
   error: string | null;
+  directorPlan: StoryDirectorPlan | null;
+  directorPlanLoaded: boolean;
+  directorBusy: "idle" | "planning" | "narrating" | "transitioning";
+  directorStreamingText: string;
 }
 
 interface ActorContextState {
@@ -207,6 +225,10 @@ interface StoryRoleplayState {
   deleteStory: (storyId: string) => Promise<void>;
   updateSharedKnowledge: (shared: StorySharedKnowledge) => Promise<void>;
   upsertCastMember: (draft: CastMemberDraft) => Promise<string | null>;
+  setCastModel: (castId: string, modelId: string | null) => Promise<void>;
+  setDirectorModel: (modelId: string | null) => Promise<void>;
+  setDirectorInstruction: (instruction: string) => Promise<void>;
+  resetAllCastModels: () => Promise<void>;
   importCastFromSoloAgent: (agent: RoleplayAgent, instruction: string) => Promise<string | null>;
   removeCastMember: (castId: string) => Promise<void>;
   insertTimelineNode: (index: number, label: string, summary?: string) => Promise<string | null>;
@@ -261,6 +283,20 @@ interface StoryRoleplayState {
   stopNarrator: () => void;
   clearNarrator: () => void;
   setNarratorModelId: (modelId: string | null) => void;
+  planDirectorProgression: (sceneId: string, idea?: string, revisionNote?: string) => Promise<void>;
+  updateDirectorPlanDraft: (
+    sceneId: string,
+    updater: (plan: StoryDirectorPlan) => StoryDirectorPlan,
+  ) => Promise<void>;
+  approveAndRunDirectorPlan: (sceneId: string, opts?: { singleStep?: boolean }) => Promise<void>;
+  resumeDirectorPlan: (sceneId: string, opts?: { singleStep?: boolean }) => Promise<void>;
+  pauseDirectorPlan: (sceneId: string) => Promise<void>;
+  skipCurrentDirectorBeat: (sceneId: string) => Promise<void>;
+  clearDirectorPlan: (sceneId: string) => Promise<void>;
+  writeDirectorNarration: (sceneId: string, hint?: string) => Promise<void>;
+  draftSceneTransition: (sceneId: string, hint?: string) => Promise<void>;
+  applyTransitionSuggestion: (sceneId: string, suggestion: TransitionSuggestion) => Promise<string | null>;
+  dismissTransitionSuggestion: (sceneId: string) => Promise<void>;
 }
 
 const EMPTY_INDEX: StoriesIndex = { activeStoryId: null, order: [] };
@@ -275,6 +311,10 @@ const emptySceneRun = (): SceneRunState => ({
   priorityQueue: [],
   loaded: false,
   error: null,
+  directorPlan: null,
+  directorPlanLoaded: false,
+  directorBusy: "idle",
+  directorStreamingText: "",
 });
 
 const emptyActorContext = (): ActorContextState => ({
@@ -346,6 +386,30 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
   const tracesByScene = new Map<string, Record<string, Record<number, TurnContextTrace>>>();
   const memoryQueues = new Map<string, Promise<unknown>>();
   const transcriptQueues = new Map<string, Promise<unknown>>();
+  const storyQueues = new Map<string, Promise<unknown>>();
+  const planQueues = new Map<string, Promise<unknown>>();
+
+  const queuePlanWrite = async <T>(sceneId: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = planQueues.get(sceneId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    planQueues.set(sceneId, next);
+    try {
+      return await next;
+    } finally {
+      if (planQueues.get(sceneId) === next) planQueues.delete(sceneId);
+    }
+  };
+
+  const queueStoryWrite = async <T>(storyId: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = storyQueues.get(storyId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    storyQueues.set(storyId, next);
+    try {
+      return await next;
+    } finally {
+      if (storyQueues.get(storyId) === next) storyQueues.delete(storyId);
+    }
+  };
 
   const queueMemoryWrite = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
     const prev = memoryQueues.get(key) ?? Promise.resolve();
@@ -392,7 +456,28 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       .map((s) => s.id);
   };
 
+  const pauseRunningDirectorPlan = (
+    projectPath: string | null,
+    storyId: string | undefined,
+    sceneId: string,
+    plan: StoryDirectorPlan | null | undefined,
+  ): StoryDirectorPlan | null => {
+    if (!plan || plan.status !== "running") return plan ?? null;
+    const paused: StoryDirectorPlan = {
+      ...plan,
+      status: "paused",
+      beats: plan.beats.map((b) => (b.status === "active" ? { ...b, status: "pending" } : b)),
+      updatedAt: Math.floor(Date.now() / 1000),
+    };
+    if (projectPath && storyId) {
+      void queuePlanWrite(sceneId, () => saveDirectorPlan(projectPath, storyId, sceneId, paused)).catch(() => {});
+    }
+    return paused;
+  };
+
   const abortSceneEntries = (sceneIds: readonly string[]) => {
+    const projectPath = get().projectPath;
+    const storyId = get().activeStory?.meta.id;
     for (const scId of sceneIds) {
       sceneAborts.get(scId)?.abort();
       sceneAborts.delete(scId);
@@ -401,6 +486,9 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           ...cur,
           runningActorId: null,
           streamingText: "",
+          directorBusy: "idle",
+          directorStreamingText: "",
+          directorPlan: pauseRunningDirectorPlan(projectPath, storyId, scId, cur.directorPlan),
           pauseReason: "aborted",
           priorityQueue: [],
         }));
@@ -584,6 +672,22 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       loadedTranscript = true;
     }
 
+    let loadedPlan: StoryDirectorPlan | null = null;
+    let didLoadPlan = false;
+    if (sceneId && !get().sceneRuns[sceneId]?.directorPlanLoaded) {
+      const rawPlan = await loadDirectorPlan(projectPath, story.meta.id, sceneId);
+      if (rawPlan && rawPlan.status === "running") {
+        loadedPlan = {
+          ...rawPlan,
+          status: "paused",
+          beats: rawPlan.beats.map((b) => (b.status === "active" ? { ...b, status: "pending" } : b)),
+        };
+      } else {
+        loadedPlan = rawPlan;
+      }
+      didLoadPlan = true;
+    }
+
     if (
       gen !== loadGeneration
       || get().projectPath !== projectPath
@@ -626,19 +730,25 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           ? (st.activeTimeline ?? timeline).scenes.find((s) => s.id === sceneId)
           : undefined;
       const nextTurnsForStance = existingRun?.loaded ? existingRun.turns : turns;
+      const shouldPatchRun = Boolean(
+        sceneId
+        && ((loadedTranscript && !existingRun?.loaded) || (didLoadPlan && !existingRun?.directorPlanLoaded)),
+      );
       return {
         actorContexts: nextContexts,
         ...(sceneId === st.activeSceneId && (loadedTranscript || existingRun?.loaded)
           ? { stance: reconcileStance(st.stance, liveSceneObj, nextTurnsForStance) }
           : {}),
-        ...(sceneId && loadedTranscript && !existingRun?.loaded
+        ...(shouldPatchRun && sceneId
           ? {
               sceneRuns: {
                 ...st.sceneRuns,
                 [sceneId]: {
                   ...(existingRun ?? emptySceneRun()),
-                  turns,
-                  loaded: true,
+                  ...(loadedTranscript && !existingRun?.loaded ? { turns, loaded: true } : {}),
+                  ...(didLoadPlan && !existingRun?.directorPlanLoaded
+                    ? { directorPlan: loadedPlan, directorPlanLoaded: true }
+                    : {}),
                 },
               },
             }
@@ -1178,6 +1288,190 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
     }
   };
 
+  const resolveDirectorConn = async (
+    projectPath: string,
+    task: string,
+    signal: AbortSignal,
+    overrideModelId?: string | null,
+  ) => {
+    const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
+    const directorModel = get().activeStory?.meta.director?.modelId ?? null;
+    const resolved = resolveConn(
+      models,
+      providers,
+      overrideModelId ?? directorModel ?? activeModelId,
+      modelGroups,
+      canAutoSelectAsChat,
+    );
+    if (!resolved.ok) return { ok: false as const, error: resolved.error };
+    const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
+    signal.throwIfAborted();
+    return {
+      ok: true as const,
+      resolved,
+      conn: connOptions({ ...resolved, apiKey }),
+      accounting: { projectPath, model: resolved.model, task },
+    };
+  };
+
+  const persistPlan = async (
+    projectPath: string,
+    storyId: string,
+    sceneId: string,
+    plan: StoryDirectorPlan,
+  ): Promise<void> => {
+    const canPatch =
+      get().projectPath === projectPath
+      && get().activeStory?.meta.id === storyId
+      && Boolean(get().activeTimeline?.scenes.some((s) => s.id === sceneId && s.status !== "discarded"));
+    if (canPatch) {
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        directorPlan: plan,
+        directorPlanLoaded: true,
+      }));
+    }
+    await queuePlanWrite(sceneId, async () => {
+      if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+      const liveScene = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
+      if (!liveScene || liveScene.status === "discarded") return;
+      const latestRun = get().sceneRuns[sceneId];
+      if (latestRun?.directorPlanLoaded && latestRun.directorPlan === null) return;
+      const toWrite = latestRun?.directorPlan ?? plan;
+      await saveDirectorPlan(projectPath, storyId, sceneId, toWrite);
+    });
+  };
+
+  const appendDirectorTurn = async (
+    projectPath: string,
+    storyId: string,
+    sceneId: string,
+    text: string,
+    signal: AbortSignal,
+    isCurrentRun: () => boolean,
+  ): Promise<StoryTurn | null> => {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const saved = await queueTranscriptWrite(sceneId, async () => {
+      if (signal.aborted || !isCurrentRun()) return null;
+      const curTimeline = get().activeTimeline;
+      const curScene = curTimeline?.scenes.find((s) => s.id === sceneId);
+      if (
+        get().projectPath !== projectPath
+        || get().activeStory?.meta.id !== storyId
+        || !curScene
+        || curScene.status === "discarded"
+      ) {
+        return null;
+      }
+      const curTurns = await ensureSceneTurns(projectPath, storyId, sceneId);
+      if (signal.aborted || !isCurrentRun()) return null;
+      const turn: StoryTurn = {
+        index: curTurns.length + 1,
+        kind: "director",
+        actorId: null,
+        actorName: i18n.t("roleplay.persona.none", { defaultValue: "导演" }),
+        controlledBy: "agent",
+        visibility: "public",
+        at: Math.floor(Date.now() / 1000),
+        text: trimmed,
+      };
+      await appendStoryTurn(sceneTranscriptPath(projectPath, storyId, sceneId), storyId, sceneId, turn);
+      if (
+        get().projectPath !== projectPath
+        || get().activeStory?.meta.id !== storyId
+        || !get().activeTimeline?.scenes.some((s) => s.id === sceneId && s.status !== "discarded")
+      ) {
+        return null;
+      }
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        turns: [...curTurns, turn],
+        loaded: true,
+      }));
+      if (get().activeSceneId !== sceneId && get().activeStory?.meta.id === storyId) {
+        set((st) => ({ unreadByScene: { ...st.unreadByScene, [sceneId]: true } }));
+      }
+      return turn;
+    });
+    if (saved) {
+      const latestScene = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
+      if (latestScene?.status === "draft") {
+        await get().updateSceneMeta(sceneId, { status: "active" });
+      }
+    }
+    return saved;
+  };
+
+  const runOrchestrationWithController = async (
+    sceneId: string,
+    controller: AbortController,
+    request: OrchestratorRequest,
+    startProjectPath: string,
+    startStoryId: string,
+  ): Promise<Awaited<ReturnType<typeof runSceneOrchestration>> | null> => {
+    const isCurrentRun = () =>
+      sceneAborts.get(sceneId) === controller
+      && get().projectPath === startProjectPath
+      && get().activeStory?.meta.id === startStoryId;
+
+    return await runSceneOrchestration(
+      {
+        signal: controller.signal,
+        getLiveInteractionConfig: () => {
+          const cur = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
+          return cur?.interaction ?? defaultSceneInteraction();
+        },
+        getPresentCast: () => {
+          const curStory = get().activeStory;
+          const curScene = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
+          if (!curStory || !curScene) return [];
+          const curTurns = get().sceneRuns[sceneId]?.turns ?? [];
+          const presentIds = currentPresentCastIds(curScene.castIds, curTurns);
+          return curStory.cast.filter((m) => presentIds.includes(m.id));
+        },
+        getStance: () => get().stance,
+        getTurns: () => get().sceneRuns[sceneId]?.turns ?? [],
+        popPriorityQueue: () => {
+          const curQueue = get().sceneRuns[sceneId]?.priorityQueue ?? [];
+          if (!curQueue.length) return undefined;
+          const [head, ...rest] = curQueue;
+          if (isCurrentRun()) patchSceneRun(sceneId, (cur) => ({ ...cur, priorityQueue: rest }));
+          return head;
+        },
+        getRouterConn: async (modelId) => {
+          const directorModel = get().activeStory?.meta.director?.modelId ?? null;
+          const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
+          const resolved = resolveConn(
+            models,
+            providers,
+            modelId ?? directorModel ?? activeModelId,
+            modelGroups,
+            canAutoSelectAsChat,
+          );
+          if (!resolved.ok) return undefined;
+          const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
+          controller.signal.throwIfAborted();
+          return {
+            conn: connOptions({ ...resolved, apiKey }),
+            accounting: { projectPath: startProjectPath, model: resolved.model, task: "roleplay:router" },
+          };
+        },
+        runActorTurn: (cid, o) => executeActorTurn(sceneId, cid, o, isCurrentRun),
+        onProgress: (progress) => {
+          if (!isCurrentRun()) return;
+          patchSceneRun(sceneId, (cur) => ({
+            ...cur,
+            burstCompleted: progress.burstCompleted,
+            pauseReason: progress.pauseReason,
+            awaitingTargetName: progress.awaitingTargetName,
+          }));
+        },
+      },
+      request,
+    );
+  };
+
   const startOrchestration = async (sceneId: string, request: OrchestratorRequest): Promise<void> => {
     const startProjectPath = get().projectPath;
     const startStoryId = get().activeStory?.meta.id;
@@ -1194,59 +1488,12 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
 
     let outcome: Awaited<ReturnType<typeof runSceneOrchestration>> | null = null;
     try {
-      outcome = await runSceneOrchestration(
-        {
-          signal: controller.signal,
-          getLiveInteractionConfig: () => {
-            const cur = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
-            return cur?.interaction ?? defaultSceneInteraction();
-          },
-          getPresentCast: () => {
-            const curStory = get().activeStory;
-            const curScene = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
-            if (!curStory || !curScene) return [];
-            const curTurns = get().sceneRuns[sceneId]?.turns ?? [];
-            const presentIds = currentPresentCastIds(curScene.castIds, curTurns);
-            return curStory.cast.filter((m) => presentIds.includes(m.id));
-          },
-          getStance: () => get().stance,
-          getTurns: () => get().sceneRuns[sceneId]?.turns ?? [],
-          popPriorityQueue: () => {
-            const curQueue = get().sceneRuns[sceneId]?.priorityQueue ?? [];
-            if (!curQueue.length) return undefined;
-            const [head, ...rest] = curQueue;
-            if (isCurrentRun()) patchSceneRun(sceneId, (cur) => ({ ...cur, priorityQueue: rest }));
-            return head;
-          },
-          getRouterConn: async (modelId) => {
-            const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
-            const resolved = resolveConn(
-              models,
-              providers,
-              modelId ?? activeModelId,
-              modelGroups,
-              canAutoSelectAsChat,
-            );
-            if (!resolved.ok) return undefined;
-            const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
-            controller.signal.throwIfAborted();
-            return {
-              conn: connOptions({ ...resolved, apiKey }),
-              accounting: { projectPath: startProjectPath, model: resolved.model, task: "roleplay:router" },
-            };
-          },
-          runActorTurn: (cid, o) => executeActorTurn(sceneId, cid, o, isCurrentRun),
-          onProgress: (progress) => {
-            if (!isCurrentRun()) return;
-            patchSceneRun(sceneId, (cur) => ({
-              ...cur,
-              burstCompleted: progress.burstCompleted,
-              pauseReason: progress.pauseReason,
-              awaitingTargetName: progress.awaitingTargetName,
-            }));
-          },
-        },
+      outcome = await runOrchestrationWithController(
+        sceneId,
+        controller,
         request,
+        startProjectPath,
+        startStoryId,
       );
     } finally {
       const wasOwner = isCurrentRun();
@@ -1269,6 +1516,501 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             patchSceneRun(sceneId, (cur) => ({ ...cur, runningActorId: null, streamingText: "", error: String(err) }));
           });
         }
+      }
+    }
+  };
+
+  const executeDirectorPlan = async (
+    sceneId: string,
+    opts?: { singleStep?: boolean },
+  ): Promise<void> => {
+    const startProjectPath = get().projectPath;
+    const startStoryId = get().activeStory?.meta.id;
+    if (!startProjectPath || !startStoryId) return;
+    const initialTimeline = get().activeTimeline;
+    const initialScene = initialTimeline?.scenes.find((s) => s.id === sceneId);
+    if (!initialTimeline || !initialScene || initialScene.status === "discarded") return;
+
+    const existingPlan = get().sceneRuns[sceneId]?.directorPlan
+      ?? (await loadDirectorPlan(startProjectPath, startStoryId, sceneId));
+    if (!existingPlan) return;
+    if (get().projectPath !== startProjectPath || get().activeStory?.meta.id !== startStoryId) return;
+
+    sceneAborts.get(sceneId)?.abort();
+    const controller = new AbortController();
+    sceneAborts.set(sceneId, controller);
+
+    const isCurrentRun = () =>
+      sceneAborts.get(sceneId) === controller
+      && get().projectPath === startProjectPath
+      && get().activeStory?.meta.id === startStoryId;
+
+    let plan: StoryDirectorPlan = {
+      ...existingPlan,
+      status: "running",
+      beats: existingPlan.beats.map((b) => (b.status === "active" ? { ...b, status: "pending" } : b)),
+      updatedAt: Math.floor(Date.now() / 1000),
+    };
+    await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+    if (!isCurrentRun()) return;
+
+    const turns = await ensureSceneTurns(startProjectPath, startStoryId, sceneId);
+    if (!isCurrentRun()) return;
+    patchSceneRun(sceneId, (cur) => ({
+      ...cur,
+      turns: cur.loaded ? cur.turns : turns,
+      loaded: true,
+      error: null,
+      pauseReason: "idle",
+      awaitingTargetName: null,
+    }));
+
+    const streamTurnText = async (
+      mode: "narration" | "entrance" | "transition",
+      beat: DirectorBeat,
+      busyKind: "narrating" | "transitioning",
+      task: string,
+    ): Promise<StoryTurn | null> => {
+      const slotKey = `story-director:${sceneId}:${++slotSeq}`;
+      if (!(await acquireSlot(slotKey, controller.signal))) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      let pending: string | null = null;
+      let resolvedModelId: string | null = null;
+      const throttle = createStreamThrottle(() => {
+        const next = pending;
+        pending = null;
+        if (next === null || !isCurrentRun()) return;
+        patchSceneRun(sceneId, (cur) => ({ ...cur, directorStreamingText: next }));
+      });
+      try {
+        const connRes = await resolveDirectorConn(startProjectPath, task, controller.signal);
+        if (!connRes.ok) throw new Error(connRes.error);
+        if (!connRes.resolved.modelGroup) resolvedModelId = connRes.resolved.model.id;
+        const liveStory = get().activeStory;
+        const liveTimeline = get().activeTimeline;
+        const liveScene = liveTimeline?.scenes.find((s) => s.id === sceneId);
+        if (!liveStory || !liveTimeline || !liveScene || liveScene.status === "discarded") return null;
+        const curTurns = get().sceneRuns[sceneId]?.turns ?? [];
+        const context = await buildDirectorContext({
+          projectPath: startProjectPath,
+          story: liveStory,
+          timeline: liveTimeline,
+          scene: liveScene,
+          turns: curTurns,
+        });
+        controller.signal.throwIfAborted();
+        if (!isCurrentRun()) return null;
+
+        patchSceneRun(sceneId, (cur) => ({
+          ...cur,
+          directorBusy: busyKind,
+          directorStreamingText: "",
+        }));
+
+        const text = await streamDirectorNarration({
+          conn: connRes.conn,
+          accounting: connRes.accounting,
+          context,
+          mode,
+          beatTitle: beat.title,
+          beatDetail: beat.detail,
+          directorInstruction: liveStory.meta.director?.instruction,
+          signal: controller.signal,
+          onText: (acc) => {
+            pending = acc;
+            throttle.schedule();
+          },
+        });
+        throttle.flush();
+        if (resolvedModelId) recordRunOutcome(resolvedModelId, null);
+        if (!isCurrentRun() || controller.signal.aborted) return null;
+        const saved = await appendDirectorTurn(
+          startProjectPath,
+          startStoryId,
+          sceneId,
+          text,
+          controller.signal,
+          isCurrentRun,
+        );
+        patchSceneRun(sceneId, (cur) => ({
+          ...cur,
+          directorBusy: "idle",
+          directorStreamingText: "",
+        }));
+        return saved;
+      } catch (err) {
+        throttle.flush();
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted && resolvedModelId) {
+          const msg = err instanceof Error ? err.message : String(err);
+          recordRunOutcome(resolvedModelId, msg);
+        }
+        throw err;
+      } finally {
+        releaseSlot(slotKey);
+      }
+    };
+
+    try {
+      while (isCurrentRun() && !controller.signal.aborted) {
+        const beatIdx = plan.beats.findIndex(
+          (b) => b.status === "pending" || b.status === "blocked-player",
+        );
+        if (beatIdx < 0) {
+          plan = { ...plan, status: "completed", updatedAt: Math.floor(Date.now() / 1000) };
+          await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+          break;
+        }
+
+        const beat = plan.beats[beatIdx];
+        const wasBlockedBefore = beat.status === "blocked-player";
+        plan = {
+          ...plan,
+          beats: plan.beats.map((b, i) => (i === beatIdx ? { ...b, status: "active" } : b)),
+          updatedAt: Math.floor(Date.now() / 1000),
+        };
+        await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+        if (!isCurrentRun()) break;
+
+        if (beat.kind === "narration") {
+          const saved = await streamTurnText("narration", beat, "narrating", "roleplay:director-narrate");
+          if (!isCurrentRun()) break;
+          const produced = [
+            ...(beat.producedTurnIndices ?? []),
+            ...(saved ? [saved.index] : []),
+          ];
+          plan = {
+            ...plan,
+            beats: plan.beats.map((b, i) =>
+              i === beatIdx ? { ...b, status: "done", producedTurnIndices: produced } : b),
+            updatedAt: Math.floor(Date.now() / 1000),
+          };
+          await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+        } else if (beat.kind === "cast-change") {
+          const beforeTurnIdx = (get().sceneRuns[sceneId]?.turns ?? []).slice(-1)[0]?.index ?? 0;
+          const liveSceneBefore = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
+          const turnsBefore = get().sceneRuns[sceneId]?.turns ?? [];
+          if (!liveSceneBefore || liveSceneBefore.status === "discarded") break;
+
+          let presentNow = new Set(currentPresentCastIds(liveSceneBefore.castIds, turnsBefore));
+          for (const id of beat.enterCastIds ?? []) {
+            if (!isCurrentRun() || controller.signal.aborted) break;
+            if (!presentNow.has(id)) {
+              await get().toggleCastInScene(sceneId, id);
+              presentNow.add(id);
+            }
+          }
+          for (const id of beat.leaveCastIds ?? []) {
+            if (!isCurrentRun() || controller.signal.aborted) break;
+            if (presentNow.has(id)) {
+              await get().toggleCastInScene(sceneId, id);
+              presentNow.delete(id);
+            }
+          }
+          if (!isCurrentRun() || controller.signal.aborted) break;
+
+          if (beat.detail.trim()) {
+            await streamTurnText("entrance", beat, "narrating", "roleplay:director-narrate");
+            if (!isCurrentRun()) break;
+          }
+          const turnsAfter = get().sceneRuns[sceneId]?.turns ?? [];
+          const newIndices = turnsAfter.filter((t) => t.index > beforeTurnIdx).map((t) => t.index);
+          const produced = [...new Set([...(beat.producedTurnIndices ?? []), ...newIndices])];
+          plan = {
+            ...plan,
+            beats: plan.beats.map((b, i) =>
+              i === beatIdx ? { ...b, status: "done", producedTurnIndices: produced } : b),
+            updatedAt: Math.floor(Date.now() / 1000),
+          };
+          await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+        } else if (beat.kind === "interact") {
+          const targetTurns = clampAutoTurnLimit(beat.maxTurns ?? 2);
+          const alreadyDone = beat.turnsExecuted ?? 0;
+          const remaining = targetTurns - alreadyDone;
+          if (remaining <= 0) {
+            plan = {
+              ...plan,
+              beats: plan.beats.map((b, i) => (i === beatIdx ? { ...b, status: "done" } : b)),
+              updatedAt: Math.floor(Date.now() / 1000),
+            };
+            await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+          } else {
+            const liveStory = get().activeStory;
+            const liveScene = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
+            const curTurns = get().sceneRuns[sceneId]?.turns ?? [];
+            if (!liveStory || !liveScene || liveScene.status === "discarded") break;
+
+            const presentIds = currentPresentCastIds(liveScene.castIds, curTurns);
+            const presentCast = liveStory.cast.filter((c) => presentIds.includes(c.id));
+            const stanceNow = get().stance;
+            const isHumanControlled = (m: StoryCastMember) =>
+              m.control === "player" || (stanceNow.mode === "takeover" && stanceNow.castId === m.id);
+
+            const validTargets = (beat.targetCastIds ?? []).filter((id) => presentIds.includes(id));
+            const firstTargetMember = validTargets.length
+              ? presentCast.find((c) => c.id === validTargets[0])
+              : undefined;
+
+            // Decision 1: if targeting a player/taken-over role up front, pause immediately and hand control to player.
+            if (!wasBlockedBefore && alreadyDone === 0 && firstTargetMember && isHumanControlled(firstTargetMember)) {
+              plan = {
+                ...plan,
+                status: "paused",
+                beats: plan.beats.map((b, i) =>
+                  i === beatIdx ? { ...b, status: "blocked-player" } : b),
+                updatedAt: Math.floor(Date.now() / 1000),
+              };
+              await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+              patchSceneRun(sceneId, (cur) => ({
+                ...cur,
+                pauseReason: "awaiting-player",
+                awaitingTargetName: firstTargetMember.name,
+              }));
+              break;
+            }
+
+            const explicitTargets = alreadyDone > 0 || wasBlockedBefore
+              ? validTargets.filter((id) => {
+                  const m = presentCast.find((c) => c.id === id);
+                  return m ? !isHumanControlled(m) : false;
+                })
+              : validTargets;
+
+            const aiAvailable = presentCast.some((c) => !isHumanControlled(c));
+            const firstHumanPresent = presentCast.find((c) => isHumanControlled(c));
+
+            if (!explicitTargets.length && !aiAvailable) {
+              if (firstHumanPresent) {
+                plan = {
+                  ...plan,
+                  status: "paused",
+                  beats: plan.beats.map((b, i) =>
+                    i === beatIdx ? { ...b, status: "blocked-player" } : b),
+                  updatedAt: Math.floor(Date.now() / 1000),
+                };
+                await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+                patchSceneRun(sceneId, (cur) => ({
+                  ...cur,
+                  pauseReason: "awaiting-player",
+                  awaitingTargetName: firstHumanPresent.name,
+                }));
+                break;
+              }
+              plan = {
+                ...plan,
+                beats: plan.beats.map((b, i) => (i === beatIdx ? { ...b, status: "done" } : b)),
+                updatedAt: Math.floor(Date.now() / 1000),
+              };
+              await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+            } else {
+              const beforeTurnIdx = curTurns.slice(-1)[0]?.index ?? 0;
+              const outcome = await runOrchestrationWithController(
+                sceneId,
+                controller,
+                {
+                  trigger: "director-beat",
+                  ...(explicitTargets.length ? { explicitTargets } : {}),
+                  directorNote: beat.directorCue || beat.detail,
+                  requestedLimit: remaining,
+                  beatContext: {
+                    approach: plan.approach,
+                    beatTitle: beat.title,
+                    beatDetail: beat.detail,
+                  },
+                },
+                startProjectPath,
+                startStoryId,
+              );
+              const turnsAfter = get().sceneRuns[sceneId]?.turns ?? [];
+              const newIndices = turnsAfter.filter((t) => t.index > beforeTurnIdx).map((t) => t.index);
+              const produced = [...new Set([...(beat.producedTurnIndices ?? []), ...newIndices])];
+              const nextExecuted = alreadyDone + (outcome?.burstCompleted ?? 0);
+
+              if (!isCurrentRun() || controller.signal.aborted || outcome?.pauseReason === "aborted") {
+                if (isCurrentRun()) {
+                  plan = {
+                    ...plan,
+                    status: "paused",
+                    beats: plan.beats.map((b, i) =>
+                      i === beatIdx
+                        ? { ...b, status: "pending", turnsExecuted: nextExecuted, producedTurnIndices: produced }
+                        : b),
+                    updatedAt: Math.floor(Date.now() / 1000),
+                  };
+                  await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+                }
+                break;
+              }
+
+              if (outcome?.failed || get().sceneRuns[sceneId]?.error) {
+                plan = {
+                  ...plan,
+                  status: "paused",
+                  beats: plan.beats.map((b, i) =>
+                    i === beatIdx
+                      ? { ...b, status: "pending", turnsExecuted: nextExecuted, producedTurnIndices: produced }
+                      : b),
+                  updatedAt: Math.floor(Date.now() / 1000),
+                };
+                await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+                break;
+              }
+
+              if (outcome?.pauseReason === "awaiting-player") {
+                plan = {
+                  ...plan,
+                  status: "paused",
+                  beats: plan.beats.map((b, i) =>
+                    i === beatIdx
+                      ? { ...b, status: "blocked-player", turnsExecuted: nextExecuted, producedTurnIndices: produced }
+                      : b),
+                  updatedAt: Math.floor(Date.now() / 1000),
+                };
+                await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+                break;
+              }
+
+              plan = {
+                ...plan,
+                beats: plan.beats.map((b, i) =>
+                  i === beatIdx
+                    ? { ...b, status: "done", turnsExecuted: nextExecuted, producedTurnIndices: produced }
+                    : b),
+                updatedAt: Math.floor(Date.now() / 1000),
+              };
+              await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+              if (isCurrentRun()) {
+                patchSceneRun(sceneId, (cur) => ({
+                  ...cur,
+                  pauseReason: "idle",
+                  awaitingTargetName: null,
+                  burstCompleted: 0,
+                }));
+              }
+            }
+          }
+        } else if (beat.kind === "transition") {
+          const saved = await streamTurnText("transition", beat, "transitioning", "roleplay:director-narrate");
+          if (!isCurrentRun()) break;
+
+          const slotKey = `story-director-trans:${sceneId}:${++slotSeq}`;
+          let suggestion: TransitionSuggestion | null = null;
+          if (!(await acquireSlot(slotKey, controller.signal))) break;
+          let transResolvedModelId: string | null = null;
+          try {
+            const connRes = await resolveDirectorConn(startProjectPath, "roleplay:director-transition", controller.signal);
+            if (!connRes.ok) throw new Error(connRes.error);
+            if (!connRes.resolved.modelGroup) transResolvedModelId = connRes.resolved.model.id;
+            const liveStory = get().activeStory;
+            const liveTimeline = get().activeTimeline;
+            const liveScene = liveTimeline?.scenes.find((s) => s.id === sceneId);
+            if (liveStory && liveTimeline && liveScene) {
+              patchSceneRun(sceneId, (cur) => ({ ...cur, directorBusy: "transitioning", directorStreamingText: "" }));
+              const curIdx = liveTimeline.nodes.findIndex((n) => n.id === liveScene.timelineNodeId);
+              const nextNodeLabel = curIdx >= 0 && curIdx + 1 < liveTimeline.nodes.length
+                ? liveTimeline.nodes[curIdx + 1].label
+                : null;
+              const context = await buildDirectorContext({
+                projectPath: startProjectPath,
+                story: liveStory,
+                timeline: liveTimeline,
+                scene: liveScene,
+                turns: get().sceneRuns[sceneId]?.turns ?? [],
+              });
+              suggestion = await draftTransitionSuggestion({
+                conn: connRes.conn,
+                accounting: connRes.accounting,
+                context,
+                nextNodeLabel,
+                hint: beat.detail,
+                directorInstruction: liveStory.meta.director?.instruction,
+                signal: controller.signal,
+              });
+              if (transResolvedModelId) recordRunOutcome(transResolvedModelId, null);
+            }
+          } catch (err) {
+            if ((err as Error).name !== "AbortError" && !controller.signal.aborted && transResolvedModelId) {
+              recordRunOutcome(transResolvedModelId, err instanceof Error ? err.message : String(err));
+            }
+            throw err;
+          } finally {
+            releaseSlot(slotKey);
+            if (isCurrentRun()) {
+              patchSceneRun(sceneId, (cur) => ({ ...cur, directorBusy: "idle", directorStreamingText: "" }));
+            }
+          }
+          if (!isCurrentRun() || controller.signal.aborted) break;
+          const produced = [
+            ...(beat.producedTurnIndices ?? []),
+            ...(saved ? [saved.index] : []),
+          ];
+          plan = {
+            ...plan,
+            transitionSuggestion: suggestion,
+            beats: plan.beats.map((b, i) =>
+              i === beatIdx ? { ...b, status: "done", producedTurnIndices: produced } : b),
+            updatedAt: Math.floor(Date.now() / 1000),
+          };
+          await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+        }
+
+        if (!isCurrentRun()) break;
+        const hasPending = plan.beats.some((b) => b.status === "pending" || b.status === "blocked-player");
+        if (!hasPending) {
+          plan = { ...plan, status: "completed", updatedAt: Math.floor(Date.now() / 1000) };
+          await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+          break;
+        }
+        if (opts?.singleStep) {
+          plan = { ...plan, status: "paused", updatedAt: Math.floor(Date.now() / 1000) };
+          await persistPlan(startProjectPath, startStoryId, sceneId, plan);
+          break;
+        }
+      }
+    } catch (e) {
+      if ((e as Error).name === "AbortError" || controller.signal.aborted) {
+        if (isCurrentRun() && plan.status === "running") {
+          const paused: StoryDirectorPlan = {
+            ...plan,
+            status: "paused",
+            beats: plan.beats.map((b) => (b.status === "active" ? { ...b, status: "pending" } : b)),
+            updatedAt: Math.floor(Date.now() / 1000),
+          };
+          await persistPlan(startProjectPath, startStoryId, sceneId, paused).catch(() => {});
+        }
+      } else {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (isCurrentRun()) {
+          const paused: StoryDirectorPlan = {
+            ...plan,
+            status: "paused",
+            beats: plan.beats.map((b) => (b.status === "active" ? { ...b, status: "pending" } : b)),
+            updatedAt: Math.floor(Date.now() / 1000),
+          };
+          await persistPlan(startProjectPath, startStoryId, sceneId, paused).catch(() => {});
+          patchSceneRun(sceneId, (cur) => ({
+            ...cur,
+            directorBusy: "idle",
+            directorStreamingText: "",
+            runningActorId: null,
+            streamingText: "",
+            error: msg,
+          }));
+        }
+      }
+    } finally {
+      const wasOwner = isCurrentRun();
+      if (sceneAborts.get(sceneId) === controller) {
+        sceneAborts.delete(sceneId);
+      }
+      if (wasOwner) {
+        patchSceneRun(sceneId, (cur) => ({
+          ...cur,
+          runningActorId: null,
+          streamingText: "",
+          directorBusy: "idle",
+          directorStreamingText: "",
+        }));
       }
     }
   };
@@ -1434,6 +2176,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           id: storyId,
           title: title.trim() || "未命名故事",
           sharedKnowledge: sharedKnowledge ?? emptySharedKnowledge(),
+          director: defaultDirectorConfig(),
           cursorNodeId: nodeId,
           activeSceneId: sceneId,
           createdAt: nowSec,
@@ -1691,6 +2434,124 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         };
       });
       return castId;
+    },
+
+    setCastModel: async (castId, modelId) => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const normalized = typeof modelId === "string" && modelId.trim() ? modelId.trim() : null;
+      await queueStoryWrite(storyId, async () => {
+        const curStory = get().activeStory;
+        if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId) return;
+        const target = curStory.cast.find((c) => c.id === castId);
+        if (!target || target.control !== "agent" || target.modelId === normalized) return;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const nextStory: StoryFile = {
+          meta: { ...curStory.meta, updatedAt: nowSec },
+          cast: curStory.cast.map((c) => (c.id === castId ? { ...c, modelId: normalized, updatedAt: nowSec } : c)),
+        };
+        await saveStoryFile(projectPath, nextStory);
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+        set((st) => ({
+          activeStory: nextStory,
+          storySummaries: st.activeTimeline
+            ? { ...st.storySummaries, [storyId]: summaryOf(nextStory, st.activeTimeline) }
+            : st.storySummaries,
+        }));
+      });
+    },
+
+    setDirectorModel: async (modelId) => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const normalized = typeof modelId === "string" && modelId.trim() ? modelId.trim() : null;
+      await queueStoryWrite(storyId, async () => {
+        const curStory = get().activeStory;
+        if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId) return;
+        const curDirector = curStory.meta.director ?? defaultDirectorConfig();
+        if (curDirector.modelId === normalized) return;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const nextStory: StoryFile = {
+          meta: {
+            ...curStory.meta,
+            director: { ...curDirector, modelId: normalized },
+            updatedAt: nowSec,
+          },
+          cast: curStory.cast,
+        };
+        await saveStoryFile(projectPath, nextStory);
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+        set((st) => ({
+          activeStory: nextStory,
+          storySummaries: st.activeTimeline
+            ? { ...st.storySummaries, [storyId]: summaryOf(nextStory, st.activeTimeline) }
+            : st.storySummaries,
+        }));
+      });
+    },
+
+    setDirectorInstruction: async (instruction) => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const cleaned = instruction.trim();
+      await queueStoryWrite(storyId, async () => {
+        const curStory = get().activeStory;
+        if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId) return;
+        const curDirector = curStory.meta.director ?? defaultDirectorConfig();
+        if (curDirector.instruction === cleaned) return;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const nextStory: StoryFile = {
+          meta: {
+            ...curStory.meta,
+            director: { ...curDirector, instruction: cleaned },
+            updatedAt: nowSec,
+          },
+          cast: curStory.cast,
+        };
+        await saveStoryFile(projectPath, nextStory);
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+        set((st) => ({
+          activeStory: nextStory,
+          storySummaries: st.activeTimeline
+            ? { ...st.storySummaries, [storyId]: summaryOf(nextStory, st.activeTimeline) }
+            : st.storySummaries,
+        }));
+      });
+    },
+
+    resetAllCastModels: async () => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      await queueStoryWrite(storyId, async () => {
+        const curStory = get().activeStory;
+        if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId) return;
+        const curDirector = curStory.meta.director ?? defaultDirectorConfig();
+        const hasDirectorPinned = curDirector.modelId !== null;
+        const hasCastPinned = curStory.cast.some((c) => c.control === "agent" && c.modelId !== null);
+        if (!hasDirectorPinned && !hasCastPinned) return;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const nextStory: StoryFile = {
+          meta: {
+            ...curStory.meta,
+            director: hasDirectorPinned ? { ...curDirector, modelId: null } : curDirector,
+            updatedAt: nowSec,
+          },
+          cast: curStory.cast.map((c) =>
+            c.control === "agent" && c.modelId !== null ? { ...c, modelId: null, updatedAt: nowSec } : c),
+        };
+        await saveStoryFile(projectPath, nextStory);
+        if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+        set((st) => ({
+          activeStory: nextStory,
+          storySummaries: st.activeTimeline
+            ? { ...st.storySummaries, [storyId]: summaryOf(nextStory, st.activeTimeline) }
+            : st.storySummaries,
+        }));
+      });
     },
 
     importCastFromSoloAgent: async (agent, instruction) => {
@@ -2092,12 +2953,23 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       const scene = activeTimeline.scenes.find((s) => s.id === sceneId);
       if (!scene) return;
       const gen = ++loadGeneration;
-      const nextStory: StoryFile = {
-        ...activeStory,
-        meta: { ...activeStory.meta, activeSceneId: sceneId, cursorNodeId: scene.timelineNodeId },
-      };
-      await saveStoryFile(projectPath, nextStory);
-      if (gen !== loadGeneration || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+      const savedStory = await queueStoryWrite(storyId, async () => {
+        if (gen !== loadGeneration || get().projectPath !== projectPath) return null;
+        const curStory = get().activeStory;
+        const curTimeline = get().activeTimeline ?? activeTimeline;
+        const curScene = curTimeline.scenes.find((s) => s.id === sceneId);
+        if (!curStory || curStory.meta.id !== storyId || !curScene) return null;
+        const nextStory: StoryFile = {
+          ...curStory,
+          meta: { ...curStory.meta, activeSceneId: sceneId, cursorNodeId: curScene.timelineNodeId },
+        };
+        await saveStoryFile(projectPath, nextStory);
+        if (gen === loadGeneration && get().projectPath === projectPath && get().activeStory?.meta.id === storyId) {
+          set({ activeStory: nextStory });
+        }
+        return nextStory;
+      });
+      if (!savedStory || gen !== loadGeneration || get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
 
       const parsedTurns = await queueTranscriptWrite(
         sceneId,
@@ -2107,10 +2979,6 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       const latestStory = get().activeStory!;
       const latestTimeline = get().activeTimeline ?? activeTimeline;
       const latestScene = latestTimeline.scenes.find((s) => s.id === sceneId) ?? scene;
-      const syncedStory: StoryFile = {
-        ...latestStory,
-        meta: { ...latestStory.meta, activeSceneId: sceneId, cursorNodeId: latestScene.timelineNodeId },
-      };
 
       set((st) => {
         const nextUnread = { ...st.unreadByScene };
@@ -2121,7 +2989,6 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             ? existingRun.turns
             : parsedTurns;
         return {
-          activeStory: syncedStory,
           activeSceneId: sceneId,
           stance: reconcileStance(st.stance, latestScene, effectiveTurns),
           unreadByScene: nextUnread,
@@ -2135,7 +3002,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           },
         };
       });
-      await loadSceneAndCastContexts(projectPath, syncedStory, latestTimeline, sceneId, gen);
+      await loadSceneAndCastContexts(projectPath, latestStory, latestTimeline, sceneId, gen);
     },
 
     updateSceneMeta: async (sceneId, patch) => {
@@ -2290,10 +3157,15 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
     stopSceneRun: (sceneId) => {
       sceneAborts.get(sceneId)?.abort();
       sceneAborts.delete(sceneId);
+      const projectPath = get().projectPath;
+      const storyId = get().activeStory?.meta.id;
       patchSceneRun(sceneId, (cur) => ({
         ...cur,
         runningActorId: null,
         streamingText: "",
+        directorBusy: "idle",
+        directorStreamingText: "",
+        directorPlan: pauseRunningDirectorPlan(projectPath, storyId, sceneId, cur.directorPlan),
         pauseReason: "aborted",
         priorityQueue: [],
       }));
@@ -2500,6 +3372,9 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       const scene = activeTimeline.scenes.find((s) => s.id === sceneId);
       if (!scene || scene.status === "discarded") return;
 
+      const wasBlockedPlayer = Boolean(
+        get().sceneRuns[sceneId]?.directorPlan?.beats.some((b) => b.status === "blocked-player"),
+      );
       get().stopSceneRun(sceneId);
       const nowSec = Math.floor(Date.now() / 1000);
 
@@ -2602,6 +3477,34 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
       if (curScene.status === "draft") {
         await get().updateSceneMeta(sceneId, { status: "active" });
       }
+      if (wasBlockedPlayer) {
+        const curPlan = get().sceneRuns[sceneId]?.directorPlan;
+        if (curPlan) {
+          const blockedIdx = curPlan.beats.findIndex((b) => b.status === "blocked-player");
+          if (blockedIdx >= 0) {
+            const nextBeats = curPlan.beats.map((b, i) => {
+              if (i !== blockedIdx) return b;
+              const nextExec = (b.turnsExecuted ?? 0) + 1;
+              const nextProduced = [...new Set([...(b.producedTurnIndices ?? []), turn.index])];
+              const targetMax = clampAutoTurnLimit(b.maxTurns ?? 2);
+              return {
+                ...b,
+                turnsExecuted: nextExec,
+                producedTurnIndices: nextProduced,
+                status: (nextExec >= targetMax ? "done" : "pending") as DirectorBeat["status"],
+              };
+            });
+            const hasMore = nextBeats.some((b) => b.status === "pending" || b.status === "blocked-player");
+            const nextPlan: StoryDirectorPlan = {
+              ...curPlan,
+              status: hasMore ? "paused" : "completed",
+              beats: nextBeats,
+              updatedAt: Math.floor(Date.now() / 1000),
+            };
+            await persistPlan(projectPath, storyId, sceneId, nextPlan);
+          }
+        }
+      }
       const latestScene = get().activeTimeline?.scenes.find((s) => s.id === sceneId);
       const latestTurns = get().sceneRuns[sceneId]?.turns ?? [];
       if (
@@ -2630,8 +3533,11 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         }
       }
       const shouldAutoRoute =
-        resolvedExplicit.length > 0
-        || (effectiveVisibility === "public" && latestScene.interaction.fallbackMode !== "pause");
+        !wasBlockedPlayer
+        && (
+          resolvedExplicit.length > 0
+          || (effectiveVisibility === "public" && latestScene.interaction.fallbackMode !== "pause")
+        );
       if (shouldAutoRoute) {
         // Detached burst launch so author can immediately interrupt with a new message.
         void startOrchestration(sceneId, {
@@ -3048,6 +3954,51 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             }
             tracesByScene.set(traceKey, prunedSceneTraces);
           }
+          const existingPlan = get().sceneRuns[sceneId]?.directorPlan
+            ?? (await loadDirectorPlan(projectPath, storyId, sceneId));
+          let rolledBackPlan: StoryDirectorPlan | null = existingPlan;
+          if (existingPlan) {
+            let clearTransition = false;
+            const rolledBeats = existingPlan.beats.map((b) => {
+              const prevIndices = b.producedTurnIndices ?? [];
+              const hadRemovedTurn = prevIndices.some((n) => n >= beforeTurnIndex);
+              const keptIndices = prevIndices.filter((n) => n < beforeTurnIndex);
+              const touched = hadRemovedTurn || b.status === "active" || b.status === "blocked-player";
+              if (!touched) return b;
+              if (b.kind === "transition") clearTransition = true;
+              const nextStatus: DirectorBeat["status"] =
+                b.status === "skipped" ? "skipped" : "pending";
+              const keptDialogueCount = b.kind === "interact"
+                ? keptIndices.filter((idx) => {
+                    const t = keptTurns.find((kt) => kt.index === idx);
+                    return t?.kind === "dialogue";
+                  }).length
+                : undefined;
+              return {
+                ...b,
+                status: nextStatus,
+                ...(keptIndices.length ? { producedTurnIndices: keptIndices } : { producedTurnIndices: undefined }),
+                ...(keptDialogueCount !== undefined
+                  ? { turnsExecuted: keptDialogueCount }
+                  : b.turnsExecuted !== undefined
+                    ? { turnsExecuted: 0 }
+                    : {}),
+              };
+            });
+            const hasPending = rolledBeats.some((b) => b.status === "pending" || b.status === "blocked-player");
+            rolledBackPlan = {
+              ...existingPlan,
+              status: existingPlan.status === "draft"
+                ? "draft"
+                : hasPending
+                  ? "paused"
+                  : "completed",
+              beats: rolledBeats,
+              ...(clearTransition ? { transitionSuggestion: null } : {}),
+              updatedAt: Math.floor(Date.now() / 1000),
+            };
+            await queuePlanWrite(sceneId, () => saveDirectorPlan(projectPath, storyId, sceneId, rolledBackPlan!));
+          }
           const gen = ++loadGeneration;
           const latestStory = get().activeStory!;
           const latestTimeline = get().activeTimeline ?? curTimeline;
@@ -3073,6 +4024,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             ...cur,
             turns: keptTurns,
             loaded: true,
+            ...(existingPlan ? { directorPlan: rolledBackPlan, directorPlanLoaded: true } : {}),
             burstCompleted: 0,
             pauseReason: "idle",
             awaitingTargetName: null,
@@ -3359,6 +4311,599 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         releaseSlot(slotKey);
         if (narratorAborts.get(storyId) === controller) narratorAborts.delete(storyId);
       }
+    },
+
+    planDirectorProgression: async (sceneId, idea, revisionNote) => {
+      const { projectPath, activeStory, activeTimeline } = get();
+      if (!projectPath || !activeStory || !activeTimeline) return;
+      const storyId = activeStory.meta.id;
+      const initialScene = activeTimeline.scenes.find((s) => s.id === sceneId);
+      if (!initialScene || initialScene.status === "discarded") return;
+
+      const trimmedIdea = idea !== undefined ? idea.trim() : initialScene.goal;
+      if (idea !== undefined && trimmedIdea !== initialScene.goal) {
+        await get().updateSceneMeta(sceneId, { goal: trimmedIdea });
+      }
+      if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+
+      get().stopSceneRun(sceneId);
+      const controller = new AbortController();
+      sceneAborts.set(sceneId, controller);
+      const isCurrentRun = () =>
+        sceneAborts.get(sceneId) === controller
+        && get().projectPath === projectPath
+        && get().activeStory?.meta.id === storyId;
+
+      const slotKey = `story-director-plan:${sceneId}:${++slotSeq}`;
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        directorBusy: "planning",
+        directorStreamingText: "",
+        error: null,
+      }));
+
+      let resolvedModelId: string | null = null;
+      try {
+        if (!(await acquireSlot(slotKey, controller.signal))) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        const connRes = await resolveDirectorConn(projectPath, "roleplay:director-plan", controller.signal);
+        if (!connRes.ok) throw new Error(connRes.error);
+        if (!connRes.resolved.modelGroup) resolvedModelId = connRes.resolved.model.id;
+
+        const curStory = get().activeStory;
+        const curTimeline = get().activeTimeline;
+        const curScene = curTimeline?.scenes.find((s) => s.id === sceneId);
+        if (!curStory || !curTimeline || !curScene || curScene.status === "discarded") return;
+
+        const turns = await ensureSceneTurns(projectPath, storyId, sceneId);
+        controller.signal.throwIfAborted();
+        if (!isCurrentRun()) return;
+
+        const context = await buildDirectorContext({
+          projectPath,
+          story: curStory,
+          timeline: curTimeline,
+          scene: curScene,
+          turns,
+        });
+        const existingPlan = get().sceneRuns[sceneId]?.directorPlan ?? null;
+        const plan = await planSceneProgression({
+          conn: connRes.conn,
+          accounting: connRes.accounting,
+          context,
+          authorIdea: trimmedIdea,
+          directorInstruction: curStory.meta.director?.instruction,
+          revisionFeedback: revisionNote,
+          existingPlan,
+          signal: controller.signal,
+        });
+        if (resolvedModelId) recordRunOutcome(resolvedModelId, null);
+        if (!isCurrentRun() || controller.signal.aborted) return;
+
+        await persistPlan(projectPath, storyId, sceneId, plan);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError" && !controller.signal.aborted && isCurrentRun()) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (resolvedModelId) recordRunOutcome(resolvedModelId, msg);
+          patchSceneRun(sceneId, (cur) => ({ ...cur, error: msg }));
+          throw e;
+        }
+      } finally {
+        const wasOwner = isCurrentRun();
+        releaseSlot(slotKey);
+        if (sceneAborts.get(sceneId) === controller) sceneAborts.delete(sceneId);
+        if (wasOwner) {
+          patchSceneRun(sceneId, (cur) => ({
+            ...cur,
+            directorBusy: "idle",
+            directorStreamingText: "",
+          }));
+        }
+      }
+    },
+
+    updateDirectorPlanDraft: async (sceneId, updater) => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const curPlan = get().sceneRuns[sceneId]?.directorPlan
+        ?? (await loadDirectorPlan(projectPath, storyId, sceneId));
+      if (!curPlan) return;
+      const updated: StoryDirectorPlan = {
+        ...updater(curPlan),
+        updatedAt: Math.floor(Date.now() / 1000),
+      };
+      await persistPlan(projectPath, storyId, sceneId, updated);
+    },
+
+    approveAndRunDirectorPlan: async (sceneId, opts) => {
+      await executeDirectorPlan(sceneId, opts);
+    },
+
+    resumeDirectorPlan: async (sceneId, opts) => {
+      await executeDirectorPlan(sceneId, opts);
+    },
+
+    pauseDirectorPlan: async (sceneId) => {
+      const { projectPath, activeStory } = get();
+      get().stopSceneRun(sceneId);
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const curPlan = get().sceneRuns[sceneId]?.directorPlan;
+      if (curPlan && curPlan.status !== "draft" && curPlan.status !== "completed") {
+        const paused: StoryDirectorPlan = {
+          ...curPlan,
+          status: "paused",
+          beats: curPlan.beats.map((b) => (b.status === "active" ? { ...b, status: "pending" } : b)),
+          updatedAt: Math.floor(Date.now() / 1000),
+        };
+        await persistPlan(projectPath, storyId, sceneId, paused);
+      }
+    },
+
+    skipCurrentDirectorBeat: async (sceneId) => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const curPlan = get().sceneRuns[sceneId]?.directorPlan
+        ?? (await loadDirectorPlan(projectPath, storyId, sceneId));
+      if (!curPlan || curPlan.status === "running") return;
+      const idx = curPlan.beats.findIndex(
+        (b) => b.status === "pending" || b.status === "active" || b.status === "blocked-player",
+      );
+      if (idx < 0) return;
+      const nextBeats = curPlan.beats.map((b, i) =>
+        i === idx ? { ...b, status: "skipped" as const } : b);
+      const hasMore = nextBeats.some((b) => b.status === "pending" || b.status === "blocked-player");
+      const nextPlan: StoryDirectorPlan = {
+        ...curPlan,
+        status: hasMore ? "paused" : "completed",
+        beats: nextBeats,
+        updatedAt: Math.floor(Date.now() / 1000),
+      };
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        pauseReason: "idle",
+        awaitingTargetName: null,
+      }));
+      await persistPlan(projectPath, storyId, sceneId, nextPlan);
+    },
+
+    clearDirectorPlan: async (sceneId) => {
+      const { projectPath, activeStory } = get();
+      get().stopSceneRun(sceneId);
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        directorPlan: null,
+        directorPlanLoaded: true,
+        pauseReason: "idle",
+        awaitingTargetName: null,
+      }));
+      await queuePlanWrite(sceneId, () => removeDirectorPlanFile(projectPath, storyId, sceneId));
+    },
+
+    writeDirectorNarration: async (sceneId, hint) => {
+      const { projectPath, activeStory, activeTimeline } = get();
+      if (!projectPath || !activeStory || !activeTimeline) return;
+      const storyId = activeStory.meta.id;
+      const initialScene = activeTimeline.scenes.find((s) => s.id === sceneId);
+      if (!initialScene || initialScene.status === "discarded") return;
+
+      get().stopSceneRun(sceneId);
+      const controller = new AbortController();
+      sceneAborts.set(sceneId, controller);
+      const isCurrentRun = () =>
+        sceneAborts.get(sceneId) === controller
+        && get().projectPath === projectPath
+        && get().activeStory?.meta.id === storyId;
+
+      const slotKey = `story-director-narrate:${sceneId}:${++slotSeq}`;
+      let pending: string | null = null;
+      const throttle = createStreamThrottle(() => {
+        const next = pending;
+        pending = null;
+        if (next === null || !isCurrentRun()) return;
+        patchSceneRun(sceneId, (cur) => ({ ...cur, directorStreamingText: next }));
+      });
+
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        directorBusy: "narrating",
+        directorStreamingText: "",
+        error: null,
+      }));
+
+      let resolvedModelId: string | null = null;
+      try {
+        if (!(await acquireSlot(slotKey, controller.signal))) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        const connRes = await resolveDirectorConn(projectPath, "roleplay:director-narrate", controller.signal);
+        if (!connRes.ok) throw new Error(connRes.error);
+        if (!connRes.resolved.modelGroup) resolvedModelId = connRes.resolved.model.id;
+
+        const curStory = get().activeStory;
+        const curTimeline = get().activeTimeline;
+        const curScene = curTimeline?.scenes.find((s) => s.id === sceneId);
+        if (!curStory || !curTimeline || !curScene || curScene.status === "discarded") return;
+        const turns = await ensureSceneTurns(projectPath, storyId, sceneId);
+        controller.signal.throwIfAborted();
+        if (!isCurrentRun()) return;
+
+        const context = await buildDirectorContext({
+          projectPath,
+          story: curStory,
+          timeline: curTimeline,
+          scene: curScene,
+          turns,
+        });
+        const text = await streamDirectorNarration({
+          conn: connRes.conn,
+          accounting: connRes.accounting,
+          context,
+          mode: "narration",
+          hint,
+          directorInstruction: curStory.meta.director?.instruction,
+          signal: controller.signal,
+          onText: (acc) => {
+            pending = acc;
+            throttle.schedule();
+          },
+        });
+        throttle.flush();
+        if (resolvedModelId) recordRunOutcome(resolvedModelId, null);
+        if (!isCurrentRun() || controller.signal.aborted) return;
+
+        await appendDirectorTurn(projectPath, storyId, sceneId, text, controller.signal, isCurrentRun);
+      } catch (e) {
+        throttle.flush();
+        if ((e as Error).name !== "AbortError" && !controller.signal.aborted && isCurrentRun()) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (resolvedModelId) recordRunOutcome(resolvedModelId, msg);
+          patchSceneRun(sceneId, (cur) => ({ ...cur, error: msg }));
+          throw e;
+        }
+      } finally {
+        const wasOwner = isCurrentRun();
+        throttle.flush();
+        releaseSlot(slotKey);
+        if (sceneAborts.get(sceneId) === controller) sceneAborts.delete(sceneId);
+        if (wasOwner) {
+          patchSceneRun(sceneId, (cur) => ({
+            ...cur,
+            directorBusy: "idle",
+            directorStreamingText: "",
+          }));
+        }
+      }
+    },
+
+    draftSceneTransition: async (sceneId, hint) => {
+      const { projectPath, activeStory, activeTimeline } = get();
+      if (!projectPath || !activeStory || !activeTimeline) return;
+      const storyId = activeStory.meta.id;
+      const initialScene = activeTimeline.scenes.find((s) => s.id === sceneId);
+      if (!initialScene || initialScene.status === "discarded") return;
+
+      get().stopSceneRun(sceneId);
+      const controller = new AbortController();
+      sceneAborts.set(sceneId, controller);
+      const isCurrentRun = () =>
+        sceneAborts.get(sceneId) === controller
+        && get().projectPath === projectPath
+        && get().activeStory?.meta.id === storyId;
+
+      const slotKey = `story-director-trans:${sceneId}:${++slotSeq}`;
+      let pending: string | null = null;
+      const throttle = createStreamThrottle(() => {
+        const next = pending;
+        pending = null;
+        if (next === null || !isCurrentRun()) return;
+        patchSceneRun(sceneId, (cur) => ({ ...cur, directorStreamingText: next }));
+      });
+
+      patchSceneRun(sceneId, (cur) => ({
+        ...cur,
+        directorBusy: "transitioning",
+        directorStreamingText: "",
+        error: null,
+      }));
+
+      let activeStepModelId: string | null = null;
+      try {
+        if (!(await acquireSlot(slotKey, controller.signal))) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        const connRes = await resolveDirectorConn(projectPath, "roleplay:director-narrate", controller.signal);
+        if (!connRes.ok) throw new Error(connRes.error);
+        if (!connRes.resolved.modelGroup) activeStepModelId = connRes.resolved.model.id;
+
+        const curStory = get().activeStory;
+        const curTimeline = get().activeTimeline;
+        const curScene = curTimeline?.scenes.find((s) => s.id === sceneId);
+        if (!curStory || !curTimeline || !curScene || curScene.status === "discarded") return;
+
+        const turns = await ensureSceneTurns(projectPath, storyId, sceneId);
+        controller.signal.throwIfAborted();
+        if (!isCurrentRun()) return;
+
+        const context = await buildDirectorContext({
+          projectPath,
+          story: curStory,
+          timeline: curTimeline,
+          scene: curScene,
+          turns,
+        });
+        const bridgeText = await streamDirectorNarration({
+          conn: connRes.conn,
+          accounting: connRes.accounting,
+          context,
+          mode: "transition",
+          hint,
+          directorInstruction: curStory.meta.director?.instruction,
+          signal: controller.signal,
+          onText: (acc) => {
+            pending = acc;
+            throttle.schedule();
+          },
+        });
+        throttle.flush();
+        if (activeStepModelId) recordRunOutcome(activeStepModelId, null);
+        if (!isCurrentRun() || controller.signal.aborted) return;
+
+        const saved = await appendDirectorTurn(
+          projectPath,
+          storyId,
+          sceneId,
+          bridgeText,
+          controller.signal,
+          isCurrentRun,
+        );
+        if (!isCurrentRun() || controller.signal.aborted) return;
+
+        const updatedContext = await buildDirectorContext({
+          projectPath,
+          story: curStory,
+          timeline: get().activeTimeline ?? curTimeline,
+          scene: get().activeTimeline?.scenes.find((s) => s.id === sceneId) ?? curScene,
+          turns: get().sceneRuns[sceneId]?.turns ?? turns,
+        });
+        const curIdx = curTimeline.nodes.findIndex((n) => n.id === curScene.timelineNodeId);
+        const nextNodeLabel = curIdx >= 0 && curIdx + 1 < curTimeline.nodes.length
+          ? curTimeline.nodes[curIdx + 1].label
+          : null;
+        const transConnRes = await resolveDirectorConn(projectPath, "roleplay:director-transition", controller.signal);
+        if (!transConnRes.ok) throw new Error(transConnRes.error);
+        activeStepModelId = transConnRes.resolved.modelGroup ? null : transConnRes.resolved.model.id;
+        const suggestion = await draftTransitionSuggestion({
+          conn: transConnRes.conn,
+          accounting: transConnRes.accounting,
+          context: updatedContext,
+          nextNodeLabel,
+          hint,
+          directorInstruction: curStory.meta.director?.instruction,
+          signal: controller.signal,
+        });
+        if (activeStepModelId) recordRunOutcome(activeStepModelId, null);
+        if (!isCurrentRun() || controller.signal.aborted) return;
+
+        const nowMs = Date.now();
+        const nowSec = Math.floor(nowMs / 1000);
+        const curPlan = get().sceneRuns[sceneId]?.directorPlan
+          ?? (await loadDirectorPlan(projectPath, storyId, sceneId));
+        if (!isCurrentRun() || controller.signal.aborted) return;
+        const nextPlan: StoryDirectorPlan = curPlan
+          ? {
+              ...curPlan,
+              transitionSuggestion: suggestion,
+              updatedAt: nowSec,
+            }
+          : {
+              id: generatePlanId(nowMs, Math.random()),
+              sceneId,
+              authorIdea: hint?.trim() ?? "",
+              approach: hint?.trim() || "衔接转入下一场",
+              status: "completed",
+              beats: [
+                {
+                  id: "b1",
+                  kind: "transition",
+                  title: "转场衔接",
+                  detail: hint?.trim() || "撰写收束描写并起草下场信息",
+                  status: "done",
+                  ...(saved ? { producedTurnIndices: [saved.index] } : {}),
+                },
+              ],
+              transitionSuggestion: suggestion,
+              createdAt: nowSec,
+              updatedAt: nowSec,
+            };
+        await persistPlan(projectPath, storyId, sceneId, nextPlan);
+      } catch (e) {
+        throttle.flush();
+        if ((e as Error).name !== "AbortError" && !controller.signal.aborted && isCurrentRun()) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (activeStepModelId) recordRunOutcome(activeStepModelId, msg);
+          patchSceneRun(sceneId, (cur) => ({ ...cur, error: msg }));
+          throw e;
+        }
+      } finally {
+        const wasOwner = isCurrentRun();
+        throttle.flush();
+        releaseSlot(slotKey);
+        if (sceneAborts.get(sceneId) === controller) sceneAborts.delete(sceneId);
+        if (wasOwner) {
+          patchSceneRun(sceneId, (cur) => ({
+            ...cur,
+            directorBusy: "idle",
+            directorStreamingText: "",
+          }));
+        }
+      }
+    },
+
+    applyTransitionSuggestion: async (sceneId, suggestion) => {
+      const { projectPath, activeStory, activeTimeline } = get();
+      if (!projectPath || !activeStory || !activeTimeline) return null;
+      const storyId = activeStory.meta.id;
+      const sourceScene = activeTimeline.scenes.find((s) => s.id === sceneId);
+      if (!sourceScene) return null;
+
+      const curIdx = activeTimeline.nodes.findIndex((n) => n.id === sourceScene.timelineNodeId);
+      const validCastSet = new Set(activeStory.cast.map((c) => c.id));
+      const cleanCastIds = suggestion.suggestedCastIds.filter((id) => validCastSet.has(id));
+      const nextTitle = suggestion.nextSceneTitle.trim() || "下一场";
+      const nextPremise = suggestion.nextScenePremise.trim();
+
+      const nowMs = Date.now();
+      const nowSec = Math.floor(nowMs / 1000);
+      let nextNodes = [...activeTimeline.nodes];
+      let targetNodeId: string;
+
+      if (curIdx >= 0 && curIdx + 1 < nextNodes.length) {
+        targetNodeId = nextNodes[curIdx + 1].id;
+        nextNodes = nextNodes.map((n, i) => {
+          if (i === curIdx) return { ...n, status: "settled" as const };
+          if (i === curIdx + 1 && n.status === "planned") return { ...n, status: "active" as const };
+          return n;
+        });
+      } else {
+        targetNodeId = generateNodeId(nowMs, Math.random());
+        nextNodes = nextNodes.map((n, i) => (i === curIdx ? { ...n, status: "settled" as const } : n));
+        nextNodes.push({
+          id: targetNodeId,
+          label: nextTitle,
+          summary: "",
+          status: "active",
+        });
+      }
+
+      // Reuse an untouched empty draft scene on targetNodeId if available, otherwise create a new scene.
+      const candidateEmpty = activeTimeline.scenes.find((s) => {
+        if (s.timelineNodeId !== targetNodeId || s.status !== "draft" || s.premise.trim()) return false;
+        const loadedTurns = get().sceneRuns[s.id]?.turns;
+        return !loadedTurns || loadedTurns.length === 0;
+      });
+
+      let reusedEmpty = false;
+      if (candidateEmpty) {
+        const candidateTurns = await ensureSceneTurns(projectPath, storyId, candidateEmpty.id);
+        reusedEmpty = candidateTurns.length === 0;
+      }
+
+      const liveStoryAfterCheck = get().activeStory;
+      const liveTimelineAfterCheck = get().activeTimeline;
+      if (
+        get().projectPath !== projectPath
+        || !liveStoryAfterCheck
+        || liveStoryAfterCheck.meta.id !== storyId
+        || !liveTimelineAfterCheck
+      ) {
+        return null;
+      }
+
+      let targetScene: StoryScene;
+      let nextScenes: StoryScene[];
+      if (reusedEmpty && candidateEmpty) {
+        targetScene = {
+          ...candidateEmpty,
+          title: nextTitle,
+          premise: nextPremise,
+          castIds: cleanCastIds.length ? cleanCastIds : candidateEmpty.castIds,
+          updatedAt: nowSec,
+        };
+        nextScenes = liveTimelineAfterCheck.scenes.map((s) => (s.id === targetScene.id ? targetScene : s));
+      } else {
+        targetScene = {
+          id: generateSceneId(nowMs, Math.random()),
+          title: nextTitle,
+          timelineNodeId: targetNodeId,
+          premise: nextPremise,
+          goal: "",
+          status: "draft",
+          castIds: cleanCastIds,
+          interaction: defaultSceneInteraction(),
+          createdAt: nowSec,
+          updatedAt: nowSec,
+        };
+        nextScenes = [...liveTimelineAfterCheck.scenes, targetScene];
+      }
+
+      const nextTimeline: TimelineFile = { nodes: nextNodes, scenes: nextScenes };
+      await saveSceneMeta(projectPath, storyId, targetScene);
+      await saveTimelineFile(projectPath, storyId, nextTimeline);
+
+      const savedStory = await queueStoryWrite(storyId, async () => {
+        const curStory = get().activeStory;
+        if (get().projectPath !== projectPath || !curStory || curStory.meta.id !== storyId) return null;
+        const updatedStory: StoryFile = {
+          ...curStory,
+          meta: {
+            ...curStory.meta,
+            cursorNodeId: targetNodeId,
+            activeSceneId: targetScene.id,
+            updatedAt: nowSec,
+          },
+        };
+        await saveStoryFile(projectPath, updatedStory);
+        if (get().projectPath === projectPath && get().activeStory?.meta.id === storyId) {
+          set({ activeStory: updatedStory });
+        }
+        return updatedStory;
+      });
+      if (!savedStory) return null;
+
+      const curPlan = get().sceneRuns[sceneId]?.directorPlan
+        ?? (await loadDirectorPlan(projectPath, storyId, sceneId));
+      if (curPlan?.transitionSuggestion) {
+        await persistPlan(projectPath, storyId, sceneId, {
+          ...curPlan,
+          transitionSuggestion: null,
+          updatedAt: nowSec,
+        });
+      }
+
+      if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return null;
+      const latestStoryAfter = get().activeStory!;
+      const gen = ++loadGeneration;
+      set((st) => {
+        const nextUnread = { ...st.unreadByScene };
+        delete nextUnread[targetScene.id];
+        return {
+          activeTimeline: nextTimeline,
+          activeSceneId: targetScene.id,
+          stance: reconcileStance(st.stance, targetScene, st.sceneRuns[targetScene.id]?.turns ?? []),
+          unreadByScene: nextUnread,
+          ...(!reusedEmpty && !st.sceneRuns[targetScene.id]
+            ? {
+                sceneRuns: {
+                  ...st.sceneRuns,
+                  [targetScene.id]: { ...emptySceneRun(), loaded: true, directorPlanLoaded: true },
+                },
+              }
+            : {}),
+          storySummaries: { ...st.storySummaries, [storyId]: summaryOf(latestStoryAfter, nextTimeline) },
+        };
+      });
+      await loadSceneAndCastContexts(projectPath, latestStoryAfter, nextTimeline, targetScene.id, gen);
+      return targetScene.id;
+    },
+
+    dismissTransitionSuggestion: async (sceneId) => {
+      const { projectPath, activeStory } = get();
+      if (!projectPath || !activeStory) return;
+      const storyId = activeStory.meta.id;
+      const curPlan = get().sceneRuns[sceneId]?.directorPlan
+        ?? (await loadDirectorPlan(projectPath, storyId, sceneId));
+      if (!curPlan || !curPlan.transitionSuggestion) return;
+      await persistPlan(projectPath, storyId, sceneId, {
+        ...curPlan,
+        transitionSuggestion: null,
+        updatedAt: Math.floor(Date.now() / 1000),
+      });
     },
   };
 });

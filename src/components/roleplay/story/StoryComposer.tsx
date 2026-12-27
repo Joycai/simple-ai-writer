@@ -5,6 +5,7 @@ import { useImeGuard } from "../../../lib/ime";
 import {
   clampAutoTurnLimit,
   MAX_AUTO_TURNS,
+  type DirectorPlanStatus,
   type PlayerStance,
   type SceneInteractionConfig,
   type StoryCastMember,
@@ -22,12 +23,16 @@ export function StoryComposer({
   stance,
   interaction,
   running,
+  directorRunning = false,
+  directorPlanStatus = null,
+  blockedBeatTitle = null,
   burstCompleted,
   pauseReason,
   awaitingTargetName,
   onChangeStance,
   onUpdateInteraction,
   onContinueBurst,
+  onResumeDirectorPlan,
   onSend,
   onStop,
   disabled = false,
@@ -39,12 +44,16 @@ export function StoryComposer({
   stance: PlayerStance;
   interaction: SceneInteractionConfig;
   running: boolean;
+  directorRunning?: boolean;
+  directorPlanStatus?: DirectorPlanStatus | null;
+  blockedBeatTitle?: string | null;
   burstCompleted: number;
   pauseReason: OrchestratorPauseReason;
   awaitingTargetName: string | null;
   onChangeStance: (next: PlayerStance) => void;
   onUpdateInteraction: (patch: Partial<SceneInteractionConfig>) => Promise<void>;
   onContinueBurst: () => Promise<void>;
+  onResumeDirectorPlan?: () => Promise<void>;
   onSend: (text: string, opts: { visibility: TurnVisibility; targetActorIds?: string[] }) => Promise<void>;
   onStop: () => void;
   disabled?: boolean;
@@ -58,6 +67,7 @@ export function StoryComposer({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const isDiscarded = sceneStatus === "discarded" || Boolean(disabled);
+  const anyRunning = running || Boolean(directorRunning);
 
   const presentCast = useMemo(
     () => cast.filter((m) => presentCastIds.includes(m.id)),
@@ -218,18 +228,43 @@ export function StoryComposer({
         </div>
       )}
 
-      {pauseReason === "awaiting-player" && !running && awaitingTargetName && (
+      {pauseReason === "awaiting-player" && !anyRunning && awaitingTargetName && (
         <div className={styles.statusBanner}>
           <span>
-            {t("roleplay.story.composer.awaitingPlayer", {
-              name: awaitingTargetName,
-              defaultValue: `等待你回应：${awaitingTargetName}`,
-            })}
+            {blockedBeatTitle
+              ? t("roleplay.story.composer.awaitingPlayerBeat", {
+                  name: awaitingTargetName,
+                  beat: blockedBeatTitle,
+                  defaultValue: `推进步骤「${blockedBeatTitle}」等待你回应：${awaitingTargetName}`,
+                })
+              : t("roleplay.story.composer.awaitingPlayer", {
+                  name: awaitingTargetName,
+                  defaultValue: `等待你回应：${awaitingTargetName}`,
+                })}
           </span>
         </div>
       )}
 
-      {pauseReason === "limit" && !running && (
+      {!isDiscarded && directorPlanStatus === "paused" && !anyRunning && pauseReason !== "awaiting-player" && onResumeDirectorPlan && (
+        <div className={styles.statusBanner}>
+          <span>
+            {t("roleplay.story.composer.directorPausedBanner", {
+              defaultValue: "导演推进进度已暂停，可随时点击继续执行下一步。",
+            })}
+          </span>
+          <button
+            type="button"
+            disabled={isDiscarded || sending}
+            className={styles.handbackBtn}
+            onClick={() => runAsyncControl(onResumeDirectorPlan)}
+          >
+            <Play size={11} />
+            {t("roleplay.story.director.resumePlan", { defaultValue: "继续推进" })}
+          </button>
+        </div>
+      )}
+
+      {pauseReason === "limit" && !anyRunning && (
         <div className={styles.statusBanner}>
           <span>
             {t("roleplay.story.composer.limitReached", {
@@ -340,7 +375,7 @@ export function StoryComposer({
         </div>
 
         <div className={styles.actionsRight}>
-          {running && (
+          {anyRunning && (
             <button type="button" className={styles.stopBtn} onClick={onStop}>
               <Square size={11} />
               {t("roleplay.composer.stop")}

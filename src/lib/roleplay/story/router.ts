@@ -190,6 +190,7 @@ export async function pickFallbackActor(opts: {
   turns: readonly StoryTurn[];
   presentAi: readonly Pick<StoryCastMember, "id" | "name">[];
   lastSpeakerId: string | null;
+  beatContext?: { approach?: string; beatTitle: string; beatDetail: string };
   routerConn?: ConnOptions;
   accounting?: StreamAccounting;
   signal?: AbortSignal;
@@ -228,13 +229,23 @@ export async function pickFallbackActor(opts: {
     try {
       const recent = publicTurns.slice(-6).map((t) => `[${t.actorName || t.kind}] ${t.text}`).join("\n");
       const roster = opts.presentAi.map((m) => `${m.id}: ${m.name}`).join("\n");
+      const beatLines = opts.beatContext
+        ? [
+            opts.beatContext.approach ? `Approach: ${opts.beatContext.approach}` : "",
+            `Current beat: ${opts.beatContext.beatTitle}`,
+            opts.beatContext.beatDetail ? `Focus: ${opts.beatContext.beatDetail}` : "",
+          ].filter(Boolean).join("\n")
+        : "";
+      const userContent = beatLines
+        ? `${beatLines}\n\nCandidates:\n${roster}\n\nRecent turns:\n${recent}`
+        : `Candidates:\n${roster}\n\nRecent turns:\n${recent}`;
       const raw = await runStructuredTask({
         ...pickConnOptions(opts.routerConn),
         systemPrompt: "You coordinate speaking order in a multi-character dramatic scene.",
         toolInstruction: "Call pick_next_speaker once with one of the candidate cast ids or null.",
         jsonInstruction: 'Respond with ONLY JSON: {"nextActorId": string | null}.',
         outputTool: DIRECTOR_ROUTE_TOOL,
-        userContent: `Candidates:\n${roster}\n\nRecent turns:\n${recent}`,
+        userContent,
         ...(opts.accounting ? { accounting: opts.accounting } : {}),
         signal: opts.signal,
       });

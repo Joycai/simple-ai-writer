@@ -98,6 +98,8 @@ interface ModelSelectorProps {
    */
   /** Compact pill trigger for composer / secondary header bars. */
   compactPill?: boolean;
+  /** Compact inline row trigger for narrow sidebars (e.g. story cast list). */
+  sidebarRow?: boolean;
   onFollowGlobal?: () => void;
 }
 
@@ -110,6 +112,7 @@ export function ModelSelector({
   openUp,
   paper,
   compactPill,
+  sidebarRow,
   prefix,
   onFollowGlobal,
 }: ModelSelectorProps = {}) {
@@ -391,19 +394,29 @@ export function ModelSelector({
   const triggerLabel = activeModel ? parseModelLabel(activeModel.name, activeModel.modelId) : null;
   const triggerContext = contextLabel(allRows.find((r) => r.model === activeModel)?.contextSize);
   const modKeyM = MOD_KEY === "⌘" ? "⌘M" : "Ctrl M";
+  const missingPinned = controlled && !following && Boolean(value) && !isGroupSelection(selectedId) && !activeModel;
+  const baseTriggerTitle = activeGroup?.name ?? (
+    activeModel
+      ? `${activeProvider?.name ? `${activeProvider.name} / ` : ""}${activeModel.name}`
+      : (missingPinned ? t("ai.modelPicker.modelUnavailable", { defaultValue: "模型不可用" }) : undefined)
+  );
+  const triggerTitle = sidebarRow && baseTriggerTitle
+    ? `${baseTriggerTitle}${triggerContext ? ` · ${triggerContext}` : ""}${onFollowGlobal ? ` (${following ? t("ai.modelPicker.following", { defaultValue: "跟随全局" }) : t("ai.modelPicker.pinned", { defaultValue: "独立指定" })})` : ""}`
+    : baseTriggerTitle;
 
   const mountPopover = (popover: ReactElement) => createPortal(popover, document.body);
 
   return (
-    <div className={styles.root} ref={rootRef}>
+    <div className={`${styles.root} ${sidebarRow ? styles.rootFull : ""}`} ref={rootRef}>
       <button
+        type="button"
         ref={triggerRef}
-        className={`${styles.trigger} ${paper ? styles.triggerPaper : ""} ${compactPill ? styles.triggerCompactPill : ""}`}
+        className={`${styles.trigger} ${paper ? styles.triggerPaper : ""} ${compactPill ? styles.triggerCompactPill : ""} ${sidebarRow ? styles.triggerSidebarRow : ""} ${sidebarRow && following ? styles.triggerFollowing : ""}`}
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={activeGroup?.name ?? (activeModel ? `${activeProvider?.name ?? ""} / ${activeModel.name}` : undefined)}
+        title={triggerTitle}
       >
         {prefix && <span className={styles.triggerPrefix}>{prefix}</span>}
         {compactPill ? (
@@ -413,45 +426,53 @@ export function ModelSelector({
             <Cpu size={12} className={styles.pillCpu} aria-hidden="true" />
           )
         ) : isGroupSelection(selectedId) ? (
-          <Layers size={13} className={styles.groupIcon} aria-hidden="true" />
+          <Layers size={sidebarRow ? 11 : 13} className={styles.groupIcon} aria-hidden="true" />
+        ) : sidebarRow ? (
+          <span className={`${styles.dot} ${missingPinned ? styles.dotWarn : following ? (activeModel ? styles.dotFollow : "") : (activeModel ? styles.dotOn : "")}`} />
         ) : (
           <span className={`${styles.dot} ${activeModel ? styles.dotOn : ""}`} />
         )}
         {activeGroup ? (
           <>
             <span className={styles.triggerModel}>{activeGroup.name}</span>
-            {!compactPill && (activeGroupRow ? (
+            {!compactPill && !sidebarRow && (activeGroupRow ? (
               <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupCount", { count: activeGroupRow.members.length })}</span>
             ) : (
               <span className={styles.followBadge}>{t("ai.modelPicker.modelGroupNoMembers")}</span>
             ))}
           </>
         ) : isGroupSelection(selectedId) ? (
-          <span className={styles.triggerEmpty}>{t("ai.modelPicker.modelGroupUnavailable")}</span>
+          <span className={sidebarRow ? styles.triggerMissing : styles.triggerEmpty}>{t("ai.modelPicker.modelGroupUnavailable")}</span>
         ) : activeModel ? (
           <>
             {/* Qualifiers stay out of the trigger — it is deliberately quiet;
                 the full raw name lives in the button's title tooltip. */}
-            {!compactPill && activeProvider && (
+            {!compactPill && !sidebarRow && activeProvider && (
               <span className={styles.triggerProvider}>
                 {parseProviderLabel(activeProvider.name).title}
               </span>
             )}
-            {!compactPill && <span className={styles.triggerSep}>/</span>}
+            {!compactPill && !sidebarRow && <span className={styles.triggerSep}>/</span>}
             <span className={styles.triggerModel}>{triggerLabel?.title}</span>
-            {!compactPill && triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
+            {!compactPill && !sidebarRow && triggerContext && <span className={styles.ctxBadge}>{triggerContext}</span>}
           </>
+        ) : missingPinned ? (
+          <span className={sidebarRow ? styles.triggerMissing : styles.triggerEmpty}>
+            {t("ai.modelPicker.modelUnavailable", { defaultValue: "模型不可用" })}
+          </span>
         ) : (
           <span className={styles.triggerEmpty}>{t("ai.panel.selectModel")}</span>
         )}
         {following && selectedId && (
           <span className={styles.followBadge}>
-            {t("ai.modelPicker.following", { defaultValue: "跟随全局" })}
+            {sidebarRow
+              ? t("ai.modelPicker.followingShort", { defaultValue: "全局" })
+              : t("ai.modelPicker.following", { defaultValue: "跟随全局" })}
           </span>
         )}
-        <span className={`${styles.triggerRight} ${compactPill ? styles.triggerRightCompact : ""}`}>
-          {!controlled && !compactPill && <span className={styles.shortcut}>{modKeyM}</span>}
-          <ChevronDown size={compactPill ? 11 : 13} strokeWidth={1.6} />
+        <span className={`${styles.triggerRight} ${compactPill ? styles.triggerRightCompact : ""} ${sidebarRow ? styles.triggerRightSidebar : ""}`}>
+          {!controlled && !compactPill && !sidebarRow && <span className={styles.shortcut}>{modKeyM}</span>}
+          <ChevronDown size={sidebarRow ? 10 : compactPill ? 11 : 13} strokeWidth={1.6} />
         </span>
       </button>
 
