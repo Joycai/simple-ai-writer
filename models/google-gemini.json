@@ -9,8 +9,8 @@
       "zh": "Gemini 3.8 至 Gemini 4 对话模型、原生协议超时与温度限制，以及历史输出上限。",
       "en": "Gemini 3.8 to Gemini 4 chat models, native protocol timeout/temperature profiles, and legacy output caps."
     },
-    "version": "1.0.0",
-    "checkedAt": "2026-12-11",
+    "version": "1.1.0",
+    "checkedAt": "2026-12-24",
     "docsUrl": "https://ai.google.dev/gemini-api/docs/models"
   },
   "defaults": {
@@ -74,6 +74,27 @@
         "mode": "optional",
         "levels": ["off", "low", "medium", "high", "xhigh"],
         "wireMap": { "xhigh": "XHIGH", "max": "XHIGH" }
+      },
+      "tools": { "strictJsonSchema": true },
+      "byProtocol": {
+        "gemini": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        },
+        "gemini_interactions": {
+          "limits": { "maxOutput": 65536, "readTimeoutMs": 1200000 },
+          "sampling": { "temperature": false }
+        }
+      }
+    },
+    {
+      "id": "gemini-helium",
+      "aliases": ["gemini-4-helium"],
+      "match": { "boundaryPrefix": ["gemini-helium", "gemini-4-helium"] },
+      "thinking": {
+        "mode": "optional",
+        "levels": ["minimal", "low", "medium", "high", "xhigh"],
+        "wireMap": { "off": "MINIMAL", "minimal": "MINIMAL", "xhigh": "XHIGH", "max": "XHIGH" }
       },
       "tools": { "strictJsonSchema": true },
       "byProtocol": {

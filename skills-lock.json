@@ -1,101 +1,269 @@
 {
-  "version": 1,
   "skills": {
+    "animate": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "5aaabe90aed10d2d3b0863e55aa97771454848e14ec9b6963923332facb06f5f",
+      "skillPath": "skills/animate/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "animate-expo": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "a827c4dbec6d7975f9ab86f94df0807ecc84c2976e8f87bfcedc5d1572709d1e",
+      "skillPath": "skills/animate-expo/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "animation-performance": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "c22e5445bae87fb9ff6d22541552dcb40b4e36bc819689da7c1af9adfbc36a7a",
+      "skillPath": "skills/animation-performance/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "animation-vocabulary": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "739710f32d704ecacd7fa639ded7cdc725db290c4e9fcca60b7fc9d6e6cfdc5a",
+      "skillPath": "skills/animation-vocabulary/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "apple-design": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "51f46a0bb090131ec3eaff35e66e931564d9064aaf053a0498e4667471627fee",
+      "skillPath": "skills/apple-design/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "ask-emil": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "977647debf55ffef550bf73be514c3ece3dca4dda60a9f900f00245e7c76e115",
+      "skillPath": "skills/ask-emil/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "ask-sonner": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "edecb2b9a86288e52f54a95ac2887297be1c2f024822762a95da1d32fc979347",
+      "skillPath": "skills/ask-sonner/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "break-ui": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "90992bd71726c52f6c5e06291c8784c13e52f048519b82666fe1350b6b233767",
+      "skillPath": "skills/break-ui/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "choreograph": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "7eb86416124baac7f749e444f34cf40235a5172fc221d74a71c1b0927e5802d6",
+      "skillPath": "skills/choreograph/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "emil-design-eng": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "04a0079d8c7ffa2223872da7ec4422608ceefa5e07b714355ed9b7000c028b3d",
+      "skillPath": "skills/emil-design-eng/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "find-animation-opportunities": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "0228c6280d442bb76e7c7cd6bfe294cee853f163376261825cb4c51c70081fe5",
+      "skillPath": "skills/find-animation-opportunities/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "fix-layout-shift": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "57a1f1741c907424a0ffe759b4385dfa1b92521c1516e79cfda9412a62846564",
+      "skillPath": "skills/fix-layout-shift/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "gestures": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "f0303491e662d2a3795a8115e986f876ce84c6c324feba20937c5008579730b9",
+      "skillPath": "skills/gestures/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "improve-animations": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "3a6263db7692f53f1718bc95e68cedbcd11dabf0f74aca07da1031d5ea204a93",
+      "skillPath": "skills/improve-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "interrupt-ui": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "8a61bd5d47d4270cd559a3d9d5aa2316300a300bca9c71adb36ebd111305b702",
+      "skillPath": "skills/interrupt-ui/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "learn-taste": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "0aab0d9315aa10e211c3a43b66d8bf5924257777767e483773f2409576ccab83",
+      "skillPath": "skills/learn-taste/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "mobile-native": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "5a0abd703e9dbe3fa2da28e839097454bafeaac60a6d804be372af5c92f72768",
+      "skillPath": "skills/mobile-native/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "pick-ui-library": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "d2664d0251f9999baa0476119184c5dc2bdc8fb1b9173cfff87eee62e3967a13",
+      "skillPath": "skills/pick-ui-library/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "prototype": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "b8eca0ce8c383c942935963a91444bf35be8cf5e853eabf5f92e34ad0cba07c6",
+      "skillPath": "skills/prototype/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "remove-animations": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "99fa68631dfe1a1d7356ff8a7614eec8b371dea4145d344a64a54da6e20f455a",
+      "skillPath": "skills/remove-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "review-animations": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "8215466a2b0eda64c03974209488d6e084623e7e867d59180f63cc4f0f794338",
+      "skillPath": "skills/review-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "tailwind-design-system": {
+      "commit": "ec7a90c03fcb6a453bf79e14de611b23d04c1c53",
+      "computedHash": "c807f0c9619e8c389879f55846c2e395956f1073ab6d01a93fbb30b340015ab1",
+      "skillPath": "plugins/frontend-mobile-development/skills/tailwind-design-system/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
     "tauri": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri/SKILL.md",
-      "computedHash": "1bfbae7bbdec2e2c424c37bda993a9edf6c9a64081d7cb530f0e4ff35e297973"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-develop": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-develop/SKILL.md",
-      "computedHash": "f5d693fb0be41ebe558fd9a67fa322734567ab7a4fbb46ac3b190706d9001853"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-dialog": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-dialog/SKILL.md",
-      "computedHash": "0c1666b015a4345d337c6576b5b352bd58db22d80f7fcffa7638765e3abde5e0"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-file-system": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-file-system/SKILL.md",
-      "computedHash": "e68c4f3b2f5b0761923fc1e8bc15a4903aaee833e7560b52846e673ac4a8e68c"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-http-client": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-http-client/SKILL.md",
-      "computedHash": "adf3d28e5c2b84256f953cac3404de36010be79172c20ebbcbebe9d03084b8cc"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-opener": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-opener/SKILL.md",
-      "computedHash": "c503fc1321648aa05089ddcf049feab011b2b7098c7de9e97b262ca880c350c7"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-plugin-permissions": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-plugin-permissions/SKILL.md",
-      "computedHash": "6cff56d1a20506cd0902cd2c4836a234126f046163f82c0bdf11c4c07745543e"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-app-sql": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-app-sql/SKILL.md",
-      "computedHash": "5019daeac18f4623059be77e74fd94142eb90f6cfdaf48ec40e6d4cd12be64e1"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-build": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-build/SKILL.md",
-      "computedHash": "3ba06430b098bdbe1bf6c5f44435e107a3a448593d970f3f709c8f10e09ee628"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-concept": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-concept/SKILL.md",
-      "computedHash": "bcbdb875a497279a864186809afe82e89fe29455d095858f4366e89a2782dde0"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-config": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-config/SKILL.md",
-      "computedHash": "04d9f2a2999ac186e2cea836585f885fdf7418fa6eb79641a60440779e21c388"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-development": {
-      "source": "mindrally/skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "tauri-development/SKILL.md",
-      "computedHash": "0edb30d9211bebab653e1ced97835c77f5efd7bfe2922550ec52c47a6fa09ff9"
+      "source": "mindrally/skills",
+      "sourceType": "github"
     },
     "tauri-framework-security": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-framework-security/SKILL.md",
-      "computedHash": "30e1ad01c38c13ae205157c3c0c13d65898f93046266a82641f24dfb637c1b4d"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-ipc": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-ipc/SKILL.md",
-      "computedHash": "13bb6d9115c4f04a780a70ed50f0e470f5520847e6a9bc30e3bccdd75f496cb7"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-security": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-security/SKILL.md",
-      "computedHash": "78b6cad3df41f9df3653f624ee970f2f1b65706e25482e169ff56bae3f04d55c"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
     },
     "tauri-window": {
-      "source": "full-stack-skills/tauri-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/tauri-window/SKILL.md",
-      "computedHash": "154f3b989f1b77e55c28c40f3d728039a9aaa1cd8d87df5f7c16f27528fbc288"
+      "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
+    },
+    "ui-research": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "8e48f4168e89545e4ae8e392e6d50cb8f8add1dbb1d4a4b77ca54d2510776cc9",
+      "skillPath": "skills/ui-research/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "write-swift": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "749d1f94b66456cf3e985fe01a75afd70cceb238872a0eccc6ae25104ea9234a",
+      "skillPath": "skills/write-swift/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -43,6 +43,14 @@ describe("built-in model presets", () => {
     const neon = resolveThinkingCategory({ modelId: "gemini-4-neon" }, "gemini", "google");
     expect(effortMenuForDisplay(neon, neon.menu)).toEqual(["low", "medium", "high", "xhigh"]);
     expect(reasoningBody(neon, "xhigh")).toMatchObject({ generationConfig: { thinkingConfig: { thinkingLevel: "XHIGH" } } });
+    const helium = resolveThinkingCategory({ modelId: "gemini-helium" }, "gemini", "google");
+    expect(effortMenuForDisplay(helium, helium.menu)).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
+    expect(reasoningBody(helium, "minimal")).toMatchObject({ generationConfig: { thinkingConfig: { thinkingLevel: "MINIMAL", includeThoughts: true } } });
+    expect(reasoningBody(helium, "xhigh")).toMatchObject({ generationConfig: { thinkingConfig: { thinkingLevel: "XHIGH", includeThoughts: true } } });
+    const heliumInteractions = resolveThinkingCategory({ modelId: "gemini-4-helium" }, "gemini_interactions", "google");
+    expect(effortMenuForDisplay(heliumInteractions, heliumInteractions.menu)).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
+    expect(reasoningBody(heliumInteractions, "minimal")).toMatchObject({ generation_config: { thinking_level: "minimal", thinking_summaries: "auto" } });
+    expect(reasoningBody(heliumInteractions, "xhigh")).toMatchObject({ generation_config: { thinking_level: "xhigh", thinking_summaries: "auto" } });
     const argon = resolveThinkingCategory({ modelId: "gemini-4-argon" }, "gemini", "google");
     expect(effortMenuForDisplay(argon, argon.menu)).toEqual(["low", "medium", "high"]);
   });

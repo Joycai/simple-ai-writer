@@ -59,11 +59,11 @@
         "zh": "Gemini 3.8 至 Gemini 4 对话模型、原生协议超时与温度限制，以及历史输出上限。",
         "en": "Gemini 3.8 to Gemini 4 chat models, native protocol timeout/temperature profiles, and legacy output caps."
       },
-      "version": "1.0.0",
-      "modelCount": 5,
-      "checkedAt": "2026-12-11",
-      "size": 4538,
-      "sha256": "4a3e371b42b509a3708443c0954b64b47f90dbfb2ca4326504fb99ef8a42774a"
+      "version": "1.1.0",
+      "modelCount": 6,
+      "checkedAt": "2026-12-24",
+      "size": 5294,
+      "sha256": "f16756241f9624b9b3732ce44bcb8a0ac85a785cd17dfd2ff33dcb7eb0ad8f01"
     },
     {
       "id": "google-gemma",
@@ -167,14 +167,14 @@
       "family": "Doubao & Seedream",
       "name": "ByteDance Doubao & Seedream",
       "desc": {
-        "zh": "豆包 Seed 2.0 / 2.1 原生思考档位、严格 Schema 与 Seedream 4 / 5 出图方言。",
-        "en": "Doubao Seed 2.0 / 2.1 effort ladders, strict schema flags, and Seedream 4 / 5 image dialects."
+        "zh": "豆包 Seed 2.0 / 2.1 原生思考档位、严格 Schema 与 Seedream 4 / 5 / 5.5 出图方言。",
+        "en": "Doubao Seed 2.0 / 2.1 effort ladders, strict schema flags, and Seedream 4 / 5 / 5.5 image dialects."
       },
-      "version": "1.0.0",
-      "modelCount": 6,
-      "checkedAt": "2026-10-26",
-      "size": 2814,
-      "sha256": "d482dd0282d4849e62a9a6aff0255f0508aed86f50fd8623f416008220f77e5a"
+      "version": "1.1.0",
+      "modelCount": 7,
+      "checkedAt": "2026-12-24",
+      "size": 3240,
+      "sha256": "77c84743927b98a57ab3b97743bd995150ff1cc68f377a4ab5c636fdef66870e"
     },
     {
       "id": "zhipu-glm",

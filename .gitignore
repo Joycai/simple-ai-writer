@@ -44,3 +44,6 @@ __pycache__/
 
 # Ephemeral App Store candidate reports / archives from the manual workflow.
 /store-reports/
+
+# Locally installed agent skills (manifest is tracked in skills-lock.json).
+/.agents/skills/

@@ -159,7 +159,7 @@ describe("Argon native route policy", () => {
   it("keeps inferred limits planning-only and uses explicit author output budgets", () => {
     expect(planRequest(options({ maxOutput: 262144 })).gemini?.maxOutputTokens).toBe(262144);
     expect(planRequest(options({ maxOutput: 262144, provenance: { maxOutput: "catalog" } })).gemini?.maxOutputTokens).toBe(65536);
-    for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon"]) {
+    for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-4-helium", "gemini-4-hydrogen", "gemini-4-argon"]) {
       expect(platformModelCalibration("google", id, "gemini"), id).toMatchObject({ type: "multimodal", pdfInput: true });
       expect(platformModelCalibration("vertex-service-account", id, "gemini"), id).toMatchObject({ type: "multimodal", pdfInput: true });
       expect(modelValue("contextSize", { modelId: id }, { standard: "gemini" }), id).toEqual({ value: 1048576, source: "catalog" });

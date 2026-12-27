@@ -206,6 +206,7 @@ const VOLCENGINE_PLAN_MODELS: StarterModel[] = [
  * both documents — so it takes pro's dialect; unmeasured, as no pay-as-you-go key was to hand.
  */
 const VOLCENGINE_MODELS: StarterModel[] = [
+  seedream("doubao-seedream-5-5-261028", "Seedream 5.5", "seedream-5-pro"),
   seedream("doubao-seedream-5-0-lite-260128", "Seedream 5.0 Lite", "seedream-5-lite"),
   seedream("doubao-seedream-5-0-pro-260628", "Seedream 5.0 Pro", "seedream-5-pro"),
   seedream("doubao-seedream-5-0-flash-260915", "Seedream 5.0 Flash", "seedream-5-pro"),

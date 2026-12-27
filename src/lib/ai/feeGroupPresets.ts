@@ -41,6 +41,7 @@ const PRICES: Readonly<Record<string, PriceEntry>> = {
   "gemini-4-carbon": geminiPromo("2026-11-30", "2026-12-01", [2, 0.1, 10], [4, 0.2, 20]),
   "gemini-4-argon": geminiPromo("2026-11-30", "2026-12-01", [2, 0.1, 10], [4, 0.2, 20]),
   "gemini-4-neon": [3, 0.15, 15],
+  "gemini-helium": [1.5, 0.075, 7.5],
   "gemini-4-hydrogen": [1.5, 0.075, 7.5],
   "gemini-3.8-flash": geminiPromo("2026-12-31", "2027-01-01", [0.75, 0.075, 3.75], [1.5, 0.15, 7.5]),
   "gemma-4-31b-it": [0, 0, 0],
