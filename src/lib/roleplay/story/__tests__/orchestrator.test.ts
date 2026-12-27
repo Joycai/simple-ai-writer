@@ -80,7 +80,7 @@ function makeHarness(opts?: {
     setStance: (next: PlayerStance) => {
       stance = next;
     },
-    run: (trigger: "author-turn" | "director-join" | "auto-step" | "continue", explicitTargets?: string[], controller?: AbortController) =>
+    run: (trigger: "author-turn" | "director-join" | "auto-step" | "continue" | "director-beat", explicitTargets?: string[], controller?: AbortController, extra?: { requestedLimit?: number; beatContext?: { approach?: string; beatTitle: string; beatDetail: string } }) =>
       runSceneOrchestration(
         {
           signal: (controller ?? new AbortController()).signal,
@@ -110,7 +110,7 @@ function makeHarness(opts?: {
             return { explicitPause: outcome.explicitPause };
           },
         },
-        { trigger, explicitTargets },
+        { trigger, explicitTargets, ...extra },
       ),
   };
 }
@@ -395,5 +395,27 @@ describe("runSceneOrchestration", () => {
     const resFailDrain = await hFailDrain.run("author-turn", ["sc-a"]);
     expect(hFailDrain.spoken).toEqual(["sc-a", "sc-b"]);
     expect(resFailDrain.pauseReason).toBe("natural");
+  });
+
+  it("supports director-beat trigger even when autoInteract=false and halts cleanly on player target", async () => {
+    const h = makeHarness({
+      cast: [AI_A, AI_B, PLAYER_C],
+      interaction: { autoInteract: false, autoTurnLimit: 3, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (_castId, step) => {
+        if (step === 1) return { targetActorIds: ["sc-b"] };
+        if (step === 2) return { targetActorIds: ["sc-p"] };
+        return {};
+      },
+    });
+    const res = await h.run("director-beat", ["sc-a"], undefined, {
+      requestedLimit: 4,
+      beatContext: { approach: "铺垫后问询", beatTitle: "追问", beatDetail: "查明钥匙去向" },
+    });
+    expect(h.spoken).toEqual(["sc-a", "sc-b"]);
+    expect(res).toEqual({
+      burstCompleted: 2,
+      pauseReason: "awaiting-player",
+      awaitingTargetName: "旅行者",
+    });
   });
 });

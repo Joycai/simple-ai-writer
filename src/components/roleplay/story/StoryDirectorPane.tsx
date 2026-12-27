@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Play, FastForward, UserPlus, UserMinus, MessageSquarePlus, CheckSquare, Trash2 } from "lucide-react";
+import { ArrowRight, CheckSquare, Clapperboard, FastForward, Feather, MessageSquarePlus, Play, Sparkles, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { avatarGlyph } from "../../../lib/roleplay/model";
 import {
   type SceneInteractionConfig,
   type StoryCastMember,
+  type StoryDirectorPlan,
   type StoryScene,
+  type TransitionSuggestion,
 } from "../../../lib/roleplay/story/model";
 import { Select } from "../../common/Select";
+import { StoryDirectorPlanCard } from "./StoryDirectorPlanCard";
+import { StoryDirectorProgressList } from "./StoryDirectorProgressList";
+import { StoryTransitionCard } from "./StoryTransitionCard";
 import styles from "./StoryDirectorPane.module.css";
 
 export function StoryDirectorPane({
@@ -16,12 +21,27 @@ export function StoryDirectorPane({
   presentCastIds,
   runningActorId,
   burstCompleted,
+  directorPlan,
+  directorBusy = "idle",
   onUpdateSceneMeta,
   onUpdateInteraction,
   onStepAutoInteract,
   onToggleCast,
   onChimeIn,
   onPullAndSpeak,
+  onPlanProgression,
+  onUpdateDirectorPlan,
+  onApproveDirectorPlan,
+  onResumeDirectorPlan,
+  onPauseDirectorPlan,
+  onSkipCurrentDirectorBeat,
+  onClearDirectorPlan,
+  onWriteNarration,
+  onDraftTransition,
+  onSettleAndTransition,
+  onApplyTransitionDirect,
+  onDismissTransition,
+  onJumpTurn,
   onOpenSettlement,
   onDiscardScene,
   busy,
@@ -31,12 +51,27 @@ export function StoryDirectorPane({
   presentCastIds: readonly string[];
   runningActorId: string | null;
   burstCompleted: number;
+  directorPlan: StoryDirectorPlan | null;
+  directorBusy?: "idle" | "planning" | "narrating" | "transitioning";
   onUpdateSceneMeta: (patch: { premise?: string; goal?: string }) => Promise<void>;
   onUpdateInteraction: (patch: Partial<SceneInteractionConfig>) => Promise<void>;
   onStepAutoInteract: (requestedLimit?: number) => Promise<void>;
   onToggleCast: (castId: string) => Promise<void>;
   onChimeIn: (castId: string, directorNote?: string) => Promise<void>;
   onPullAndSpeak: (castId: string, directorNote?: string) => Promise<void>;
+  onPlanProgression: (idea?: string, revisionNote?: string) => Promise<void>;
+  onUpdateDirectorPlan: (updater: (cur: StoryDirectorPlan) => StoryDirectorPlan) => Promise<void>;
+  onApproveDirectorPlan: (opts?: { singleStep?: boolean }) => Promise<void>;
+  onResumeDirectorPlan: (opts?: { singleStep?: boolean }) => Promise<void>;
+  onPauseDirectorPlan: () => Promise<void>;
+  onSkipCurrentDirectorBeat: () => Promise<void>;
+  onClearDirectorPlan: () => Promise<void>;
+  onWriteNarration: (hint?: string) => Promise<void>;
+  onDraftTransition: (hint?: string) => Promise<void>;
+  onSettleAndTransition: (edited: TransitionSuggestion) => void;
+  onApplyTransitionDirect: (edited: TransitionSuggestion) => Promise<void>;
+  onDismissTransition: () => Promise<void>;
+  onJumpTurn?: (turnIndex: number) => void;
   onOpenSettlement?: () => void;
   onDiscardScene?: () => void;
   busy?: boolean;
@@ -60,6 +95,21 @@ export function StoryDirectorPane({
     void p.catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
 
+  const runOpAsync = async (p: Promise<unknown>): Promise<void> => {
+    setError(null);
+    try {
+      await p;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const flushDirtyMeta = async () => {
+    if (premise !== scene.premise || goal !== scene.goal) {
+      await onUpdateSceneMeta({ premise, goal });
+    }
+  };
+
   const aiCast = useMemo(() => cast.filter((c) => c.control === "agent"), [cast]);
   const presentAi = useMemo(
     () => aiCast.filter((c) => presentCastIds.includes(c.id)),
@@ -72,8 +122,9 @@ export function StoryDirectorPane({
 
   const dirtyMeta = premise !== scene.premise || goal !== scene.goal;
   const isDiscarded = scene.status === "discarded";
-  const locked = isDiscarded || Boolean(busy);
-  const isRunning = Boolean(runningActorId) || Boolean(busy);
+  const directorActive = directorBusy !== "idle" || directorPlan?.status === "running";
+  const locked = isDiscarded || Boolean(busy) || directorActive;
+  const isRunning = Boolean(runningActorId) || Boolean(busy) || directorActive;
 
   return (
     <div className={styles.pane}>
@@ -115,10 +166,10 @@ export function StoryDirectorPane({
           />
         </label>
         <label className={styles.fieldLabel}>
-          <span>{t("roleplay.story.director.goalLabel", { defaultValue: "推进意图（可选）" })}</span>
-          <input
-            type="text"
-            className={styles.input}
+          <span>{t("roleplay.story.director.goalLabel", { defaultValue: "推进思路（可选）" })}</span>
+          <textarea
+            className={styles.textarea}
+            rows={2}
             value={goal}
             disabled={locked}
             onChange={(e) => setGoal(e.target.value)}
@@ -126,7 +177,7 @@ export function StoryDirectorPane({
               if (!locked && goal !== scene.goal) runOp(onUpdateSceneMeta({ goal }));
             }}
             placeholder={t("roleplay.story.director.goalPlaceholder", {
-              defaultValue: "这场戏想推进到什么节点？",
+              defaultValue: "这场戏想推进到什么节点？留空则由导演自动构思推进方案…",
             })}
           />
         </label>
@@ -135,7 +186,94 @@ export function StoryDirectorPane({
       <section className={styles.section}>
         <header className={styles.sectionHead}>
           <span className={styles.sectionTitle}>
-            {t("roleplay.story.director.pacing", { defaultValue: "自主推进与兜底路由" })}
+            <Clapperboard size={11} className={styles.sectionIcon} />
+            {t("roleplay.story.director.orchestrateTitle", { defaultValue: "导演推进与场面" })}
+          </span>
+          {directorBusy !== "idle" && (
+            <span className={styles.liveBadge}>
+              {directorBusy === "planning"
+                ? t("roleplay.story.director.busyPlanning", { defaultValue: "规划方案中…" })
+                : directorBusy === "transitioning"
+                  ? t("roleplay.story.director.busyTransition", { defaultValue: "撰写转场…" })
+                  : t("roleplay.story.director.busyNarrating", { defaultValue: "撰写旁白…" })}
+            </span>
+          )}
+        </header>
+
+        <div className={styles.directorPrimaryRow}>
+          <button
+            type="button"
+            className={styles.planPrimaryBtn}
+            disabled={locked || Boolean(runningActorId)}
+            onClick={() => runOp(flushDirtyMeta().then(() => onPlanProgression(goal)))}
+          >
+            <Sparkles size={12} />
+            {t("roleplay.story.director.planBtn", { defaultValue: "规划推进" })}
+          </button>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={locked || Boolean(runningActorId)}
+            onClick={() => runOp(flushDirtyMeta().then(() => onWriteNarration(goal.trim() || undefined)))}
+            title={t("roleplay.story.director.narrateHint", { defaultValue: "由导演直接补写一段场面描写或上下文过渡" })}
+          >
+            <Feather size={12} />
+            {t("roleplay.story.director.narrateBtn", { defaultValue: "补写场面描写" })}
+          </button>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={locked || Boolean(runningActorId)}
+            onClick={() => runOp(flushDirtyMeta().then(() => onDraftTransition(goal.trim() || undefined)))}
+            title={t("roleplay.story.director.transitionHint", { defaultValue: "收束当前场面并起草转场入下一场建议" })}
+          >
+            <ArrowRight size={12} />
+            {t("roleplay.story.director.transitionBtn", { defaultValue: "转场衔接" })}
+          </button>
+        </div>
+
+        {directorPlan?.status === "draft" && (
+          <StoryDirectorPlanCard
+            plan={directorPlan}
+            cast={cast}
+            busy={locked || Boolean(runningActorId)}
+            onUpdatePlan={(updater) => runOpAsync(onUpdateDirectorPlan(updater))}
+            onReplan={(feedback) => runOpAsync(flushDirtyMeta().then(() => onPlanProgression(goal, feedback)))}
+            onApprove={(opts) => runOpAsync(onApproveDirectorPlan(opts))}
+            onCancel={() => runOpAsync(onClearDirectorPlan())}
+          />
+        )}
+
+        {directorPlan && directorPlan.status !== "draft" && (
+          <StoryDirectorProgressList
+            plan={directorPlan}
+            busy={isDiscarded || Boolean(busy) || Boolean(runningActorId) || directorBusy !== "idle"}
+            onPause={() => runOpAsync(onPauseDirectorPlan())}
+            onResume={(opts) => runOpAsync(onResumeDirectorPlan(opts))}
+            onSkipCurrent={() => runOpAsync(onSkipCurrentDirectorBeat())}
+            onReplan={() => runOpAsync(flushDirtyMeta().then(() => onPlanProgression(goal)))}
+            onClear={() => runOpAsync(onClearDirectorPlan())}
+            onJumpTurn={onJumpTurn}
+          />
+        )}
+
+        {directorPlan?.transitionSuggestion && (
+          <StoryTransitionCard
+            suggestion={directorPlan.transitionSuggestion}
+            cast={cast}
+            sceneStatus={scene.status}
+            busy={locked || Boolean(runningActorId)}
+            onSettleAndTransition={onSettleAndTransition}
+            onTransitionDirect={(edited) => runOpAsync(onApplyTransitionDirect(edited))}
+            onDismiss={() => runOpAsync(onDismissTransition())}
+          />
+        )}
+      </section>
+
+      <section className={styles.section}>
+        <header className={styles.sectionHead}>
+          <span className={styles.sectionTitle}>
+            {t("roleplay.story.director.pacing", { defaultValue: "手动推进与兜底路由" })}
           </span>
           {runningActorId && (
             <span className={styles.liveBadge}>

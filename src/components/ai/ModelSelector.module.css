@@ -5,6 +5,9 @@
   min-width: 0;
   display: flex;
 }
+.rootFull {
+  width: 100%;
+}
 
 /* ── Closed state ────────────────────────────────────────────────────────── */
 .trigger {
@@ -53,6 +56,51 @@
   padding-left: 2px;
   gap: 0;
 }
+.triggerSidebarRow {
+  width: 100%;
+  max-width: 100%;
+  height: var(--control-h-2xs);
+  padding: 0 5px;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+.triggerSidebarRow:hover:not(:disabled) {
+  border-color: var(--color-border-subtle);
+  background: var(--color-bg-surface);
+}
+.triggerSidebarRow .triggerModel {
+  font: 400 10.5px/1.4 var(--font-mono);
+  color: var(--color-text-secondary);
+}
+.triggerFollowing .triggerModel {
+  color: var(--color-text-muted);
+}
+.triggerSidebarRow .followBadge {
+  padding: 0 4px;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+.triggerRightSidebar {
+  padding-left: 2px;
+  gap: 0;
+  opacity: 0.55;
+  transition: opacity var(--transition-fast), color var(--transition-fast);
+}
+.triggerSidebarRow:hover:not(:disabled) .triggerRightSidebar,
+.triggerSidebarRow:focus-visible .triggerRightSidebar {
+  opacity: 1;
+  color: var(--color-text-secondary);
+}
+.triggerMissing {
+  font: 400 10.5px/1.4 var(--font-sans);
+  color: var(--color-warning-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 @container ai-companion (max-width: 370px) {
   .pillCpu {
     display: none;
@@ -81,6 +129,12 @@
   flex-shrink: 0;
 }
 .dotOn { background: var(--color-success); }
+.dotFollow {
+  background: transparent;
+  border: 1px solid var(--color-text-hint);
+  box-sizing: border-box;
+}
+.dotWarn { background: var(--color-warning); }
 
 .groupIcon {
   flex-shrink: 0;

@@ -145,6 +145,38 @@
 }
 .upstreamText svg { flex-shrink: 0; }
 
+.directorProgressBar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-5);
+  background: var(--color-bg-accent-wash);
+  border-bottom: 1px solid var(--color-hairline);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+.directorProgressText {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+.directorProgressText svg { color: var(--color-accent-text); flex-shrink: 0; }
+
+.aiDirectorBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-accent-wash);
+  color: var(--color-accent-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+}
+
 .rewindBtn {
   border: none;
   background: none;

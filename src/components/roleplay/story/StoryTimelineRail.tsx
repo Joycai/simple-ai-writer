@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, CheckCircle2, ChevronRight, CircleDot, GitBranch, Plus } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, CircleDot, Clapperboard, GitBranch, Plus } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
 import type { TimelineFile, TimelineNode } from "../../../lib/roleplay/story/model";
 import { scenesForNode } from "../../../lib/roleplay/story/timeline";
@@ -57,29 +57,39 @@ export function StoryTimelineRail({
   cursorNodeId,
   activeSceneId,
   disabled = false,
+  canDirectorTransition = false,
   onSelectScene,
   onInsertNode,
   onCreateScene,
   onAdvanceCursor,
+  onDirectorTransition,
 }: {
   timeline: TimelineFile;
   cursorNodeId: string | null;
   activeSceneId: string | null;
   disabled?: boolean;
+  canDirectorTransition?: boolean;
   onSelectScene: (sceneId: string) => void;
   onInsertNode: (index: number, label: string) => Promise<void>;
   onCreateScene: (nodeId: string, title: string) => Promise<boolean | void>;
   onAdvanceCursor: () => Promise<void>;
+  onDirectorTransition?: () => void;
 }) {
   const { t } = useTranslation();
   const [insertAt, setInsertAt] = useState<number | null>(null);
   const [addingSceneNodeId, setAddingSceneNodeId] = useState<string | null>(null);
+  const [advanceMenuOpen, setAdvanceMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isLocked = busy || disabled;
 
+  useEffect(() => {
+    setAdvanceMenuOpen(false);
+  }, [activeSceneId, disabled]);
+
   const cursorIdx = cursorNodeId ? timeline.nodes.findIndex((n) => n.id === cursorNodeId) : -1;
   const canAdvance = timeline.nodes.length > 1 && cursorIdx >= 0 && cursorIdx < timeline.nodes.length - 1;
+  const showAdvanceControl = canAdvance || (canDirectorTransition && Boolean(onDirectorTransition));
 
   const sceneStatusLabel = (status: string) => {
     if (status === "settled") return t("roleplay.story.scene.settled", { defaultValue: "已结算" });
@@ -109,13 +119,23 @@ export function StoryTimelineRail({
           {t("roleplay.story.timeline.title", { defaultValue: "时间线" })}
         </span>
         <div className={styles.spacer} />
-        {canAdvance && (
+        {showAdvanceControl && (
           <button
             type="button"
             className={styles.advanceBtn}
             disabled={isLocked}
-            onClick={() => void runAction(onAdvanceCursor)}
-            title={t("roleplay.story.timeline.advanceHint", { defaultValue: "推进故事游标到下一节点" })}
+            aria-expanded={canDirectorTransition && onDirectorTransition ? advanceMenuOpen : undefined}
+            onClick={() => {
+              if (canDirectorTransition && onDirectorTransition) {
+                setAdvanceMenuOpen((v) => !v);
+              } else {
+                void runAction(onAdvanceCursor);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && advanceMenuOpen) setAdvanceMenuOpen(false);
+            }}
+            title={t("roleplay.story.timeline.advanceHint", { defaultValue: "推进故事游标到下一节点或由导演衔接转场" })}
           >
             {t("roleplay.story.timeline.advance", { defaultValue: "推进" })}
             <ChevronRight size={11} />
@@ -132,6 +152,47 @@ export function StoryTimelineRail({
           <Plus size={12} />
         </button>
       </header>
+
+      {advanceMenuOpen && (
+        <div
+          className={styles.advanceMenu}
+          role="menu"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setAdvanceMenuOpen(false);
+          }}
+        >
+          {canDirectorTransition && onDirectorTransition && (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.advanceMenuItem}
+              disabled={isLocked}
+              onClick={() => {
+                setAdvanceMenuOpen(false);
+                onDirectorTransition();
+              }}
+            >
+              <Clapperboard size={11} />
+              <span>{t("roleplay.story.timeline.advanceDirector", { defaultValue: "由导演撰写转场衔接" })}</span>
+            </button>
+          )}
+          {canAdvance && (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.advanceMenuItem}
+              disabled={isLocked}
+              onClick={() => {
+                setAdvanceMenuOpen(false);
+                void runAction(onAdvanceCursor);
+              }}
+            >
+              <ChevronRight size={11} />
+              <span>{t("roleplay.story.timeline.advanceDirect", { defaultValue: "直接切到下一节点" })}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <div className={styles.rail}>
         {error && (

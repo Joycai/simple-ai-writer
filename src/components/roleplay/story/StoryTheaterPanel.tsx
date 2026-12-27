@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Plus, Sparkles, X } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
 import { avatarGlyph, type MemoryRecord } from "../../../lib/roleplay/model";
-import type { StoryCastMember, StoryTurn } from "../../../lib/roleplay/story/model";
+import type { StoryCastMember, StoryTurn, TransitionSuggestion } from "../../../lib/roleplay/story/model";
 import { storyAreasRoot } from "../../../lib/roleplay/story/store";
 import { sceneOrderMap } from "../../../lib/roleplay/story/timeline";
 import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
@@ -14,6 +14,7 @@ import { MemoryPanel, type MemoryNotebookAdapter } from "../MemoryPanel";
 import { TraceBody } from "../TurnTrace";
 import { StoryCastEditor } from "./StoryCastEditor";
 import { StoryComposer } from "./StoryComposer";
+import { StoryDirectorConfigModal } from "./StoryDirectorConfigModal";
 import { StoryDirectorPane } from "./StoryDirectorPane";
 import { StoryNarratorPane } from "./StoryNarratorPane";
 import { StorySettlementModal } from "./StorySettlementModal";
@@ -53,6 +54,10 @@ export function StoryTheaterPanel({
   const deleteStory = useStoryRoleplayStore((s) => s.deleteStory);
   const updateSharedKnowledge = useStoryRoleplayStore((s) => s.updateSharedKnowledge);
   const upsertCastMember = useStoryRoleplayStore((s) => s.upsertCastMember);
+  const setCastModel = useStoryRoleplayStore((s) => s.setCastModel);
+  const setDirectorModel = useStoryRoleplayStore((s) => s.setDirectorModel);
+  const setDirectorInstruction = useStoryRoleplayStore((s) => s.setDirectorInstruction);
+  const resetAllCastModels = useStoryRoleplayStore((s) => s.resetAllCastModels);
   const importCastFromSoloAgent = useStoryRoleplayStore((s) => s.importCastFromSoloAgent);
   const removeCastMember = useStoryRoleplayStore((s) => s.removeCastMember);
   const toggleCastInScene = useStoryRoleplayStore((s) => s.toggleCastInScene);
@@ -84,6 +89,17 @@ export function StoryTheaterPanel({
   const stopNarrator = useStoryRoleplayStore((s) => s.stopNarrator);
   const clearNarrator = useStoryRoleplayStore((s) => s.clearNarrator);
   const setNarratorModelId = useStoryRoleplayStore((s) => s.setNarratorModelId);
+  const planDirectorProgression = useStoryRoleplayStore((s) => s.planDirectorProgression);
+  const updateDirectorPlanDraft = useStoryRoleplayStore((s) => s.updateDirectorPlanDraft);
+  const approveAndRunDirectorPlan = useStoryRoleplayStore((s) => s.approveAndRunDirectorPlan);
+  const resumeDirectorPlan = useStoryRoleplayStore((s) => s.resumeDirectorPlan);
+  const pauseDirectorPlan = useStoryRoleplayStore((s) => s.pauseDirectorPlan);
+  const skipCurrentDirectorBeat = useStoryRoleplayStore((s) => s.skipCurrentDirectorBeat);
+  const clearDirectorPlan = useStoryRoleplayStore((s) => s.clearDirectorPlan);
+  const writeDirectorNarration = useStoryRoleplayStore((s) => s.writeDirectorNarration);
+  const draftSceneTransition = useStoryRoleplayStore((s) => s.draftSceneTransition);
+  const applyTransitionSuggestion = useStoryRoleplayStore((s) => s.applyTransitionSuggestion);
+  const dismissTransitionSuggestion = useStoryRoleplayStore((s) => s.dismissTransitionSuggestion);
 
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
@@ -101,8 +117,13 @@ export function StoryTheaterPanel({
     };
   }, []);
   const [sharedModalOpen, setSharedModalOpen] = useState(false);
+  const [directorConfigOpen, setDirectorConfigOpen] = useState(false);
   const [castEditorOpen, setCastEditorOpen] = useState(false);
   const [settlementOpen, setSettlementOpen] = useState(false);
+  const [pendingTransition, setPendingTransition] = useState<{
+    sceneId: string;
+    suggestion: TransitionSuggestion;
+  } | null>(null);
   const [editingCast, setEditingCast] = useState<StoryCastMember | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"director" | "notebook" | "trace" | "narrator">("director");
@@ -153,6 +174,24 @@ export function StoryTheaterPanel({
   const presentCastIds = useMemo(
     () => (activeScene ? currentPresentCastIds(activeScene.castIds, turns) : []),
     [activeScene, turns],
+  );
+  const runningCastIds = useMemo(
+    () => Object.values(sceneRuns).map((r) => r.runningActorId).filter((id): id is string => Boolean(id)),
+    [sceneRuns],
+  );
+  const directorRunning = useMemo(
+    () =>
+      Object.values(sceneRuns).some(
+        (r) => r.directorBusy !== "idle" || r.directorPlan?.status === "running",
+      ),
+    [sceneRuns],
+  );
+  const activeDirectorRunning = Boolean(
+    sceneRun && (sceneRun.directorBusy !== "idle" || sceneRun.directorPlan?.status === "running"),
+  );
+  const blockedBeatTitle = useMemo(
+    () => sceneRun?.directorPlan?.beats.find((b) => b.status === "blocked-player")?.title ?? null,
+    [sceneRun?.directorPlan],
   );
 
   const aiCast = useMemo(
@@ -390,6 +429,14 @@ export function StoryTheaterPanel({
         timeline={activeTimeline}
         activeSceneId={activeSceneId}
         presentCastIds={presentCastIds}
+        runningCastIds={runningCastIds}
+        directorRunning={directorRunning}
+        canDirectorTransition={Boolean(
+          activeScene
+          && activeScene.status !== "discarded"
+          && !activeDirectorRunning
+          && !sceneRun?.runningActorId
+        )}
         storyIds={storiesIndex.order}
         summaries={storySummaries}
         disabled={stageBusy}
@@ -422,6 +469,10 @@ export function StoryTheaterPanel({
           setEditingCast(member);
           setCastEditorOpen(true);
         }}
+        onChangeCastModel={setCastModel}
+        onChangeDirectorModel={setDirectorModel}
+        onEditDirector={() => setDirectorConfigOpen(true)}
+        onResetAllCastModels={resetAllCastModels}
         onImportSoloAgent={async (agent, instruction) => {
           await importCastFromSoloAgent(agent, instruction);
         }}
@@ -448,6 +499,12 @@ export function StoryTheaterPanel({
           if (!canLeaveNotebook()) return;
           await advanceCursor();
         }}
+        onDirectorTransition={() => {
+          if (!activeScene || activeScene.status === "discarded" || !canLeaveNotebook()) return;
+          setDrawerTab("director");
+          setDrawerOpen(true);
+          void draftSceneTransition(activeScene.id).catch(() => {});
+        }}
       />
 
       {activeScene ? (
@@ -458,6 +515,9 @@ export function StoryTheaterPanel({
           turns={turns}
           runningActorId={sceneRun?.runningActorId ?? null}
           streamingText={sceneRun?.streamingText ?? ""}
+          directorBusy={sceneRun?.directorBusy ?? "idle"}
+          directorStreamingText={sceneRun?.directorStreamingText ?? ""}
+          directorPlan={sceneRun?.directorPlan ?? null}
           error={actionError ?? sceneRun?.error ?? null}
           busy={stageBusy}
           staleCastIds={staleCastIds}
@@ -538,12 +598,16 @@ export function StoryTheaterPanel({
               stance={stance}
               interaction={activeScene.interaction}
               running={Boolean(sceneRun?.runningActorId)}
+              directorRunning={activeDirectorRunning}
+              directorPlanStatus={sceneRun?.directorPlan?.status ?? null}
+              blockedBeatTitle={blockedBeatTitle}
               burstCompleted={sceneRun?.burstCompleted ?? 0}
               pauseReason={sceneRun?.pauseReason ?? "idle"}
               awaitingTargetName={sceneRun?.awaitingTargetName ?? null}
               onChangeStance={setStance}
               onUpdateInteraction={(patch) => setLiveInteractionConfig(activeScene.id, patch)}
               onContinueBurst={() => continueBurst(activeScene.id)}
+              onResumeDirectorPlan={() => resumeDirectorPlan(activeScene.id)}
               onSend={async (text, opts) => {
                 await sendAuthorTurn(activeScene.id, text, opts);
               }}
@@ -620,6 +684,8 @@ export function StoryTheaterPanel({
                 presentCastIds={presentCastIds}
                 runningActorId={sceneRun?.runningActorId ?? null}
                 burstCompleted={sceneRun?.burstCompleted ?? 0}
+                directorPlan={sceneRun?.directorPlan ?? null}
+                directorBusy={sceneRun?.directorBusy ?? "idle"}
                 busy={stageBusy}
                 onUpdateSceneMeta={(patch) => updateSceneMeta(activeScene.id, patch)}
                 onUpdateInteraction={(patch) => setLiveInteractionConfig(activeScene.id, patch)}
@@ -627,7 +693,29 @@ export function StoryTheaterPanel({
                 onToggleCast={(castId) => toggleCastInScene(activeScene.id, castId)}
                 onChimeIn={(castId, note) => requestDirectorChimeIn(activeScene.id, castId, note)}
                 onPullAndSpeak={(castId, note) => pullCastAndSpeak(activeScene.id, castId, note)}
-                onOpenSettlement={() => setSettlementOpen(true)}
+                onPlanProgression={(idea, rev) => planDirectorProgression(activeScene.id, idea, rev)}
+                onUpdateDirectorPlan={(updater) => updateDirectorPlanDraft(activeScene.id, updater)}
+                onApproveDirectorPlan={(opts) => approveAndRunDirectorPlan(activeScene.id, opts)}
+                onResumeDirectorPlan={(opts) => resumeDirectorPlan(activeScene.id, opts)}
+                onPauseDirectorPlan={() => pauseDirectorPlan(activeScene.id)}
+                onSkipCurrentDirectorBeat={() => skipCurrentDirectorBeat(activeScene.id)}
+                onClearDirectorPlan={() => clearDirectorPlan(activeScene.id)}
+                onWriteNarration={(hint) => writeDirectorNarration(activeScene.id, hint)}
+                onDraftTransition={(hint) => draftSceneTransition(activeScene.id, hint)}
+                onSettleAndTransition={(edited) => {
+                  setPendingTransition({ sceneId: activeScene.id, suggestion: edited });
+                  setSettlementOpen(true);
+                }}
+                onApplyTransitionDirect={async (edited) => {
+                  if (!canLeaveNotebook()) return;
+                  await applyTransitionSuggestion(activeScene.id, edited);
+                }}
+                onDismissTransition={() => dismissTransitionSuggestion(activeScene.id)}
+                onJumpTurn={(turn) => setHighlightTurn((cur) => ({ turn, nonce: (cur?.nonce ?? 0) + 1 }))}
+                onOpenSettlement={() => {
+                  setPendingTransition(null);
+                  setSettlementOpen(true);
+                }}
                 onDiscardScene={() => {
                   if (stageBusy) return;
                   if (!window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) return;
@@ -762,8 +850,27 @@ export function StoryTheaterPanel({
         <StorySettlementModal
           sceneTitle={activeScene.title}
           onGeneratePreview={(brief) => previewSettlement(activeScene.id, brief)}
-          onCommit={(drafts, summaryText) => commitSettlement(activeScene.id, drafts, summaryText)}
-          onClose={() => setSettlementOpen(false)}
+          onCommit={async (drafts, summaryText) => {
+            const targetSceneId = activeScene.id;
+            const pending = pendingTransition?.sceneId === targetSceneId ? pendingTransition : null;
+            await commitSettlement(targetSceneId, drafts, summaryText);
+            if (pending) {
+              setPendingTransition(null);
+              await applyTransitionSuggestion(pending.sceneId, pending.suggestion);
+            }
+          }}
+          onClose={() => {
+            setPendingTransition(null);
+            setSettlementOpen(false);
+          }}
+        />
+      )}
+
+      {directorConfigOpen && (
+        <StoryDirectorConfigModal
+          initialInstruction={activeStory.meta.director?.instruction ?? ""}
+          onSave={setDirectorInstruction}
+          onClose={() => setDirectorConfigOpen(false)}
         />
       )}
     </div>

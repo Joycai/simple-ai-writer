@@ -226,7 +226,17 @@ describe("pickFallbackActor", () => {
     ];
 
     vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({ nextActorId: "sc-a" }));
-    await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-b", routerConn })).resolves.toBe("sc-a");
+    await expect(
+      pickFallbackActor({
+        fallbackMode: "director",
+        turns,
+        presentAi,
+        lastSpeakerId: "sc-b",
+        beatContext: { approach: "推高紧张", beatTitle: "追问钥匙", beatDetail: "让知情人先表态" },
+        routerConn,
+      }),
+    ).resolves.toBe("sc-a");
+    expect(vi.mocked(runStructuredTask).mock.calls[0][0].userContent).toContain("追问钥匙");
 
     vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({ nextActorId: null }));
     await expect(pickFallbackActor({ fallbackMode: "director", turns, presentAi, lastSpeakerId: "sc-b", routerConn })).resolves.toBeNull();

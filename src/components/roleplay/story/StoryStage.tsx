@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, BookMarked, Compass, Eye, Feather, RefreshCw, RotateCcw, Sliders, Sparkles } from "lucide-react";
+import { AlertTriangle, BookMarked, Clapperboard, Compass, Eye, Feather, RefreshCw, RotateCcw, Sliders, Sparkles } from "lucide-react";
 import { avatarGlyph } from "../../../lib/roleplay/model";
-import type { StoryCastMember, StoryScene, StoryTurn, TimelineNode } from "../../../lib/roleplay/story/model";
+import type { StoryCastMember, StoryDirectorPlan, StoryScene, StoryTurn, TimelineNode } from "../../../lib/roleplay/story/model";
 import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
 import type { TurnContextTrace } from "../../../lib/roleplay/trace";
 import { ScriptText } from "../ScriptText";
@@ -16,6 +16,9 @@ export function StoryStage({
   turns,
   runningActorId,
   streamingText,
+  directorBusy = "idle",
+  directorStreamingText = "",
+  directorPlan = null,
   error,
   busy = false,
   staleCastIds,
@@ -38,6 +41,9 @@ export function StoryStage({
   turns: readonly StoryTurn[];
   runningActorId: string | null;
   streamingText: string;
+  directorBusy?: "idle" | "planning" | "narrating" | "transitioning";
+  directorStreamingText?: string;
+  directorPlan?: StoryDirectorPlan | null;
   error: string | null;
   busy?: boolean;
   staleCastIds: readonly string[];
@@ -72,6 +78,9 @@ export function StoryStage({
     [scene.castIds, turns, castById],
   );
   const runningActor = runningActorId ? castById.get(runningActorId) : null;
+  const directorNarrating = directorBusy === "narrating" || directorBusy === "transitioning";
+  const directorActive = directorBusy !== "idle" || directorPlan?.status === "running";
+  const anyGenerating = Boolean(runningActorId) || directorActive;
   const isDiscarded = scene.status === "discarded";
 
   useEffect(() => {
@@ -95,7 +104,7 @@ export function StoryStage({
     const el = scrollRef.current;
     if (!el) return;
     if (nearBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [streamingText, turns.length, runningActorId]);
+  }, [streamingText, directorStreamingText, turns.length, runningActorId, directorBusy]);
 
   return (
     <section className={styles.stage}>
@@ -173,7 +182,7 @@ export function StoryStage({
             <button
               type="button"
               className={styles.staleBtn}
-              disabled={Boolean(runningActorId) || busy}
+              disabled={anyGenerating || busy}
               onClick={onDismissStaleUpstream}
             >
               {t("roleplay.story.stage.dismissUpstream", { defaultValue: "知道了" })}
@@ -181,6 +190,47 @@ export function StoryStage({
           )}
         </div>
       )}
+
+      {!drawerOpen && !isDiscarded && directorPlan && directorPlan.status !== "completed" && (() => {
+        const countable = directorPlan.beats.filter((b) => b.status !== "skipped");
+        const doneCount = countable.filter((b) => b.status === "done").length;
+        const activeBeat = directorPlan.beats.find((b) => b.status === "active" || b.status === "blocked-player");
+        const bannerText =
+          directorPlan.status === "draft"
+            ? t("roleplay.story.stage.planDraftBanner", {
+                n: countable.length,
+                defaultValue: `导演已拟好推进方案（${countable.length} 步），等待确认`,
+              })
+            : directorPlan.status === "running"
+              ? t("roleplay.story.stage.planRunningBanner", {
+                  done: doneCount,
+                  total: countable.length,
+                  beat: activeBeat?.title ?? "",
+                  defaultValue: activeBeat?.title
+                    ? `导演正在推进（${doneCount}/${countable.length}）：${activeBeat.title}`
+                    : `导演正在推进（${doneCount}/${countable.length}）`,
+                })
+              : t("roleplay.story.stage.planPausedBanner", {
+                  done: doneCount,
+                  total: countable.length,
+                  defaultValue: `推进进度已暂停（${doneCount}/${countable.length}）`,
+                });
+        return (
+          <div className={styles.directorProgressBar}>
+            <span className={styles.directorProgressText}>
+              <Clapperboard size={12} />
+              {bannerText}
+            </span>
+            <button
+              type="button"
+              className={styles.staleBtn}
+              onClick={() => onOpenDrawer("director")}
+            >
+              {t("roleplay.story.stage.openDirectorProgress", { defaultValue: "展开进度" })}
+            </button>
+          </div>
+        );
+      })()}
 
       {staleCastIds.length > 0 && (
         <div className={styles.staleBanner}>
@@ -196,7 +246,7 @@ export function StoryStage({
                 key={id}
                 type="button"
                 className={styles.staleBtn}
-                disabled={Boolean(runningActorId) || isDiscarded || busy}
+                disabled={anyGenerating || isDiscarded || busy}
                 onClick={() => onRefreshActorContext(id)}
               >
                 <RefreshCw size={11} />
@@ -234,7 +284,7 @@ export function StoryStage({
             </div>
           )}
 
-          {turns.length === 0 && !runningActor && (
+          {turns.length === 0 && !runningActor && !directorNarrating && (
             <div className={styles.emptyScene}>
               <Sparkles size={18} className={styles.emptyIcon} />
               <p className={styles.emptyTitle}>
@@ -264,6 +314,7 @@ export function StoryStage({
               ? (turn.visibility as { only: string[] }).only.map((id) => resolveActorName(id)).join(listSep)
               : "";
             const isDirector = turn.kind === "director";
+            const isAiDirector = isDirector && turn.controlledBy === "agent";
             const isTakeover = turn.kind === "dialogue" && turn.controlledBy === "author"
               && Boolean(turn.actorId && castById.get(turn.actorId)?.control === "agent");
             const isAi = turn.kind === "dialogue" && turn.controlledBy === "agent";
@@ -302,6 +353,11 @@ export function StoryStage({
                   <span className={styles.speakerName}>
                     {isDirector ? t("roleplay.persona.none") : turn.actorName}
                   </span>
+                  {isAiDirector && (
+                    <span className={styles.aiDirectorBadge}>
+                      {t("roleplay.story.stage.aiDirectorBadge", { defaultValue: "AI" })}
+                    </span>
+                  )}
                   {targetNames.length > 0 && (
                     <span className={styles.targetTag}>→ {targetNames.join(listSep)}</span>
                   )}
@@ -317,7 +373,7 @@ export function StoryStage({
                     </span>
                   )}
                   <span className={styles.spacer} />
-                  {onRewindTurn && !runningActorId && !isDiscarded && scene.status !== "settled" && !busy && (
+                  {onRewindTurn && !anyGenerating && !isDiscarded && scene.status !== "settled" && !busy && (
                     <button
                       type="button"
                       className={styles.rewindBtn}
@@ -359,6 +415,25 @@ export function StoryStage({
               </div>
               <div className={styles.turnBody}>
                 {streamingText ? <ScriptText text={streamingText} /> : <span className={styles.caretPulse}>…</span>}
+              </div>
+            </article>
+          )}
+
+          {directorNarrating && (
+            <article className={`${styles.turn} ${styles.turnDirector} ${styles.turnStreaming}`}>
+              <div className={styles.turnHead}>
+                <span className={styles.speakerName}>{t("roleplay.persona.none")}</span>
+                <span className={styles.aiDirectorBadge}>
+                  {t("roleplay.story.stage.aiDirectorBadge", { defaultValue: "AI" })}
+                </span>
+                <span className={styles.streamingTag}>
+                  {directorBusy === "transitioning"
+                    ? t("roleplay.story.director.busyTransition", { defaultValue: "撰写转场…" })
+                    : t("roleplay.story.director.busyNarrating", { defaultValue: "撰写旁白…" })}
+                </span>
+              </div>
+              <div className={styles.turnBody}>
+                {directorStreamingText ? <ScriptText text={directorStreamingText} /> : <span className={styles.caretPulse}>…</span>}
               </div>
             </article>
           )}

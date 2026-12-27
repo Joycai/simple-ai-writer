@@ -86,13 +86,16 @@ import {
   type TimelineFile,
 } from "../model";
 import {
+  clearDirectorPlan,
   deleteStoryDir,
   loadCastPersonaCard,
+  loadDirectorPlan,
   loadStoriesIndex,
   loadStoryFile,
   loadTimelineFile,
   rebuildStoriesIndex,
   saveCastPersonaCard,
+  saveDirectorPlan,
   saveSceneMeta,
   saveStoriesIndex,
   saveStoryFile,
@@ -343,5 +346,58 @@ describe("story store persistence & rebuild", () => {
     const deadId = "st-empty-dead";
     files.set(`/proj/.ai-writer/roleplay/stories/${deadId}/story.json`, "{}");
     expect(await loadStoryFile(PROJECT, deadId)).toBeNull();
+  });
+
+  it("hydrates default director config for legacy stories and round-trips/clears director-plan.json", async () => {
+    const storyId = "st-legacy";
+    await saveStoryFile(PROJECT, {
+      meta: {
+        id: storyId,
+        title: "旧版故事",
+        sharedKnowledge: emptySharedKnowledge(),
+        cursorNodeId: null,
+        activeSceneId: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      cast: [],
+    });
+    const loaded = await loadStoryFile(PROJECT, storyId);
+    expect(loaded?.meta.director).toEqual({ modelId: null, instruction: "" });
+
+    await saveDirectorPlan(PROJECT, storyId, "sn-1", {
+      id: "dp-abc",
+      sceneId: "sn-1",
+      authorIdea: "先对峙后转场",
+      approach: "一步步推",
+      status: "draft",
+      beats: [
+        {
+          id: "b1",
+          kind: "interact",
+          title: "对峙",
+          detail: "围绕账簿",
+          status: "pending",
+          targetCastIds: ["sc-shen", "../bad"],
+          maxTurns: 99,
+        },
+        {
+          id: "b1",
+          kind: "narration",
+          title: "重复ID应去重",
+          detail: "不应保留重复beat id",
+          status: "pending",
+        },
+      ],
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const loadedPlan = await loadDirectorPlan(PROJECT, storyId, "sn-1");
+    expect(loadedPlan?.beats).toHaveLength(1);
+    expect(loadedPlan?.beats[0].targetCastIds).toEqual(["sc-shen"]);
+    expect(loadedPlan?.beats[0].maxTurns).toBe(MAX_AUTO_TURNS);
+
+    await clearDirectorPlan(PROJECT, storyId, "sn-1");
+    expect(await loadDirectorPlan(PROJECT, storyId, "sn-1")).toBeNull();
   });
 });
