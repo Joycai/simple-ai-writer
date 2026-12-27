@@ -1598,6 +1598,8 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           timeline: liveTimeline,
           scene: liveScene,
           turns: curTurns,
+          loreIndex: useLoreStore.getState().index,
+          loreScope: useLoreStore.getState().scope,
         });
         controller.signal.throwIfAborted();
         if (!isCurrentRun()) return null;
@@ -1916,6 +1918,8 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
                 timeline: liveTimeline,
                 scene: liveScene,
                 turns: get().sceneRuns[sceneId]?.turns ?? [],
+                loreIndex: useLoreStore.getState().index,
+                loreScope: useLoreStore.getState().scope,
               });
               suggestion = await draftTransitionSuggestion({
                 conn: connRes.conn,
@@ -4366,6 +4370,8 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           timeline: curTimeline,
           scene: curScene,
           turns,
+          loreIndex: useLoreStore.getState().index,
+          loreScope: useLoreStore.getState().scope,
         });
         const existingPlan = get().sceneRuns[sceneId]?.directorPlan ?? null;
         const plan = await planSceneProgression({
@@ -4539,6 +4545,8 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           timeline: curTimeline,
           scene: curScene,
           turns,
+          loreIndex: useLoreStore.getState().index,
+          loreScope: useLoreStore.getState().scope,
         });
         const text = await streamDirectorNarration({
           conn: connRes.conn,
@@ -4636,6 +4644,8 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           timeline: curTimeline,
           scene: curScene,
           turns,
+          loreIndex: useLoreStore.getState().index,
+          loreScope: useLoreStore.getState().scope,
         });
         const bridgeText = await streamDirectorNarration({
           conn: connRes.conn,
@@ -4664,16 +4674,22 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         );
         if (!isCurrentRun() || controller.signal.aborted) return;
 
+        const liveStory = get().activeStory ?? curStory;
+        const liveTimeline = get().activeTimeline ?? curTimeline;
+        const liveScene = liveTimeline.scenes.find((s) => s.id === sceneId) ?? curScene;
+        const liveRun = get().sceneRuns[sceneId];
         const updatedContext = await buildDirectorContext({
           projectPath,
-          story: curStory,
-          timeline: get().activeTimeline ?? curTimeline,
-          scene: get().activeTimeline?.scenes.find((s) => s.id === sceneId) ?? curScene,
-          turns: get().sceneRuns[sceneId]?.turns ?? turns,
+          story: liveStory,
+          timeline: liveTimeline,
+          scene: liveScene,
+          turns: liveRun?.loaded ? liveRun.turns : turns,
+          loreIndex: useLoreStore.getState().index,
+          loreScope: useLoreStore.getState().scope,
         });
-        const curIdx = curTimeline.nodes.findIndex((n) => n.id === curScene.timelineNodeId);
-        const nextNodeLabel = curIdx >= 0 && curIdx + 1 < curTimeline.nodes.length
-          ? curTimeline.nodes[curIdx + 1].label
+        const curIdx = liveTimeline.nodes.findIndex((n) => n.id === liveScene.timelineNodeId);
+        const nextNodeLabel = curIdx >= 0 && curIdx + 1 < liveTimeline.nodes.length
+          ? liveTimeline.nodes[curIdx + 1].label
           : null;
         const transConnRes = await resolveDirectorConn(projectPath, "roleplay:director-transition", controller.signal);
         if (!transConnRes.ok) throw new Error(transConnRes.error);
