@@ -1,6 +1,6 @@
 [package]
 name = "simple-ai-writer"
-version = "2.6.2"
+version = "2.6.3"
 description = "Simple AI Writer"
 authors = ["joycai"]
 edition = "2021"
