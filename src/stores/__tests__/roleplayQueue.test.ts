@@ -11,6 +11,7 @@ import { runStructuredTask } from "../../lib/agent/structured";
 import { appendTurn, loadTranscript } from "../../lib/roleplay/transcript";
 import { parseMemory, renderMemory } from "../../lib/roleplay/memory";
 import { agentDir, listArchives, memoryPath, rosterPath, sessionPath, transcriptPath } from "../../lib/roleplay/store";
+import { resetRoleplaySlotsForTest, tryAcquireRoleplaySlot } from "../../lib/roleplay/scheduler";
 import { useRoleplayStore } from "../roleplayStore";
 import { useAiStore } from "../aiStore";
 
@@ -90,6 +91,7 @@ const agent: RoleplayAgent = { id: "rp-queue", kind: "character", name: hero.nam
 let loreIndex: LoreIndex;
 
 beforeEach(() => {
+  resetRoleplaySlotsForTest();
   useRoleplayStore.getState().reset();
   files.clear();
   dirs.clear();
@@ -731,3 +733,55 @@ it("commits role fields and area ownership together for editor create and edit",
   expect(JSON.parse(files.get(newAreaMeta)!)).toMatchObject({ boundTo: id, name: next.name + "的旧事" });
   expect(JSON.parse(files.get(rosterPath("/p"))!).agents).toEqual([updated]);
 });
+
+it.each(["reset", "load"] as const)(
+  "does not re-entrantly pump queued jobs on the old project during %s",
+  async (mode) => {
+    const runningAgent: RoleplayAgent = { ...agent, id: "rp-running", name: "运行中" };
+    const queuedAgent: RoleplayAgent = { ...agent, id: "rp-queued", name: "排队中" };
+    files.set(rosterPath("/p"), JSON.stringify({ agents: [runningAgent, queuedAgent] }));
+    files.set(rosterPath("/other"), JSON.stringify({ agents: [] }));
+
+    vi.mocked(runStructuredTask).mockResolvedValue(JSON.stringify({ events: [] }));
+    let releaseRunning!: () => void;
+    const startedIds: string[] = [];
+    vi.mocked(runAgent).mockImplementation(async ({ messages, onOutputText }) => {
+      const sys = String(messages[0]?.content ?? "");
+      if (sys.includes("排队中")) startedIds.push("rp-queued");
+      else startedIds.push("rp-running");
+      await new Promise<void>((resolve) => {
+        releaseRunning = resolve;
+      });
+      onOutputText?.("done");
+      return { rounds: 1, inputTokens: 1, outputTokens: 1, cachedTokens: 0, reportedCost: null, outcome: "completed" };
+    });
+
+    const store = useRoleplayStore.getState();
+    await store.load("/p");
+    await store.select(runningAgent.id);
+
+    // Occupy 2 of the 3 global slots externally so rp-running fills slot 3 and rp-queued waits in queue.
+    expect(tryAcquireRoleplaySlot("ext:1")).toBe(true);
+    expect(tryAcquireRoleplaySlot("ext:2")).toBe(true);
+    try {
+      await store.send(runningAgent.id, "开始占用最后一个槽位。");
+      await vi.waitFor(() => expect(runAgent).toHaveBeenCalledTimes(1));
+      await store.send(queuedAgent.id, "应当在重置或切换时被清空，不能启动。");
+      expect(useRoleplayStore.getState().queue.map((j) => j.agentId)).toEqual(["rp-queued"]);
+
+      if (mode === "reset") {
+        store.reset();
+      } else {
+        await store.load("/other");
+      }
+
+      expect(useRoleplayStore.getState().queue).toEqual([]);
+      expect(useRoleplayStore.getState().running).toEqual([]);
+      expect(startedIds).toEqual(["rp-running"]);
+      expect(runAgent).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseRunning?.();
+      resetRoleplaySlotsForTest();
+    }
+  },
+);

@@ -24,6 +24,9 @@
 | [11-lore-binding-lld.md](11-lore-binding-lld.md) | **绑定与自动注入的粒度**（`shipped`）：主角条目正文常驻、勾中的特征常驻、**其余照常自动注入**——账本下沉到特征级、`selectLore` 的 `coreDone` / `excludeFacets`、四片 PR 与逐条验收 | 改绑定语义、`selectLore` 的入参、或 `lib/agent/compact.ts` 的注入账本之前 |
 | [12-context-trace-plan.md](12-context-trace-plan.md) | **取材事实**（`shipped`，含设计稿 04c 的界面）：每一轮命中了哪些条目/特征、被什么关键字激活、什么没进去；以及首轮发送之前的**预估**（`history` 还是 null 时构成条只画得出工具 schema）。含「常驻与本轮为何必须分栏」「记忆区为何不能并栏」「`BoundContent` 为何长出第二个字段」 | 改 `lib/roleplay/trace.ts` / `traceView.ts`、`components/roleplay/TurnTrace.tsx`、`ContinueOutcome` / `SeedOutcome` 的出口、或 `checkBindings` 的跳过条件之前——**四种装订的口径在 §7.1，三句不能混的话在 §7.2** |
 | [13-scene-memory-and-narrator-archive-plan.md](13-scene-memory-and-narrator-archive-plan.md) | **场次记忆与旁白归档**（`shipped`）：作者预期与实现的七处差异，其中两处语义装反——「另起一场」实际没丢弃任何东西、`none` 身份是陌生人而非导演。含**场次地址 `<agentId>#<N>`** 的定义、`MemoryRecord.scene` 这一个字段为何同时是三条需求的地基、六片 PR 的切分与逐条验收、以及八条「不做什么」的围栏 | 改 `sceneTools.ts` / `conversationTools.ts` / `newSession` 的分拣分支 / `AuthorPersona` / `renderMemoryBlock` 之前——**「另起一场」＝作废、废弃场次默认不可见、记忆区只走显式读路径，这三条在 §2/§3** |
+| [14-story-mode-hld.md](14-story-mode-hld.md) | **故事模式 HLD**（`shipped`）：独立故事容器、可选公共知识、多角色建档、非线性时间线、三姿态切换、受限自主互动与四重结构隔离记忆 | 改故事模式顶层架构、公共/私有知识边界或时间线因果不变量之前 |
+| [15-story-mode-lld.md](15-story-mode-lld.md) | **故事模式 LLD**（`shipped`）：磁盘目录、极性投影、`[@角色名]` 路由器、`runSceneOrchestration` 状态机、多角色前情沉降、`storySceneReader` 与记事本适配器 | 改 `lib/roleplay/story/*` 或 `storyRoleplayStore` 持久化文法与编排状态机之前 |
+| [16-story-mode-plan.md](16-story-mode-plan.md) | **故事模式实施计划**（`shipped`）：PR0–PR6 切片、验收标准、十个跨模块回归暗坑与真机端到端验收清单 | 复盘切片验收或追踪回归防线时 |
 
 ## 一分钟版本
 

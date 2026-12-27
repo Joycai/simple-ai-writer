@@ -97,7 +97,13 @@ import type {
   AreaNote, ArchiveInfo, SceneInfo, SceneReader, SceneSlice,
 } from "../lib/roleplay/sceneTools";
 import { currentSceneNo } from "../lib/roleplay/scene";
-import { hasQueuedJob, nextRunnableJobIndex } from "../lib/roleplay/scheduler";
+import {
+  hasQueuedJob,
+  nextRunnableJobIndex,
+  onRoleplaySlotReleased,
+  releaseRoleplaySlot,
+  tryAcquireRoleplaySlot,
+} from "../lib/roleplay/scheduler";
 import {
   agentDir, archiveDir, archiveSession, deleteAgentDir, listArchives, loadPersonaCard, loadRoster,
   loadSession, loadSummary, memoryPath, peekNextArchiveNo, readPersonaSource, personaPath, rosterPath, saveRoster, savePersonaCard,
@@ -440,6 +446,14 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    */
   const fileChanges: Partial<Record<string, Promise<unknown>>> = {};
   let pendingSends = new Map<string, { tail: Promise<void> }>();
+  let slotSeq = 0;
+  const activeSlotKeys = new Set<string>();
+  const releaseAllSoloSlots = () => {
+    for (const key of [...activeSlotKeys]) {
+      activeSlotKeys.delete(key);
+      releaseRoleplaySlot(key);
+    }
+  };
   let bindingCheckSequence = 0;
   /** Register synchronously so scene transitions, rewind, and user/agent notes share file order. */
   async function acquireFileChange(path: string): Promise<() => void> {
@@ -629,11 +643,24 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
    * 这两件事的失败后果完全不同：写不进 transcript 是数据丢失，跑不动模型只是
    * 一次重试。
    */
-  const runJob = async (job: Job) => {
-    if (!distributionAllows("roleplay")) return;
+  const runJob = async (job: Job, slotKey: string) => {
+    const release = () => {
+      if (activeSlotKeys.delete(slotKey)) releaseRoleplaySlot(slotKey);
+    };
+    const finishEarly = () => {
+      set((st) => ({ running: st.running.filter((x) => x !== job.agentId) }));
+      release();
+    };
+    if (!distributionAllows("roleplay")) {
+      finishEarly();
+      return;
+    }
     const { projectPath } = get();
     const agent = get().agents[job.agentId];
-    if (!projectPath || !agent) return;
+    if (!projectPath || !agent) {
+      finishEarly();
+      return;
+    }
 
     const persistRun = () => persistSession(projectPath, job.agentId)
       .catch((error: unknown) => console.warn("[roleplay] session cache write failed", error));
@@ -643,8 +670,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const lifetime = pendingSends;
       patchSession(job.agentId, (s) => ({ ...s, error: resolved.error, stopped: false, lastJob: job }));
       await persistRun();
-      if (lifetime !== pendingSends) return;
+      if (lifetime !== pendingSends) {
+        release();
+        return;
+      }
       set((st) => ({ running: st.running.filter((x) => x !== job.agentId) }));
+      release();
       void pump();
       return;
     }
@@ -1138,9 +1169,12 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
             delete aborts[job.agentId];
             return { running: st.running.filter((x) => x !== job.agentId), aborts };
           });
+          release();
           void pump();
+          return;
         }
       }
+      release();
     }
   };
 
@@ -1153,13 +1187,20 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       const idx = nextRunnableJobIndex(queue, running, compacting);
       if (idx < 0) return;
       const job = queue[idx];
+      const slotKey = `solo:${job.agentId}:${++slotSeq}`;
+      if (!tryAcquireRoleplaySlot(slotKey)) return;
+      activeSlotKeys.add(slotKey);
       set((st) => ({
         queue: st.queue.filter((_, i) => i !== idx),
         running: [...st.running, job.agentId],
       }));
-      void runJob(job);
+      void runJob(job, slotKey);
     }
   };
+
+  onRoleplaySlotReleased(() => {
+    if (get().queue.length > 0) void pump();
+  });
 
   return {
     projectPath: null,
@@ -1193,8 +1234,10 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       // `aborts` 一起被丢掉，留下几个谁也停不了的运行往旧项目里写。
       if (get().projectPath !== projectPath) {
         pendingSends = new Map();
-        for (const c of Object.values(get().aborts)) c.abort();
+        const prevAborts = Object.values(get().aborts);
         set({ sessions: {}, running: [], compacting: [], queue: [], aborts: {}, activeAgentId: null, unread: {}, stale: {} });
+        for (const c of prevAborts) c.abort();
+        releaseAllSoloSlots();
       }
       set({ projectPath, loaded: false, rosterError: null });
       try {
@@ -1225,15 +1268,17 @@ export const useRoleplayStore = create<RoleplayState>((set, get) => {
       }
     },
 
-    // 项目关掉了。跑着的先掐断——丢掉 aborts 表等于把它们变成谁也停不了的运行。
+    // 项目关掉了。先清状态并中止，再释放池位，防止同步 pump() 对旧项目再入队。
     reset: () => {
       pendingSends = new Map();
-      for (const c of Object.values(get().aborts)) c.abort();
+      const prevAborts = Object.values(get().aborts);
       set({
         projectPath: null, loaded: false, rosterError: null, order: [], agents: {},
         authorPersona: NO_PERSONA, sessions: {}, activeAgentId: null,
         running: [], compacting: [], queue: [], aborts: {}, unread: {}, stale: {}, preflight: {},
       });
+      for (const c of prevAborts) c.abort();
+      releaseAllSoloSlots();
     },
 
     createAgent: async (draft, areaChoice) => {

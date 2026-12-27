@@ -11,12 +11,18 @@ import { useTranslation } from "react-i18next";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { useRoleplayStore, type AgentDraft } from "../../stores/roleplayStore";
+import { useStoryRoleplayStore } from "../../stores/storyRoleplayStore";
+import { useAgentStore } from "../../stores/agentStore";
+import { readPref, writePref } from "../../lib/prefs";
 import { RoleplayRoster } from "./RoleplayRoster";
 import { RoleplayChat } from "./RoleplayChat";
 import { AgentComposer } from "./AgentComposer";
 import { ScriptText } from "./ScriptText";
+import { StoryTheaterPanel } from "./story/StoryTheaterPanel";
 import { avatarGlyph, type RoleplayAgent } from "../../lib/roleplay/model";
 import styles from "./RoleplayPanel.module.css";
+
+type RoleplayMode = "solo" | "story";
 
 const PAGE_ENTER_ANIMATIONS = new Set([
   "roleplayConversationEnter", "roleplayPageReducedEnter",
@@ -43,6 +49,9 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const createAgent = useRoleplayStore((s) => s.createAgent);
   const select = useRoleplayStore((s) => s.select);
 
+  const [mode, setMode] = useState<RoleplayMode>(() =>
+    readPref("app:roleplayMode") === "story" ? "story" : "solo",
+  );
   const [editing, setEditing] = useState<RoleplayAgent | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
@@ -51,11 +60,16 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const [initialPage, setInitialPage] = useState<"notebook" | "bindings" | "settings">();
   const editorTrigger = useRef<HTMLElement | null>(null);
   const canLeaveEditor = useRef<((proceed?: () => void) => boolean) | null>(null);
+  const canLeaveStory = useRef<(() => boolean) | null>(null);
   const jumpFromNotebook = useRef<((turn: number) => void) | null>(null);
 
   useEffect(() => {
-    if (projectPath) void load(projectPath);
-    else reset();
+    if (projectPath) {
+      void load(projectPath);
+    } else {
+      reset();
+      useStoryRoleplayStore.getState().reset();
+    }
   }, [projectPath, load, reset]);
 
   // 知识库重扫过就重新比对绑定内容——「设定已更新」那条提示靠它出现。
@@ -68,6 +82,37 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   const active = activeAgentId ? agents[activeAgentId] : null;
   const characters = Object.values(loreIndex).flat();
 
+  const switchMode = (next: RoleplayMode) => {
+    if (next === mode) return;
+    const go = () => {
+      if (composerOpen) closeEditor(false);
+      setMode(next);
+      writePref("app:roleplayMode", next);
+    };
+    if (mode === "story" && next === "solo") {
+      if (canLeaveStory.current && !canLeaveStory.current()) return;
+      const { pending, pendingRoundLimits, pendingTruncations } = useAgentStore.getState();
+      const hasPending =
+        pending.some((p) => p.surface?.startsWith("story-narrator:"))
+        || pendingRoundLimits.some((p) => p.surface?.startsWith("story-narrator:"))
+        || pendingTruncations.some((p) => p.surface?.startsWith("story-narrator:"));
+      const hasRunning = Object.values(useStoryRoleplayStore.getState().narratorRuns).some((r) => r.running);
+      if (hasPending || hasRunning) {
+        if (!window.confirm(t("roleplay.story.narrator.pendingSwitchConfirm", {
+          defaultValue: "故事旁白正在生成或有待确认的审批卡，切换会取消当前生成，确定继续？",
+        }))) {
+          return;
+        }
+        useStoryRoleplayStore.getState().stopNarrator();
+      }
+    }
+    if (mode === "solo" && composerOpen && canLeaveEditor.current) {
+      canLeaveEditor.current(go);
+      return;
+    }
+    go();
+  };
+
   if (!projectPath) {
     return (
       <div className={styles.blank}>
@@ -76,7 +121,52 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
     );
   }
 
-  if (!loaded) return <div className={styles.blank} />;
+  const modeBar = (
+    <div className={styles.modeBar}>
+      <div
+        className={styles.modeSwitch}
+        role="tablist"
+        aria-label={t("roleplay.mode.label", { defaultValue: "剧场模式" })}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "solo"}
+          className={`${styles.modeTab} ${mode === "solo" ? styles.modeTabOn : ""}`}
+          onClick={() => switchMode("solo")}
+        >
+          {t("roleplay.mode.solo", { defaultValue: "自由扮演" })}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "story"}
+          className={`${styles.modeTab} ${mode === "story" ? styles.modeTabOn : ""}`}
+          onClick={() => switchMode("story")}
+        >
+          {t("roleplay.mode.story", { defaultValue: "故事" })}
+        </button>
+      </div>
+    </div>
+  );
+
+  if (mode === "story") {
+    return (
+      <div className={styles.root}>
+        {modeBar}
+        <StoryTheaterPanel key={projectPath} projectPath={projectPath} canLeaveRef={canLeaveStory} />
+      </div>
+    );
+  }
+
+  if (!loaded) {
+    return (
+      <div className={styles.root}>
+        {modeBar}
+        <div className={styles.blank} />
+      </div>
+    );
+  }
 
   async function quickCreate(draft: AgentDraft) {
     if (creating) return;
@@ -145,7 +235,8 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
   };
 
   return (
-    <>
+    <div className={styles.root}>
+      {modeBar}
       {createError && <div role="alert" className={styles.rosterError}>{createError}</div>}
       {rosterError && <div className={styles.rosterError}>{rosterError}</div>}
       {order.length === 0 && !composerOpen ? (
@@ -280,6 +371,6 @@ function ProjectRoleplayPanel({ projectPath }: { projectPath: string | null }) {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

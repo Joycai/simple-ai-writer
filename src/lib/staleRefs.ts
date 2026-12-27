@@ -140,6 +140,24 @@ async function sweepPinnedLore(into: StaleSweep): Promise<void> {
 
 // ─── Roleplay roster ─────────────────────────────────────────────────────────
 
+async function prunePoolRefs(
+  knowledge: unknown,
+  gone: (p: unknown) => Promise<boolean>,
+): Promise<number> {
+  if (!knowledge || typeof knowledge !== "object") return 0;
+  const pool = (knowledge as Record<string, unknown>).pool;
+  if (!Array.isArray(pool)) return 0;
+  const live: unknown[] = [];
+  let dropped = 0;
+  for (const item of pool) {
+    const dirPath = item && typeof item === "object" ? (item as Record<string, unknown>).dirPath : null;
+    if (typeof dirPath === "string" && (await gone(dirPath))) dropped++;
+    else live.push(item);
+  }
+  if (dropped > 0) (knowledge as Record<string, unknown>).pool = live;
+  return dropped;
+}
+
 /**
  * Prune dead entity references from `agents.json`, in place.
  *
@@ -186,16 +204,7 @@ async function sweepRoster(projectPath: string, into: StaleSweep): Promise<void>
       }
       a.boundPaths = live;
     }
-    const knowledge = a.knowledge as Record<string, unknown> | undefined;
-    if (knowledge && Array.isArray(knowledge.pool)) {
-      const livePool: unknown[] = [];
-      for (const item of knowledge.pool) {
-        const dirPath = item && typeof item === "object" ? (item as Record<string, unknown>).dirPath : null;
-        if (typeof dirPath === "string" && await isGone(dirPath)) into.rosterRefs++;
-        else livePool.push(item);
-      }
-      knowledge.pool = livePool;
-    }
+    into.rosterRefs += await prunePoolRefs(a.knowledge, gone);
     const ap = a.authorPersona as Record<string, unknown> | undefined;
     if (ap && typeof ap.dirPath === "string" && (await gone(ap.dirPath))) {
       ap.dirPath = null;
@@ -205,6 +214,55 @@ async function sweepRoster(projectPath: string, into: StaleSweep): Promise<void>
 
   if (into.rosterRefs !== before) {
     await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
+  }
+}
+
+/**
+ * Prune dead entity references from `.ai-writer/roleplay/stories/<storyId>/story.json`.
+ * Same raw-JSON in-place discipline as `sweepRoster`: unknown fields survive untouched.
+ */
+async function sweepStories(projectPath: string, into: StaleSweep): Promise<void> {
+  const root = `${projectPath}/.ai-writer/roleplay/stories`;
+  let dirs: Awaited<ReturnType<typeof readDir>>;
+  try {
+    dirs = await readDir(root);
+  } catch {
+    return;
+  }
+  const gone = async (p: unknown): Promise<boolean> =>
+    typeof p === "string" && (await isGone(p));
+
+  for (const entry of dirs) {
+    if (!entry.isDirectory) continue;
+    const path = `${entry.path}/story.json`;
+    if (!(await fileExists(path))) continue;
+    let data: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(await readFile(path));
+      if (!parsed || typeof parsed !== "object") continue;
+      data = parsed as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+
+    const before = into.rosterRefs;
+    const meta = data.meta as Record<string, unknown> | undefined;
+    into.rosterRefs += await prunePoolRefs(meta?.sharedKnowledge, gone);
+
+    const cast = Array.isArray(data.cast) ? data.cast : [];
+    for (const raw of cast) {
+      if (!raw || typeof raw !== "object") continue;
+      const member = raw as Record<string, unknown>;
+      if (typeof member.primaryDirPath === "string" && (await gone(member.primaryDirPath))) {
+        member.primaryDirPath = null;
+        into.rosterRefs++;
+      }
+      into.rosterRefs += await prunePoolRefs(member.knowledge, gone);
+    }
+
+    if (into.rosterRefs !== before) {
+      await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
+    }
   }
 }
 
@@ -291,6 +349,7 @@ export async function sweepStaleRefs(projectPath: string): Promise<StaleSweep> {
   await sweepPinnedLore(result);
   if (projectPath) {
     await sweepRoster(projectPath, result);
+    await sweepStories(projectPath, result);
     await sweepSessions(projectPath, result);
   }
   return result;

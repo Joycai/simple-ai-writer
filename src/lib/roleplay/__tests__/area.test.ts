@@ -32,7 +32,7 @@ vi.mock("../../fs/fileio", () => ({
 }));
 vi.mock("../../lore/entity", () => ({ scanEntityFolder: vi.fn(async () => []) }));
 
-import { addAreaEntry, generateAreaId, isValidAreaId } from "../area";
+import { addAreaEntry, generateAreaId, isValidAreaId, updateAreaEntry } from "../area";
 
 describe("记忆区的条目格式", () => {
   it("关键字落成 aliases —— selectLore 认的就是这个字段", async () => {
@@ -72,5 +72,47 @@ describe("记忆区的条目格式", () => {
     await expect(
       addAreaEntry("/p", "../evil", { title: "", body: "", keys: [], scene: 0 }, 0),
     ).rejects.toThrow("invalid area id");
+  });
+
+  it("supports custom rootDir isolation and optional storySceneId frontmatter", async () => {
+    files.clear(); dirs.clear();
+    const storyRoot = "/p/.ai-writer/roleplay/stories/st-1/areas";
+    const id = await addAreaEntry("/p", "rp-area-story", {
+      title: "码头交锋", body: "她把密信烧了。", keys: ["密信"], scene: 1, storySceneId: "sn-1",
+    }, 1755000000, storyRoot);
+    const md = files.get(`${storyRoot}/rp-area-story/history/${id}/index.md`)!;
+    expect(md).toContain('storySceneId: "sn-1"');
+    expect(files.has(`/p/.ai-writer/roleplay/areas/rp-area-story/history/${id}/index.md`)).toBe(false);
+  });
+
+  it("preserves frontmatter including storySceneId when updating Windows CRLF area entries", async () => {
+    files.clear(); dirs.clear();
+    const storyRoot = "/p/.ai-writer/roleplay/stories/st-1/areas";
+    const entryPath = `${storyRoot}/rp-area-story/history/e001/index.md`;
+    files.set(
+      entryPath,
+      "---\r\nname: \"原标题\"\r\naliases: [\"铜铃\"]\r\nscene: 2\r\nstorySceneId: \"sn-3\"\r\nrecordedAt: 1700000000\r\n---\r\n\r\n旧正文。\r\n",
+    );
+    await updateAreaEntry("/p", "rp-area-story", "e001", { title: "新标题", body: "新正文。" }, storyRoot);
+    const updated = files.get(entryPath)!;
+    expect(updated).toContain('name: "新标题"');
+    expect(updated).toContain('storySceneId: "sn-3"');
+    expect(updated).toContain("scene: 2");
+    expect(updated).toContain("recordedAt: 1700000000");
+    expect(updated).not.toContain("旧正文");
+  });
+
+  it("handles empty YAML frontmatter with body horizontal rule and CRLF multiline firstSentence", async () => {
+    files.clear(); dirs.clear();
+    const storyRoot = "/p/.ai-writer/roleplay/stories/st-1/areas";
+    const entryPath = `${storyRoot}/rp-area-story/history/e002/index.md`;
+    files.set(entryPath, "---\r\n---\r\n\r\n正文首行\r\n---\r\n页脚\r\n");
+    await updateAreaEntry("/p", "rp-area-story", "e002", { title: "保留正文分隔线" }, storyRoot);
+    const updated = files.get(entryPath)!;
+    expect(updated).toBe("---\nname: \"保留正文分隔线\"\n---\n\n正文首行\r\n---\r\n页脚\n");
+
+    await updateAreaEntry("/p", "rp-area-story", "e002", { body: "第一行无句号\r\n第二行后续" }, storyRoot);
+    const withBody = files.get(entryPath)!;
+    expect(withBody).toContain('summary: "第一行无句号"');
   });
 });

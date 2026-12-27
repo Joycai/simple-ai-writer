@@ -13,7 +13,7 @@ import type {
   RoleplayAgent,
 } from "./model";
 
-interface ResolvedCharacterKnowledge {
+export interface ResolvedCharacterKnowledge {
   effectiveIndex: LoreIndex;
   residentPaths: string[];
   hiddenAccess: HiddenFacetAccess | undefined;

@@ -397,7 +397,8 @@
   color: var(--color-text-soft);
   cursor: pointer;
 }
-.keyChip:hover { border-color: var(--color-border-accent); color: var(--color-text-primary); }
+.keyChip:hover:not(:disabled) { border-color: var(--color-border-accent); color: var(--color-text-primary); }
+.keyChip:disabled { opacity: 0.5; cursor: default; }
 
 .keyAdd {
   display: flex;

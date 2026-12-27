@@ -456,4 +456,54 @@ describe("round-trip 加固", () => {
     // 计数器也没被假 id 抬高。
     expect(parsed.next).toBe(2);
   });
+
+  it("round-trips storySceneId and resolvedInSceneId without mistaking them for subject or touching 1:1 output", () => {
+    const soloMd = renderMemory(AGENT, doc([rec({ id: "m1", scene: 2, turn: 4, subject: null })], 2));
+    expect(soloMd).not.toContain("storyScene=");
+    expect(soloMd).not.toContain("resolvedIn=");
+
+    const storyDoc = doc([
+      rec({
+        id: "m1",
+        status: "done",
+        scene: 1,
+        turn: 5,
+        subject: null,
+        storySceneId: "sn-t1",
+        resolvedInSceneId: "sn-t2",
+        keys: ["密信"],
+      }),
+      rec({
+        id: "m2",
+        status: "open",
+        scene: 1,
+        turn: 6,
+        subject: "林晚",
+        storySceneId: "sn-t1",
+      }),
+    ], 3);
+    const parsed = parseMemory(renderMemory("sc-shen", storyDoc));
+    expect(parsed.records[0].subject).toBeNull();
+    expect(parsed.records[0].storySceneId).toBe("sn-t1");
+    expect(parsed.records[0].resolvedInSceneId).toBe("sn-t2");
+    expect(parsed.records[0].keys).toEqual(["密信"]);
+    expect(parsed.records[1].subject).toBe("林晚");
+    expect(parsed.records[1].storySceneId).toBe("sn-t1");
+    expect(parsed.records[1].resolvedInSceneId).toBeUndefined();
+  });
+
+  it("ignores empty subject segments on parse and clears resolvedInSceneId when revising status back to open", () => {
+    const raw = `<!-- roleplay-memory agent=rp-a-0001 next=2 -->\n## 事件 <!-- event -->\n### [m1] 码头会面 · · open · scene 1 · turn 2 · storyScene=sn-1\n见面细节\n`;
+    const parsed = parseMemory(raw);
+    expect(parsed.records).toHaveLength(1);
+    expect(parsed.records[0].subject).toBeNull();
+    expect(parsed.records[0].status).toBe("open");
+
+    const closed = doc([
+      rec({ id: "m1", kind: "pact", status: "done", storySceneId: "sn-1", resolvedInSceneId: "sn-2" }),
+    ], 2);
+    const reopened = reviseRecord(closed, "m1", { status: "open" }, 500);
+    expect(reopened?.record.status).toBe("open");
+    expect(reopened?.record.resolvedInSceneId).toBeNull();
+  });
 });

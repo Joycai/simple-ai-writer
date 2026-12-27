@@ -88,6 +88,7 @@ export const PREF_KEYS = [
   // an installation property: one 公文 format is reused across every project.
   "app:docxDefaultFormat",
   "app:roleplayBeta",
+  "app:roleplayMode",
   "app:translateBeta",
   "app:comfyuiBeta",
   // 助手工具包模式（orchestrator 档）的 Beta 开关 — lib/agent/packFlag.
@@ -249,6 +250,7 @@ export const WINDOW_LOCAL_PREF_KEYS: readonly string[] = [
   "app:generateDocuments",
   // The assistant drawer's tab (生成 / 聊天 / 一致性 / 扮演) and dock state.
   "app:aiDrawerMode",
+  "app:roleplayMode",
   "app:aiCompanionMode",
   "app:aiCompanionWidth",
   "app:bookmarksDockOpen",

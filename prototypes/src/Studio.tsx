@@ -23,9 +23,11 @@ import { ModelGroupsReview } from "./ModelGroupsReview";
 import { themes } from "./fixtures";
 
 import { RoleEditor } from "./RoleEditor";
+import { StoryTheater } from "./StoryTheater";
 import { ExecutionTraceReview } from "./ExecutionTraceReview";
 
 const pages = [
+  { id: "story-theater", label: "故事剧场", number: "16", icon: BookOpen },
   { id: "execution-trace", label: "执行过程卡片", number: "15", icon: Layers },
   { id: "role-editor", label: "角色编辑", number: "14", icon: BookOpen },
   { id: "parallel-writing", label: "多模型并行写作", number: "13", icon: Layers },
@@ -79,6 +81,7 @@ export function Studio() {
     setTheme(next.value);
   };
 
+  if (page === "story-theater") return <StoryTheater />;
   if (page === "role-editor") return <RoleEditor />;
   if (page === "session-permissions-live") return <SessionPermissionsReview />;
   if (page === "lore-image-generation") return <LoreImageGenerationReview />;
