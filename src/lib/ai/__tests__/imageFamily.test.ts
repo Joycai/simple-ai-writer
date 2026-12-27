@@ -14,6 +14,9 @@ describe("image model families", () => {
     ["gemini-nano-banana-3", "nanobanana-3"],
     ["gemini-nano-banana-2.1", "nanobanana-2"],
     ["gemini-3.1-flash-image-preview", "nanobanana-2"],
+    ["doubao-seedream-5.5", "seedream-5-pro"],
+    ["doubao-seedream-5-5-261028", "seedream-5-pro"],
+    ["dola-seedream-5-5-261028", "seedream-5-pro"],
     ["doubao-seedream-5.0-pro", "seedream-5-pro"],
     ["qwen-image-3.0", "qwen-image"],
     ["gemini-3.1-flash", undefined],
@@ -53,6 +56,16 @@ describe("image model families", () => {
   it("Nano Banana 2 supports its own resolution menu", () => {
     expect(imageRequestParams({ dialect: "nanobanana-2" }, { resolution: "512", aspect: "1:4" })).toEqual({ imageSize: "512", aspect: "1:4" });
     expect(() => imageRequestParams({ dialect: "nanobanana-2" }, { sizingMode: "exact", size: "1024x1024" })).toThrow();
+  });
+
+  it("resolves Seedream 5.5 onto the ark route with pro dialect and 10 refs", () => {
+    expect(resolvedImageCaps("doubao-seedream-5-5-261028")).toEqual({
+      edit: true,
+      maxRefs: 10,
+      dialect: "seedream-5-pro",
+    });
+    expect(effectiveImageRoute("openai_compat", { modelId: "doubao-seedream-5-5-261028" })).toBe("ark");
+    expect(effectiveImageRoute("openai_compat", { modelId: "doubao-seedream-5.5" })).toBe("ark");
   });
 
   it("honors catalog image.route for user-defined image packs without explicit caps", () => {

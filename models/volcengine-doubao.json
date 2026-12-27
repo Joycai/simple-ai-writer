@@ -6,11 +6,11 @@
     "family": "Doubao & Seedream",
     "name": "ByteDance Doubao & Seedream",
     "desc": {
-      "zh": "豆包 Seed 2.0 / 2.1 原生思考档位、严格 Schema 与 Seedream 4 / 5 出图方言。",
-      "en": "Doubao Seed 2.0 / 2.1 effort ladders, strict schema flags, and Seedream 4 / 5 image dialects."
+      "zh": "豆包 Seed 2.0 / 2.1 原生思考档位、严格 Schema 与 Seedream 4 / 5 / 5.5 出图方言。",
+      "en": "Doubao Seed 2.0 / 2.1 effort ladders, strict schema flags, and Seedream 4 / 5 / 5.5 image dialects."
     },
-    "version": "1.0.0",
-    "checkedAt": "2026-10-26",
+    "version": "1.1.0",
+    "checkedAt": "2026-12-24",
     "docsUrl": "https://www.volcengine.com/docs/82379"
   },
   "models": [
@@ -46,6 +46,22 @@
         "effortCategory": "doubao",
         "levels": ["off", "low", "medium", "high"]
       }
+    },
+    {
+      "id": "seedream-5.5",
+      "preset": false,
+      "type": "image",
+      "match": {
+        "prefix": [
+          "doubao-seedream-5.5",
+          "doubao-seedream-5-5",
+          "dola-seedream-5.5",
+          "dola-seedream-5-5",
+          "seedream-5.5",
+          "seedream-5-5"
+        ]
+      },
+      "image": { "dialect": "seedream-5-pro", "route": "ark", "edit": true, "maxRefs": 10 }
     },
     {
       "id": "seedream-5-pro",

@@ -25,7 +25,7 @@ export function inferImageFamily(modelId: string): ImageDialect | undefined {
   if (/nano[-_ ]?banana[-_ ]?2(?:\b|_)|gemini[-_.]3[.-]1[-_.]flash[-_.]image(?:\b|_)/.test(id)) return "nanobanana-2";
   if (/nano[-_ ]?banana|gemini[-_.](?:2[.-]5[-_.]flash|3[-_.]pro)[-_.]image/.test(id)) return "nanobanana";
   if (/grok[-_.]imagine[-_.]image/.test(id)) return "grok-imagine";
-  if (/seedream[-_.]5[.-]0[-_.](?:pro|flash)/.test(id)) return "seedream-5-pro";
+  if (/seedream[-_.]5[.-](?:5(?:\b|_)|0[-_.](?:pro|flash))/.test(id)) return "seedream-5-pro";
   if (/seedream[-_.]5[.-]0[-_.]lite/.test(id)) return "seedream-5-lite";
   if (/seedream[-_.]4[.-][05]/.test(id)) return "seedream-4";
   if (/wan2[.-]7[-_.]image/.test(id)) return "wan2.7";
