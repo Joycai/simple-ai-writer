@@ -20,6 +20,7 @@ import type {
   ExternalRunTurnOptions,
 } from "../../types";
 import {
+  AGY_DEFAULT_MODE_CHOICES,
   extractAcpControls,
   groupAgyModels,
   isElevatedAcpMode,
@@ -42,7 +43,14 @@ import { acpUpdateToDeltas } from "./updates";
 import { parseAgyUsageJson, pickAgyQuotaGroup } from "./usage";
 
 const CLIENT_INFO = { name: "simple-ai-writer", version: "1.0.0" };
-const prefs = makeAgentPrefs("app:acpAgyPath", "app:acpSandbox", true);
+const prefs = makeAgentPrefs("app:acpAgyPath", "app:acpSandbox", true, "app:acpAgyDefaultMode");
+
+function getEffectiveDefaultMode(): string {
+  const saved = prefs.getDefaultMode();
+  if (!saved || !AGY_DEFAULT_MODE_CHOICES.some((o) => o.value === saved)) return "default";
+  if (isElevatedAcpMode(saved) && !prefs.isSandbox()) return "default";
+  return saved;
+}
 
 function buildInitParams(): AcpInitializeParams {
   return {
@@ -78,10 +86,10 @@ const updateListeners = new Map<string, Set<SessionUpdateListener>>();
 const permissionListeners = new Map<string, PermissionListener>();
 
 function setCachedConfigOptions(options: AcpConfigOption[] | null): void {
-  // Never carry an elevated execution mode into a fresh chat via the window cache.
+  // Clamp elevated modes to the effective sandbox-gated default for fresh chats.
   cachedConfigOptions =
     options && options.length > 0
-      ? patchConfigOptionValue(options, "mode", "default")
+      ? patchConfigOptionValue(options, "mode", getEffectiveDefaultMode())
       : null;
 }
 
@@ -264,6 +272,7 @@ export const agyDriver: ExternalAgentDriver = {
     supportsSandboxToggle: true,
     supportsQuota: true,
     defaultModeId: "default",
+    defaultModeChoices: AGY_DEFAULT_MODE_CHOICES,
     isElevatedMode: isElevatedAcpMode,
     groupModels: groupAgyModels,
     pickRelevantQuotaGroup: pickAgyQuotaGroup,
@@ -275,7 +284,17 @@ export const agyDriver: ExternalAgentDriver = {
   getExePath: () => prefs.getPath(),
   setExePath: (path) => prefs.setPath(path),
   isSandbox: () => prefs.isSandbox(),
-  setSandbox: (on) => prefs.setSandbox(on),
+  setSandbox: (on) => {
+    prefs.setSandbox(on);
+    if (cachedConfigOptions) setCachedConfigOptions(cachedConfigOptions);
+  },
+  getDefaultMode: getEffectiveDefaultMode,
+  setDefaultMode(modeId: string): void {
+    const valid = AGY_DEFAULT_MODE_CHOICES.some((o) => o.value === modeId) ? modeId : "default";
+    const safe = isElevatedAcpMode(valid) && !prefs.isSandbox() ? "default" : valid;
+    prefs.setDefaultMode(safe);
+    if (cachedConfigOptions) setCachedConfigOptions(cachedConfigOptions);
+  },
 
   detect(): Promise<string[]> {
     return invoke<string[]>("acp_detect", { kind: "agy" });
@@ -372,6 +391,7 @@ export const agyDriver: ExternalAgentDriver = {
 
       let sessionModels: AcpSessionNewResult["models"];
       let sessionConfig: AcpConfigOption[] | null = null;
+      let usedWarmSession = false;
 
       if (opts.existingSessionId) {
         try {
@@ -399,6 +419,7 @@ export const agyDriver: ExternalAgentDriver = {
       ) {
         sessionId = opts.warmSessionId;
         sessionConfig = cachedConfigOptions;
+        usedWarmSession = true;
         opts.onSessionBound(sessionId, sessionConfig ? extractAcpControls(sessionConfig) : null);
       }
 
@@ -458,7 +479,11 @@ export const agyDriver: ExternalAgentDriver = {
         opts.onDelta({ kind: "controls", controls: extractAcpControls(sessionConfig) });
       }
 
-      const applyConfigIfNeeded = async (configId: ExternalConfigKind, desired: string | null) => {
+      const applyConfigIfNeeded = async (
+        configId: ExternalConfigKind,
+        desired: string | null,
+        force = false,
+      ) => {
         if (!desired || !sessionId) return;
         const controls = extractAcpControls(sessionConfig);
         const currentValue =
@@ -473,7 +498,7 @@ export const agyDriver: ExternalAgentDriver = {
             : configId === "thought_level"
               ? controls.thoughtLevels
               : controls.modes;
-        if (currentValue === desired) return;
+        if (!force && currentValue === desired) return;
         if (options.length > 0 && !options.some((o) => o.value === desired)) return;
         try {
           const res = await conn.request<AcpSetConfigOptionResult>("session/set_config_option", {
@@ -494,11 +519,8 @@ export const agyDriver: ExternalAgentDriver = {
 
       await applyConfigIfNeeded("model", opts.desiredModelId);
       await applyConfigIfNeeded("thought_level", opts.desiredThoughtLevel);
-      if (opts.desiredModeId) {
-        await applyConfigIfNeeded("mode", opts.desiredModeId);
-      } else if (isElevatedAcpMode(extractAcpControls(sessionConfig).currentMode)) {
-        await applyConfigIfNeeded("mode", "default");
-      }
+      const targetMode = opts.desiredModeId ?? getEffectiveDefaultMode();
+      await applyConfigIfNeeded("mode", targetMode, usedWarmSession);
 
       if (signal.aborted) {
         return { sessionId, controls: sessionConfig ? extractAcpControls(sessionConfig) : null };

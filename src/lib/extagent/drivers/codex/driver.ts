@@ -19,6 +19,7 @@ import type {
 } from "../../types";
 import {
   buildCodexControls,
+  CODEX_MODES,
   DEFAULT_CODEX_MODE,
   groupCodexModels,
   isElevatedCodexMode,
@@ -51,7 +52,14 @@ const CLIENT_INFO = {
   version: "1.0.0",
 };
 
-const prefs = makeAgentPrefs("app:extCodexPath", "app:extCodexSandbox", true);
+const prefs = makeAgentPrefs("app:extCodexPath", "app:extCodexSandbox", true, "app:extCodexDefaultMode");
+
+function getEffectiveDefaultMode(): string {
+  const saved = prefs.getDefaultMode();
+  if (!saved || !CODEX_MODES.some((o) => o.value === saved)) return DEFAULT_CODEX_MODE;
+  if (isElevatedCodexMode(saved) && !prefs.isSandbox()) return DEFAULT_CODEX_MODE;
+  return saved;
+}
 
 function buildInitParams(): CodexInitializeParams {
   return { clientInfo: CLIENT_INFO, capabilities: null };
@@ -86,10 +94,8 @@ function setCachedControls(controls: ExternalControlSet | null): void {
     cachedControls = null;
     return;
   }
-  // Never carry an elevated approval mode (`never`) across sessions via cache.
-  cachedControls = isElevatedCodexMode(controls.currentMode)
-    ? { ...controls, currentMode: DEFAULT_CODEX_MODE }
-    : controls;
+  // Always normalize cached mode to the effective sandbox-gated default for fresh chats.
+  cachedControls = { ...controls, currentMode: getEffectiveDefaultMode() };
 }
 
 function clientKey(exe: string, projectPath: string): string {
@@ -213,7 +219,7 @@ async function ensureCodex(projectPath: string): Promise<{
         models,
         cachedControls?.currentModel ?? null,
         cachedControls?.currentThoughtLevel ?? null,
-        cachedControls?.currentMode ?? DEFAULT_CODEX_MODE,
+        cachedControls?.currentMode ?? getEffectiveDefaultMode(),
       );
       setCachedControls(controls);
     }
@@ -304,6 +310,7 @@ export const codexDriver: ExternalAgentDriver = {
     supportsSandboxToggle: true,
     supportsQuota: true,
     defaultModeId: DEFAULT_CODEX_MODE,
+    defaultModeChoices: CODEX_MODES,
     isElevatedMode: isElevatedCodexMode,
     groupModels: groupCodexModels,
     pickRelevantQuotaGroup: pickCodexQuotaGroup,
@@ -315,7 +322,17 @@ export const codexDriver: ExternalAgentDriver = {
   getExePath: () => prefs.getPath(),
   setExePath: (path) => prefs.setPath(path),
   isSandbox: () => prefs.isSandbox(),
-  setSandbox: (on) => prefs.setSandbox(on),
+  setSandbox: (on) => {
+    prefs.setSandbox(on);
+    if (cachedControls) setCachedControls(cachedControls);
+  },
+  getDefaultMode: getEffectiveDefaultMode,
+  setDefaultMode(modeId: string): void {
+    const valid = CODEX_MODES.some((o) => o.value === modeId) ? modeId : DEFAULT_CODEX_MODE;
+    const safe = isElevatedCodexMode(valid) && !prefs.isSandbox() ? DEFAULT_CODEX_MODE : valid;
+    prefs.setDefaultMode(safe);
+    if (cachedControls) setCachedControls(cachedControls);
+  },
 
   detect(): Promise<string[]> {
     return invoke<string[]>("acp_detect", { kind: "codex" });
@@ -365,7 +382,7 @@ export const codexDriver: ExternalAgentDriver = {
             cachedModels,
             cachedControls?.currentModel ?? null,
             cachedControls?.currentThoughtLevel ?? null,
-            cachedControls?.currentMode ?? DEFAULT_CODEX_MODE,
+            cachedControls?.currentMode ?? getEffectiveDefaultMode(),
           )
         : cachedControls;
     if (controls) setCachedControls(controls);
@@ -385,7 +402,7 @@ export const codexDriver: ExternalAgentDriver = {
     const nextModel = configId === "model" ? value : cachedControls?.currentModel ?? null;
     const nextEffort =
       configId === "thought_level" ? value : cachedControls?.currentThoughtLevel ?? null;
-    const nextMode = configId === "mode" ? value : cachedControls?.currentMode ?? DEFAULT_CODEX_MODE;
+    const nextMode = configId === "mode" ? value : cachedControls?.currentMode ?? getEffectiveDefaultMode();
 
     if (cachedModels.length > 0) {
       const rebuilt = buildCodexControls(cachedModels, nextModel, nextEffort, nextMode);
@@ -410,7 +427,8 @@ export const codexDriver: ExternalAgentDriver = {
     const { conn } = await ensureCodex(projectPath);
     if (signal.aborted) return { sessionId: opts.existingSessionId ?? "", controls: cachedControls };
 
-    const policy = resolveCodexPolicy(opts.desiredModeId, prefs.isSandbox(), projectPath);
+    const effectiveMode = opts.desiredModeId ?? getEffectiveDefaultMode();
+    const policy = resolveCodexPolicy(effectiveMode, prefs.isSandbox(), projectPath);
     let threadId: string | null = null;
     let activeModel = opts.desiredModelId ?? cachedControls?.currentModel ?? null;
     let activeEffort = opts.desiredThoughtLevel ?? cachedControls?.currentThoughtLevel ?? null;
@@ -451,7 +469,7 @@ export const codexDriver: ExternalAgentDriver = {
               cachedModels,
               activeModel,
               activeEffort,
-              opts.desiredModeId ?? DEFAULT_CODEX_MODE,
+              effectiveMode,
             )
           : cachedControls,
       );
@@ -465,7 +483,7 @@ export const codexDriver: ExternalAgentDriver = {
             cachedModels,
             activeModel,
             activeEffort,
-            opts.desiredModeId ?? DEFAULT_CODEX_MODE,
+            effectiveMode,
           )
         : cachedControls;
     if (controls) {

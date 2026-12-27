@@ -15,7 +15,7 @@ import type {
   CodexSandboxPolicy,
 } from "./protocol";
 
-const CODEX_MODES: readonly ExternalOptionValue[] = [
+export const CODEX_MODES: readonly ExternalOptionValue[] = [
   { value: "on-request", name: "On request" },
   { value: "read-only", name: "Read only" },
   { value: "untrusted", name: "Untrusted" },

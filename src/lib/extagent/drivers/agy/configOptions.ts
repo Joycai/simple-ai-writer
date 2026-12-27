@@ -6,6 +6,13 @@
 import type { ExternalControlSet, ExternalModelGroup, ExternalOptionValue } from "../../types";
 import type { AcpConfigOption } from "./protocol";
 
+export const AGY_DEFAULT_MODE_CHOICES: readonly ExternalOptionValue[] = [
+  { value: "default", name: "Default" },
+  { value: "accept-edits", name: "Accept edits" },
+  { value: "auto", name: "Auto" },
+  { value: "plan", name: "Plan" },
+];
+
 function findConfigOption(
   configOptions: readonly AcpConfigOption[] | null | undefined,
   id: string,

@@ -1,19 +1,35 @@
 import { useTranslation } from "react-i18next";
 import { ShieldAlert } from "lucide-react";
+import { pickAutoAllowOptionId } from "../../lib/extagent/format";
 import { useAgentStore, type ExternalPermission } from "../../stores/agentStore";
 import styles from "./ExternalPermissionCard.module.css";
 
 /** Permission prompt emitted by an external subagent process. */
-export function ExternalPermissionCard({ item }: { item: ExternalPermission }) {
+export function ExternalPermissionCard({
+  item,
+  queueCount = 1,
+}: {
+  item: ExternalPermission;
+  queueCount?: number;
+}) {
   const { t } = useTranslation();
   const answer = useAgentStore((s) => s.answerExternalPermission);
+  const allowAll = useAgentStore((s) => s.allowAllExternalPermissions);
+  const canAllowAll = pickAutoAllowOptionId(item.options) !== null;
 
   return (
     <div className={styles.card}>
       <div className={styles.header}>
         <ShieldAlert size={13} strokeWidth={1.8} className={styles.headerIcon} aria-hidden />
         <span className={styles.headerTitle}>{t("acp.permissionTitle")}</span>
-        <span className={styles.statusTag}>{t("acp.permissionWaiting")}</span>
+        <div className={styles.headerTags}>
+          {queueCount > 1 && (
+            <span className={styles.queueTag} aria-label={t("acp.permissionQueue", { count: queueCount })}>
+              1 / {queueCount}
+            </span>
+          )}
+          <span className={styles.statusTag}>{t("acp.permissionWaiting")}</span>
+        </div>
       </div>
       <div className={styles.body}>
         <div className={styles.toolLine}>
@@ -42,6 +58,16 @@ export function ExternalPermissionCard({ item }: { item: ExternalPermission }) {
             </button>
           );
         })}
+        {canAllowAll && (
+          <button
+            type="button"
+            className={styles.btnAllowAll}
+            title={t("acp.permissionAllowSessionHint")}
+            onClick={() => allowAll(item.chatKey)}
+          >
+            {t("acp.permissionAllowSession")}
+          </button>
+        )}
         <button
           type="button"
           className={styles.btnCancel}

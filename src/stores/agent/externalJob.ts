@@ -5,9 +5,10 @@
  */
 
 import i18n from "../../i18n";
+import { chatAutoApproveKey, grantsExternalPermission } from "../../lib/agent/autoApprove";
 import { stashedFilePath, writeStashedFile } from "../../lib/agent/chatStash";
 import { appendAgentEventTo } from "../../lib/agent/events";
-import { applyExternalDeltaToTurn } from "../../lib/extagent/format";
+import { applyExternalDeltaToTurn, pickAutoAllowOptionId } from "../../lib/extagent/format";
 import { getExternalAgent } from "../../lib/extagent/registry";
 import type {
   ExternalAgentId,
@@ -253,6 +254,10 @@ export async function executeExternalJob(
 
     const handlePermission = (req: ExternalPermissionRequest): Promise<string | null> => {
       if (!current()) return Promise.resolve(null);
+      if (grantsExternalPermission(get().autoApprove, chatAutoApproveKey(key))) {
+        const optionId = pickAutoAllowOptionId(req.options);
+        if (optionId !== null) return Promise.resolve(optionId);
+      }
       return new Promise<string | null>((resolve) => {
         const id = `extp-${++extPermSeq}`;
         const item: ExternalPermission = {

@@ -20,7 +20,12 @@ export function setExternalAgentBetaEnabled(enabled: boolean): void {
   writePref(BETA_KEY, enabled ? "1" : "0");
 }
 
-export function makeAgentPrefs(pathKey: string, sandboxKey: string, defaultSandbox = true) {
+export function makeAgentPrefs(
+  pathKey: string,
+  sandboxKey: string,
+  defaultSandbox = true,
+  defaultModeKey?: string,
+) {
   return {
     getPath(): string {
       return (readPref(pathKey) ?? "").trim();
@@ -36,6 +41,15 @@ export function makeAgentPrefs(pathKey: string, sandboxKey: string, defaultSandb
     setSandbox(on: boolean): void {
       if (!terminalAvailable()) return;
       writePref(sandboxKey, on ? "1" : "0");
+    },
+    getDefaultMode(): string | null {
+      if (!defaultModeKey) return null;
+      const raw = (readPref(defaultModeKey) ?? "").trim();
+      return raw.length > 0 ? raw : null;
+    },
+    setDefaultMode(mode: string | null): void {
+      if (!terminalAvailable() || !defaultModeKey) return;
+      writePref(defaultModeKey, mode?.trim() ?? "");
     },
   };
 }

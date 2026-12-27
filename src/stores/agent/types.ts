@@ -413,6 +413,8 @@ export interface AgentState {
   setExternalAgent: (agentId: ExternalAgentId | null, key?: string) => void;
   refreshExternalConfig: (key?: string) => Promise<void>;
   setExternalConfig: (configId: ExternalConfigKind, value: string, key?: string) => Promise<void>;
+  /** Sync cached controls and invalidate warm sessions after Lab default/sandbox changes. */
+  syncExternalAgentDefaults: (agentId: ExternalAgentId) => void;
   setCodeDevelopment: (on: boolean, projectPath: string, key?: string) => void;
   setStateMemory: (on: boolean, key?: string) => void;
   /**
@@ -482,6 +484,8 @@ export interface AgentState {
   resolveQuestion: (id: string, answer: AskAnswer) => void;
   /** Author answered an external ACP permission card (`null` = cancelled). */
   answerExternalPermission: (id: string, optionId: string | null) => void;
+  /** Auto-approve all queued and future external permission requests for a chat session. */
+  allowAllExternalPermissions: (chatKey: string) => void;
 
   /** Called by propose_lore_plan (via ToolContext.requestPlanApproval). */
   requestPlanApproval: (

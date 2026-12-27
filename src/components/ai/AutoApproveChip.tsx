@@ -41,7 +41,8 @@ export function AutoApproveChip({ owner, absent = false, variant = "chip" }: {
 
   const footer = variant === "footer";
   const mine = grant && grant.key === owner ? grant : null;
-  const blanket = !!mine && (mine.proposals || mine.plans);
+  const externalPermissions = Boolean(mine?.externalPermissions);
+  const blanket = !!mine && (mine.proposals || mine.plans || externalPermissions);
   const appendCount = mine ? mine.appendPaths.length : 0;
   const illustrateLeft = mine ? mine.illustrateLeft : 0;
   const commandLeft = mine ? mine.commandLeft : 0;

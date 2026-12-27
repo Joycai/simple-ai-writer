@@ -301,6 +301,7 @@
 }
 
 .approvals > * {
+  flex-shrink: 0;
   animation: dropIn 200ms var(--ease-out);
   transform-origin: top left;
 }

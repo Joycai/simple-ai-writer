@@ -1,4 +1,7 @@
 .card {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-surface);
   overflow: hidden;
@@ -10,6 +13,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
+  flex-shrink: 0;
   padding: var(--space-2-5) var(--space-3);
   border-bottom: 1px solid var(--color-hairline);
 }
@@ -25,8 +29,24 @@
   white-space: nowrap;
 }
 
-.statusTag {
+.headerTags {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
+}
+
+.queueTag {
+  font: 500 var(--font-size-2xs)/1.3 var(--font-mono);
+  padding: 2px var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+}
+
+.statusTag {
   flex-shrink: 0;
   font: 500 var(--font-size-2xs)/1.3 var(--font-sans);
   padding: 2px var(--space-2);
@@ -40,6 +60,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  max-height: 180px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .toolLine {
@@ -52,6 +75,8 @@
 .toolTitle {
   font: 500 13px/1.5 var(--font-sans);
   color: var(--color-text-primary);
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .toolKind {
@@ -78,11 +103,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  flex-shrink: 0;
   padding: var(--space-2) var(--space-3) var(--space-3);
   border-top: 1px solid var(--color-hairline);
 }
 
 .btnAllow,
+.btnAllowAll,
 .btnReject,
 .btnCancel {
   padding: 7px 12px;
@@ -100,6 +127,16 @@
 
 .btnAllow:hover {
   background: var(--color-accent-hover);
+}
+
+.btnAllowAll {
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+
+.btnAllowAll:hover {
+  border-color: var(--color-accent);
 }
 
 .btnReject,
