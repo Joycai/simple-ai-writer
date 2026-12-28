@@ -583,7 +583,7 @@ function coerceDirectorBeat(raw: unknown, idx: number): DirectorBeat | null {
     ...(enterCastIds ? { enterCastIds } : {}),
     ...(leaveCastIds ? { leaveCastIds } : {}),
     ...(kind === "interact" ? { maxTurns: clampAutoTurnLimit(typeof b.maxTurns === "number" ? b.maxTurns : 2) } : {}),
-    ...(typeof b.directorCue === "string" && b.directorCue.trim() ? { directorCue: b.directorCue.trim() } : {}),
+    ...(kind === "interact" && typeof b.directorCue === "string" && b.directorCue.trim() ? { directorCue: b.directorCue.trim() } : {}),
     ...(typeof b.turnsExecuted === "number" && Number.isFinite(b.turnsExecuted) && b.turnsExecuted >= 0
       ? { turnsExecuted: Math.round(b.turnsExecuted) }
       : {}),

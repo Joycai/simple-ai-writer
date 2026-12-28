@@ -149,6 +149,32 @@
   outline: none;
 }
 
+.cueBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cueLabel {
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+}
+.beatCueInput {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-micro);
+  background: var(--rp-input);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-normal);
+  padding: 4px var(--space-1-5);
+  resize: vertical;
+  outline: none;
+}
+
+.beatDetailInput:focus,
+.beatCueInput:focus {
+  border-color: var(--color-border-input);
+}
+
 .beatMeta {
   display: flex;
   flex-wrap: wrap;

@@ -100,6 +100,25 @@ describe("mergeStoryKnowledge & storyContextSignature", () => {
     });
     expect(base).toBe(same);
     expect(base).not.toBe(changed);
+
+    const withSceneA = storyContextSignature({
+      member: { name: "沈砚" },
+      personaCard: "冷静",
+      primaryText: "守灯人",
+      shared: sharedA,
+      boundText: "雾港",
+      scenePremise: "码头大雨",
+    });
+    const withSceneB = storyContextSignature({
+      member: { name: "沈砚" },
+      personaCard: "冷静",
+      primaryText: "守灯人",
+      shared: sharedA,
+      boundText: "雾港",
+      scenePremise: "灯塔停电",
+    });
+    expect(withSceneA).not.toBe(withSceneB);
+    expect(withSceneA).not.toBe(base);
   });
 
   it("ensures knowledge mode='all' unions shared + private pool + caller primary even with callerScope and keeps member primary facets", () => {

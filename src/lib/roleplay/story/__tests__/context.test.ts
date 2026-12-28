@@ -105,15 +105,19 @@ const timeline: TimelineFile = {
 };
 
 describe("story actor context isolation & compaction", () => {
-  it("excludes wall clock and player stance from history[0] system prompt", () => {
+  it("excludes wall clock and player stance from history[0] system prompt while documenting director cues and scene premise", () => {
     const prompt = buildStorySystemPrompt({
       member,
       personaCard: "冷静克制。",
       primaryText: "前任守灯人。",
       shared: { ...emptySharedKnowledge(), premise: "雾港封锁三日。", notes: "不得提及灯塔机关。" },
+      scenePremise: "暴雨封锁码头。",
     });
     expect(prompt).toContain("雾港封锁三日。");
     expect(prompt).toContain("不得提及灯塔机关。");
+    expect(prompt).toContain("暴雨封锁码头。");
+    expect(prompt).toContain("【导演侧提示】");
+    expect(prompt).toContain("不是场内台词或已发生的事件");
     expect(prompt).not.toContain("当前时间：");
     expect(prompt).not.toContain("我扮演：");
     expect(prompt).not.toContain("正在代演");
@@ -207,7 +211,8 @@ describe("story actor context isolation & compaction", () => {
     expect(joined).toContain("雾港封锁");
     expect(joined).toContain("码头常驻规则：夜间禁航。");
     expect(joined).toContain("T1 约定：子时见");
-    expect(joined).not.toContain("雨夜交锋"); // seedContext dropped on compaction
+    expect(joined).toContain("雨夜交锋"); // scene.premise lives in history[0] and survives compaction
+    expect(joined).not.toContain("检索命中文本"); // seedContext dropped on compaction
   });
 
   it("refreshes history[0] primary core on static refresh, dedups Windows/POSIX primary paths, and orders narrator scenes by timeline node", async () => {
@@ -252,9 +257,11 @@ describe("story actor context isolation & compaction", () => {
       personaCard: "新人设",
       primaryText: "新主词条",
       shared: { ...emptySharedKnowledge(), premise: "新背景" },
+      scenePremise: "新本场前提",
       loreIndex: winLoreIndex,
     });
     expect(String(seeded.messages[0].content)).toContain("新背景");
+    expect(String(seeded.messages[0].content)).toContain("新本场前提");
     expect(String(seeded.messages[0].content)).toContain("新人设");
     expect(String(seeded.messages[0].content)).toContain("新主词条");
     expect(coreDoneFor(seeded.meta, winLoreIndex).has("D:\\book\\lore\\shen")).toBe(true);

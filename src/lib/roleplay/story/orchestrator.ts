@@ -33,6 +33,7 @@ export interface OrchestratorRequest {
   trigger: "author-turn" | "director-join" | "auto-step" | "continue" | "director-beat";
   explicitTargets?: string[];
   directorNote?: string;
+  priorBeatActorIds?: string[];
   requestedLimit?: number;
   beatContext?: { approach?: string; beatTitle: string; beatDetail: string };
 }
@@ -76,7 +77,13 @@ export async function runSceneOrchestration(
   const explicitQueue = [...(request.explicitTargets ?? [])];
   let aiFollowupQueue: string[] = [];
   let deferredPriority: PriorityQueueItem | undefined;
-  let pendingExplicitNote = request.directorNote;
+  const beatCueDelivered = new Set<string>(request.priorBeatActorIds ?? []);
+  const beatDirectorNote = request.trigger === "director-beat"
+    ? request.directorNote?.trim() || undefined
+    : undefined;
+  let pendingExplicitNote = request.trigger === "director-beat"
+    ? undefined
+    : request.directorNote;
   let lastConsumedTargetTurnIndex = explicitQueue.length
     ? (deps.getTurns()[deps.getTurns().length - 1]?.index ?? -1)
     : -1;
@@ -131,6 +138,10 @@ export async function runSceneOrchestration(
       candidateId = priorityItem.actorId;
       directorNote = priorityItem.directorNote;
     } else {
+      if (request.trigger === "director-beat" && lastExplicitPause) {
+        return finish("natural");
+      }
+
       // Priority 2: author `@` targets (run even if autoInteract is false, capped by effectiveLimit).
       const canRunExplicit = burstCompleted < effectiveLimit
         || (burstCompleted === 0 && (request.trigger === "author-turn" || request.trigger === "director-join"));
@@ -282,7 +293,10 @@ export async function runSceneOrchestration(
       candidateId = alternate.id;
     }
 
-    const outcome = await deps.runActorTurn(candidateId, { directorNote, signal: deps.signal });
+    const explicitNote = directorNote?.trim() || undefined;
+    const usedBeatCue = !explicitNote && Boolean(beatDirectorNote) && !beatCueDelivered.has(candidateId);
+    const effectiveDirectorNote = explicitNote ?? (usedBeatCue ? beatDirectorNote : undefined);
+    const outcome = await deps.runActorTurn(candidateId, { directorNote: effectiveDirectorNote, signal: deps.signal });
     if (deps.signal.aborted) return finish("aborted");
     if (outcome?.failed) {
       const presentSet = new Set(deps.getPresentCast().map((m) => m.id));
@@ -302,6 +316,7 @@ export async function runSceneOrchestration(
       return finish("natural", null, true);
     }
 
+    if (usedBeatCue) beatCueDelivered.add(candidateId);
     lastExplicitPause = Boolean(outcome?.explicitPause);
     burstCompleted++;
     if (candidateId === lastActorId) consecutiveSameActor++;

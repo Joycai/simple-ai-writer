@@ -1806,13 +1806,18 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
               await persistPlan(startProjectPath, startStoryId, sceneId, plan);
             } else {
               const beforeTurnIdx = curTurns.slice(-1)[0]?.index ?? 0;
+              const priorBeatActorIds = (beat.producedTurnIndices ?? [])
+                .map((idx) => curTurns.find((t) => t.index === idx))
+                .filter((t): t is StoryTurn => Boolean(t && t.kind === "dialogue" && t.controlledBy === "agent" && t.actorId))
+                .map((t) => t.actorId!);
               const outcome = await runOrchestrationWithController(
                 sceneId,
                 controller,
                 {
                   trigger: "director-beat",
                   ...(explicitTargets.length ? { explicitTargets } : {}),
-                  directorNote: beat.directorCue || beat.detail,
+                  ...(beat.directorCue?.trim() ? { directorNote: beat.directorCue.trim() } : {}),
+                  ...(priorBeatActorIds.length ? { priorBeatActorIds } : {}),
                   requestedLimit: remaining,
                   beatContext: {
                     approach: plan.approach,
@@ -3037,6 +3042,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         ) {
           return;
         }
+        const premiseChanged = patch.premise !== undefined && patch.premise.trim() !== preSaveScene.premise.trim();
         const nextScene: StoryScene = { ...preSaveScene, ...patch, updatedAt: nowSec };
         const mergedTimeline: TimelineFile = {
           ...preSaveTimeline,
@@ -3044,6 +3050,13 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         };
         await saveTimelineFile(projectPath, storyId, mergedTimeline);
         if (get().projectPath !== projectPath || get().activeStory?.meta.id !== storyId) return;
+        const liveStory = get().activeStory;
+        const seededCastIds = premiseChanged && get().activeSceneId === sceneId && liveStory
+          ? liveStory.cast
+              .filter((m) => m.control === "agent" && actorSignatures.has(`${storyId}:${sceneId}:${m.id}`))
+              .map((m) => m.id)
+          : [];
+        for (const id of seededCastIds) bumpStaticRev(id);
         set((st) => {
           if (!st.activeTimeline) return {};
           const cur = st.activeTimeline.scenes.find((s) => s.id === sceneId);
@@ -3054,11 +3067,21 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
           ) {
             return {};
           }
+          const nextContexts = seededCastIds.length > 0 && st.activeSceneId === sceneId
+            ? (() => {
+                const copy = { ...st.actorContexts };
+                for (const id of seededCastIds) {
+                  if (copy[id]) copy[id] = { ...copy[id], contextStale: true };
+                }
+                return copy;
+              })()
+            : undefined;
           return {
             activeTimeline: {
               ...st.activeTimeline,
               scenes: st.activeTimeline.scenes.map((s) => (s.id === sceneId ? { ...cur, ...patch, updatedAt: nowSec } : s)),
             },
+            ...(nextContexts ? { actorContexts: nextContexts } : {}),
           };
         });
       });
@@ -3674,6 +3697,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
         }
         let contextHash: string | undefined;
         if (session) {
+          const curScene = curTimeline.scenes.find((s) => s.id === activeSceneId);
           await refreshStoryStaticContext({
             history: session.history,
             meta: session.meta,
@@ -3681,6 +3705,7 @@ export const useStoryRoleplayStore = create<StoryRoleplayState>((set, get) => {
             personaCard,
             primaryText,
             shared: curStory.meta.sharedKnowledge,
+            scenePremise: curScene?.premise ?? "",
             loreIndex,
           });
           if (

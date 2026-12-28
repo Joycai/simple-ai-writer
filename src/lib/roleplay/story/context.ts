@@ -67,6 +67,7 @@ interface StorySystemPromptInput {
   personaCard: string;
   primaryText: string;
   shared: StorySharedKnowledge;
+  scenePremise?: string;
 }
 
 /**
@@ -100,20 +101,28 @@ export function buildStorySystemPrompt(opts: StorySystemPromptInput): string {
     );
   }
 
+  if (opts.scenePremise?.trim()) {
+    parts.push(
+      `${isZh ? "## 本场前提" : "## Current Scene Premise"}\n${opts.scenePremise.trim()}`,
+    );
+  }
+
   parts.push(i18n.t("ai.instructions.roleplaySyntax"));
 
   parts.push(
     isZh
       ? [
           "## 多角色同场规则",
-          "- 这是多角色同场舞台，输入里可能包含【导演・场面】【导演・仅你可见】【场景动态】以及其他角色的台词。",
+          "- 这是多角色同场舞台，输入里可能包含【导演・场面】【导演・仅你可见】【导演侧提示】【场景动态】以及其他角色的台词。",
           "- **只延续你亲眼所见、亲耳听到的内容**。未入场前或私密发给别人的内容你完全不知道。",
+          "- 【导演侧提示】是导演在戏外给你的节拍与焦点引导，**不是场内台词或已发生的事件**；请在严格遵守自身人设与认知边界的前提下顺势配合推进，不要在正文中直接点破、复述或回应导演。",
           "- 如需在当前场景指定下一位对话或回应对象，请在回复**最后单独一行**写 `[@角色名]`（可多位如 `[@林晚, @魏三]`）；若想停顿或交由导演/众人决定，请写 `[@停顿]`。标签只作调度协议，不要把它当成口头台词写进正文里。",
         ].join("\n")
       : [
           "## Multi-Character Scene Protocol",
-          "- Inputs may contain `[Director]`, `[Private Cue]`, `[Scene Event]`, or lines from other characters (`[Name]`).",
+          "- Inputs may contain `[Director]`, `[Private Cue]`, `[Director Cue]` (`【导演侧提示】`), `[Scene Event]`, or lines from other characters (`[Name]`).",
           "- Respond **only** to what happened while you were present and visible to you.",
+          "- `[Director Cue]` / `【导演侧提示】` is an out-of-character pacing or focus cue from the director—**not** in-world speech or an observed event. Steer your response naturally in line with it while staying strictly within your persona and knowledge boundaries, and never acknowledge, quote, or address the director in character.",
           "- To address who should respond next, append a single final line `[@CharacterName]` (or `[@停顿]` / `[@pause]` to yield the floor).",
         ].join("\n"),
   );
@@ -216,6 +225,7 @@ export async function seedStoryActorHistory(opts: {
       personaCard: opts.personaCard,
       primaryText: opts.primaryText,
       shared: opts.shared,
+      scenePremise: opts.scene.premise,
     }),
   };
 
@@ -264,7 +274,6 @@ export async function seedStoryActorHistory(opts: {
   if (nodeLabel || opts.scene.title) {
     sceneIntro.push(`当前时间线：${[nodeLabel, opts.scene.title].filter(Boolean).join(" · ")}`);
   }
-  if (opts.scene.premise.trim()) sceneIntro.push(`本场前提：${opts.scene.premise.trim()}`);
   if (opts.presentNames.length) sceneIntro.push(`当前在场角色：${opts.presentNames.join("、")}`);
   if (snippets) sceneIntro.push(snippets);
 
@@ -371,6 +380,7 @@ export async function refreshStoryStaticContext(opts: {
   personaCard: string;
   primaryText: string;
   shared: StorySharedKnowledge;
+  scenePremise?: string;
   loreIndex: LoreIndex;
 }): Promise<string[]> {
   if (opts.history[0]?.role === "system") {
@@ -379,6 +389,7 @@ export async function refreshStoryStaticContext(opts: {
       personaCard: opts.personaCard,
       primaryText: opts.primaryText,
       shared: opts.shared,
+      scenePremise: opts.scenePremise,
     });
     clearCarrier(opts.meta, opts.history[0]);
     const primaryEntity = opts.member.primaryDirPath
@@ -402,6 +413,7 @@ export async function refreshStoryStaticContext(opts: {
     personaCard: opts.personaCard,
     primaryText: opts.primaryText,
     shared: opts.shared,
+    scenePremise: opts.scenePremise,
     boundText: `${sharedBound.text}\n${privateBound.text}`,
   }));
   return [...sharedBound.stalePaths, ...privateBound.stalePaths];
