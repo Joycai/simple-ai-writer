@@ -428,6 +428,7 @@ export async function prepareStorySeededHistory(opts: {
     personaCard,
     primaryText,
     shared: opts.shared,
+    scenePremise: opts.scene.premise,
     boundText: `${seeded.sharedBound.text}\n${seeded.privateBound.text}`,
   }));
   seeded.meta.contextHash = contextHash;
@@ -644,11 +645,13 @@ export async function inspectStoryActor(opts: {
       }]
     : [];
 
+  const scenePremise = opts.timeline.scenes.find((s) => s.id === opts.sceneId)?.premise ?? "";
   const signature = storyContextSignature({
     member: opts.member,
     personaCard,
     primaryText,
     shared: opts.shared,
+    scenePremise,
     boundText,
   });
 
@@ -657,7 +660,7 @@ export async function inspectStoryActor(opts: {
     contextHash: hashText(signature),
     preflight: {
       ...storyBlockSizes({
-        system: { member: opts.member, personaCard, primaryText, shared: opts.shared },
+        system: { member: opts.member, personaCard, primaryText, shared: opts.shared, scenePremise },
         sharedBoundText: sharedBound.text,
         privateBoundText: privateBound.text,
         memory: memoryDoc.records,

@@ -242,6 +242,7 @@ export async function previewStorySettlement(opts: {
       personaCard,
       primaryText,
       shared: opts.story.meta.sharedKnowledge,
+      scenePremise: opts.scene.premise,
     });
     const recap = await runSceneRecap({
       ...conn,

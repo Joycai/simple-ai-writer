@@ -132,6 +132,14 @@ export function StoryDirectorProgressList({
                   )}
                 </div>
                 {beat.detail && <p className={styles.itemDetail}>{beat.detail}</p>}
+                {beat.kind === "interact" && beat.directorCue?.trim() && (
+                  <p className={styles.itemCue}>
+                    {t("roleplay.story.director.progressCue", {
+                      cue: beat.directorCue.trim(),
+                      defaultValue: `角色提示：${beat.directorCue.trim()}`,
+                    })}
+                  </p>
+                )}
                 {isBlocked && (
                   <span className={styles.blockedHint}>
                     {t("roleplay.story.director.blockedPlayerHint", {

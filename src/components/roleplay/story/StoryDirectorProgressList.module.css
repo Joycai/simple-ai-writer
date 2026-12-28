@@ -118,6 +118,13 @@
   color: var(--color-text-secondary);
 }
 
+.itemCue {
+  margin: 0;
+  font-size: var(--font-size-2xs);
+  line-height: var(--leading-normal);
+  color: var(--color-text-muted);
+}
+
 .blockedHint {
   font-size: var(--font-size-2xs);
   color: var(--color-warning-text);

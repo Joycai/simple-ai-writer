@@ -380,6 +380,7 @@ describe("story store persistence & rebuild", () => {
           status: "pending",
           targetCastIds: ["sc-shen", "../bad"],
           maxTurns: 99,
+          directorCue: "试探账簿来源",
         },
         {
           id: "b1",
@@ -388,14 +389,24 @@ describe("story store persistence & rebuild", () => {
           detail: "不应保留重复beat id",
           status: "pending",
         },
+        {
+          id: "b2",
+          kind: "narration",
+          title: "旁白",
+          detail: "雨势渐大",
+          status: "pending",
+          directorCue: "NON_INTERACT_CUE_SHOULD_STRIP",
+        },
       ],
       createdAt: 10,
       updatedAt: 10,
     });
     const loadedPlan = await loadDirectorPlan(PROJECT, storyId, "sn-1");
-    expect(loadedPlan?.beats).toHaveLength(1);
+    expect(loadedPlan?.beats).toHaveLength(2);
     expect(loadedPlan?.beats[0].targetCastIds).toEqual(["sc-shen"]);
     expect(loadedPlan?.beats[0].maxTurns).toBe(MAX_AUTO_TURNS);
+    expect(loadedPlan?.beats[0].directorCue).toBe("试探账簿来源");
+    expect(loadedPlan?.beats[1].directorCue).toBeUndefined();
 
     await clearDirectorPlan(PROJECT, storyId, "sn-1");
     expect(await loadDirectorPlan(PROJECT, storyId, "sn-1")).toBeNull();

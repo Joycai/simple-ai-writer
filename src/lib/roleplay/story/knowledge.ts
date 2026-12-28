@@ -173,6 +173,7 @@ export function storyContextSignature(input: {
   primaryText: string;
   shared: StorySharedKnowledge;
   boundText: string;
+  scenePremise?: string;
 }): string {
   return [
     input.member.name,
@@ -181,5 +182,6 @@ export function storyContextSignature(input: {
     input.primaryText.trim(),
     input.shared.premise.trim(),
     input.shared.notes.trim(),
+    ...(input.scenePremise?.trim() ? [input.scenePremise.trim()] : []),
   ].join("\n\u0001\n");
 }

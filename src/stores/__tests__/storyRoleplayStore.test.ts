@@ -1998,4 +1998,90 @@ describe("storyRoleplayStore", () => {
     expect(diskStory?.meta.activeSceneId).toBe("sn-2");
     expect(diskStory?.cast.find((c) => c.id === "sc-shen")?.modelId).toBe("model-after-switch");
   });
+
+  it("never leaks beat.detail when directorCue is absent, delivers directorCue once per AI actor, and propagates scene premise changes via contextStale + refresh", async () => {
+    await seedFixtureStory();
+    await useStoryRoleplayStore.getState().loadStories(PROJECT);
+
+    // 0. Editing premise before any actor session is seeded must NOT raise a false-positive contextStale banner.
+    await useStoryRoleplayStore.getState().updateSceneMeta("sn-1", { premise: "细雨初停" });
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+
+    // 1. Interact beat without directorCue must NOT inject omniscient beat.detail into runAgent.
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(
+      JSON.stringify({
+        approach: "隐私隔离",
+        beats: [
+          {
+            kind: "interact",
+            title: "暗中试探",
+            detail: "SECRET_OMNISCIENT_BEAT_DETAIL",
+            targetCastIds: ["sc-shen", "sc-lin"],
+            maxTurns: 2,
+          },
+        ],
+      }),
+    );
+    await useStoryRoleplayStore.getState().planDirectorProgression("sn-1");
+    const seenMessagesNoCue: string[] = [];
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      seenMessagesNoCue.push(args.messages.map((m) => String(m.content)).join("\n"));
+      args.onOutputText?.("我先听你说。\n[@林晚]");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().approveAndRunDirectorPlan("sn-1");
+    expect(seenMessagesNoCue.length).toBeGreaterThanOrEqual(1);
+    for (const msg of seenMessagesNoCue) {
+      expect(msg).not.toContain("SECRET_OMNISCIENT_BEAT_DETAIL");
+    }
+
+    // 2. Interact beat WITH directorCue delivers it once to each distinct AI actor even when targetCastIds is empty.
+    vi.mocked(runAgent).mockClear();
+    const callsWithCue: Array<{ full: string; lastUser: string }> = [];
+    await useStoryRoleplayStore.getState().clearDirectorPlan("sn-1");
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(
+      JSON.stringify({
+        approach: "角色提示分发",
+        beats: [
+          {
+            kind: "interact",
+            title: "无指定焦点互动",
+            detail: "OMNISCIENT_ONLY_NOTE",
+            directorCue: "围绕雾夜异响展开对话",
+            maxTurns: 3,
+          },
+        ],
+      }),
+    );
+    await useStoryRoleplayStore.getState().planDirectorProgression("sn-1");
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      const full = args.messages.map((m) => String(m.content)).join("\n");
+      const lastUser = String(args.messages.filter((m) => m.role === "user").slice(-1)[0]?.content ?? "");
+      callsWithCue.push({ full, lastUser });
+      args.onOutputText?.("听见钟声了吗？");
+      return OK_AGENT_RESULT;
+    });
+    await useStoryRoleplayStore.getState().approveAndRunDirectorPlan("sn-1");
+    expect(callsWithCue).toHaveLength(3);
+    expect(callsWithCue[0].lastUser).toContain("【导演侧提示】围绕雾夜异响展开对话");
+    expect(callsWithCue[0].full).not.toContain("OMNISCIENT_ONLY_NOTE");
+    expect(callsWithCue[1].lastUser).toContain("【导演侧提示】围绕雾夜异响展开对话");
+    expect(callsWithCue[1].full).not.toContain("OMNISCIENT_ONLY_NOTE");
+    expect(callsWithCue[2].lastUser).not.toContain("【导演侧提示】");
+    expect(callsWithCue[2].full).not.toContain("OMNISCIENT_ONLY_NOTE");
+
+    // 3. Updating scene premise marks AI cast contextStale=true; refreshActorContext writes new premise into history[0].
+    await useStoryRoleplayStore.getState().updateSceneMeta("sn-1", { premise: "暴雨转急，码头灯火熄灭" });
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(true);
+    await useStoryRoleplayStore.getState().refreshActorContext("sc-shen");
+    expect(useStoryRoleplayStore.getState().actorContexts["sc-shen"]?.contextStale).toBe(false);
+    const refreshedSession = await loadStoryActorSession(
+      PROJECT,
+      STORY_ID,
+      "sn-1",
+      "sc-shen",
+      useStoryRoleplayStore.getState().activeTimeline!,
+    );
+    expect(String(refreshedSession?.history[0]?.content ?? "")).toContain("暴雨转急，码头灯火熄灭");
+  });
 });

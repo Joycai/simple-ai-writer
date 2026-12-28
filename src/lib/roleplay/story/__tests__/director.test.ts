@@ -638,6 +638,64 @@ describe("buildDirectorContext", () => {
       expect(bundle.summaryText).toContain(`### ${id} |`);
     }
   });
+
+  it("annotates shared resident pins when a present character privately marks a facet hidden", async () => {
+    const loreIndex: LoreIndex = {
+      characters: [
+        makeEntity({
+          id: "shen",
+          name: "沈砚",
+          dirPath: LORE_SHEN,
+          facets: [{ file: "origin.md", title: "旧籍" }],
+        }),
+      ],
+      places: [
+        makeEntity({
+          id: "harbor",
+          name: "雾港码头",
+          dirPath: LORE_HARBOR,
+          category: "places",
+          facets: [{ file: "secret.md", title: "暗渠入口" }],
+        }),
+      ],
+    };
+    const storyWithOverride: StoryFile = {
+      ...STORY,
+      meta: {
+        ...STORY.meta,
+        sharedKnowledge: {
+          ...STORY.meta.sharedKnowledge,
+          pool: [
+            { dirPath: LORE_HARBOR, core: "default", facets: { "secret.md": "resident" } },
+            { dirPath: LORE_SHEN, core: "default", facets: { "origin.md": "resident" } },
+          ],
+        },
+      },
+      cast: [
+        {
+          ...SHEN,
+          knowledge: {
+            mode: "restricted",
+            primaryFacets: { "origin.md": "hidden" },
+            pool: [{ dirPath: LORE_HARBOR, core: "default", facets: { "secret.md": "hidden" } }],
+          },
+        },
+      ],
+    };
+    files.set(`${LORE_HARBOR}/secret.md`, "---\ntitle: 暗渠入口\n---\n退潮时可见铁栅。");
+    files.set(`${LORE_SHEN}/origin.md`, "---\ntitle: 旧籍\n---\n尘封档案。");
+
+    const bundle = await buildDirectorContext({
+      projectPath: PROJECT,
+      story: storyWithOverride,
+      timeline: TIMELINE,
+      scene: TIMELINE.scenes[2],
+      turns: [],
+      loreIndex,
+    });
+    expect(bundle.summaryText).toContain("## 雾港码头 · 暗渠入口（对 沈砚 隐藏，勿向其泄露）");
+    expect(bundle.summaryText).toContain("## 沈砚 · 旧籍（对 沈砚 隐藏，勿向其泄露）");
+  });
 });
 
 describe("planSceneProgression", () => {
@@ -654,7 +712,12 @@ describe("planSceneProgression", () => {
       JSON.stringify({
         approach: "先渲染氛围，再安排主角调查钥匙。",
         beats: [
-          { kind: "narration", title: "钟声入夜", detail: "描写雾夜与钟声氛围" },
+          {
+            kind: "narration",
+            title: "钟声入夜",
+            detail: "描写雾夜与钟声氛围",
+            directorCue: "SHOULD_BE_STRIPPED_ON_NARRATION",
+          },
           {
             kind: "cast-change",
             title: "旅人进门",
@@ -664,9 +727,10 @@ describe("planSceneProgression", () => {
           {
             kind: "interact",
             title: "钥匙试探",
-            detail: "两人围绕铜钥匙试探交锋",
+            detail: "两人围绕铜钥匙试探交锋（导演视角备注）",
             targetCastIds: ["sc-shen", "sc-nonexistent"],
             maxTurns: 99,
+            directorCue: "试探对方是否熟悉钟楼",
           },
         ],
       }),
@@ -682,9 +746,11 @@ describe("planSceneProgression", () => {
     expect(plan.status).toBe("draft");
     expect(plan.authorIdea).toBe("先压低气氛再谈钥匙");
     expect(plan.beats).toHaveLength(3);
+    expect(plan.beats[0].directorCue).toBeUndefined();
     expect(plan.beats[1].enterCastIds).toEqual(["sc-player"]);
     expect(plan.beats[2].targetCastIds).toEqual(["sc-shen"]);
     expect(plan.beats[2].maxTurns).toBe(MAX_AUTO_TURNS);
+    expect(plan.beats[2].directorCue).toBe("试探对方是否熟悉钟楼");
     expect(vi.mocked(runStructuredTask).mock.calls[0][0].userContent).toContain("先压低气氛再谈钥匙");
 
     // Empty idea + over-cap beats (>MAX_DIRECTOR_BEATS) + revision feedback.
@@ -705,6 +771,7 @@ describe("planSceneProgression", () => {
     });
     expect(revised.beats).toHaveLength(MAX_DIRECTOR_BEATS);
     expect(vi.mocked(runStructuredTask).mock.calls[1][0].userContent).toContain("精简前两步");
+    expect(vi.mocked(runStructuredTask).mock.calls[1][0].userContent).toContain("角色提示：试探对方是否熟悉钟楼");
 
     // Non-object JSON payload is rejected cleanly.
     vi.mocked(runStructuredTask).mockResolvedValueOnce("null");

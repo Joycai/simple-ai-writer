@@ -204,9 +204,39 @@ export function StoryDirectorPlanCard({
                   rows={2}
                   value={beat.detail}
                   disabled={busy}
-                  placeholder={t("roleplay.story.director.beatDetailPlaceholder", { defaultValue: "这一步的描写重点或调度说明…" })}
+                  placeholder={
+                    beat.kind === "interact"
+                      ? t("roleplay.story.director.beatDetailInteractPlaceholder", {
+                          defaultValue: "导演与作者视角的戏眼说明（不会直接发给角色）…",
+                        })
+                      : t("roleplay.story.director.beatDetailPlaceholder", {
+                          defaultValue: "这一步的描写重点或调度说明…",
+                        })
+                  }
                   onChange={(e) => updateBeat(idx, { detail: e.target.value })}
                 />
+
+                {beat.kind === "interact" && (
+                  <label className={styles.cueBlock}>
+                    <span className={styles.cueLabel}>
+                      {t("roleplay.story.director.beatCueLabel", {
+                        defaultValue: "给角色的调度提示（无剧透，留空不注入）",
+                      })}
+                    </span>
+                    <textarea
+                      className={styles.beatCueInput}
+                      rows={2}
+                      value={beat.directorCue ?? ""}
+                      disabled={busy}
+                      placeholder={t("roleplay.story.director.beatCuePlaceholder", {
+                        defaultValue: "发给在场 AI 角色的戏外焦点引导（切勿泄露他人秘密）…",
+                      })}
+                      onChange={(e) =>
+                        updateBeat(idx, { directorCue: e.target.value ? e.target.value : undefined })
+                      }
+                    />
+                  </label>
+                )}
 
                 {(beat.kind === "interact" || targets.length > 0 || enters.length > 0 || leaves.length > 0) && (
                   <div className={styles.beatMeta}>

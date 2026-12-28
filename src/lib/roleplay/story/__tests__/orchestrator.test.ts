@@ -71,16 +71,18 @@ function makeHarness(opts?: {
   const cast = opts?.cast ?? [AI_A, AI_B];
   const priorityQueue: PriorityQueueItem[] = [];
   const spoken: string[] = [];
+  const receivedNotes: Array<{ castId: string; note: string | undefined }> = [];
 
   return {
     turns,
     live,
     priorityQueue,
     spoken,
+    receivedNotes,
     setStance: (next: PlayerStance) => {
       stance = next;
     },
-    run: (trigger: "author-turn" | "director-join" | "auto-step" | "continue" | "director-beat", explicitTargets?: string[], controller?: AbortController, extra?: { requestedLimit?: number; beatContext?: { approach?: string; beatTitle: string; beatDetail: string } }) =>
+    run: (trigger: "author-turn" | "director-join" | "auto-step" | "continue" | "director-beat", explicitTargets?: string[], controller?: AbortController, extra?: { directorNote?: string; priorBeatActorIds?: string[]; requestedLimit?: number; beatContext?: { approach?: string; beatTitle: string; beatDetail: string } }) =>
       runSceneOrchestration(
         {
           signal: (controller ?? new AbortController()).signal,
@@ -90,8 +92,9 @@ function makeHarness(opts?: {
           getTurns: () => turns,
           popPriorityQueue: () => priorityQueue.shift(),
           ...(opts?.getRouterConn ? { getRouterConn: opts.getRouterConn } : {}),
-          runActorTurn: async (castId) => {
+          runActorTurn: async (castId, turnOpts) => {
             spoken.push(castId);
+            receivedNotes.push({ castId, note: turnOpts.directorNote });
             const outcome = opts?.onTurnRun?.(castId, spoken.length, live) ?? {};
             if (outcome.failed) return { failed: true };
             if (!outcome.skipTurnPush) {
@@ -417,5 +420,83 @@ describe("runSceneOrchestration", () => {
       pauseReason: "awaiting-player",
       awaitingTargetName: "旅行者",
     });
+  });
+
+  it("delivers director-beat directorNote once per distinct AI actor even with empty explicitTargets, respects priorBeatActorIds, and does not duplicate on failure", async () => {
+    // 1. Empty explicitTargets: routed actors both get the cue once; 3rd turn (sc-a again) does not repeat it.
+    const hEmpty = makeHarness({
+      cast: [AI_A, AI_B],
+      interaction: { autoInteract: false, autoTurnLimit: 3, fallbackMode: "heuristic", routerModelId: null },
+      onTurnRun: (castId) => ({ targetActorIds: [castId === "sc-a" ? "sc-b" : "sc-a"] }),
+    });
+    const resEmpty = await hEmpty.run("director-beat", undefined, undefined, {
+      directorNote: "压低声线试探彼此",
+      requestedLimit: 3,
+      beatContext: { beatTitle: "试探", beatDetail: "查明来意" },
+    });
+    expect(resEmpty.burstCompleted).toBe(3);
+    expect(hEmpty.receivedNotes).toEqual([
+      { castId: "sc-a", note: "压低声线试探彼此" },
+      { castId: "sc-b", note: "压低声线试探彼此" },
+      { castId: "sc-a", note: undefined },
+    ]);
+
+    // 2. priorBeatActorIds skips already-cued actor on resume while still cueing new actor.
+    const hResume = makeHarness({
+      cast: [AI_A, AI_B],
+      interaction: { autoInteract: false, autoTurnLimit: 2, fallbackMode: "pause", routerModelId: null },
+    });
+    await hResume.run("director-beat", ["sc-a", "sc-b"], undefined, {
+      directorNote: "围绕信物继续拉扯",
+      priorBeatActorIds: ["sc-a"],
+      requestedLimit: 2,
+    });
+    expect(hResume.receivedNotes).toEqual([
+      { castId: "sc-a", note: undefined },
+      { castId: "sc-b", note: "围绕信物继续拉扯" },
+    ]);
+
+    // 3. Failure does not consume the beat cue, and a whitespace priority note does not swallow it.
+    const hFailRetry = makeHarness({
+      cast: [AI_A, AI_B],
+      interaction: { autoInteract: false, autoTurnLimit: 2, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (_castId, step) => {
+        if (step === 1) {
+          hFailRetry.priorityQueue.push({ actorId: "sc-a", directorNote: "   " });
+          return { failed: true };
+        }
+        return {};
+      },
+    });
+    await hFailRetry.run("director-beat", ["sc-a"], undefined, {
+      directorNote: "注意停顿与眼神",
+      requestedLimit: 2,
+    });
+    expect(hFailRetry.receivedNotes).toEqual([
+      { castId: "sc-a", note: "注意停顿与眼神" },
+      { castId: "sc-a", note: "注意停顿与眼神" },
+      { castId: "sc-b", note: "注意停顿与眼神" },
+    ]);
+  });
+
+  it("honors [@停顿] during director-beat even with remaining explicitTargets while keeping author-turn multi-@ intact", async () => {
+    const hBeat = makeHarness({
+      cast: [AI_A, AI_B],
+      interaction: { autoInteract: false, autoTurnLimit: 3, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (_castId, step) => (step === 1 ? { explicitPause: true } : {}),
+    });
+    const resBeat = await hBeat.run("director-beat", ["sc-a", "sc-b"], undefined, {
+      requestedLimit: 3,
+    });
+    expect(hBeat.spoken).toEqual(["sc-a"]);
+    expect(resBeat.pauseReason).toBe("natural");
+
+    const hAuthor = makeHarness({
+      cast: [AI_A, AI_B],
+      interaction: { autoInteract: false, autoTurnLimit: 3, fallbackMode: "pause", routerModelId: null },
+      onTurnRun: (_castId, step) => (step === 1 ? { explicitPause: true } : {}),
+    });
+    await hAuthor.run("author-turn", ["sc-a", "sc-b"]);
+    expect(hAuthor.spoken).toEqual(["sc-a", "sc-b"]);
   });
 });

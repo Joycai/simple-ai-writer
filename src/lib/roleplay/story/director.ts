@@ -132,6 +132,7 @@ async function renderDirectorBoundPins(opts: {
   capChars: number;
   excludeDirPath?: string | null;
   excludePinKeys?: ReadonlySet<string>;
+  hiddenNoticeByPinKey?: ReadonlyMap<string, readonly string[]>;
 }): Promise<{ text: string; includedPinKeys: Set<string> }> {
   const includedPinKeys = new Set<string>();
   if (!opts.paths.length || opts.capChars <= 0) {
@@ -170,6 +171,10 @@ async function renderDirectorBoundPins(opts: {
       } else {
         heading = `## ${pin.entity.name} · ${title}`;
       }
+    }
+    const hiddenFor = opts.hiddenNoticeByPinKey?.get(pKey);
+    if (hiddenFor?.length) {
+      heading += `（对 ${hiddenFor.join("、")} 隐藏，勿向其泄露）`;
     }
 
     candidates.push({ pinKey: pKey, block: `${heading}\n${body}` });
@@ -514,6 +519,32 @@ export async function buildDirectorContext(
     sections.push(`【公共背景（全员可见）】\n${sharedParts.join("\n")}`);
   }
 
+  const presentIds = new Set(currentPresentCastIds(scene.castIds, turns));
+  const presentCast = story.cast.filter((c) => presentIds.has(c.id));
+  const offstageCast = story.cast.filter((c) => !presentIds.has(c.id));
+
+  const sharedHiddenByPinKey = new Map<string, string[]>();
+  const addHidden = (dirPath: string, facetFile: string, name: string) => {
+    const key = directorPinKey(dirPath, facetFile);
+    const list = sharedHiddenByPinKey.get(key) ?? [];
+    if (!list.includes(name)) list.push(name);
+    sharedHiddenByPinKey.set(key, list);
+  };
+  for (const member of presentCast) {
+    if (member.primaryDirPath && member.knowledge?.primaryFacets) {
+      for (const [facetFile, vis] of Object.entries(member.knowledge.primaryFacets)) {
+        if (vis === "hidden") addHidden(member.primaryDirPath, facetFile, member.name);
+      }
+    }
+    for (const entry of member.knowledge?.pool ?? []) {
+      if (!entry.dirPath || !entry.facets) continue;
+      if (member.primaryDirPath && isSamePath(entry.dirPath, member.primaryDirPath)) continue;
+      for (const [facetFile, vis] of Object.entries(entry.facets)) {
+        if (vis === "hidden") addHidden(entry.dirPath, facetFile, member.name);
+      }
+    }
+  }
+
   let sharedPinKeys: Set<string> | undefined;
   if (loreIndex && story.meta.sharedKnowledge.pool.length) {
     const sharedPaths = collectSharedResidentPaths(story.meta.sharedKnowledge);
@@ -522,6 +553,7 @@ export async function buildDirectorContext(
         loreIndex,
         paths: sharedPaths,
         capChars: SHARED_BOUND_CAP_CHARS,
+        hiddenNoticeByPinKey: sharedHiddenByPinKey,
       });
       if (sharedBound.text) {
         sections.push(`【故事公共知识条目】\n${sharedBound.text}`);
@@ -571,10 +603,6 @@ export async function buildDirectorContext(
     scene.goal.trim() ? `当前目标/推进意图：${scene.goal.trim()}` : "",
   ].filter(Boolean);
   sections.push(`【当前场景状态】\n${currentHeader.join("\n")}`);
-
-  const presentIds = new Set(currentPresentCastIds(scene.castIds, turns));
-  const presentCast = story.cast.filter((c) => presentIds.has(c.id));
-  const offstageCast = story.cast.filter((c) => !presentIds.has(c.id));
 
   if (presentCast.length) {
     const perCharCap = Math.min(
@@ -681,7 +709,7 @@ const PROPOSE_PROGRESSION_PLAN_TOOL: ToolDefinition = {
               title: { type: "string", description: "Short beat title (4-14 chars)." },
               detail: {
                 type: "string",
-                description: "Concrete guidance for narration, entrance motivation, interaction focus, or transition.",
+                description: "Director/author-facing guidance (not shown directly to characters).",
               },
               targetCastIds: {
                 type: "array",
@@ -704,7 +732,7 @@ const PROPOSE_PROGRESSION_PLAN_TOOL: ToolDefinition = {
               },
               directorCue: {
                 type: "string",
-                description: "Optional short non-spoilery cue injected when starting an interact beat.",
+                description: "For interact beats: a short, non-spoilery out-of-character cue injected to participating AI characters (pacing/focus). Must NEVER reveal hidden facets, private memories, or secrets unknown to all present characters. Omit for non-interact beats.",
               },
             },
             required: ["kind", "title", "detail"],
@@ -742,7 +770,7 @@ export async function planSceneProgression(opts: {
   const systemParts = [
     "你是故事剧场中的内置导演（Director），拥有当前场景的全局视野（掌握在场角色完整档案、设定、截至本场的记忆以及场内全部场记），负责统筹单场戏剧的场面描写、角色调度、对手戏节拍与转场衔接。",
     "硬性准则：",
-    "1. 只依据提供的因果前置与当前场景全局档案来规划，尊重各角色自身的信息边界（切勿在给 A 的公开 cue 里直接泄露 B 的私密信息），且不得杜撰未发生的未来剧情或替任何角色代写台词。",
+    "1. 只依据提供的因果前置与当前场景全局档案来规划，尊重各角色自身的信息边界，且不得杜撰未发生的未来剧情或替任何角色代写台词。`detail` 仅供作者与导演的全局视角阅读，不会直接发给角色；凡是 `interact` 步骤，请另外填写简短、无剧透的 `directorCue` 作为发给在场 AI 角色的戏外节拍与焦点引导（严禁在 `directorCue` 中泄露任何隐藏分面、私有记忆或角色本人不知晓的秘密）；非 `interact` 步骤不要填写 `directorCue`。",
     "2. 只能使用花名册里真实存在的 cast id（如 sc-xxx）填写 targetCastIds / enterCastIds / leaveCastIds；如果没有合适对象就省略或留空数组。",
     "3. 每个步骤必须是 4 种类型之一：narration（旁白/场面描写/上下文填补）、cast-change（角色入场或离场）、interact（角色互动回合）、transition（收束本场并衔接下场）。",
     "4. 如果作者写了推进思路，必须严格忠实拆解为可执行步骤，不要擅自推翻或篡改作者给出的走势；如果作者未写思路，则顺应当前张力与人物动机提出自然紧凑的推进方案（2～5 步）。",
@@ -759,7 +787,7 @@ export async function planSceneProgression(opts: {
   }
   if (opts.existingPlan && feedback) {
     const prevSteps = opts.existingPlan.beats
-      .map((b, i) => `${i + 1}. [${b.kind}] ${b.title}：${b.detail}`)
+      .map((b, i) => `${i + 1}. [${b.kind}] ${b.title}：${b.detail}${b.directorCue ? `（角色提示：${b.directorCue}）` : ""}`)
       .join("\n");
     userParts.push(`【上一版草案】\n思路：${opts.existingPlan.approach}\n步骤：\n${prevSteps}`);
     userParts.push(`【作者修改意见（请据此修订）】\n${feedback}`);
@@ -820,7 +848,7 @@ export async function planSceneProgression(opts: {
       ...(kind === "cast-change" && enterCastIds ? { enterCastIds } : {}),
       ...(kind === "cast-change" && leaveCastIds ? { leaveCastIds } : {}),
       ...(maxTurns !== undefined ? { maxTurns } : {}),
-      ...(directorCue ? { directorCue } : {}),
+      ...(kind === "interact" && directorCue ? { directorCue } : {}),
     });
   }
 
