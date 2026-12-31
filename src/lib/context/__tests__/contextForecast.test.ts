@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { resolveTaskInstruction } from "../taskInstruction";
 import { planForecast, type ForecastInput } from "../forecast";
 import { DEFAULT_TASKS, type TaskDef } from "../../profile/model";
 import { BOOK_PREV_TAIL_CHARS } from "../bookContext";
@@ -40,7 +41,6 @@ function input(over: Partial<ForecastInput> = {}): ForecastInput {
     contextChars: 1_000,
     continueLength: undefined,
     memoryChars: 0,
-    docxRosterChars: 0,
     isZh: true,
     ...over,
   };
@@ -186,11 +186,15 @@ describe("条的几何", () => {
    */
   it("排版格式清单跟着 export_docx 走，不跟着档位走", () => {
     const carries = (id: string) => {
-      const withRoster = planForecast(input({ runTask: taskById(id), docxRosterChars: 900 }))!;
-      const without = planForecast(input({ runTask: taskById(id), docxRosterChars: 0 }))!;
+      const runTask = taskById(id);
+      const size = (docx: string) => resolveTaskInstruction({
+        task: runTask, prompts: [], documentText: CJK_DOC, docx,
+      }).length;
+      const withRoster = planForecast(input({ runTask, instructionChars: size("字".repeat(900)) }))!;
+      const without = planForecast(input({ runTask, instructionChars: size("") }))!;
       return seg(withRoster, "system") - seg(without, "system");
     };
-    expect(carries("agent")).toBe(900); // full 档：有 export_docx
+    expect(carries("agent")).toBe(902); // full 档：有 export_docx
     expect(carries("htmlArtifact")).toBe(0); // write 档：没有
     expect(carries("polish")).toBe(0); // 无工具
   });
@@ -241,6 +245,21 @@ describe("条的几何", () => {
 });
 
 describe("装不下的两个角落", () => {
+  it("counts an overridden prefix once at the exact boundary", () => {
+    const runTask = taskById("custom");
+    const forecast = (prefix: string) => planForecast(input({
+      runTask, anchorOffset: 0, loreBudgetTokens: 0, contextSize: 32_000,
+      instructionChars: resolveTaskInstruction({
+        task: runTask, prompts: [{ scene: runTask.id, content: prefix }], ask: "问", documentText: CJK_DOC,
+      }).length,
+    }))!;
+    const first = forecast("字");
+    const prefix = "字".repeat(1 + first.ceilingTokens - first.usedTokens);
+    const exact = forecast(prefix);
+    expect(exact.usedTokens).toBe(exact.ceilingTokens);
+    expect(exact.over).toBe(false);
+    expect(forecast(prefix + "字").over).toBe(true);
+  });
   /**
    * 固定成本吃光整条窗口。
    *

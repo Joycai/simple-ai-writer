@@ -13,6 +13,7 @@ import {
 import { prepareTurnFacetImages } from "../lib/context/prepareTurnFacetImages";
 import { projectedFacetImageReport } from "../lib/context/facetImages";
 import { withTurnContextParts } from "../lib/context/turnContextParts";
+import { resolveTaskInstruction } from "../lib/context/taskInstruction";
 import { withCurrentTime } from "../lib/context/clock";
 import { docModel, findTask, promptParams } from "../lib/profile/active";
 import { taskLabel } from "../lib/profile";
@@ -559,57 +560,13 @@ const createTaskState = (
     parallel?.controller.signal.throwIfAborted();
     if (!inProject()) return;
 
-    // ── Instruction ─────────────────────────────────────────────────────────
-    // A user prompt template whose `scene` matches the task id replaces the
-    // built-in text — for **every** task, freeform included. A domain task's
-    // prompt (生成遭遇, 随机表) is exactly the thing an experienced author wants
-    // to tune, and it used to be the one kind that couldn't be: freeform tasks
-    // skipped the lookup entirely.
-    //
-    // What "replaces" means still depends on the task: a freeform task's text is
-    // a *prefix* that the author's own ask follows, which is how Agent mode gets
-    // its briefing without losing the request. So an override swaps the briefing,
-    // not the request.
-    const scenePrompt = prompts.find((p) => p.scene === task.id);
-    const builtIn = scenePrompt?.content
-      ?? (task.instructionKey
-        // `length` is only consumed by the continuation prompt; the profile's
-        // terms/section labels serve any template mentioning 【{{knowledge}}】
-        // or {{doc}}. Unused params are harmless.
-        ? i18n.t(task.instructionKey, {
-            length: continueLength ?? 500,
-            ...promptParams(i18n.language === "zh-CN", task.packId),
-          })
-        : "");
-    let instruction: string;
-    if (task.freeform) {
-      const ask = customInstruction ?? "";
-      instruction = builtIn ? `${builtIn}\n\n${ask}` : ask;
-    } else {
-      instruction = builtIn;
-    }
-    // Each roster goes with the tool it serves — matched on the preset's
-    // declared capability, never on the tool tier and never on the task id.
-    //
-    // This used to read `task.tools === "full"`, which was the same thing while
-    // `full` was the only tier carrying either tool. It stopped being the same
-    // thing the moment a narrower tier appeared: `write` has read_workflow and
-    // no export_docx, so a tier test would have sent it a list of Word formats
-    // it cannot use and withheld the workflow roster its read_workflow exists
-    // to serve.
-    if (preset?.tools.includes("read_workflow")) {
-      const workflowSection = await workflowBriefingSection(projectPath);
-      if (!inProject()) return;
-      if (workflowSection) instruction += `\n\n${workflowSection}`;
-    }
-    // Without this roster the model knows export_docx exists but not which
-    // formats it may name — so it would either always take the default or guess
-    // an id and eat an error.
-    if (preset?.tools.includes("export_docx")) {
-      const docxFormats = currentFormats();
-      const docxSection = docxBriefingSection(docxFormats.presets, docxFormats.defaultId);
-      if (docxSection) instruction += `\n\n${docxSection}`;
-    }
+    const workflow = preset?.tools.includes("read_workflow") ? await workflowBriefingSection(projectPath) : "";
+    if (!inProject()) return;
+    const formats = preset?.tools.includes("export_docx") ? currentFormats() : undefined;
+    const instruction = resolveTaskInstruction({
+      task, prompts, ask: customInstruction, length: continueLength, documentText, workflow,
+      docx: formats && docxBriefingSection(formats.presets, formats.defaultId),
+    });
     // 作者意图进匹配靶，折进 extras 一次，同上面的 loreScope。
     //
     // 在此之前，面板任务的取材靶子只有「选中文本 + 锚点前 500 字」——作者在指令框
@@ -636,14 +593,6 @@ const createTaskState = (
       .join("\n");
     // 空串不覆盖调用方自己传的值——面板不传，但 runTask 是公开入口。
     if (authorIntent) extras = { ...extras, extraMatchText: authorIntent };
-
-    // An empty document has no 【近期内容】 for the model to continue, so the last
-    // prose in the prompt is whatever bridge got injected — and "continue from
-    // where the text ends" then means "continue the previous chapter". Nothing in
-    // the prompt otherwise says a new one is starting.
-    if (task.continuation && documentText.trim() === "") {
-      instruction += `\n\n${i18n.t("ai.instructions.continueNewChapter", promptParams(i18n.language === "zh-CN", task.packId))}`;
-    }
 
     // ── Context budget ──────────────────────────────────────────────────────
     // Divide the model's window between the layers we can size: lore (the

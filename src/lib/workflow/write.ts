@@ -10,6 +10,18 @@
 import { makeDir, removeFile, writeFile } from "../fs/fileio";
 import { WORKFLOW_DIR } from "./cards";
 
+let revision = 0;
+const listeners = new Set<() => void>();
+export const workflowRevision = () => revision;
+export function subscribeWorkflowWrites(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function notifyWrite() {
+  revision++;
+  for (const listener of listeners) listener();
+}
+
 export interface WorkflowFileMeta {
   name: string;
   description: string;
@@ -63,9 +75,11 @@ export async function saveWorkflowCard(
   const dir = `${projectPath}/${WORKFLOW_DIR}`;
   await makeDir(dir);
   await writeFile(`${dir}/${id}.md`, serializeWorkflowFile(meta));
+  notifyWrite();
 }
 
 /** 删一张项目卡。对覆盖内置的文件而言，这就是「还原为内置」。 */
 export async function deleteWorkflowCard(projectPath: string, id: string): Promise<void> {
   await removeFile(`${projectPath}/${WORKFLOW_DIR}/${id}.md`);
+  notifyWrite();
 }

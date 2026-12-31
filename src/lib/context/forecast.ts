@@ -104,19 +104,6 @@ export interface ForecastInput {
   modelGroups?: readonly ModelGroup[];
   systemPromptChars: number;
   instructionChars: number;
-  /**
-   * 「可用排版格式」那份清单的字数，**不经分档过滤**——要不要算进去由这里按
-   * `runTask.tools` 决定（`aiTaskStore` 只给 full 层任务接上它）。
-   *
-   * 由调用方给而不是这里自己算，是因为那份清单来自 `docFormatStore`，一个 lib
-   * 模块不该去 import 一个 store。工具**说明**（`toolBriefingFor`）反过来——它
-   * 只认 `runTask.tools`，所以下面自己算，免得又多一个调用方可以忘掉的入参。
-   *
-   * **工作流卡清单故意不算**：`workflowBriefingSection` 要读盘（async），为了几百
-   * 个 token 在组件里加一段异步加载 + 失效处理不划算。方向是**低估**，也就是条
-   * 偏乐观——记在 `docs/feature/agent/context-meters.md` §6。
-   */
-  docxRosterChars?: number;
   /** 中文界面。`toolBriefingFor` 要用它挑措辞。 */
   isZh: boolean;
   /** 选区原始长度；续写任务不带选区，由本函数按 `runTask` 归零。 */
@@ -156,11 +143,8 @@ export function planForecast(input: ForecastInput): ContextForecast | null {
   const toolBriefingChars = toolBriefingFor(
     runTask.tools, promptParams(input.isZh, runTask.packId),
   ).length;
-  const systemChars = systemPromptChars + toolBriefingChars;
-  // docx 格式清单跟着它服务的那个工具走，和 aiTaskStore 挂它的判据同一条——按
-  // 档位判会把 `write` 档算多：那一档没有 export_docx，也就从来收不到这份清单。
-  const carriesDocxRoster = preset?.tools.includes("export_docx") ?? false;
-  const taskChars = instructionChars + (carriesDocxRoster ? (input.docxRosterChars ?? 0) : 0);
+  const systemChars = systemPromptChars + (toolBriefingChars ? toolBriefingChars + 2 : 0);
+  const taskChars = instructionChars;
   // 作者这一次带进来的材料。续写不带选区，其余任务不带大纲/附加知识——同一个
   // `runTask` 决定的，和上面那三条分支同源。
   const authorChars = isContinue
