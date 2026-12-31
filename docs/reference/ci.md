@@ -51,6 +51,7 @@ involved: this is the server's independent distribution. See `server/DEPLOY.md` 
 | **CI Success** | aggregates the four jobs | Single status check to require in branch protection |
 
 Notes:
+- The frontend job checks the [architecture inventory](../feature/architecture-remediation-plan.md) against production source at the PR base commit or the previous tip on a push to `main`. This requires the base commit in the local checkout. The inventory records ownership, review status and temporary exceptions. Changing recorded line counts cannot raise the limit.
 - Frontend tests run with Vitest (`src/**/*.test.ts`, config in `vitest.config.ts`) — one test file per module in the nearest `__tests__/`, plus the repo-wide source-scanning guards in `src/lib/__tests__/` (the Hard Rules in `AGENTS.md` are what they enforce).
 - macOS release policy guards run separately with `node --test scripts/__tests__/macos-release.test.mjs` without any Apple credentials.
 - `pnpm build` also runs `prototypes:build`: a strict check of the local design studio and a separate Vite bundle into `prototypes/dist/`. The app bundle remains in the root `dist/`, which is the only frontend directory Tauri packages. See [prototyping.md](prototyping.md).
@@ -157,11 +158,12 @@ alignment. Their manifest ranges use `~` so `pnpm update` cannot independently
 advance a minor release. Upgrade these pairs together when updating the backend;
 frontend type-checks and mocks alone cannot verify their IPC compatibility.
 
-Run the same checks before pushing (the Rust blocks only matter if you touched `src-tauri/` or
-`server/` respectively — CI skips them otherwise):
+Run the same checks before pushing. Changes to `src-tauri/` and `server/` trigger their respective Rust jobs. Changes to `.github/workflows/ci.yml` trigger both.
 
 ```bash
 pnpm install --frozen-lockfile
+node --test scripts/__tests__/architecture-size.test.mjs
+node scripts/architecture-size.mjs --base origin/main
 pnpm exec tsc --noEmit
 pnpm test
 pnpm build

@@ -48,6 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -62,6 +64,13 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Architecture size ratchet
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --test scripts/__tests__/architecture-size.test.mjs
+          node scripts/architecture-size.mjs --base "$BASE_SHA"
 
       - name: macOS release guards
         run: node --test scripts/__tests__/macos-release.test.mjs
