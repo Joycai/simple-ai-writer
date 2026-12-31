@@ -102,7 +102,10 @@ export async function harvestDeck(
     ? prepared.replace(/<\/body>/i, `${script}</body>`)
     : `${prepared}\n${script}`;
 
-  const url = URL.createObjectURL(new Blob([document_], { type: "text/html" }));
+  // A Blob encodes strings as UTF-8. Without a declaration, a WebView can
+  // decode the same bytes as legacy text, changing the hashed script. The
+  // BOM fixes decoding even when the source contains an obsolete charset.
+  const url = URL.createObjectURL(new Blob(["\uFEFF", document_], { type: "text/html;charset=utf-8" }));
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("aria-hidden", "true");

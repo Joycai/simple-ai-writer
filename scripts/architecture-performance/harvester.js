@@ -24,18 +24,23 @@ async function run() {
       sandbox = document.querySelector("iframe")?.getAttribute("sandbox");
     }
   });
-  const violations=[];
-  window.addEventListener("message", e => violations.push([e.data?.type,e.origin]));
+  const violations = [];
   window.addEventListener("securitypolicyviolation", e => violations.push(e.violatedDirective));
   const hash = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(HARVESTER_SOURCE)))));
-  const deck = await harvestDeck(fixture, null).catch(e=>{throw Error(JSON.stringify({hash, reason:String(e),injected,origin,violations}));});
-  const images = deck.slides.map(s => s.blocks.filter(b => b.kind === "image").length);
-  const headings = ["First panel", "Second panel"];
-  if (injected || origin !== "null" || sandbox !== "allow-scripts" || deck.slides.length !== 2 ||
-    deck.slides.some((s, i) => !JSON.stringify(s.blocks).includes(headings[i]) || !images[i])) {
-    throw new Error(JSON.stringify({ injected, origin, sandbox, images, issues: deck.slides.map(s => s.degraded) }));
+  const checked = [];
+  for (const sample of [fixture, fixture.replace('<meta charset="utf-8">', "")]) {
+    const deck = await harvestDeck(sample, null).catch(error => {
+      throw Error(JSON.stringify({ hash, reason: String(error), injected, origin, violations }));
+    });
+    const images = deck.slides.map(s => s.blocks.filter(b => b.kind === "image").length);
+    const headings = ["First panel", "Second panel"];
+    if (injected || origin !== "null" || sandbox !== "allow-scripts" || deck.slides.length !== 2 ||
+      deck.slides.some((s, i) => !JSON.stringify(s.blocks).includes(headings[i]) || !images[i])) {
+      throw new Error(JSON.stringify({ injected, origin, sandbox, images, issues: deck.slides.map(s => s.degraded) }));
+    }
+    checked.push({ images, canvas: deck.canvas });
   }
-  return { hash, version: await invoke("version"), sandbox, origin, injected, images, canvas: deck.canvas };
+  return { hash, version: await invoke("version"), sandbox, origin, injected, checked };
 }
 
 run().catch(error => ({ error: String(error) }))
