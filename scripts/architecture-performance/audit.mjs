@@ -16,7 +16,7 @@ const env = {
   modified: command("git", ["status", "--short", "--", "server", "scripts/architecture-performance/audit*"]),
 };
 const paths = command("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--",
-  "server/src/*.rs", "server/admin/app.css", "server/admin/app.js", "server/admin/index.html",
+  "server/src/*.rs", "server/admin/app.css", "server/admin/*.js", "server/admin/index.html",
   "server/icons", "server/build.rs", "server/Cargo.lock", "server/Cargo.toml"]);
 for (const source of paths.split(/\r?\n/)) {
   const dest = join(work, source.slice("server/".length));
