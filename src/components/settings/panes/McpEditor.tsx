@@ -11,14 +11,11 @@ import {
   type McpServer,
 } from "../../../lib/mcp/config";
 import { mcpErrorCode } from "../../../lib/mcp/errors";
+import { oauthPatch, headerPatch, type AuthChoice, type Header, type SecretMode } from "./mcpEditorAuth";
 import { Toggle } from "./bits";
 import styles from "./McpManagement.module.css";
 
 export type McpEditorPreset = "google-slides" | "oauth-generic" | "custom";
-
-type AuthChoice = "oauth" | "bearer" | "custom" | "none";
-type SecretMode = "keep" | "replace" | "remove";
-type Header = { name: string; value: string; saved: boolean; mode: SecretMode };
 
 const AUTH_ORDER: AuthChoice[] = ["oauth", "bearer", "custom", "none"];
 
@@ -264,106 +261,18 @@ export function McpEditor({
     if (busy || loading) return;
     setError("");
 
-    if (auth === "oauth") {
-      const trimmedId = clientId.trim();
-      if (!trimmedId || trimmedId.length > 512 || /\s/.test(trimmedId)) {
-        setError("oauth_config");
-        return;
-      }
-      const hasAuthEp = Boolean(authEndpoint.trim());
-      const hasTokenEp = Boolean(tokenEndpoint.trim());
-      if (hasAuthEp !== hasTokenEp) {
-        setError("oauth_config");
-        return;
-      }
-
-      let secretPatch: string | null | undefined;
-      if (hasSavedSecret) {
-        if (secretMode === "keep") secretPatch = undefined;
-        else if (secretMode === "remove") secretPatch = null;
-        else secretPatch = clientSecret.trim() || null;
-      } else {
-        secretPatch = clientSecret.trim() || undefined;
-      }
-
-      setBusy(true);
-      try {
-        const saved = await saveMcpServer({
-          id: server?.id,
-          revision: server?.revision,
-          name,
-          url,
-          enabled,
-          authType: "oauth",
-          oauth: {
-            clientId: trimmedId,
-            scopes: scopesList,
-            authorizationEndpoint: authEndpoint.trim() || undefined,
-            tokenEndpoint: tokenEndpoint.trim() || undefined,
-            revocationEndpoint: revokeEndpoint.trim() || undefined,
-            resource: resource.trim() || undefined,
-            clientSecret: secretPatch,
-          },
+    const patch = auth === "oauth"
+      ? oauthPatch({
+          clientId, scopesList, authEndpoint, tokenEndpoint, revokeEndpoint,
+          resource, hasSavedSecret, secretMode, clientSecret,
+        })
+      : headerPatch({
+          auth, existingAuth, credentialsChanged, hasSavedBearer, bearerMode, token, headers,
         });
-        setClientSecret("");
-        setToken("");
-        setHeaders([]);
-        onSaved(saved, actAfter);
-      } catch (e) {
-        setError(mcpErrorCode(e));
-      } finally {
-        setBusy(false);
-      }
+    if (typeof patch === "string") {
+      setError(patch);
       return;
     }
-
-    let patch: Record<string, string | null> | undefined;
-    let remainingHeaderCount = 0;
-
-    if (auth === "bearer") {
-      if (server && hasSavedBearer && bearerMode === "keep" && !credentialsChanged) {
-        patch = undefined;
-        remainingHeaderCount = 1;
-      } else {
-        const trimmedToken = token.trim();
-        if (!trimmedToken || /\s/.test(trimmedToken)) {
-          setError("token");
-          return;
-        }
-        patch = { Authorization: `Bearer ${trimmedToken}` };
-        remainingHeaderCount = 1;
-      }
-    } else if (auth === "custom") {
-      if (!server || credentialsChanged) {
-        patch = {};
-        const names = new Set<string>();
-        for (const h of headers) {
-          if (!h.name.trim() || names.has(h.name.toLowerCase())) {
-            setError("headers");
-            return;
-          }
-          names.add(h.name.toLowerCase());
-          if (h.mode === "keep" && h.saved) {
-            remainingHeaderCount++;
-            continue;
-          }
-          if (h.mode !== "remove" && !h.value.trim()) {
-            setError("headers");
-            return;
-          }
-          if (h.mode !== "remove") remainingHeaderCount++;
-          patch[h.name] = h.mode === "remove" ? null : h.value;
-        }
-      } else {
-        remainingHeaderCount = headers.filter((h) => h.mode !== "remove").length;
-      }
-    } else {
-      patch = !server || credentialsChanged || existingAuth === "oauth" ? {} : undefined;
-      remainingHeaderCount = 0;
-    }
-
-    const targetAuthType =
-      auth === "none" || (auth === "custom" && remainingHeaderCount === 0) ? "none" : "headers";
 
     setBusy(true);
     try {
@@ -373,9 +282,7 @@ export function McpEditor({
         name,
         url,
         enabled,
-        authType: targetAuthType,
-        headers: patch,
-        replaceHeaders: auth !== "custom",
+        ...patch,
       });
       setToken("");
       setClientSecret("");
