@@ -1,16 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, Sparkles, X } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
-import { avatarGlyph, type MemoryRecord } from "../../../lib/roleplay/model";
-import type { StoryCastMember, StoryTurn, TransitionSuggestion } from "../../../lib/roleplay/story/model";
-import { storyAreasRoot } from "../../../lib/roleplay/story/store";
-import { sceneOrderMap } from "../../../lib/roleplay/story/timeline";
+import { isSceneEditable, type StoryCastMember, type StoryTurn, type TransitionSuggestion } from "../../../lib/roleplay/story/model";
 import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
 import { useLoreStore } from "../../../stores/loreStore";
 import { useAgentStore } from "../../../stores/agentStore";
 import { useStoryRoleplayStore } from "../../../stores/storyRoleplayStore";
-import { MemoryPanel, type MemoryNotebookAdapter } from "../MemoryPanel";
 import { TraceBody } from "../TurnTrace";
 import { StoryCastEditor } from "./StoryCastEditor";
 import { StoryComposer } from "./StoryComposer";
@@ -21,6 +17,8 @@ import { StorySettlementModal } from "./StorySettlementModal";
 import { StorySharedKnowledgeModal } from "./StorySharedKnowledgeModal";
 import { StorySidebar } from "./StorySidebar";
 import { StoryStage } from "./StoryStage";
+import { StoryNotebook, useStoryNotebook } from "./StoryNotebook";
+import { useStoryStageActions } from "./useStoryStageActions";
 import styles from "./StoryTheaterPanel.module.css";
 
 const EMPTY_TURNS: StoryTurn[] = [];
@@ -46,7 +44,6 @@ export function StoryTheaterPanel({
   const sceneRuns = useStoryRoleplayStore((s) => s.sceneRuns);
   const actorContexts = useStoryRoleplayStore((s) => s.actorContexts);
   const narratorRuns = useStoryRoleplayStore((s) => s.narratorRuns);
-  const areaRevision = useStoryRoleplayStore((s) => s.areaRevision);
 
   const loadStories = useStoryRoleplayStore((s) => s.loadStories);
   const createStory = useStoryRoleplayStore((s) => s.createStory);
@@ -74,12 +71,8 @@ export function StoryTheaterPanel({
   const continueBurst = useStoryRoleplayStore((s) => s.continueBurst);
   const sendAuthorTurn = useStoryRoleplayStore((s) => s.sendAuthorTurn);
   const stopSceneRun = useStoryRoleplayStore((s) => s.stopSceneRun);
-  const addCastMemory = useStoryRoleplayStore((s) => s.addCastMemory);
-  const reviseCastMemory = useStoryRoleplayStore((s) => s.reviseCastMemory);
-  const refreshCastMemory = useStoryRoleplayStore((s) => s.refreshCastMemory);
   const refreshActorContext = useStoryRoleplayStore((s) => s.refreshActorContext);
   const recheckActorContexts = useStoryRoleplayStore((s) => s.recheckActorContexts);
-  const bumpAreaRevision = useStoryRoleplayStore((s) => s.bumpAreaRevision);
   const previewSettlement = useStoryRoleplayStore((s) => s.previewSettlement);
   const commitSettlement = useStoryRoleplayStore((s) => s.commitSettlement);
   const discardScene = useStoryRoleplayStore((s) => s.discardScene);
@@ -104,18 +97,6 @@ export function StoryTheaterPanel({
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [rewinding, setRewinding] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [notebookDirty, setNotebookDirty] = useState(false);
-  const [notebookResetKey, setNotebookResetKey] = useState(0);
-  const mountedRef = useRef(false);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
   const [sharedModalOpen, setSharedModalOpen] = useState(false);
   const [directorConfigOpen, setDirectorConfigOpen] = useState(false);
   const [castEditorOpen, setCastEditorOpen] = useState(false);
@@ -127,9 +108,6 @@ export function StoryTheaterPanel({
   const [editingCast, setEditingCast] = useState<StoryCastMember | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"director" | "notebook" | "trace" | "narrator">("director");
-  const [notebookCastId, setNotebookCastId] = useState<string | null>(null);
-  const [activeTraceKey, setActiveTraceKey] = useState<{ castId: string; turnIndex: number } | null>(null);
-  const [highlightTurn, setHighlightTurn] = useState<{ turn: number; nonce: number } | null>(null);
 
   const narratorSurface = activeStory ? `story-narrator:${activeStory.meta.id}` : "";
   const narratorPendingCount = useAgentStore((s) =>
@@ -149,12 +127,6 @@ export function StoryTheaterPanel({
       void recheckActorContexts();
     }
   }, [loreIndex, loaded, activeStory?.meta.id, activeSceneId, recheckActorContexts]);
-
-  useEffect(() => {
-    setActiveTraceKey(null);
-    setHighlightTurn(null);
-    setActionError(null);
-  }, [activeStory?.meta.id, activeSceneId]);
 
   useEffect(() => {
     if (narratorPendingCount > 0) {
@@ -194,15 +166,6 @@ export function StoryTheaterPanel({
     [sceneRun?.directorPlan],
   );
 
-  const aiCast = useMemo(
-    () => (activeStory?.cast ?? []).filter((c) => c.control === "agent"),
-    [activeStory],
-  );
-  const selectedNotebookCast = useMemo(
-    () => aiCast.find((c) => c.id === notebookCastId) ?? aiCast[0] ?? null,
-    [aiCast, notebookCastId],
-  );
-
   const tracesByActor = useMemo(() => {
     const out: Record<string, typeof actorContexts[string]["contextTraceByTurn"]> = {};
     for (const [id, ctx] of Object.entries(actorContexts)) {
@@ -216,108 +179,13 @@ export function StoryTheaterPanel({
     [presentCastIds, actorContexts],
   );
 
-  const sceneOrder = useMemo(
-    () => (activeTimeline ? sceneOrderMap(activeTimeline) : null),
-    [activeTimeline],
-  );
-
-  const notebookAdapter = useMemo<MemoryNotebookAdapter | undefined>(() => {
-    if (!activeStory || !selectedNotebookCast || !activeTimeline) return undefined;
-    const ctx = actorContexts[selectedNotebookCast.id];
-    const currentOrder = activeScene && sceneOrder
-      ? (sceneOrder.sceneOrder.get(activeScene.id) ?? 0)
-      : 0;
-    const sceneById = new Map(activeTimeline.scenes.map((s) => [s.id, s] as const));
-    const nodeById = new Map(activeTimeline.nodes.map((n) => [n.id, n] as const));
-
-    return {
-      scopeKey: `${activeStory.meta.id}:${activeSceneId ?? ""}:${selectedNotebookCast.id}`,
-      title: selectedNotebookCast.name,
-      records: ctx?.memory ?? [],
-      memoryStale: Boolean(ctx?.memoryStale),
-      compacting: Boolean(ctx?.compacting),
-      areaId: selectedNotebookCast.areaId,
-      areaRootDir: storyAreasRoot(projectPath, activeStory.meta.id),
-      areaRevision,
-      variant: "drawer",
-      readOnly: activeScene?.status === "discarded",
-      describeRecord: (rec: MemoryRecord) => {
-        if (!rec.storySceneId) {
-          return {
-            sourceLabel: t("roleplay.areaBrowser.handwritten"),
-            futureLocked: false,
-            canJumpTurn: false,
-          };
-        }
-        const originScene = sceneById.get(rec.storySceneId);
-        const originNode = originScene ? nodeById.get(originScene.timelineNodeId) : undefined;
-        const sourceLabel = originNode && originScene
-          ? `${originNode.label} · ${originScene.title}`
-          : (originScene?.title ?? rec.storySceneId);
-        const isDiscarded = Boolean(sceneOrder?.discarded.has(rec.storySceneId));
-        if (!activeScene) {
-          return { sourceLabel, futureLocked: isDiscarded, canJumpTurn: false };
-        }
-        if (isDiscarded) {
-          return { sourceLabel, futureLocked: true, canJumpTurn: false };
-        }
-        if (rec.storySceneId === activeScene.id) {
-          return {
-            sourceLabel: rec.turn > 0
-              ? t("roleplay.memory.jumpToTurn", { n: rec.turn })
-              : activeScene.title,
-            futureLocked: false,
-            canJumpTurn: rec.turn > 0,
-          };
-        }
-        const originOrder = sceneOrder?.sceneOrder.get(rec.storySceneId);
-        const futureLocked = originOrder === undefined || originOrder >= currentOrder;
-        return { sourceLabel, futureLocked, canJumpTurn: false };
-      },
-      onAdd: async (draft) => addCastMemory(selectedNotebookCast.id, draft),
-      onRevise: async (id, patch) => reviseCastMemory(selectedNotebookCast.id, id, patch),
-      onRefresh: async () => refreshCastMemory(selectedNotebookCast.id),
-      onJump: (turn) => setHighlightTurn((cur) => ({ turn, nonce: (cur?.nonce ?? 0) + 1 })),
-      onAreaMutated: async () => {
-        bumpAreaRevision();
-        await refreshCastMemory(selectedNotebookCast.id);
-      },
-    };
-  }, [
-    activeStory,
-    selectedNotebookCast,
-    activeTimeline,
-    activeScene,
-    actorContexts,
-    projectPath,
-    areaRevision,
-    sceneOrder,
-    addCastMemory,
-    reviseCastMemory,
-    refreshCastMemory,
-    bumpAreaRevision,
-    t,
-  ]);
-
-  const confirmLeaveNotebook = () =>
-    !notebookDirty || window.confirm(t("common.unsavedConfirm"));
-  const resetNotebook = () => {
-    if (!notebookDirty) return;
-    setNotebookResetKey((k) => k + 1);
-    setNotebookDirty(false);
-  };
-  const canLeaveNotebook = () => {
-    if (!confirmLeaveNotebook()) return false;
-    resetNotebook();
-    return true;
-  };
-  useLayoutEffect(() => {
-    if (!canLeaveRef) return;
-    canLeaveRef.current = confirmLeaveNotebook;
-    return () => {
-      canLeaveRef.current = null;
-    };
-  });
+  const {
+    stageBusy, actionError, activeTraceKey, setActiveTraceKey, highlightTurn, clearSelection, jumpToTurn, runAction,
+  } = useStoryStageActions(projectPath, activeStory?.meta.id, activeSceneId);
+  const notebook = useStoryNotebook(projectPath, activeScene, jumpToTurn, canLeaveRef);
+  const {
+    selectedNotebookCast, setNotebookCastId, confirmLeaveNotebook, resetNotebook, canLeaveNotebook,
+  } = notebook;
 
   if (!loaded) {
     return <div className={styles.blank}>{t("common.loading")}</div>;
@@ -400,7 +268,6 @@ export function StoryTheaterPanel({
   const activeTrace = activeTraceKey
     ? actorContexts[activeTraceKey.castId]?.contextTraceByTurn[activeTraceKey.turnIndex]
     : undefined;
-  const stageBusy = rewinding || discarding;
   const narratorActive = narratorPendingCount > 0 || Boolean(narratorRuns[activeStory.meta.id]?.running);
   const canLeaveStoryRun = () =>
     !narratorActive
@@ -433,7 +300,7 @@ export function StoryTheaterPanel({
         directorRunning={directorRunning}
         canDirectorTransition={Boolean(
           activeScene
-          && activeScene.status !== "discarded"
+          && isSceneEditable(activeScene.status)
           && !activeDirectorRunning
           && !sceneRun?.runningActorId
         )}
@@ -444,10 +311,7 @@ export function StoryTheaterPanel({
           if (id === activeStory.meta.id) return;
           if (!confirmLeaveNotebook() || !canLeaveStoryRun()) return;
           resetNotebook();
-          setActionError(null);
-          void selectStory(id).catch((e) => {
-            if (mountedRef.current) setActionError(e instanceof Error ? e.message : String(e));
-          });
+          runAction(() => selectStory(id), "navigate");
         }}
         onCreateStory={async (title) => {
           if (!confirmLeaveNotebook() || !canLeaveStoryRun()) return false;
@@ -480,12 +344,8 @@ export function StoryTheaterPanel({
         onSelectScene={(id) => {
           if (id === activeSceneId) return;
           if (!canLeaveNotebook()) return;
-          setActiveTraceKey(null);
-          setHighlightTurn(null);
-          setActionError(null);
-          void selectScene(id).catch((e) => {
-            if (mountedRef.current) setActionError(e instanceof Error ? e.message : String(e));
-          });
+          clearSelection();
+          runAction(() => selectScene(id), "navigate");
         }}
         onInsertNode={async (index, label) => {
           await insertTimelineNode(index, label);
@@ -500,7 +360,7 @@ export function StoryTheaterPanel({
           await advanceCursor();
         }}
         onDirectorTransition={() => {
-          if (!activeScene || activeScene.status === "discarded" || !canLeaveNotebook()) return;
+          if (!activeScene || !isSceneEditable(activeScene.status) || !canLeaveNotebook()) return;
           setDrawerTab("director");
           setDrawerOpen(true);
           void draftSceneTransition(activeScene.id).catch(() => {});
@@ -542,48 +402,13 @@ export function StoryTheaterPanel({
             setDrawerTab("trace");
             setDrawerOpen(true);
           }}
-          onRefreshActorContext={(castId) => {
-            const startStoryId = activeStory.meta.id;
-            const startSceneId = activeScene.id;
-            setActionError(null);
-            void refreshActorContext(castId).catch((e) => {
-              const st = useStoryRoleplayStore.getState();
-              if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
-                setActionError(e instanceof Error ? e.message : String(e));
-              }
-            });
-          }}
+          onRefreshActorContext={(castId) => runAction(() => refreshActorContext(castId))}
           onRewindTurn={(turnIndex) => {
-            if (stageBusy || activeScene.status === "discarded" || activeScene.status === "settled") return;
+            if (stageBusy || !isSceneEditable(activeScene.status)) return;
             if (!window.confirm(t("roleplay.story.stage.rewindConfirm", { n: turnIndex, defaultValue: `确认将本场回退到第 ${turnIndex} 轮之前？此操作会先自动备份。` }))) return;
-            const startStoryId = activeStory.meta.id;
-            const startSceneId = activeScene.id;
-            setRewinding(true);
-            setActionError(null);
-            setActiveTraceKey(null);
-            setHighlightTurn(null);
-            void rewindScene(activeScene.id, turnIndex)
-              .catch((e) => {
-                const st = useStoryRoleplayStore.getState();
-                if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
-                  setActionError(e instanceof Error ? e.message : String(e));
-                }
-              })
-              .finally(() => {
-                if (mountedRef.current) setRewinding(false);
-              });
+            runAction(() => rewindScene(activeScene.id, turnIndex), "exclusive");
           }}
-          onDismissStaleUpstream={() => {
-            const startStoryId = activeStory.meta.id;
-            const startSceneId = activeScene.id;
-            setActionError(null);
-            void dismissStaleUpstream(activeScene.id).catch((e) => {
-              const st = useStoryRoleplayStore.getState();
-              if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
-                setActionError(e instanceof Error ? e.message : String(e));
-              }
-            });
-          }}
+          onDismissStaleUpstream={() => runAction(() => dismissStaleUpstream(activeScene.id))}
           onOpenDrawer={(tab) => {
             if (drawerOpen && drawerTab === tab) closeDrawer();
             else switchDrawerTab(tab);
@@ -711,7 +536,7 @@ export function StoryTheaterPanel({
                   await applyTransitionSuggestion(activeScene.id, edited);
                 }}
                 onDismissTransition={() => dismissTransitionSuggestion(activeScene.id)}
-                onJumpTurn={(turn) => setHighlightTurn((cur) => ({ turn, nonce: (cur?.nonce ?? 0) + 1 }))}
+                onJumpTurn={jumpToTurn}
                 onOpenSettlement={() => {
                   setPendingTransition(null);
                   setSettlementOpen(true);
@@ -721,22 +546,7 @@ export function StoryTheaterPanel({
                   if (!window.confirm(t("roleplay.story.director.discardConfirm", { defaultValue: "作废本场将移除本场写入的角色记忆并隐藏本场时间线记录（会提前备份），确认继续？" }))) return;
                   if (!confirmLeaveNotebook()) return;
                   resetNotebook();
-                  const startStoryId = activeStory.meta.id;
-                  const startSceneId = activeScene.id;
-                  setDiscarding(true);
-                  setActionError(null);
-                  setActiveTraceKey(null);
-                  setHighlightTurn(null);
-                  void discardScene(activeScene.id)
-                    .catch((e) => {
-                      const st = useStoryRoleplayStore.getState();
-                      if (mountedRef.current && st.activeStory?.meta.id === startStoryId && st.activeSceneId === startSceneId) {
-                        setActionError(e instanceof Error ? e.message : String(e));
-                      }
-                    })
-                    .finally(() => {
-                      if (mountedRef.current) setDiscarding(false);
-                    });
+                  runAction(() => discardScene(activeScene.id), "exclusive");
                 }}
               />
             </div>
@@ -748,42 +558,7 @@ export function StoryTheaterPanel({
         )}
 
         <div className={styles.drawerBody} hidden={drawerTab !== "notebook"}>
-          {aiCast.length === 0 ? (
-            <div className={styles.drawerEmpty}>
-              {t("roleplay.story.notebook.noAiCast", { defaultValue: "还没有 AI 角色，请在左侧花名册添加。" })}
-            </div>
-          ) : (
-            <>
-              <div className={styles.castPills}>
-                {aiCast.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-pressed={selectedNotebookCast?.id === c.id}
-                    className={`${styles.castPill} ${selectedNotebookCast?.id === c.id ? styles.castPillOn : ""}`}
-                    onClick={() => {
-                      if (selectedNotebookCast?.id === c.id) return;
-                      if (!canLeaveNotebook()) return;
-                      setNotebookCastId(c.id);
-                    }}
-                  >
-                    <span className={styles.pillAvatar}>{avatarGlyph(c.name)}</span>
-                    <span className={styles.pillName}>{c.name}</span>
-                  </button>
-                ))}
-              </div>
-              {selectedNotebookCast && notebookAdapter && (
-                <div className={styles.notebookWrap}>
-                  <MemoryPanel
-                    key={`${selectedNotebookCast.id}:${notebookResetKey}`}
-                    agentId={selectedNotebookCast.id}
-                    adapter={notebookAdapter}
-                    onDirtyChange={setNotebookDirty}
-                  />
-                </div>
-              )}
-            </>
-          )}
+          <StoryNotebook notebook={notebook} />
         </div>
 
         <div className={styles.drawerBody} hidden={drawerTab !== "narrator"}>

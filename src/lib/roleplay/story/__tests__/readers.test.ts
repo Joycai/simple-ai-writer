@@ -49,7 +49,9 @@ vi.mock("../../../fs/fileio", () => ({
   }),
 }));
 
+import { readFile } from "../../../fs/fileio";
 import { addAreaEntry, createArea } from "../../area";
+import { readConversationTool, searchConversationTool } from "../../conversationTools";
 import { addRecord, loadMemoryDoc, saveMemoryDoc } from "../../memory";
 import {
   listScenesTool,
@@ -126,6 +128,65 @@ beforeEach(() => {
 });
 
 describe("story readers & sceneTools integration (zero new tool schemas)", () => {
+  it("maps memory coordinates through late entry, private lines and parallel scenes", async () => {
+    const timeline: TimelineFile = {
+      nodes: ["1", "2"].map((id) => ({ id, label: id, summary: "", status: "active" })),
+      scenes: [
+        mkScene("sn-a", "1", "sn-a", "active", ["sc-b"], 1),
+        mkScene("sn-b", "1", "sn-b", "active", ["sc-a"], 2),
+        mkScene("sn-c", "2", "sn-c", "active", ["sc-a"], 3),
+        mkScene("sn-d", "2", "sn-d", "active", ["sc-a"], 4),
+      ],
+    };
+    const line: StoryTurn = {
+      index: 1, kind: "director", actorId: null, actorName: "导演", controlledBy: "author",
+      visibility: "public", at: 100, text: "开场",
+    };
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-a"), renderStoryTranscript(STORY_ID, "sn-a", [
+      line,
+      { ...line, index: 2, kind: "system", systemEvent: { type: "enter", actorId: "sc-a" }, text: "入场" },
+      { ...line, index: 3, visibility: { only: ["sc-b"] }, text: "私密" },
+      { ...line, index: 4, text: "第四轮" },
+    ]));
+    for (const id of ["sn-b", "sn-c", "sn-d"]) {
+      files.set(sceneTranscriptPath(PROJECT, STORY_ID, id), renderStoryTranscript(STORY_ID, id, [line]));
+    }
+    const conversation = storyConversationReader(PROJECT, STORY_ID, "sn-c", "sc-a", timeline, new Map());
+    const first = addRecord({ next: 1, records: [] }, {
+      kind: "note", title: "笔记", subject: null, body: "", storySceneId: "sn-a", turn: 4, scene: 1,
+    }, 1).record;
+    const mapped = await conversation.memoryReferences([
+      first, { ...first, turn: 3 }, { ...first, turn: 1 },
+      ...["sn-b", "sn-c", "sn-d"].map((storySceneId) => ({ ...first, storySceneId, turn: 1 })),
+    ]);
+    expect(mapped.map((r) => [r.scene, r.turn])).toEqual([[1, 2], [1, 0], [1, 0], [2, 1], [3, 1], [0, 0]]);
+    expect((await conversation.read(mapped[0].scene)).turns[mapped[0].turn - 1].text).toBe("第四轮");
+    expect(first.turn).toBe(4);
+  });
+
+  it("reads each transcript once per conversation tool call and observes changes on the next call", async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `sn-${i + 1}`);
+    const timeline: TimelineFile = {
+      nodes: ids.map((id) => ({ id, label: id, summary: "", status: "active" })),
+      scenes: ids.map((id) => mkScene(id, id, id, "active", ["sc-a"], Number(id.slice(3)))),
+    };
+    const seed = (id: string, text: string) => files.set(sceneTranscriptPath(PROJECT, STORY_ID, id),
+      renderStoryTranscript(STORY_ID, id, [{
+        index: 1, kind: "director", actorId: null, actorName: "导演", controlledBy: "author",
+        visibility: "public", at: 100, text,
+      }]));
+    ids.forEach((id) => seed(id, "开场"));
+    const conversation = storyConversationReader(PROJECT, STORY_ID, "sn-10", "sc-a", timeline, new Map());
+    vi.mocked(readFile).mockClear();
+    const search = await searchConversationTool("q", { query: "新台词" }, { conversation });
+    expect(search.content).toContain("searched 10 turns");
+    expect(readFile).toHaveBeenCalledTimes(10);
+    seed("sn-10", "新台词");
+    const read = await readConversationTool("r", {}, { conversation });
+    expect(read.content).toContain("新台词");
+    expect(readFile).toHaveBeenCalledTimes(20);
+  });
+
   it("lists timeline-ordered non-discarded scenes, exposes subjective-memory framing, and searches transcripts + areas", async () => {
     const areaA = await createArea(PROJECT, "沈砚的旧事", 100, 0.1, storyAreasRoot(PROJECT, STORY_ID));
     await addAreaEntry(

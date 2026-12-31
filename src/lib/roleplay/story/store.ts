@@ -47,7 +47,7 @@ function storiesRoot(projectPath: string): string {
   return `${projectPath}/.ai-writer/roleplay/stories`;
 }
 
-function storiesIndexPath(projectPath: string): string {
+export function storiesIndexPath(projectPath: string): string {
   return `${storiesRoot(projectPath)}/stories.json`;
 }
 
@@ -60,11 +60,11 @@ export function storyAreasRoot(projectPath: string, storyId: string): string {
   return `${storyDir(projectPath, storyId)}/areas`;
 }
 
-function storyFilePath(projectPath: string, storyId: string): string {
+export function storyFilePath(projectPath: string, storyId: string): string {
   return `${storyDir(projectPath, storyId)}/story.json`;
 }
 
-function timelineFilePath(projectPath: string, storyId: string): string {
+export function timelineFilePath(projectPath: string, storyId: string): string {
   return `${storyDir(projectPath, storyId)}/timeline.json`;
 }
 
@@ -102,7 +102,7 @@ export function sceneSummaryPath(projectPath: string, storyId: string, sceneId: 
   return `${sceneDir(projectPath, storyId, sceneId)}/summary.md`;
 }
 
-function sceneDirectorPlanPath(projectPath: string, storyId: string, sceneId: string): string {
+export function sceneDirectorPlanPath(projectPath: string, storyId: string, sceneId: string): string {
   return `${sceneDir(projectPath, storyId, sceneId)}/director-plan.json`;
 }
 
@@ -605,7 +605,19 @@ function coerceTransitionSuggestion(raw: unknown): TransitionSuggestion | null {
   };
 }
 
-function coerceDirectorPlan(sceneId: string, raw: unknown): StoryDirectorPlan | null {
+/** Older versions saved this exact v1 shape after consuming a suggestion-only plan.
+ * Check the raw fields before coercion can drop malformed beats or suggestions. */
+export function isConsumedDirectorPlan(sceneId: string, raw: unknown): boolean {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const r = raw as Record<string, unknown>;
+  return r.v === 1 && r.sceneId === sceneId && typeof r.id === "string" && isValidPlanId(r.id)
+    && typeof r.authorIdea === "string" && typeof r.approach === "string"
+    && PLAN_STATUSES.has(r.status as DirectorPlanStatus)
+    && Number.isFinite(r.createdAt) && Number.isFinite(r.updatedAt)
+    && Array.isArray(r.beats) && !r.beats.length && r.transitionSuggestion === null;
+}
+
+export function coerceDirectorPlan(sceneId: string, raw: unknown): StoryDirectorPlan | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const id = typeof r.id === "string" && isValidPlanId(r.id)

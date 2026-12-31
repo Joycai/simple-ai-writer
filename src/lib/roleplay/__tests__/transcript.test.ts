@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { appendFile } from "../../fs/fileio";
 import {
-  formatStamp, parseTranscript, renderTranscript, renderTurn, searchTurns, sliceTurns,
+  appendTurn, formatStamp, parseTranscript, renderTranscript, renderTurn, searchTurns, sliceTurns,
   truncateTurns,
 } from "../transcript";
 import type { SceneTurn } from "../model";
+
+vi.mock("../../fs/fileio", () => ({
+  appendFile: vi.fn(),
+  fileExists: async () => true,
+}));
 
 const turn = (over: Partial<SceneTurn> = {}): SceneTurn => ({
   index: 1, speaker: "author", speakerName: "", at: 1755000000, text: "「你还在等？」", ...over,
@@ -14,6 +20,27 @@ function doc(...turns: SceneTurn[]): string {
 }
 
 describe("parseTranscript", () => {
+  it("keeps numbered Markdown and literal escape prefixes intact through save and rewind", () => {
+    const text = ["## [2] 码头", "##[3]我 · 2026-01-01 10:20", "\\## [4] 保留", "\\\\## [5] 保留", "尾声"].join("\n");
+    const facetStates = [{ entity: "甲", group: "服装", current: "便装", target: "礼服" }];
+    const a = turn({ speakerName: "阿尔·林 · 海", text });
+    const b = turn({ index: 2, speaker: "agent", speakerName: "我 · 林·海", replyTo: 1, text, facetStates });
+    const parsed = parseTranscript(renderTranscript("rp-a", [a, b, turn({ index: 3 })], facetStates));
+    const after = parseTranscript(renderTranscript("rp-a", truncateTurns(parsed.turns, 3), parsed.initialFacetStates));
+    expect(after).toEqual({ turns: [a, b], renumbered: false, initialFacetStates: facetStates });
+    expect(renderTurn(b)).toContain(text);
+    expect(renderTurn(b)).not.toContain("<!--");
+  });
+
+  it("appends escaped turns to legacy files without unescaping older lines or splitting names", async () => {
+    const a = turn({ speakerName: "林·乔 · 夏", text: "\\## [5] 保留" });
+    const b = turn({ index: 2, speaker: "agent", speakerName: "阿尔·林" });
+    const c = turn({ index: 3, text: "提纲\n## [2] 码头\n有人来了" });
+    await appendTurn("transcript.md", "rp-a", c);
+    const appended = vi.mocked(appendFile).mock.calls[0][1];
+    expect(parseTranscript(doc(a, b) + appended)).toEqual({ turns: [a, b, c], renumbered: false });
+  });
+
   it("round-trips what renderTurn wrote", () => {
     const a = turn({ index: 1, speakerName: "林" });
     const b = turn({ index: 2, speaker: "agent", speakerName: "沈砚", text: "「等谁不重要。」" });

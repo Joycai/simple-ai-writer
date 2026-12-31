@@ -34,6 +34,7 @@ import {
 } from "./agent/sessionDb";
 import { lorePinCandidates } from "./lore/resolvePins";
 import { isSamePath, toPosixPath } from "./paths";
+import { queueStoryFiles } from "./roleplay/story/writeQueue";
 
 /** What a sweep removed, by kind. All zeroes means nothing was stale. */
 interface StaleSweep {
@@ -217,11 +218,13 @@ async function sweepRoster(projectPath: string, into: StaleSweep): Promise<void>
   }
 }
 
+type StoryPruned = (projectPath: string, storyId: string, removed: ReadonlySet<string>) => void;
+
 /**
  * Prune dead entity references from `.ai-writer/roleplay/stories/<storyId>/story.json`.
  * Same raw-JSON in-place discipline as `sweepRoster`: unknown fields survive untouched.
  */
-async function sweepStories(projectPath: string, into: StaleSweep): Promise<void> {
+async function sweepStories(projectPath: string, into: StaleSweep, onPruned?: StoryPruned): Promise<void> {
   const root = `${projectPath}/.ai-writer/roleplay/stories`;
   let dirs: Awaited<ReturnType<typeof readDir>>;
   try {
@@ -229,40 +232,46 @@ async function sweepStories(projectPath: string, into: StaleSweep): Promise<void
   } catch {
     return;
   }
-  const gone = async (p: unknown): Promise<boolean> =>
-    typeof p === "string" && (await isGone(p));
-
   for (const entry of dirs) {
     if (!entry.isDirectory) continue;
     const path = `${entry.path}/story.json`;
-    if (!(await fileExists(path))) continue;
-    let data: Record<string, unknown>;
-    try {
-      const parsed = JSON.parse(await readFile(path));
-      if (!parsed || typeof parsed !== "object") continue;
-      data = parsed as Record<string, unknown>;
-    } catch {
-      continue;
-    }
-
-    const before = into.rosterRefs;
-    const meta = data.meta as Record<string, unknown> | undefined;
-    into.rosterRefs += await prunePoolRefs(meta?.sharedKnowledge, gone);
-
-    const cast = Array.isArray(data.cast) ? data.cast : [];
-    for (const raw of cast) {
-      if (!raw || typeof raw !== "object") continue;
-      const member = raw as Record<string, unknown>;
-      if (typeof member.primaryDirPath === "string" && (await gone(member.primaryDirPath))) {
-        member.primaryDirPath = null;
-        into.rosterRefs++;
+    await queueStoryFiles([path], async () => {
+      const removed = new Set<string>();
+      const gone = async (p: unknown) => {
+        if (typeof p !== "string" || !await isGone(p)) return false;
+        removed.add(toPosixPath(p));
+        return true;
+      };
+      if (!(await fileExists(path))) return;
+      let data: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(await readFile(path));
+        if (!parsed || typeof parsed !== "object") return;
+        data = parsed as Record<string, unknown>;
+      } catch {
+        return;
       }
-      into.rosterRefs += await prunePoolRefs(member.knowledge, gone);
-    }
 
-    if (into.rosterRefs !== before) {
-      await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
-    }
+      const before = into.rosterRefs;
+      const meta = data.meta as Record<string, unknown> | undefined;
+      into.rosterRefs += await prunePoolRefs(meta?.sharedKnowledge, gone);
+
+      const cast = Array.isArray(data.cast) ? data.cast : [];
+      for (const raw of cast) {
+        if (!raw || typeof raw !== "object") continue;
+        const member = raw as Record<string, unknown>;
+        if (typeof member.primaryDirPath === "string" && (await gone(member.primaryDirPath))) {
+          member.primaryDirPath = null;
+          into.rosterRefs++;
+        }
+        into.rosterRefs += await prunePoolRefs(member.knowledge, gone);
+      }
+
+      if (into.rosterRefs !== before) {
+        await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
+        onPruned?.(projectPath, entry.name, removed);
+      }
+    });
   }
 }
 
@@ -344,12 +353,12 @@ async function sweepSessions(projectPath: string, into: StaleSweep): Promise<voi
  * swept across all projects, since a row for a folder the author deleted years
  * ago is exactly the kind of thing this button exists to collect.
  */
-export async function sweepStaleRefs(projectPath: string): Promise<StaleSweep> {
+export async function sweepStaleRefs(projectPath: string, onStoryPruned?: StoryPruned): Promise<StaleSweep> {
   const result: StaleSweep = { ...NOTHING_STALE };
   await sweepPinnedLore(result);
   if (projectPath) {
     await sweepRoster(projectPath, result);
-    await sweepStories(projectPath, result);
+    await sweepStories(projectPath, result, onStoryPruned);
     await sweepSessions(projectPath, result);
   }
   return result;

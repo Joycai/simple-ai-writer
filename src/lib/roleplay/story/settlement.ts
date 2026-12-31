@@ -17,6 +17,8 @@ import { loadMemoryDoc, saveMemoryDoc, takeSinkable, type MemoryDoc } from "../m
 import type { MemoryRecord } from "../model";
 import { runSceneRecap } from "../recap";
 import { buildStorySystemPrompt } from "./context";
+import { dropStoryMemory } from "./memory";
+import { isSceneEditable } from "./model";
 import type {
   StoryCastMember,
   StoryFile,
@@ -40,8 +42,6 @@ import {
   derivePresenceSpans,
   isTurnVisibleToActor,
   loadStoryTranscript,
-  renderStoryTranscript,
-  truncateStoryTurns,
 } from "./transcript";
 
 export interface ActorSettlementDraft {
@@ -122,7 +122,12 @@ function partitionSinkableForScene(
   const kept: MemoryRecord[] = [];
 
   for (const rec of doc.records) {
-    if (!sinkableSet.has(rec.id)) {
+    // An edit can change just the body, with no resolvedInSceneId. Never archive
+    // that text into an earlier scene or consume another active branch's history.
+    const pendingEdit = rec.storyHistory?.edits.some(({ sceneId: source }) =>
+      source !== sceneId && (sceneById.get(source)?.status !== "settled"
+        || (sceneOrder.get(source) ?? Infinity) >= currentOrder));
+    if (!sinkableSet.has(rec.id) || pendingEdit) {
       kept.push(rec);
       continue;
     }
@@ -186,7 +191,13 @@ export async function previewStorySettlement(opts: {
     member: StoryCastMember,
   ) => Promise<(ConnOptions & { accounting?: StreamAccounting }) | { conn: ConnOptions; accounting?: StreamAccounting } | null>;
   signal?: AbortSignal;
+  isCurrent?: () => boolean;
 }): Promise<StorySettlementPreview> {
+  if (!isSceneEditable(opts.scene.status)) throw new Error(`Cannot preview ${opts.scene.status} scene ${opts.scene.id}`);
+  const checkCurrent = () => {
+    opts.signal?.throwIfAborted();
+    if (opts.isCurrent && !opts.isCurrent()) throw new DOMException("Aborted", "AbortError");
+  };
   const storyId = opts.story.meta.id;
   const { turns } = await loadStoryTranscript(sceneTranscriptPath(opts.projectPath, storyId, opts.scene.id));
   const aiCast = opts.story.cast.filter((c) => c.control === "agent");
@@ -195,7 +206,7 @@ export async function previewStorySettlement(opts: {
   const drafts: ActorSettlementDraft[] = [];
 
   for (const member of aiCast) {
-    opts.signal?.throwIfAborted();
+    checkCurrent();
     const count = spokenTurnCount(turns, member.id);
     const memDoc = await loadMemoryDoc(castMemoryPath(opts.projectPath, storyId, member.id));
     const causalMemory = filterCausalRecords(memDoc.records, opts.scene.id, opts.timeline);
@@ -244,6 +255,7 @@ export async function previewStorySettlement(opts: {
       shared: opts.story.meta.sharedKnowledge,
       scenePremise: opts.scene.premise,
     });
+    checkCurrent();
     const recap = await runSceneRecap({
       ...conn,
       ...(accounting ? { accounting } : {}),
@@ -286,7 +298,7 @@ export async function commitStorySettlement(opts: {
   summaryText: string;
   now?: number;
 }): Promise<{ story: StoryFile; timeline: TimelineFile; affectedDownstreamIds: string[] }> {
-  if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
+  if (!isSceneEditable(opts.scene.status)) {
     throw new Error(`Scene ${opts.scene.id} is already ${opts.scene.status}`);
   }
   const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
@@ -416,7 +428,7 @@ export async function commitStorySettlement(opts: {
             body: rec.body || rec.title,
             keys,
             scene: sceneOrderNo,
-            storySceneId: rec.resolvedInSceneId ?? rec.storySceneId ?? opts.scene.id,
+            storySceneId: rec.storyHistory ? opts.scene.id : rec.resolvedInSceneId ?? rec.storySceneId ?? opts.scene.id,
           },
           nowSec,
           areasRoot,
@@ -562,7 +574,7 @@ export async function discardStoryScene(opts: {
   scene: StoryScene;
   now?: number;
 }): Promise<TimelineFile> {
-  if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
+  if (!isSceneEditable(opts.scene.status)) {
     throw new Error(`Cannot discard ${opts.scene.status} scene ${opts.scene.id}`);
   }
   const nowSec = opts.now ?? Math.floor(Date.now() / 1000);
@@ -585,23 +597,8 @@ export async function discardStoryScene(opts: {
       await backupFile(opts.projectPath, memPath);
     }
     const doc = await loadMemoryDoc(memPath, true);
-    let changed = false;
-    const nextRecords: MemoryRecord[] = [];
-    for (const r of doc.records) {
-      if (r.storySceneId === opts.scene.id) {
-        changed = true;
-        continue;
-      }
-      if (r.resolvedInSceneId === opts.scene.id && r.status !== "open") {
-        changed = true;
-        nextRecords.push({ ...r, status: "open", resolvedInSceneId: null });
-        continue;
-      }
-      nextRecords.push(r);
-    }
-    if (changed) {
-      await saveMemoryDoc(memPath, member.id, { records: nextRecords, next: doc.next });
-    }
+    const nextDoc = dropStoryMemory(doc, new Set([opts.scene.id]));
+    if (nextDoc !== doc) await saveMemoryDoc(memPath, member.id, nextDoc);
     await Promise.all(
       sessionsToClear.map((sid) => removeFile(actorSessionPath(opts.projectPath, storyId, sid, member.id)).catch(() => {})),
     );
@@ -622,68 +619,4 @@ export async function discardStoryScene(opts: {
   return nextTimeline;
 }
 
-export async function rewindStoryScene(opts: {
-  projectPath: string;
-  story: StoryFile;
-  scene: StoryScene;
-  beforeTurnIndex: number;
-  timeline?: TimelineFile;
-  now?: number;
-}): Promise<StoryTurn[]> {
-  if (opts.scene.status === "discarded" || opts.scene.status === "settled") {
-    throw new Error(`Cannot rewind ${opts.scene.status} scene ${opts.scene.id}`);
-  }
-  const storyId = opts.story.meta.id;
-  const tPath = sceneTranscriptPath(opts.projectPath, storyId, opts.scene.id);
-  if (await fileExists(tPath)) {
-    await backupFile(opts.projectPath, tPath);
-  }
-  const { turns } = await loadStoryTranscript(tPath);
-  const keptTurns = truncateStoryTurns(turns, opts.beforeTurnIndex);
-  await writeFile(tPath, renderStoryTranscript(storyId, opts.scene.id, keptTurns));
-
-  const downstreamIds: string[] = [];
-  if (opts.timeline) {
-    const { sceneOrder } = sceneOrderMap(opts.timeline);
-    const currentOrder = sceneOrder.get(opts.scene.id);
-    if (currentOrder !== undefined) {
-      for (const s of opts.timeline.scenes) {
-        if (s.id !== opts.scene.id && (sceneOrder.get(s.id) ?? -1) > currentOrder) {
-          downstreamIds.push(s.id);
-        }
-      }
-    }
-  }
-  const sessionsToClear = [opts.scene.id, ...downstreamIds];
-
-  for (const member of opts.story.cast) {
-    if (member.control !== "agent") continue;
-    const memPath = castMemoryPath(opts.projectPath, storyId, member.id);
-    if (await fileExists(memPath)) {
-      await backupFile(opts.projectPath, memPath);
-    }
-    const doc = await loadMemoryDoc(memPath, true);
-    let changed = false;
-    const nextRecords: MemoryRecord[] = [];
-    for (const r of doc.records) {
-      if (r.storySceneId === opts.scene.id && r.turn > 0 && r.turn >= opts.beforeTurnIndex) {
-        changed = true;
-        continue;
-      }
-      if (r.resolvedInSceneId === opts.scene.id && r.status !== "open") {
-        changed = true;
-        nextRecords.push({ ...r, status: "open", resolvedInSceneId: null });
-        continue;
-      }
-      nextRecords.push(r);
-    }
-    if (changed) {
-      await saveMemoryDoc(memPath, member.id, { records: nextRecords, next: doc.next });
-    }
-    await Promise.all(
-      sessionsToClear.map((sid) => removeFile(actorSessionPath(opts.projectPath, storyId, sid, member.id)).catch(() => {})),
-    );
-  }
-
-  return keptTurns;
-}
+export { rewindStoryScene } from "./rewind";

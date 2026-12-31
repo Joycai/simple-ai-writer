@@ -21,6 +21,7 @@ vi.mock("../../../fs/fileio", () => ({
     for (let i = 1; i <= parts.length; i++) dirs.add(`/${parts.slice(0, i).join("/")}`);
   }),
   fileExists: vi.fn(async (p: string) => files.has(p) || dirs.has(p)),
+  statPath: vi.fn(async (p: string) => files.has(p) ? { isDir: false } : null),
   removeFile: vi.fn(async (p: string) => {
     files.delete(p);
   }),
@@ -71,6 +72,9 @@ vi.mock("../../../fs/fileio", () => ({
 }));
 
 vi.mock("../../../agent/backup", () => ({
+  backupText: vi.fn(async (_proj: string, p: string) => {
+    backups.push(p);
+  }),
   backupFile: vi.fn(async (_proj: string, p: string) => {
     backups.push(p);
   }),
@@ -85,6 +89,7 @@ vi.mock("../../recap", () => ({
 import type { ConnOptions } from "../../../ai/conn";
 import { addAreaEntry, createArea, listAreas, loadAreaMeta, saveAreaMeta, scanArea, areaEntities } from "../../area";
 import { addRecord, loadMemoryDoc, saveMemoryDoc } from "../../memory";
+import { reviseStoryMemory } from "../memory";
 import {
   defaultSceneInteraction,
   emptySharedKnowledge,
@@ -214,6 +219,8 @@ describe("story scene settlement, discard & rewind", () => {
     docA = addRecord(docA, { kind: "pact", title: "子夜汇合", body: "带铜钥匙", subject: "林微", turn: 1, scene: 1, storySceneId: "sn-1" }, 100).doc;
     docA = addRecord(docA, { kind: "event", title: "捡到铜钥匙", body: "旧井边发现", subject: null, turn: 1, scene: 1, storySceneId: "sn-1" }, 100).doc;
     docA = addRecord(docA, { kind: "event", title: "次日钟声", body: "未来节点事件", subject: null, turn: 1, scene: 2, storySceneId: "sn-2" }, 100).doc;
+    docA = addRecord(docA, { kind: "event", title: "后来修订", body: "原文", subject: null, turn: 1, scene: 1, storySceneId: "sn-1" }, 100).doc;
+    docA = reviseStoryMemory(docA, "m4", { sceneId: "sn-2", turn: 1, body: "未来修订" }, timeline, 101)!.doc;
     await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"), "sc-a", docA);
 
     recapMock
@@ -238,6 +245,7 @@ describe("story scene settlement, discard & rewind", () => {
     const callA = recapMock.mock.calls[0][0] as { transcriptText: string; memory: { storySceneId?: string | null }[] };
     expect(callA.transcriptText).not.toContain("只有我自己记下了暗号");
     expect(callA.memory.some((r) => r.storySceneId === "sn-2")).toBe(false);
+    expect(JSON.stringify(callA.memory)).not.toContain("未来修订");
 
     // Atomic validation check: blank title throws before mutating anything.
     await expect(
@@ -276,7 +284,8 @@ describe("story scene settlement, discard & rewind", () => {
 
     // sc-a memory kept open pact AND untouched future sn-2 record, while sinking sn-1 event.
     const afterA = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, "sc-a"));
-    expect(afterA.records.map((r) => r.title)).toEqual(["子夜汇合", "次日钟声"]);
+    expect(afterA.records.map((r) => r.title)).toEqual(["子夜汇合", "次日钟声", "后来修订"]);
+    expect(afterA.records.find((r) => r.id === "m4")?.body).toBe("未来修订");
 
     // Downstream sn-2 flagged staleUpstream without being mutated.
     expect(res.affectedDownstreamIds).toEqual(["sn-2"]);

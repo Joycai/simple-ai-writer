@@ -70,6 +70,7 @@ vi.mock("../../lib/fs/fileio", () => ({
     }));
   },
   fileExists: async (path: string) => files.has(path) || dirs.has(path),
+  statPath: async (path: string) => files.has(path) ? { isDir: false } : null,
   replaceFile: async (from: string, to: string) => {
     if (files.has(from)) {
       files.set(to, files.get(from)!);
@@ -333,6 +334,175 @@ afterEach(() => {
 });
 
 describe("storyRoleplayStore", () => {
+  it("serializes maintenance with model saves and publishes only the pruned bindings", async () => {
+    const { sweepStaleRefs } = await import("../../lib/staleRefs");
+    const { loadStoryFile, storyFilePath } = await import("../../lib/roleplay/story/store");
+    const { story } = await seedFixtureStory();
+    const path = storyFilePath(PROJECT, STORY_ID);
+    const pool = ["/entities/missing", "/entities/live"].map((dirPath) => ({ dirPath, core: "default" as const }));
+    dirs.add("/entities/live");
+    story.meta.sharedKnowledge = { ...emptySharedKnowledge(), premise: "kept", pool };
+    story.cast[0] = { ...SHEN, primaryDirPath: "/entities/gone", knowledge: { mode: "restricted", pool } };
+    await saveStoryFile(PROJECT, story);
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    const write = fileio.writeFile;
+    let release!: () => void;
+    const spy = vi.spyOn(fileio, "writeFile").mockImplementation(async (file, text) => {
+      if (file === path) await new Promise<void>((resolve) => { release = resolve; });
+      return write(file, text);
+    });
+    try {
+      const sweep = sweepStaleRefs(PROJECT, state().applyPrunedBindings);
+      await flushUntil(() => !!release);
+      const saving = state().setCastModel(SHEN.id, "model-a");
+      release();
+      await Promise.all([sweep, saving]);
+    } finally {
+      release?.();
+      spy.mockRestore();
+    }
+    for (const result of [state().activeStory, await loadStoryFile(PROJECT, STORY_ID)]) {
+      expect(result?.meta.sharedKnowledge).toMatchObject({ premise: "kept", pool: [pool[1]] });
+      expect(result?.meta.activeSceneId).toBe("sn-1");
+      expect(result?.cast[0]).toMatchObject({ primaryDirPath: null, modelId: "model-a", knowledge: { pool: [pool[1]] } });
+    }
+  });
+
+  it("removes cast members only from draft and active scenes, preserving historical rosters", async () => {
+    const { loadStoryFile, loadTimelineFile, saveSceneMeta, timelineFilePath } = await import("../../lib/roleplay/story/store");
+    const { timeline } = await seedFixtureStory();
+    timeline.scenes[0].status = "settled";
+    timeline.scenes.push({ ...timeline.scenes[1], id: "sn-draft", status: "draft" });
+    await saveTimelineFile(PROJECT, STORY_ID, timeline);
+    for (const scene of timeline.scenes) await saveSceneMeta(PROJECT, STORY_ID, scene);
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    await state().removeCastMember(SHEN.id);
+
+    expect((await loadStoryFile(PROJECT, STORY_ID))?.cast.map((c) => c.id)).toEqual([LIN.id]);
+    const persisted = await loadTimelineFile(PROJECT, STORY_ID);
+    files.delete(timelineFilePath(PROJECT, STORY_ID));
+    const recoveredFromScenes = await loadTimelineFile(PROJECT, STORY_ID);
+    for (const result of [state().activeTimeline, persisted, recoveredFromScenes]) {
+      const byId = new Map(result?.scenes.map((s) => [s.id, s]));
+      expect(byId.get("sn-1")).toMatchObject({ castIds: [SHEN.id, LIN.id], updatedAt: 100 });
+      expect(byId.get("sn-void")).toMatchObject({ castIds: [SHEN.id], updatedAt: 150 });
+      expect(byId.get("sn-2")?.castIds).toEqual([LIN.id]);
+      expect(byId.get("sn-draft")?.castIds).toEqual([LIN.id]);
+    }
+  });
+
+  it("keeps the newest live settings when an earlier node write is in flight", async () => {
+    const { loadTimelineFile } = await import("../../lib/roleplay/story/store");
+    await seedFixtureStory();
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    const replace = fileio.replaceFile;
+    let release!: () => void;
+    const spy = vi.spyOn(fileio, "replaceFile").mockImplementationOnce(async (from, to) => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return replace(from, to);
+    });
+    try {
+      const saving = state().updateTimelineNode("tn-2", { label: "new" });
+      await flushUntil(() => !!release);
+      const toggle = state().setLiveInteractionConfig("sn-1", { autoInteract: true });
+      const limit = state().setLiveInteractionConfig("sn-1", { autoTurnLimit: 7 });
+      expect(state().activeTimeline?.scenes[0].interaction.autoTurnLimit).toBe(7);
+      release();
+      await Promise.all([saving, toggle, limit]);
+    } finally {
+      release?.();
+      spy.mockRestore();
+    }
+    for (const timeline of [state().activeTimeline, await loadTimelineFile(PROJECT, STORY_ID)]) {
+      expect(timeline?.nodes[1].label).toBe("new");
+      expect(timeline?.scenes[0].interaction).toMatchObject({ autoInteract: true, autoTurnLimit: 7 });
+    }
+  });
+
+  it("does not retarget queued writes to another project with matching story and scene ids", async () => {
+    const { loadStoryFile } = await import("../../lib/roleplay/story/store");
+    const { story, timeline } = await seedFixtureStory();
+    const other = "/second";
+    await saveStoryFile(other, story);
+    await saveTimelineFile(other, STORY_ID, timeline);
+    await saveStoriesIndex(other, { activeStoryId: STORY_ID, order: [STORY_ID] });
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    const replace = fileio.replaceFile;
+    let release!: () => void;
+    const spy = vi.spyOn(fileio, "replaceFile").mockImplementationOnce(async (from, to) => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return replace(from, to);
+    });
+    try {
+      const first = state().setCastModel(SHEN.id, "project-a");
+      await flushUntil(() => !!release);
+      const pending = state().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "old" });
+      await state().loadStories(other);
+      await state().setCastModel(SHEN.id, "project-b");
+      release();
+      await Promise.all([first, pending]);
+    } finally {
+      release?.();
+      spy.mockRestore();
+    }
+    expect((await loadStoryFile(PROJECT, STORY_ID))?.cast[0].modelId).toBe("project-a");
+    for (const result of [state().activeStory, await loadStoryFile(other, STORY_ID)]) {
+      expect(result?.meta.sharedKnowledge.premise).toBe("");
+      expect(result?.cast[0].modelId).toBe("project-b");
+    }
+  });
+
+  it.each([false, true])("merges concurrent changes to the same JSON files (reverse=%s)", async (reverse) => {
+    const { loadStoryFile, loadTimelineFile } = await import("../../lib/roleplay/story/store");
+    await seedFixtureStory();
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    const edits = [
+      () => state().updateSceneMeta("sn-1", { premise: "A" }),
+      () => state().updateSceneMeta("sn-2", { premise: "B" }),
+      () => state().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "shared" }),
+      () => state().setCastModel(SHEN.id, "model-a"),
+      () => state().updateTimelineNode("tn-2", { summary: "after" }),
+      () => state().renameStory(STORY_ID, "renamed"),
+      () => state().insertTimelineNode(2, "third"),
+    ];
+    await Promise.all((reverse ? edits.reverse() : edits).map((edit) => edit()));
+    for (const timeline of [state().activeTimeline, await loadTimelineFile(PROJECT, STORY_ID)]) {
+      expect(timeline?.scenes.slice(0, 2).map((s) => s.premise)).toEqual(["A", "B"]);
+      expect(timeline?.nodes[1].summary).toBe("after");
+      expect(timeline?.nodes[2].label).toBe("third");
+    }
+    for (const story of [state().activeStory, await loadStoryFile(PROJECT, STORY_ID)]) {
+      expect(story?.meta.title).toBe("renamed");
+      expect(story?.meta.sharedKnowledge.premise).toBe("shared");
+      expect(story?.cast[0].modelId).toBe("model-a");
+    }
+  });
+
+  it("releases a failed story write without publishing it or dropping the queued edit", async () => {
+    const { loadStoryFile } = await import("../../lib/roleplay/story/store");
+    await seedFixtureStory();
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    const spy = vi.spyOn(fileio, "replaceFile").mockRejectedValueOnce(new Error("disk full"));
+    try {
+      const failed = state().updateSharedKnowledge({ ...emptySharedKnowledge(), premise: "not saved" });
+      const queued = state().setCastModel(SHEN.id, "model-b");
+      await expect(failed).rejects.toThrow("disk full");
+      await queued;
+    } finally {
+      spy.mockRestore();
+    }
+    for (const story of [state().activeStory, await loadStoryFile(PROJECT, STORY_ID)]) {
+      expect(story?.meta.sharedKnowledge.premise).toBe("");
+      expect(story?.cast[0].modelId).toBe("model-b");
+    }
+  });
+
   it("enforces causal agentMemory filtering in sn-1 and stamps resolvedInSceneId on revise", async () => {
     await seedFixtureStory();
     let doc = addRecord({ records: [], next: 1 }, {
@@ -369,6 +539,154 @@ describe("storyRoleplayStore", () => {
     expect(m1?.status).toBe("done");
     expect(m1?.resolvedInSceneId).toBe("sn-1");
     expect(afterDoc.records.find((r) => r.id === "m2")?.status).toBe("open");
+  });
+
+  it("isolates future memory revisions in recall and a backfilled actor's revise result after reload", async () => {
+    await seedFixtureStory();
+    const path = castMemoryPath(PROJECT, STORY_ID, SHEN.id);
+    await saveMemoryDoc(path, SHEN.id, addRecord({ records: [], next: 1 }, {
+      kind: "pact", title: "约定", body: "原文", subject: null, turn: 1, scene: 1, storySceneId: "sn-1",
+    }, 10).doc);
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    await state().selectScene("sn-2");
+    const results: unknown[] = [];
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      const memory = args.toolContext!.agentMemory!;
+      results.push(await memory.list());
+      results.push(await memory.revise("m1", results.length === 1
+        ? { status: "done", body: "未来秘密" } : { status: "void" }));
+      args.onOutputText?.("好。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await state().pullCastAndSpeak("sn-2", SHEN.id);
+    await flushUntil(() => results.length === 2 && !hasActiveStoryRuns(new Set()));
+    expect((await loadMemoryDoc(path)).records[0]).toMatchObject({ status: "done", body: "未来秘密" });
+    await state().selectScene("sn-1");
+    await state().pullCastAndSpeak("sn-1", SHEN.id);
+    await flushUntil(() => results.length === 4 && !hasActiveStoryRuns(new Set()));
+    expect(results[2]).toMatchObject([{ status: "open", body: "原文" }]);
+    expect(results[3]).toMatchObject({ status: "void", body: "原文" });
+    expect(JSON.stringify(results.slice(2))).not.toContain("未来秘密");
+    expect((await loadMemoryDoc(path)).records[0]).toMatchObject({ status: "done", body: "未来秘密" });
+  });
+
+  it("uses visible conversation addresses in memory tools while persisting the original scene and turn", async () => {
+    const { timeline } = await seedFixtureStory();
+    timeline.scenes[0].castIds = [LIN.id];
+    await saveTimelineFile(PROJECT, STORY_ID, timeline);
+    const line = {
+      index: 1, kind: "director", actorId: null, actorName: "导演", controlledBy: "author",
+      visibility: "public", at: 100, text: "仅林晚在场",
+    } as const;
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-1"), renderStoryTranscript(STORY_ID, "sn-1", [line]));
+    files.set(sceneTranscriptPath(PROJECT, STORY_ID, "sn-2"), renderStoryTranscript(STORY_ID, "sn-2", [
+      { ...line, visibility: { only: [LIN.id] }, text: "私密" },
+    ]));
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    await state().selectScene("sn-2");
+    const results: unknown[] = [];
+    vi.mocked(runAgent).mockImplementation(async (args) => {
+      const memory = args.toolContext!.agentMemory!;
+      if (!results.length) {
+        results.push(await memory.add({ kind: "event", title: "钟声", body: "", keys: [], subject: null }));
+      } else {
+        results.push(await memory.list(), await memory.revise("m1", { body: "两声" }));
+        results.push(await args.toolContext!.conversation!.read(1));
+      }
+      args.onOutputText?.("钟响了。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await state().pullCastAndSpeak("sn-2", SHEN.id);
+    await flushUntil(() => results.length === 1 && !hasActiveStoryRuns(new Set()));
+    expect(results[0]).toMatchObject({ scene: 1, turn: 0 }); // the reply was still pending
+    const disk = await loadMemoryDoc(castMemoryPath(PROJECT, STORY_ID, SHEN.id));
+    expect(disk.records[0]).toMatchObject({ scene: 2, turn: 2, storySceneId: "sn-2" });
+    await state().pullCastAndSpeak("sn-2", SHEN.id);
+    await flushUntil(() => results.length === 4 && !hasActiveStoryRuns(new Set()));
+    expect(results[1]).toMatchObject([{ scene: 1, turn: 1 }]);
+    expect(results[2]).toMatchObject({ scene: 1, turn: 1 });
+    expect(results[3]).toMatchObject({ turns: [{ index: 1, text: "钟响了。" }] });
+  });
+
+  it("never links a silent actor's note to the next author line or another reply", async () => {
+    await seedFixtureStory();
+    const { recallTool } = await import("../../lib/roleplay/memoryTools");
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    let recalled = "";
+    vi.mocked(runAgent).mockImplementationOnce(async (args) => {
+      await args.toolContext!.agentMemory!.add({ kind: "event", title: "无声", body: "", subject: null, keys: [] });
+      args.onOutputText?.("[@停顿]");
+      return OK_AGENT_RESULT;
+    }).mockImplementation(async (args) => {
+      recalled = (await recallTool("r", { id: "m1" }, args.toolContext!)).content;
+      args.onOutputText?.("好。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    await state().pullCastAndSpeak("sn-1", SHEN.id);
+    await flushUntil(() => vi.mocked(runAgent).mock.calls.length > 0 && !hasActiveStoryRuns(new Set()));
+    expect(state().sceneRuns["sn-1"].turns).toHaveLength(0);
+    await state().sendAuthorTurn("sn-1", "这行与记忆无关", { visibility: "public" });
+    await state().pullCastAndSpeak("sn-1", SHEN.id);
+    await flushUntil(() => Boolean(recalled) && !hasActiveStoryRuns(new Set()));
+    expect(recalled).toContain("无声");
+    expect(recalled).not.toContain("turn ");
+    const path = castMemoryPath(PROJECT, STORY_ID, SHEN.id);
+    expect((await loadMemoryDoc(path)).records[0]).toMatchObject({ turn: 0, pendingTurn: 1 });
+    await state().rewindScene("sn-1", 1);
+    expect((await loadMemoryDoc(path)).records).toHaveLength(0);
+  });
+
+  it("binds only this reply's revisions to its actual turn after cast changes interrupt generation", async () => {
+    await seedFixtureStory();
+    const path = castMemoryPath(PROJECT, STORY_ID, SHEN.id);
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    vi.mocked(runAgent).mockImplementationOnce(async (args) => {
+      const memory = args.toolContext!.agentMemory!;
+      await memory.add({ kind: "pact", title: "暗号", body: "未定", subject: null, keys: [] });
+      await memory.revise("m1", { body: "一声" });
+      args.onOutputText?.("就这么定了。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    }).mockImplementationOnce(async (args) => {
+      await args.toolContext!.agentMemory!.revise("m1", { body: "两声" });
+      args.onOutputText?.("[@停顿]");
+      return OK_AGENT_RESULT;
+    }).mockImplementationOnce(async (args) => {
+      const memory = args.toolContext!.agentMemory!;
+      await memory.revise("m1", { body: "三声" });
+      await state().toggleCastInScene("sn-2", LIN.id);
+      await memory.revise("m1", { status: "done" });
+      await state().toggleCastInScene("sn-2", LIN.id);
+      args.onOutputText?.("听到了。\n[@停顿]");
+      return OK_AGENT_RESULT;
+    });
+    const speak = async (sceneId: string) => {
+      const calls = vi.mocked(runAgent).mock.calls.length;
+      await state().pullCastAndSpeak(sceneId, SHEN.id);
+      await flushUntil(() => vi.mocked(runAgent).mock.calls.length > calls && !hasActiveStoryRuns(new Set()));
+      expect(state().sceneRuns[sceneId].error).toBeNull();
+    };
+    await speak("sn-1");
+    await state().selectScene("sn-2");
+    await state().sendAuthorTurn("sn-2", "夜深了", { visibility: "public" });
+    await speak("sn-2"); // silent edit and the next reply both initially expect turn 2
+    await speak("sn-2");
+    expect(state().sceneRuns["sn-2"].turns.map(t => t.kind)).toEqual(["director", "system", "system", "dialogue"]);
+    const [record] = (await loadMemoryDoc(path)).records;
+    expect(record).toMatchObject({ storySceneId: "sn-1", turn: 1, body: "三声", status: "done" });
+    expect(record.storyHistory?.edits).toEqual([
+      { sceneId: "sn-1", turn: 1, body: "一声" },
+      { sceneId: "sn-2", turn: 2, body: "两声", pendingRunId: expect.any(String) },
+      { sceneId: "sn-2", turn: 4, body: "三声" },
+      { sceneId: "sn-2", turn: 4, status: "done" },
+    ]);
+    await state().rewindScene("sn-2", 4);
+    expect((await loadMemoryDoc(path)).records[0]).toMatchObject({ body: "两声", status: "open" });
+    await state().rewindScene("sn-2", 2);
+    expect((await loadMemoryDoc(path)).records[0]).toMatchObject({ body: "一声", status: "open" });
   });
 
   it("reseeds actor history when cached session lastSyncedTurnIndex exceeds transcript maxTurnIndex", async () => {
@@ -1759,6 +2077,27 @@ describe("storyRoleplayStore", () => {
     writeCountSpy.mockRestore();
   });
 
+  it("releases the director controller if the first running-plan save fails", async () => {
+    await seedFixtureStory();
+    const state = useStoryRoleplayStore.getState;
+    await state().loadStories(PROJECT);
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({
+      approach: "开场", beats: [{ kind: "narration", title: "夜", detail: "雨" }],
+    }));
+    await state().planDirectorProgression("sn-1");
+    const spy = vi.spyOn(fileio, "writeFile").mockRejectedValueOnce(new Error("plan unavailable"));
+    try {
+      await state().approveAndRunDirectorPlan("sn-1");
+      expect(hasActiveStoryRuns(new Set())).toBe(false);
+      expect(state().sceneRuns["sn-1"]).toMatchObject({
+        directorPlan: { status: "paused" }, directorBusy: "idle", error: "plan unavailable",
+      });
+      expect(streamCompletion).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("orchestrates plan -> edit -> narration/cast-change/interact -> player handoff pause -> manual resume -> rewind -> transition", async () => {
     await seedFixtureStory();
     await useStoryRoleplayStore.getState().loadStories(PROJECT);
@@ -1871,7 +2210,16 @@ describe("storyRoleplayStore", () => {
     expect(run.directorPlan?.beats[3].status).toBe("pending");
     expect(run.directorPlan?.transitionSuggestion ?? null).toBeNull();
 
-    // 7. Apply transition suggestion switches active scene into next node/scene, initializes run flags, and serializes with setCastModel.
+    // 7. Redraft after rewind, then apply author edits concurrently with setCastModel.
+    vi.mocked(streamCompletion).mockImplementationOnce(async ({ onChunk }) => {
+      onChunk?.({ text: "两人抵达钟楼。" });
+      return { content: "两人抵达钟楼。" } as never;
+    });
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify({
+      nextSceneTitle: "钟楼", nextScenePremise: "抵达楼下。",
+      suggestedCastIds: ["sc-shen", playerId], suggestSettleCurrent: true,
+    }));
+    await useStoryRoleplayStore.getState().resumeDirectorPlan("sn-1");
     const [nextSceneId] = await Promise.all([
       useStoryRoleplayStore.getState().applyTransitionSuggestion("sn-1", {
         nextSceneTitle: "钟楼密室",
@@ -2083,5 +2431,331 @@ describe("storyRoleplayStore", () => {
       useStoryRoleplayStore.getState().activeTimeline!,
     );
     expect(String(refreshedSession?.history[0]?.content ?? "")).toContain("暴雨转急，码头灯火熄灭");
+  });
+});
+
+describe("story rewind snapshots", () => {
+  const state = useStoryRoleplayStore.getState;
+  const transcript = sceneTranscriptPath(PROJECT, STORY_ID, "sn-1");
+  const firstMemory = castMemoryPath(PROJECT, STORY_ID, SHEN.id);
+  const lastMemory = castMemoryPath(PROJECT, STORY_ID, LIN.id);
+
+  async function fixture() {
+    await seedFixtureStory();
+    const { sceneSummaryPath, sceneDirectorPlanPath } = await import("../../lib/roleplay/story/store");
+    const summary = sceneSummaryPath(PROJECT, STORY_ID, "sn-1");
+    const plan = sceneDirectorPlanPath(PROJECT, STORY_ID, "sn-1");
+    files.set(transcript, renderStoryTranscript(STORY_ID, "sn-1", [1, 2, 3].map((index) => ({
+      index, kind: "director", actorId: null, actorName: "导演",
+      controlledBy: "author", visibility: "public", at: 120, text: `line${index}`,
+    }))));
+    for (const member of [SHEN, LIN]) {
+      const doc = addRecord({ records: [], next: 1 }, {
+        kind: "pact", title: "第三轮约定", body: "", subject: null, turn: 3, scene: 1, storySceneId: "sn-1",
+      }, 10).doc;
+      await saveMemoryDoc(castMemoryPath(PROJECT, STORY_ID, member.id), member.id, doc);
+    }
+    files.set(summary, "第三轮的内容");
+    files.set(plan, JSON.stringify({
+      status: "completed",
+      beats: [{ kind: "narration", title: "终幕", status: "done", producedTurnIndices: [3] }],
+    }));
+    await state().loadStories(PROJECT);
+    const originals = new Map([transcript, firstMemory, lastMemory, summary, plan].map(p => [p, files.get(p)]));
+    const assertUnchanged = () => {
+      for (const [path, text] of originals) expect(files.get(path), path).toBe(text);
+      expect(state().sceneRuns["sn-1"].turns).toHaveLength(3);
+      expect(state().sceneRuns["sn-1"].directorPlan?.beats[0].status).toBe("done");
+      expect(state().actorContexts[SHEN.id].memory).toHaveLength(1);
+    };
+    return { plan, summary, assertUnchanged };
+  }
+
+  it("invalidates a standalone transition on an existing plan before a queued apply can use it", async () => {
+    const { plan } = await fixture();
+    const suggestion = {
+      nextSceneTitle: "钟楼", nextScenePremise: "雨停了。",
+      suggestedCastIds: [SHEN.id], suggestSettleCurrent: false,
+    };
+    vi.mocked(streamCompletion).mockImplementationOnce(async ({ onChunk }) => {
+      onChunk?.({ text: "雨停了。" });
+      return { content: "雨停了。" } as never;
+    });
+    vi.mocked(runStructuredTask).mockResolvedValueOnce(JSON.stringify(suggestion));
+    await state().draftSceneTransition("sn-1");
+    const run = state().sceneRuns["sn-1"];
+    expect(run.turns[3].text).toBe("雨停了。");
+    expect(run.directorPlan?.transitionSuggestion).toEqual(suggestion);
+    expect(run.directorPlan?.beats.map(b => b.kind)).toEqual(["narration"]);
+    const timeline = state().activeTimeline;
+    const [, next] = await Promise.all([
+      state().rewindScene("sn-1", 4),
+      state().applyTransitionSuggestion("sn-1", { ...suggestion, nextSceneTitle: "钟楼密室" }),
+    ]);
+    expect(next).toBeNull();
+    expect(state().activeSceneId).toBe("sn-1");
+    expect(state().activeTimeline).toEqual(timeline);
+    expect(state().sceneRuns["sn-1"].turns).toHaveLength(3);
+    expect(state().sceneRuns["sn-1"].directorPlan).toMatchObject({
+      beats: run.directorPlan!.beats, status: "completed", transitionSuggestion: null,
+    });
+    expect(JSON.parse(files.get(plan)!).transitionSuggestion).toBeNull();
+    state().reset();
+    await state().loadStories(PROJECT);
+    expect(state().sceneRuns["sn-1"].directorPlan?.beats).toEqual(run.directorPlan!.beats);
+    expect(state().sceneRuns["sn-1"].directorPlan?.transitionSuggestion).toBeUndefined();
+    expect(await state().applyTransitionSuggestion("sn-1", suggestion)).toBeNull();
+  });
+
+  async function suggestionOnlyFixture() {
+    const { plan } = await fixture();
+    files.set(plan, JSON.stringify({ beats: [], transitionSuggestion: { nextSceneTitle: "钟楼" } }));
+    state().reset();
+    await state().loadStories(PROJECT);
+    const suggestion = state().sceneRuns["sn-1"].directorPlan?.transitionSuggestion;
+    expect(suggestion?.nextSceneTitle).toBe("钟楼");
+    return { plan, suggestion: suggestion! };
+  }
+
+  it.each(["dismiss", "apply", "rewind"])("removes a suggestion-only plan on %s and allows later rewinds", async action => {
+    const { plan, suggestion } = await suggestionOnlyFixture();
+    if (action === "apply") {
+      const next = await state().applyTransitionSuggestion("sn-1", suggestion);
+      expect(next).toBeTruthy();
+      expect(state().activeSceneId).toBe(next);
+      await state().selectScene("sn-1");
+    } else if (action === "dismiss") {
+      await state().dismissTransitionSuggestion("sn-1");
+    } else {
+      await state().rewindScene("sn-1", 3);
+    }
+    expect(files.has(plan)).toBe(false);
+    expect(state().sceneRuns["sn-1"].directorPlan).toBeNull();
+    state().reset();
+    await state().loadStories(PROJECT);
+    expect(state().sceneRuns["sn-1"].directorPlan).toBeNull();
+    await state().rewindScene("sn-1", 2);
+    expect(state().sceneRuns["sn-1"].turns).toHaveLength(1);
+  });
+
+  it("keeps the suggestion available if removal fails during dismissal", async () => {
+    const { plan, suggestion } = await suggestionOnlyFixture();
+    const original = files.get(plan);
+    const spy = vi.spyOn(fileio, "removeFile").mockRejectedValueOnce(new Error("plan busy"));
+    try {
+      await expect(state().dismissTransitionSuggestion("sn-1")).rejects.toThrow("plan busy");
+      expect(files.get(plan)).toBe(original);
+      expect(state().sceneRuns["sn-1"].directorPlan?.transitionSuggestion).toEqual(suggestion);
+      await state().dismissTransitionSuggestion("sn-1");
+      expect(files.has(plan)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  const consumedPlan = {
+    v: 1, id: "dp-1", sceneId: "sn-1", status: "completed", authorIdea: "", approach: "",
+    beats: [], transitionSuggestion: null, createdAt: 100, updatedAt: 101,
+  };
+
+  it("backs up and removes an empty plan saved by a previous transition", async () => {
+    const { plan } = await fixture();
+    const text = JSON.stringify(consumedPlan);
+    files.set(plan, text);
+    state().reset();
+    await state().loadStories(PROJECT);
+    await state().rewindScene("sn-1", 3);
+    expect(files.has(plan)).toBe(false);
+    expect([...files].some(([path, value]) => path.includes("/backups/") && value === text)).toBe(true);
+    expect(state().sceneRuns["sn-1"].directorPlan).toBeNull();
+    expect(state().sceneRuns["sn-1"].turns).toHaveLength(2);
+  });
+
+  it.each([
+    { beats: [], transitionSuggestion: null },
+    { ...consumedPlan, sceneId: "sn-2" },
+    { ...consumedPlan, beats: [{}] },
+    { ...consumedPlan, transitionSuggestion: {} },
+  ])("does not remove an invalid plan as a consumed transition (%#)", async invalid => {
+    const { plan } = await fixture();
+    files.set(plan, JSON.stringify(invalid));
+    const snapshot = new Map(files);
+    await expect(state().rewindScene("sn-1", 3)).rejects.toThrow("Invalid director plan");
+    expect(files).toEqual(snapshot);
+    expect(state().sceneRuns["sn-1"].turns).toHaveLength(3);
+  });
+
+  it("uses the backed-up text as the only transcript read and commits all projections together", async () => {
+    const { summary } = await fixture();
+    const read = fileio.readFile;
+    let reads = 0;
+    const spy = vi.spyOn(fileio, "readFile").mockImplementation(async path => {
+      if (path === transcript && ++reads > 1) throw new Error("second read failed");
+      return read(path);
+    });
+    try {
+      await state().rewindScene("sn-1", 3);
+      expect(reads).toBe(1);
+      expect(parseStoryTranscript(files.get(transcript)!).turns.map(t => t.text)).toEqual(["line1", "line2"]);
+      expect(state().sceneRuns["sn-1"].turns).toHaveLength(2);
+      expect(state().sceneRuns["sn-1"].directorPlan?.beats[0].status).toBe("pending");
+      expect(state().actorContexts[SHEN.id].memory).toHaveLength(0);
+      expect(files.has(summary)).toBe(false);
+      expect([...files].filter(([p]) => p.includes("/backups/"))).toHaveLength(5);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not start writing if the transcript is missing or a later snapshot fails", async () => {
+    const { plan, assertUnchanged } = await fixture();
+    const write = vi.spyOn(fileio, "writeFile");
+    const read = fileio.readFile;
+    const spy = vi.spyOn(fileio, "readFile").mockImplementation(async path => {
+      if (path === plan) throw new Error("plan unavailable");
+      return read(path);
+    });
+    try {
+      await expect(state().rewindScene("sn-1", 3)).rejects.toThrow("plan unavailable");
+      assertUnchanged();
+      files.delete(transcript);
+      await expect(state().rewindScene("sn-1", 3)).rejects.toThrow("ENOENT");
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it("backs out a rewind when the author edits the director plan during the write", async () => {
+    const { plan } = await fixture();
+    const before = files.get(transcript);
+    const write = fileio.writeFile;
+    let edit: Promise<void> | undefined;
+    const spy = vi.spyOn(fileio, "writeFile").mockImplementation(async (path, text) => {
+      await write(path, text);
+      if (path === transcript && !edit) {
+        edit = state().updateDirectorPlanDraft("sn-1", p => ({ ...p, approach: "保留终幕" }));
+      }
+    });
+    try {
+      await expect(state().rewindScene("sn-1", 3)).rejects.toThrow("Scene changed");
+      await edit;
+      expect(files.get(transcript)).toBe(before);
+      expect(state().sceneRuns["sn-1"].turns).toHaveLength(3);
+      expect(state().sceneRuns["sn-1"].directorPlan?.approach).toBe("保留终幕");
+      expect(JSON.parse(files.get(plan)!).approach).toBe("保留终幕");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(["memory", "summary", "director plan", "session"])("restores all assets after a %s failure", async failure => {
+    const { plan, summary, assertUnchanged } = await fixture();
+    const write = fileio.writeFile;
+    const remove = fileio.removeFile;
+    const replace = fileio.replaceFile;
+    let injected = false;
+    const writeSpy = vi.spyOn(fileio, "writeFile").mockImplementation(async (path, text) => {
+      if (failure === "memory" && path === lastMemory && !injected) {
+        injected = true;
+        files.set(path, "partial");
+        throw new Error("injected memory error");
+      }
+      return write(path, text);
+    });
+    const removeSpy = vi.spyOn(fileio, "removeFile").mockImplementation(async path => {
+      if ((failure === "summary" && path === summary) ||
+          (failure === "session" && path === actorSessionPath(PROJECT, STORY_ID, "sn-2", SHEN.id))) {
+        throw new Error(`injected ${failure} error`);
+      }
+      return remove(path);
+    });
+    const replaceSpy = vi.spyOn(fileio, "replaceFile").mockImplementation(async (from, to) => {
+      if (failure === "director plan" && to === plan) throw new Error("injected director plan error");
+      return replace(from, to);
+    });
+    try {
+      await expect(state().rewindScene("sn-1", 3)).rejects.toThrow(`injected ${failure} error`);
+      assertUnchanged();
+    } finally {
+      writeSpy.mockRestore();
+      removeSpy.mockRestore();
+      replaceSpy.mockRestore();
+    }
+  });
+});
+
+describe("closed story scenes", () => {
+  const state = useStoryRoleplayStore.getState;
+  const sceneId = "sn-1";
+  const path = sceneTranscriptPath(PROJECT, STORY_ID, sceneId);
+
+  it("blocks further turns, edits and billed work through settlement while preserving existing transitions", async () => {
+    const { sceneDirectorPlanPath } = await import("../../lib/roleplay/story/store");
+    const { timeline } = await seedFixtureStory();
+    const suggestion = {
+      nextSceneTitle: "第二幕", nextScenePremise: "钟楼",
+      suggestedCastIds: [SHEN.id], suggestSettleCurrent: true,
+    };
+    const planPath = sceneDirectorPlanPath(PROJECT, STORY_ID, sceneId);
+    files.set(planPath, JSON.stringify({
+      status: "paused", transitionSuggestion: suggestion,
+      beats: [{ kind: "narration", title: "暂停的旧步骤", status: "pending" }],
+    }));
+    files.set(path, renderStoryTranscript(STORY_ID, sceneId, [{
+      index: 1, kind: "dialogue", actorId: SHEN.id, actorName: SHEN.name, controlledBy: "agent",
+      visibility: "public", at: 110, text: "最后一句。",
+    }]));
+    await state().loadStories(PROJECT);
+    const preview = await state().previewSettlement(sceneId);
+    expect(runSceneRecap).toHaveBeenCalledTimes(1);
+    const closing = state().commitSettlement(sceneId, preview!.drafts, preview!.summaryDraft);
+    await state().writeDirectorNarration(sceneId);
+    await state().requestDirectorChimeIn(sceneId, SHEN.id);
+    await closing;
+    expect(state().activeTimeline?.scenes[0].status).toBe("settled");
+    const snapshot = new Map(files);
+    await state().sendAuthorTurn(sceneId, "补一句", { visibility: "public" });
+    await state().toggleCastInScene(sceneId, SHEN.id);
+    await state().pullCastAndSpeak(sceneId, LIN.id);
+    await state().stepAutoInteract(sceneId);
+    await state().continueBurst(sceneId);
+    await state().setLiveInteractionConfig(sceneId, { autoInteract: true });
+    await state().updateSceneMeta(sceneId, { premise: "改写前提" });
+    await state().addCastMemory(SHEN.id, { kind: "note", title: "新记录", body: "", subject: null });
+    await state().planDirectorProgression(sceneId, "新指令");
+    await state().updateDirectorPlanDraft(sceneId, plan => ({ ...plan, approach: "插曲" }));
+    await state().approveAndRunDirectorPlan(sceneId);
+    await state().resumeDirectorPlan(sceneId);
+    await state().skipCurrentDirectorBeat(sceneId);
+    await state().clearDirectorPlan(sceneId);
+    await state().draftSceneTransition(sceneId);
+    expect(await state().previewSettlement(sceneId)).toBeNull();
+    expect(await state().previewSettlement("sn-void")).toBeNull();
+    expect(files).toEqual(snapshot);
+    expect(state().sceneRuns[sceneId]?.turns).toHaveLength(1);
+    expect(state().activeTimeline?.scenes[0].interaction).toEqual(timeline.scenes[0].interaction);
+    expect(runSceneRecap).toHaveBeenCalledTimes(1);
+    expect(runAgent).not.toHaveBeenCalled();
+    expect(streamCompletion).not.toHaveBeenCalled();
+    expect(runStructuredTask).not.toHaveBeenCalled();
+
+    const nextScene = await state().applyTransitionSuggestion(sceneId, suggestion);
+    expect(nextScene).toBeTruthy();
+    expect(state().activeSceneId).toBe(nextScene);
+    expect(JSON.parse(files.get(planPath)!).transitionSuggestion).toBeNull();
+    expect(files.get(path)).toBe(snapshot.get(path));
+  });
+
+  it("releases the write guard after a failed settlement", async () => {
+    await seedFixtureStory();
+    await state().loadStories(PROJECT);
+    await expect(state().commitSettlement(sceneId, [{
+      castId: SHEN.id, actorName: SHEN.name, skipped: false, skipReason: null, spokenTurns: 1,
+      title: "", body: "", keys: [], sinkableCount: 0,
+    }], "")).rejects.toThrow("Incomplete recap");
+    await state().sendAuthorTurn(sceneId, "继续", { visibility: "public" });
+    expect(parseStoryTranscript(files.get(path)!).turns[0].text).toBe("继续");
   });
 });

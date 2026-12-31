@@ -39,6 +39,9 @@ import { DEFAULT_SCENE_WINDOW, SCENE_READ_CHAR_CAP, type SceneTurn } from "./mod
 import { searchTurns, sliceTurns } from "./transcript";
 
 export interface ConversationReader {
+  /** Story readers scan and renumber multiple transcripts together. A snapshot
+   * is scoped to a single tool call and is never cached on the run. */
+  snapshot?(): Promise<ConversationReader>;
   /**
    * 这个 agent **自己**有哪几场可读：当前场号，加上封存过的旧场次。
    *
@@ -102,7 +105,8 @@ export async function searchConversationTool(
   const query = (args.query ?? "").trim();
   if (!query) return { toolCallId: id, content: "Provide a non-empty query." };
 
-  const scenes = await ctx.conversation.scenes();
+  const reader = await ctx.conversation.snapshot?.() ?? ctx.conversation;
+  const scenes = await reader.scenes();
   // 省略 scene = 搜**自己的每一场**。「你还记得我们在雪原上说的话吗」问的多半
   // 不是这一场——只搜当前场，等于让这个工具在它最该起作用的时候答不出来。
   let targets: number[];
@@ -118,7 +122,7 @@ export async function searchConversationTool(
   let searched = 0;
   for (const scene of targets) {
     if (lines.length >= SEARCH_HIT_CAP) break;
-    const { turns } = await ctx.conversation.read(scene);
+    const { turns } = await reader.read(scene);
     searched += turns.length;
     for (const h of searchTurns(turns, query, SEARCH_HIT_CAP - lines.length)) {
       lines.push(`- ${where(scene, scenes.current)}turn ${h.turn.index} · ${nameOf(h.turn)}: ${h.line}`);
@@ -151,11 +155,12 @@ export async function readConversationTool(
 ): Promise<ToolResult> {
   if (!ctx.conversation) return { toolCallId: id, content: NO_READER };
 
-  const scenes = await ctx.conversation.scenes();
+  const reader = await ctx.conversation.snapshot?.() ?? ctx.conversation;
+  const scenes = await reader.scenes();
   const scene = pick(scenes, args.scene);
   if (typeof scene === "string") return { toolCallId: id, content: scene };
 
-  const { turns, renumbered } = await ctx.conversation.read(scene);
+  const { turns, renumbered } = await reader.read(scene);
   const total = turns.length;
   if (!total) {
     return {
