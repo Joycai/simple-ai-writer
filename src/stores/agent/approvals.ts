@@ -78,34 +78,9 @@ async function settleApproval(
     const { report, imagePath, resultPath, exportSummary } = await applyProposal(
       item.proposal, deps, item.signal, item.onApplyProgress,
     );
-    // A picture goes into the transcript as well as onto disk — into the turn
-    // the request came from, named at request time. The task panel shares
-    // this queue and binds no turn, so its images stay out of the chat.
-    if (imagePath && item.turnId && deps.inProject?.()) {
-      set((s) => {
-        // Whichever open conversation holds the turn — the run may be on a
-        // background tab by the time the picture is drawn.
-        const key = Object.keys(s.chats).find((k) =>
-          s.chats[k].turns.some((tn) => tn.id === item.turnId));
-        if (!key) return {};
-        const chat = s.chats[key];
-        return {
-          chats: {
-            ...s.chats,
-            [key]: {
-              ...chat,
-              turns: chat.turns.map((tn) =>
-                tn.id === item.turnId ? { ...tn, images: [...(tn.images ?? []), imagePath] } : tn),
-            },
-          },
-        };
-      });
-    }
-    // An export lands in the transcript on the same terms a picture does: the
-    // turn that asked for it keeps the receipt, and a run that binds no turn
-    // (the task panel) keeps none — there the model's own sentence is all there
-    // is, and inventing a card with nowhere to live would be worse.
-    if (exportSummary && item.turnId && deps.inProject?.()) {
+    // Images and exports belong to the turn that requested them, even on
+    // a background tab. The task panel binds no turn and gets no chat card.
+    if ((imagePath || exportSummary) && item.turnId && deps.inProject?.()) {
       set((s) => {
         const key = Object.keys(s.chats).find((k) =>
           s.chats[k].turns.some((tn) => tn.id === item.turnId));
@@ -116,10 +91,11 @@ async function settleApproval(
             ...s.chats,
             [key]: {
               ...chat,
-              turns: chat.turns.map((tn) =>
-                tn.id === item.turnId
-                  ? { ...tn, exports: [...(tn.exports ?? []), exportSummary] }
-                  : tn),
+              turns: chat.turns.map((tn) => tn.id !== item.turnId ? tn : {
+                ...tn,
+                ...(imagePath ? { images: [...(tn.images ?? []), imagePath] } : {}),
+                ...(exportSummary ? { exports: [...(tn.exports ?? []), exportSummary] } : {}),
+              }),
             },
           },
         };
