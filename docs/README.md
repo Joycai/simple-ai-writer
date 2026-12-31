@@ -37,7 +37,8 @@ reaching for is one of the states above, plus a modifier if it needs one.
 
 | Doc | Status | Scope |
 |---|---|---|
-| [architecture-remediation-plan.md](feature/architecture-remediation-plan.md) | `partial` | 阶段 0–3 的规模门禁、正确性、性能整改与职责拆分，待阶段 4 逐函数复核和最终验收 |
+| [architecture-remediation-plan.md](feature/architecture-remediation-plan.md) | `shipped` | 阶段 0–4 的规模门禁、正确性、性能整改、职责拆分和复核 |
+| [architecture-acceptance.md](feature/architecture-acceptance.md) | `shipped` | 架构整改验收、长函数审查、可复跑证据和风险 |
 | [architecture-performance-baseline.md](feature/architecture-performance-baseline.md) | `partial` | 桌面 IPC、编辑器、知识库检索及服务端审计写入的样本、实测和复跑方法 |
 | [api-runtime-repair-plan.md](feature/api-runtime-repair-plan.md) | `shipped` | 模型组错误分类、聊天取消竞态、协议校验与模型配置校准的修复及复审计划 |
 | [entry-presentation.md](feature/lore/entry-presentation.md) | `living` | 单条知识库阅读展示导出：HTML / Markdown / 打印 PDF，完整特征与内嵌图片 |

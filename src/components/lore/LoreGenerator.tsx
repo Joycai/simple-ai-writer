@@ -1,15 +1,16 @@
+import { resolveLoreModel } from "../../lib/lore/reviewRequest";
+import { connOptions } from "../../lib/ai/conn";
+import { ownsProject } from "../../stores/projectSession";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
-import { canSeeImages, chatModels } from "../../lib/ai/configDb";
-import { useState, useRef, KeyboardEvent } from "react";
+import { canSeeImages } from "../../lib/ai/configDb";
+import { useState, useRef, useEffect, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle } from "lucide-react";
 import { useProjectFiles, useProjectStore, useTerms } from "../../stores/projectStore";
 import { useAiStore } from "../../stores/aiStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { slugifyEntityId, uniqueEntityId, readEntityFile, type CategoryId } from "../../lib/lore";
 import { categoryLabel, defaultCategoryId, loreCategories } from "../../lib/profile";
-import { readImageBytes } from "../../lib/fs/images";
 import { generateLore } from "../../lib/lore/generator";
 import { type AttachedImage, type AttachedText, type AttachedLore, type AttachedItem } from "../../lib/lore/aiTask";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
@@ -21,7 +22,6 @@ import {
 } from "./ai/LoreRunProgress";
 import { ModelPicker } from "./ai/ModelPicker";
 import { NewEntryTabs, type NewEntryMode } from "./ai/NewEntryTabs";
-import { writeBinaryFile } from "../../lib/fs/fileio";
 import { loadApiKey } from "../../lib/keyStore";
 import { useImeGuard } from "../../lib/ime";
 import { Select } from "../common/Select";
@@ -47,7 +47,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
   const { models, modelGroups, providers, activeModelId, prompts } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { createNewEntity, scanProject } = useLoreStore();
+  const { createNewEntity } = useLoreStore();
   const loreIndex = useLoreStore((s) => s.index);
 
   // ── Input state ──────────────────────────────────────────────────────────
@@ -115,13 +115,8 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
 
   // ── Generate ─────────────────────────────────────────────────────────────
   const handleGenerate = async () => {
-    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0
-      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups, attached);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { model, provider } = resolved;
-
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setError(null);
@@ -129,11 +124,11 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
     setPhase("generating");
 
     try {
-      const apiKey = await loadApiKey(provider.id) ?? "";
+      const apiKey = await loadApiKey(resolved.provider.id) ?? "";
       const loreScenePrompt = prompts.find((p) => p.scene === "lore");
       // Only multimodal models can consume images; sending them to a text model
       // either errors or is silently dropped, so omit them here.
-      const supportsImages = canSeeImages(model);
+      const supportsImages = canSeeImages(resolved.model);
 
       // Referenced lore entities + text files both become reference material.
       const loreRefs = await Promise.all(
@@ -179,41 +174,35 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
   };
 
   // ── Save ─────────────────────────────────────────────────────────────────
+  const pendingSave = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pendingSave.current?.abort();
+    abortRef.current?.abort();
+  }, []);
   const handleSave = async () => {
-    if (!projectPath) return;
+    if (!projectPath || pendingSave.current) return;
+    const session = useProjectStore.getState();
+    const controller = new AbortController();
+    const current = () => session.projectPath === projectPath
+      && ownsProject(session, useProjectStore.getState());
+    pendingSave.current = controller;
     setSaving(true);
+    let committed = false;
     try {
-      const baseId = slugifyEntityId(editName);
-      const id = await uniqueEntityId(projectPath, editCat, baseId);
-      await createNewEntity(projectPath, editCat, id, editName);
-      const { writeEntityFile } = await import("../../lib/lore");
-      const aliasLines = editTags.map((a) => `  - "${a}"`).join("\n");
-      const full = [
-        "---",
-        `name: ${editName}`,
-        `aliases:`,
-        aliasLines,
-        `category: ${editCat}`,
-        `summary: "${editSummary.replace(/"/g, '\\"')}"`,
-        "---",
-        "",
-        editContent,
-      ].join("\n");
-      const dirPath = `${projectPath}/.ai-writer/lore/${editCat}/${id}`;
-      await writeEntityFile(dirPath, "index.md", full);
-      const firstImage = attached.find((a): a is AttachedImage => a.kind === "image");
-      if (firstImage) {
-        // The bytes go straight to disk as the entity's avatar, so this is
-        // the plain reader — not `imageForModel`, which may re-encode.
-        const { bytes, ext } = await readImageBytes(firstImage.file.path);
-        await writeBinaryFile(`${dirPath}/avatar.${ext}`, bytes);
-      }
-      await scanProject(projectPath);
-      useLoreStore.getState().markMutated();
-      requestClose();
+      const id = await uniqueEntityId(projectPath, editCat, slugifyEntityId(editName));
+      const image = attached.find((a): a is AttachedImage => a.kind === "image");
+      await createNewEntity(projectPath, editCat, id, editName, {
+        current,
+        signal: controller.signal,
+        committed: () => { committed = true; },
+        review: { aliases: editTags, summary: editSummary, content: editContent, avatar: image?.file.path },
+      });
+      if (current() && !controller.signal.aborted) requestClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (current() && !controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
     } finally {
+      // A refresh failure after a successful publish must not enable a second save.
+      if (!committed) pendingSave.current = null;
       setSaving(false);
     }
   };
@@ -224,11 +213,14 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
   const dirty = phase !== "input" || description.trim().length > 0 || attached.length > 0;
 
   const shellCloseRef = useRef<(() => void) | null>(null);
-  const requestClose = () => (shellCloseRef.current ?? onClose)();
+  const requestClose = () => {
+    pendingSave.current?.abort();
+    (shellCloseRef.current ?? onClose)();
+  };
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.overlay} onClose={() => { pendingSave.current?.abort(); onClose(); }} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={styles.panel}>
 
         {/* Header */}
@@ -278,7 +270,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
           {/* Right: description + result */}
           <div className={styles.main}>
             {onModeChange && (
-              <NewEntryTabs value="ai" onChange={onModeChange} />
+              <NewEntryTabs value="ai" onChange={(mode) => { pendingSave.current?.abort(); onModeChange(mode); }} />
             )}
 
             {/* Description + @-mention composer (entities / files / images) */}
@@ -436,7 +428,7 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
                 <RotateCw size={13} /> {t("lore.generator.regenerateBtn")}
               </button>
               <button className={styles.btnPrimary} onClick={handleSave}
-                disabled={!editName.trim() || saving}>
+                disabled={!editName.trim() || saving || !!pendingSave.current}>
                 {saving ? t("lore.generator.submitBtnSaving") : t("lore.generator.saveTolore")}
               </button>
             </>

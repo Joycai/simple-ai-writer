@@ -34,6 +34,24 @@ function projection(size: number) {
 }
 
 describe("history trimming cost and equivalence", () => {
+  if (import.meta.env.VITE_MEASURE_HISTORY === "1") {
+    it("reports the synchronous cost independently of setup and assertions", () => {
+      function measure(size: number) {
+        const history = fixture(size);
+        const limit = Math.floor(estimateMessagesTokens(history) / 3);
+        const probe = projection(size);
+        const start = performance.now();
+        const dropped = trimHistory(history, limit, probe.project);
+        const ms = performance.now() - start;
+        return { size, dropped, ms: ms.toFixed(4), ...probe.counts() };
+      }
+      measure(100);
+      for (const size of [100, 1000, 10000]) {
+        for (let i = 0; i < 3; i++) console.log(JSON.stringify(measure(size)));
+      }
+    });
+  }
+
   it.each([
     [100, 42, 2203],
     [1000, 421, 23063],

@@ -1,30 +1,30 @@
+import { useReviewSlot } from "./useReviewSlot";
+import { draftFacet, improvementPrompt } from "../../lib/lore/reviewFacet";
+import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
-import { canSeeImages, chatModels } from "../../lib/ai/configDb";
+import { canSeeImages } from "../../lib/ai/configDb";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectFiles, useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions, resolveConn } from "../../lib/ai/conn";
 import {
   readEntityFile, writeEntityFile, saveFacetFile, parseFacetMeta, createFacetFile,
-  slotChecklistText, withSlotDefaults,
+  withSlotDefaults,
   type LoreEntity, type FacetMeta,
 } from "../../lib/lore";
 
 type FacetMode = FacetMeta["mode"];
 import { parseFrontmatter } from "../../lib/fs/markdown";
-import { categoryLabel, findCategory, findFacetSlot } from "../../lib/profile";
+import { categoryLabel, findCategory } from "../../lib/profile";
 import {
-  collectAttachmentContext, collectEntityImagesForModel, entityGalleryListing, buildUserContent, stripCodeFence,
+  collectAttachmentContext, stripCodeFence,
   type AttachedItem,
 } from "../../lib/lore/aiTask";
 import { runLoreAgentTask } from "../../lib/agent/run";
 import { LORE_IMPROVE_PRESET } from "../../lib/agent/presets";
 import { appendAgentEventTo, type AgentEvent } from "../../lib/agent/events";
-import { runStructuredTask } from "../../lib/agent/structured";
-import type { ToolDefinition } from "../../lib/ai";
 import { AgentLog } from "../ai/AgentLog";
 import {
   LoreRunSteps, RunStatusLine, ThinkingPanel, estimateRunTokens, useRunClock, useRunTelemetry,
@@ -53,7 +53,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { index, refreshEntity } = useLoreStore();
+  const { index, refreshEntities } = useLoreStore();
   const avatarUrl = useImageDataUrl(entity.avatarPath);
 
   // Write target (设计稿 03a 屏 09 · 写入目标): "__index__" = the entity's index.md,
@@ -88,7 +88,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const [structReasoning, setStructReasoning] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const review = useReviewSlot();
   const elapsedSec = useRunClock(phase === "generating");
   const { usageTokens, onEvent: onRunEvent, reset: resetTelemetry } = useRunTelemetry();
 
@@ -149,15 +149,10 @@ export function LoreImproveModal({ entity, onClose }: Props) {
 
   // ── Generate ───────────────────────────────────────────────────────────────
   const handleGenerate = async () => {
-    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0
-      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups, attached);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { model, provider } = resolved;
-
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    const run = review.begin();
+    if (!run) return;
     setError(null);
     setOutput("");
     setAgentLog([]);
@@ -166,169 +161,54 @@ export function LoreImproveModal({ entity, onClose }: Props) {
     setPhase("generating");
 
     try {
-      const apiKey = (await loadApiKey(provider.id)) ?? "";
-      const supportsImages = canSeeImages(model);
-      const { loreRefs, textRefs, images } = await collectAttachmentContext(attached, supportsImages);
-      const galleryListing = entityGalleryListing(entity);
-
-      // 新特征 (设计稿 03a 屏 17): one structured pass drafting title + trigger keys +
-      // injection mode + body. Structured output can't browse (see structured.ts),
-      // so the index body, facet inventory, and gallery images ride in as context instead.
+      const supportsImages = canSeeImages(resolved.model);
+      const context = await collectAttachmentContext(attached, supportsImages);
       if (isNewFacet) {
-        const idxBody = await readEntityFile(entity.dirPath, "index.md")
-          .then((raw) => parseFrontmatter(raw).content)
-          .catch(() => "");
-        const entityGallery = await collectEntityImagesForModel(entity, supportsImages, {
-          projectPath: projectPath ?? undefined,
-          existingImages: images,
-        });
-        const allImages = [...images, ...entityGallery.images];
-        const facetTool: ToolDefinition = {
-          type: "function",
-          function: {
-            name: "draft_lore_facet",
-            description:
-              "Draft ONE new facet (title, trigger keys, injection mode, markdown body) for the knowledge-base entity. Never duplicates existing facets.",
-            parameters: {
-              type: "object",
-              properties: {
-                title: { type: "string", description: "Short facet name" },
-                slot: {
-                  type: "string",
-                  description:
-                    "Which slot of the category's type schema this facet fills, by id — see FACET SLOTS below. Omit when none of them describes it.",
-                },
-                keys: {
-                  type: "array",
-                  items: { type: "string" },
-                  description: "2-6 concise trigger keywords likely to appear in prose when this facet is relevant",
-                },
-                mode: {
-                  type: "string",
-                  enum: ["auto", "always", "manual"],
-                  description: "auto = inject when entity + a key match (default); always = inject whenever the entity matches; manual = only when pinned",
-                },
-                body: { type: "string", description: "The facet's markdown body" },
-              },
-              required: ["title", "keys", "mode", "body"],
-            },
-          },
-        };
-        const userText = [
-          `ENTITY: ${entity.name}`,
-          entity.summary ? `SUMMARY: ${entity.summary}` : "",
-          `INDEX BODY:\n${idxBody.trim() || "(empty)"}`,
-          entity.facets.length > 0
-            ? `EXISTING FACETS (do NOT duplicate):\n${entity.facets
-                .map((f) => `- ${f.title}${f.slot ? ` [slot: ${f.slot}]` : ""}${f.keys.length ? ` (keys: ${f.keys.join(", ")})` : ""}`)
-                .join("\n")}`
-            : "",
-          // The category's slots, with what already covers each — this is what
-          // turns "draft the most useful missing facet" into a grounded ask.
-          slotChecklistText(entity),
-          galleryListing,
-          entityGallery.images.length > 0
-            ? `ATTACHED ENTITY IMAGES (in order): ${entityGallery.images.map((img, i) => `${i + 1}. ${img.file}`).join(", ")}${entityGallery.skipped > 0 ? ` (${entityGallery.skipped} more omitted due to size/count limit)` : ""}`
-            : "",
-          loreRefs.length > 0 ? "\nREFERENCED LORE ENTRIES:\n" + loreRefs.join("\n\n") : "",
-          textRefs.length > 0 ? "\nREFERENCED FILES:\n" + textRefs.join("\n\n") : "",
-          `\nUSER INSTRUCTION:\n${instruction.trim() || "Draft the most useful missing facet for this entity."}`,
-        ].filter(Boolean).join("\n");
-
-        const toolArgs = await runStructuredTask({
-          ...connOptions({ ...resolved, apiKey }),
-          systemPrompt: [
-            "You are drafting ONE new facet for a knowledge-base entity.",
-            "A facet is an independently-injectable aspect of the entity (an outfit, a pricing policy, a backstory arc…).",
-            "Prefer 'auto' mode unless the material is relevant to almost every mention of the entity.",
-            "When the FACET SLOTS list is present, prefer a slot that is expected and not yet covered, and pass its id as `slot`.",
-            "When entity gallery images or attached images are provided, inspect them directly for visual details (appearance, outfit, props, colors) instead of guessing or deferring.",
-            "Write the body in the same language as the entity's own text.",
-          ].join("\n"),
-          toolInstruction: "Call the draft_lore_facet tool exactly once with the drafted facet.",
-          jsonInstruction:
-            'Respond with ONLY a JSON object — no markdown fences, no prose — with exactly these keys: {"title": string, "keys": string[], "mode": "auto"|"always"|"manual", "body": string}.',
-          outputTool: facetTool,
-          userContent: buildUserContent(userText, allImages),
-          signal: ctrl.signal,
-          onReasoning: setStructReasoning,
-        });
-        const parsed = JSON.parse(toolArgs) as {
-          title?: string; slot?: string; keys?: string[]; mode?: string; body?: string;
-        };
-        // Resolved against the category, so a slot the model invented (or one from
-        // a pack that isn't enabled) lands the facet as unclassified rather than
-        // writing a value nothing can group by.
-        const slot = typeof parsed.slot === "string" ? findFacetSlot(entity.category, parsed.slot) : null;
-        setDraftSlot(slot?.id ?? null);
-        setDraftTitle(typeof parsed.title === "string" ? parsed.title.trim() : "");
-        setDraftKeysText(Array.isArray(parsed.keys)
-          ? parsed.keys.filter((k): k is string => typeof k === "string" && k.trim().length > 0).join(", ")
-          : "");
-        setDraftMode(parsed.mode === "always" || parsed.mode === "manual" ? parsed.mode : "auto");
-        setOutput(typeof parsed.body === "string" ? parsed.body : "");
+        const request = { resolved, projectPath, signal: run.signal, onReasoning: run.guard<string>(setStructReasoning) };
+        const draft = await draftFacet(request, entity, instruction, supportsImages, context);
+        if (!run.current()) return;
+        setDraftSlot(draft.slot);
+        setDraftTitle(draft.title);
+        setDraftKeysText(draft.keys);
+        setDraftMode(draft.mode);
+        setOutput(draft.body);
         setPhase("result");
         return;
       }
 
-      const toolHint = supportsImages
-        ? "You may call list_lore_entities / read_lore_entity to consult related lore, and call read_lore_image(entity, file) to visually inspect any listed gallery image."
-        : "You may call list_lore_entities / read_lore_entity first to consult related lore for consistency.";
-      const systemPrompt = isFacet
-        ? [
-            "You are a knowledge-base writing assistant improving ONE facet of a knowledge-base entry.",
-            toolHint,
-            "Return the COMPLETE updated facet body as rich markdown prose.",
-            "Output ONLY the body — no YAML frontmatter, no code fences, no explanation.",
-          ].join("\n")
-        : [
-            "You are a knowledge-base writing assistant improving an existing entry document.",
-            toolHint,
-            "Return the COMPLETE updated index.md file content, starting with a YAML frontmatter block (---) containing: name, aliases (as YAML list), category, and summary.",
-            "The body after the frontmatter should be rich markdown prose using ## headers.",
-            "Output ONLY the raw file content — no explanation, no code fences, no prefix text.",
-          ].join("\n");
-
-      const textContent = [
-        isFacet
-          ? `CURRENT FACET (${facetTitle}) of entity ${entity.name}:`
-          : `CURRENT ENTITY (${entity.name}/index.md):`,
-        currentContent || "(empty)",
-        galleryListing,
-        loreRefs.length > 0 ? "\nREFERENCED LORE ENTRIES:\n" + loreRefs.join("\n\n") : "",
-        textRefs.length > 0 ? "\nREFERENCED FILES:\n" + textRefs.join("\n\n") : "",
-        `\nUSER INSTRUCTION:\n${instruction.trim() || "Improve and expand this lore entry with more detail."}`,
-      ].filter(Boolean).join("\n");
-
+      const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
+      run.signal.throwIfAborted();
       await runLoreAgentTask({
         ...resolved,
         apiKey,
         preset: LORE_IMPROVE_PRESET,
-        systemPrompt,
-        userContent: buildUserContent(textContent, images),
+        ...improvementPrompt(entity, instruction, isFacet, facetTitle, currentContent, supportsImages, context),
         projectPath: projectPath ?? "",
         loreIndex: index,
         loreScope: useLoreStore.getState().scope,
-        signal: ctrl.signal,
-        onText: setOutput,
+        signal: run.signal,
+        onText: run.guard<string>(setOutput),
         onEvent: (e) => {
+          if (!run.current()) return;
           onRunEvent(e); // elapsed/token telemetry for the status line
           setAgentLog((prev) => appendAgentEventTo(prev, e));
         },
       });
-      setPhase("result");
+      if (run.current()) setPhase("result");
     } catch (e) {
+      if (!run.current()) return;
       if ((e as Error).name !== "AbortError") {
         setError(e instanceof Error ? e.message : String(e));
       }
       setPhase(output ? "result" : "input");
     } finally {
-      abortRef.current = null;
+      run.release();
     }
   };
 
   // ── Apply ──────────────────────────────────────────────────────────────────
   const handleApply = async () => {
+    if (!review.inProject()) return;
     if (!projectPath || !output.trim()) return;
     setSaving(true);
     try {
@@ -346,8 +226,8 @@ export function LoreImproveModal({ entity, onClose }: Props) {
           priority: 0,
           mode: draftMode,
         }, entity.category, entity.stateGroups), body);
-        await refreshEntity(projectPath, entity);
-        requestClose();
+        await refreshEntities(projectPath, [entity], review.inProject);
+        if (review.inProject()) requestClose();
         return;
       }
       if (isFacet) {
@@ -371,8 +251,8 @@ export function LoreImproveModal({ entity, onClose }: Props) {
         await writeEntityFile(entity.dirPath, "index.md", body);
       }
       // 两条路都只写条目文件夹里的文件（新建特征 / 改写正文），条目不搬家。
-      await refreshEntity(projectPath, entity);
-      requestClose();
+      await refreshEntities(projectPath, [entity], review.inProject);
+      if (review.inProject()) requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -386,7 +266,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const dirty = phase !== "input" || instruction.trim().length > 0 || attached.length > 0;
 
   return (
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.overlay} onClose={onClose} onClosing={review.close} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={`${styles.panel} ${styles.panelWide}`}>
 
         {/* ── Header: 头像 + 「名 · 改写」 + 斜体元数据 ── */}
@@ -664,7 +544,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
             )}
             {phase === "generating" && (
               <button className={styles.btnAbort}
-                onClick={() => { abortRef.current?.abort(); setPhase(output ? "result" : "input"); }}>
+                onClick={() => { review.stop(); setPhase(output ? "result" : "input"); }}>
                 {t("lore.improve.stop")}
               </button>
             )}

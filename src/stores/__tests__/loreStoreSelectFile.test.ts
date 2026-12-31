@@ -53,4 +53,18 @@ describe("loreStore.selectFile — failed read", () => {
     await useLoreStore.getState().saveNow();
     expect(h.writeEntityFile).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])("ignores a previous session's late read (failure=%s)", async (failure) => {
+    let active = true;
+    h.readEntityFile.mockImplementationOnce(async () => {
+      active = false;
+      useLoreStore.setState({ selectedFile: "new.md", fileContent: "editing", isDirty: true });
+      if (failure) throw new Error("old session");
+      return "old contents";
+    });
+    await useLoreStore.getState().selectFile("old.md", () => active);
+    expect(useLoreStore.getState()).toMatchObject({
+      selectedFile: "new.md", fileContent: "editing", isDirty: true,
+    });
+  });
 });

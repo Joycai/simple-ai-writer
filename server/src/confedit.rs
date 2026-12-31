@@ -155,6 +155,27 @@ fn set_value(table: &mut Table, key: &str, value: Value) {
     table.insert(key, Item::Value(value));
 }
 
+/// The tray asks before draining the server and copying files. A directory
+/// change from the console in that interval invalidates that confirmation.
+/// Compare under the same writer lock as the comment-preserving publication.
+pub fn switch_data_dir(confirmed: Config, path: String) -> Result<Config> {
+    let expected = confirmed.server.data_dir.clone();
+    let file = confirmed.file_path.clone();
+    let origin = confirmed.file_origin;
+    let live = RwLock::new(confirmed);
+    update(&live, |doc| {
+        let latest = Config::edited(file, origin, &doc.to_string())?;
+        if latest.source_of("server.data_dir") == crate::config::Source::Env
+            || latest.server.data_dir != expected
+        {
+            return Err("数据目录配置已变化，请重新选择。".into());
+        }
+        set_value(section(doc, "server")?, "data_dir", Value::from(path));
+        Ok(true)
+    })?;
+    Ok(live.into_inner().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Apply a batch of settings in one save.
 ///
 /// Batched because a save from the console is one user action: applying half of
@@ -273,6 +294,21 @@ value = "aiw_abcdefghijklmnop"
 
     fn live(path: &Path) -> RwLock<Config> {
         RwLock::new(Config::edited(path.into(), crate::config::PathOrigin::Cli, SAMPLE).unwrap())
+    }
+
+    #[test]
+    fn tray_switch_rejects_a_changed_source_and_keeps_unrelated_updates() {
+        let (_dir, path) = sample_file();
+        let config = live(&path);
+        let confirmed = config.read().unwrap().clone();
+        apply(&config, &[Setting::Int("server.max_entry_mb", 12)]).unwrap();
+        let next = switch_data_dir(confirmed.clone(), "new-dir".into()).unwrap();
+        assert_eq!(next.server.max_entry_mb, 12);
+        assert_eq!(next.server.data_dir, Path::new("new-dir"));
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.contains("这行注释必须活下来"));
+        assert!(switch_data_dir(confirmed, "stale-dir".into()).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
     }
 
     #[test]

@@ -52,6 +52,7 @@ involved: this is the server's independent distribution. See `server/DEPLOY.md` 
 
 Notes:
 - The frontend job checks the [architecture inventory](../feature/architecture-remediation-plan.md) against production source at the PR base commit or the previous tip on a push to `main`. This requires the base commit in the local checkout. The inventory records ownership, review status and temporary exceptions. Changing recorded line counts cannot raise the limit.
+- The same job checks [long-function reviews](../../scripts/function-audit/README.md) with Node and stable Rust. Functions spanning more than 100 physical lines, including nested functions, need an explicit responsibility, decision and verification record in `scripts/architecture-functions.json`. The locked Rust parser builds through Cargo. A changed function body requires a fresh review even at the same line count. Moving a function within the same file without changing its contents leaves its review intact.
 - Frontend tests run with Vitest (`src/**/*.test.ts`, config in `vitest.config.ts`) — one test file per module in the nearest `__tests__/`, plus the repo-wide source-scanning guards in `src/lib/__tests__/` (the Hard Rules in `AGENTS.md` are what they enforce).
 - macOS release policy guards run separately with `node --test scripts/__tests__/macos-release.test.mjs` without any Apple credentials.
 - `pnpm build` also runs `prototypes:build`: a strict check of the local design studio and a separate Vite bundle into `prototypes/dist/`. The app bundle remains in the root `dist/`, which is the only frontend directory Tauri packages. See [prototyping.md](prototyping.md).
@@ -164,6 +165,8 @@ Run the same checks before pushing. Changes to `src-tauri/` and `server/` trigge
 pnpm install --frozen-lockfile
 node --test scripts/__tests__/architecture-size.test.mjs scripts/__tests__/admin-console.test.mjs
 node scripts/architecture-size.mjs --base origin/main
+node --test scripts/__tests__/architecture-functions.test.mjs
+node scripts/architecture-functions.mjs
 pnpm exec tsc --noEmit
 pnpm test
 pnpm build

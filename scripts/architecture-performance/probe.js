@@ -186,7 +186,7 @@ async function run() {
       const hash = await invoke("lore_entry_hash", { path: srcDir + "/fixture/0" });
       check(hash.length === 64, "entry hash");
     });
-  } else {
+  } else if (!throttle) {
     await ipc("pptx", async () => {
       const text = await invoke("pptx_to_markdown", { data: deck, assetDir: "images" });
       check(text.markdown.includes("Sample-" + slides + "-"), "pptx content");
@@ -205,7 +205,7 @@ async function run() {
     const files = await invoke("unzip_from_path", { zipPath: destZip, destDir: dir + "/out" + i, prefix });
     check(files === (smoke ? 200 : 10000), "unzip count");
   });
-  if (ioWait) return;
+  if (ioWait || throttle) return;
   await spreadsheets();
 }
 

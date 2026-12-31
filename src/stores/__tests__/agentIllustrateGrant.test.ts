@@ -28,6 +28,7 @@ vi.mock("../projectStore", () => ({
 }));
 
 import { useAgentStore } from "../agentStore";
+import { emptyChat } from "../agent/sessionState";
 
 // applyProposal reaches both mocked modules through dynamic import(). Two
 // auto-approvals settle concurrently, and vitest's module runner can race a
@@ -59,6 +60,32 @@ beforeEach(() => {
 });
 
 describe("counted illustrate grant", () => {
+  it("removes the paid card before the first await, even on a double click", async () => {
+    const store = useAgentStore.getState();
+    const chat = emptyChat("background");
+    chat.turns.push({ id: "owner", role: "assistant", text: "", log: [], at: 0, images: ["old"] });
+    useAgentStore.setState({ chats: { ...store.chats, [chat.key]: chat } });
+    const card = illu();
+    const decision = store.requestApproval(card, {}, { turnId: "owner" });
+    await Promise.all([store.approve(card.id), store.approve(card.id)]);
+    expect(await decision).toMatchObject({ approved: true });
+    expect(runIllustration).toHaveBeenCalledTimes(1);
+    expect(useAgentStore.getState().chats.background.turns[0].images).toEqual(["old", "/proj/w/assets/pic.png"]);
+    useAgentStore.setState({ chats: store.chats });
+  });
+
+  it("rechecks the originating session after the lazy project import", async () => {
+    const store = useAgentStore.getState();
+    let session = 1;
+    const card = illu();
+    const decision = store.requestApproval(card, {}, { projectPath: "/proj", inProject: () => session === 1 });
+    const applying = store.approve(card.id);
+    session = 3;
+    await applying;
+    expect(await decision).toMatchObject({ approved: false });
+    expect(runIllustration).not.toHaveBeenCalled();
+  });
+
   it("covers exactly N follow-ups, then goes back to asking", async () => {
     const run = {};
     useAgentStore.getState().grantIllustrations(KEY, run, 2);

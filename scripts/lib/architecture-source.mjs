@@ -81,22 +81,27 @@ function snapshot(sha) {
     const [hash, kind, size] = data.toString("ascii", cursor, start - 1).split(" ");
     if (id !== hash || kind !== "blob" || !/^\d+$/.test(size)) throw new Error("Missing blob " + path);
     cursor = start + Number(size) + 1;
-    return [path, lineCount(path, data.toString("utf8", start, cursor - 1))];
+    return [path, data.toString("utf8", start, cursor - 1)];
   }));
 }
 
-export function scan(sha) {
+/** The file ratchet and function review must inspect the same production sources. */
+export function sources(sha) {
   if (sha) return snapshot(sha);
   const files = git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...roots]);
-  const measurements = new Map();
+  const contents = new Map();
   for (const path of files.toString().split("\0")) {
     if (!area(path)) continue;
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) continue; // Deleted in the worktree, still present in the index.
     if (!stat.isFile()) throw new Error("Expected a regular source file: " + path);
-    measurements.set(path, lineCount(path, readFileSync(path, "utf8")));
+    contents.set(path, readFileSync(path, "utf8"));
   }
-  return measurements;
+  return contents;
+}
+
+export function scan(sha) {
+  return new Map(Array.from(sources(sha), ([path, text]) => [path, lineCount(path, text)]));
 }
 
 export function renames(base) {

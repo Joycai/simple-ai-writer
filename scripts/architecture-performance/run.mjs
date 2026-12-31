@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } fro
 import { cpus, release } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
+import { limitIO } from "./limit-io.mjs";
 
 if (process.platform !== "win32") throw new Error("This probe targets Windows WebView2.");
 const harvester = process.argv.includes("--harvester-only");
@@ -11,7 +12,9 @@ const smoke = process.argv.includes("--smoke");
 const ioWait = process.argv.includes("--io-wait");
 const editorOnly = process.argv.includes("--editor-only");
 const xlsxOnly = process.argv.includes("--xlsx-only");
-const ipcOnly = process.argv.includes("--ipc-only") || ioWait;
+const throttle = process.argv.includes("--throttle");
+if (ioWait && throttle) throw new Error("Use only one I/O simulation");
+const ipcOnly = process.argv.includes("--ipc-only") || ioWait || throttle;
 const wallModes = ["grid", "table"].filter(view => process.argv.includes("--wall-" + view));
 const wallMode = wallModes[0];
 const wallBaseline = !!wallMode && process.argv.includes("--wall-baseline");
@@ -25,7 +28,7 @@ const write = (name, text) => writeFileSync(join(dir, name), text);
 const command = (exe, args) => execFileSync(exe, args, { encoding: "utf8" }).trim();
 const env = {
   commit: command("git", ["rev-parse", "HEAD"]), cpu: cpus()[0].model.trim(), os: release(),
-  harvester, node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly, wallMode, wallBaseline,
+  harvester, throttle, node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly, wallMode, wallBaseline,
   modified: command("git", ["diff", "--name-only", "HEAD", "--", "src-tauri/src", "src/stores/editorStore.ts",
     "src/lib/fs/markdown.ts", "src/components/editor/CodeEditor.tsx", "src/lib/xlsx/write.ts", "src/lib/import/xlsx.ts",
     "src/components/lore", "src/lib/lore/wallSearch.ts"]),
@@ -47,6 +50,7 @@ if (ioWait) {
   write("src/scope.rs", scope.replace(check, check + "\n        std::thread::sleep(std::time::Duration::from_millis(250));"));
 }
 copyFileSync("scripts/architecture-performance/main.rs", join(dir, "src/main.rs"));
+if (throttle) limitIO(path => read(join(dir, path)), write);
 copyFileSync("scripts/architecture-performance/wall.js", join(dir, "wall.js"));
 const security = harvester ? JSON.parse(read("src-tauri/tauri.conf.json")).app.security : undefined;
 write("tauri.conf.json", JSON.stringify({
@@ -55,7 +59,7 @@ write("tauri.conf.json", JSON.stringify({
 }));
 write("index.html", '<!doctype html><meta charset="utf-8"><main></main><script type="module" src="./probe.js"></script>');
 if (harvester) copyFileSync("scripts/architecture-performance/harvester.js", join(dir, "probe.js"));
-else write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline}) +
+else write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline, throttle} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline, throttle}) +
   ";\n" + read("scripts/architecture-performance/probe.js"));
 await build({ root: dir, configFile: false, envDir: false, base: "./", logLevel: "warn",
   css: { transformer: "lightningcss", lightningcss: { cssModules: { animation: false } } },

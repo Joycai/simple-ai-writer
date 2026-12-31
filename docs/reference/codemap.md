@@ -196,6 +196,8 @@ AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPic
 
 ### `src/components/lore/`
 
+- `useReviewSlot` 让词典、分面和属性建议窗口分别持有一个运行。开始关闭或离开项目即取消，重试后仅当前控制器能更新预览或清空运行状态。计量归 `src/lib/lore/reviewRequest.ts` 和流式结算层。
+
 `LoreWall` builds a `lib/lore/wallSearch` index per collection-filtered snapshot. The complete ordered result drives counts, Shift ranges, bulk actions and exports. Only rendering uses `WallRows`: above 48 entries it measures variable-height rows with the live CSS grid column count or the native table layout. `wallLayout` estimates unvisited rows and reserves neighboring rows for focus. The WebView [probe and limitations](../feature/architecture-performance-baseline.md) cover both layouts.
 
 Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**阅读模式**——墙上摊开的一张纸，与三栏管理台并列切换（`loreStore.detailMode`，快捷键 R）；注入语义收进节头短线与 mono 边注，见 `docs/reference/design-system.md` → v3 · 条目阅读模式）, `collections/` (the second axis's UI — 装订栏 / 卡片装订边 / 取材范围切换器 / 归集清单 / 集合管理; **分类用颜色，集合用装订**, and the `3px double` rule that keeps the fence from ever looking like a filter — see `docs/reference/design-system.md` → 集合 · 装订语汇), FacetEditModal + `ai/FacetAiAssistantModal` (AI-assisted facet splitting), LoreDictNormalizeModal（词典标准化：AI 只搬运词对、格式由 `formatDictBody` 渲染；入口在 AI 中心，仅 `dict` 条目可见；结果态是 03c 同款词表预览 + 可编辑原文两态，待核行点出来而不只报数——设计稿 03f，口径在 `docs/reference/design-system.md` → 分类操作与词典标准化，`CategoryDeleteModal` / `CategoryMoveMenu` 同处）
@@ -428,6 +430,8 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 
 ### `src/lib/agent/`
 
+- `proposalApply` 保留编辑冲突检查与分派，`proposalExports`、`proposalMedia` 分开导出与付费媒体操作。审批持有发起项目的会话检查，异步准备完成后再检查一次。已付费的产物不能因切换项目或刷新失败而被报告为需要重试。
+
 - `runtime.ts` 保留唯一轮次循环。模型发送前在 `try` 内复核取消，避免异步读取清单时错过取消事件，`finally` 始终撤回单轮提醒。每次请求在 `runtimeStream.ts` 投影消息、处理模型组尝试及记录用量，`runtimeRecovery.ts` 判断重试和截断恢复，`runtimeTools.ts` 执行工具组并维护并行读与串行写的屏障。`runtimePolicy` 按作者决定后的轮次上限判定交接、收尾工具和提前答复能否结束，主循环独占回调、历史和事件。各模块只通过类型或参数取得运行上下文，避免重入主循环。聊天与写作任务复用 `streamThrottle.createAgentOutputBuffer`，按父步骤和轮次合并正文与推理，其他事件到达前先刷缓冲，防止日志错序。
 - `tools.ts` 保留只读工具的公共契约，`readSnapshot`、`readLore`、`readPages`、`readImages`、`readFiles`、`listFiles` 和 `searchFiles` 分担快照、读取、分页、列举和搜索。`toolTypes` 汇集 `manuscriptProposals`、`mediaProposals` 与 `operationProposals`，使审批界面和运行时共用同一提案判别联合。
 - `write/manuscript` 只编排文件和目录操作，正文提案在 `manuscriptEdit`，共用 `manuscriptReceipt` 的执行结果。`write/loreFiles` 处理实体创建和更新，局部正文和分面操作分别在 `loreBody`、`loreFacets`，共用 `loreSnapshot` 校验目标。
@@ -538,6 +542,8 @@ unified agent runtime 的各模块：
 - `pasteImages.ts` · `chatStash.ts` 输入框贴图（`docs/feature/agent/chat-image-paste-plan.md`）：**贴图 = 会话暂存区里的一个真文件**（`.ai-writer/tmp/chat/<stashId>/<内容哈希>.<ext>`），之后按 `@` 附图原样走。`pasteImages` 是纯判定（剪贴板有文字就贴文字；四种格式白名单；贴图序号）。`chatStash` 管生死：`stashId` 首次贴图才生成，存进会话 blob 并镜像到 `chat_sessions.stash_id` 一列；作者删会话立即删目录，其余死法（SQL 自动修剪没有回调、没发过的标签页没有行）交给**对账式清扫**——每个项目每次启动一次，不被任何会话认领且超过 24 小时才删（宽限防另一个窗口里已贴未发的会话被误删）。【附图】块（`chatRefs.ts`）因此每行带项目相对路径，暂存图注明随会话删除：像素退场后模型能按路径读回（`read_image`，有看图子代理时委派它），也不会把暂存路径写进正文
 
 ### `src/lib/lore/`
+
+- `reviewDictionary`、`reviewFacet`、`reviewMetadata` 组装各自的结构化提示和结果。`reviewRequest` 在取密钥前后检查取消，传给 `runStructuredTask` 的计量上下文绑定发起项目和已选模型，任务名分别为 `lore-dictionary`、`lore-facet`、`lore-metadata`。每次实际尝试只在 `streamUsage` 结算，取消与失败保留证据，JSON 回退按新尝试记录。界面只负责预览和确认，不补写历史。
 
 `presentation.ts` exports one entry as a reading copy (HTML / Markdown / system print PDF), through `usePresentationExport` in the wall context menu and detail More menu. It reads every Markdown file and image in the entry folder, including subfolders, independently of AI injection modes. Local images are embedded once per path; missing content aborts before saving. `presentation.css` is standalone export CSS, imported as text. Scope and formatting decisions: [entry-presentation.md](../feature/lore/entry-presentation.md).
 
@@ -1006,11 +1012,14 @@ document import into the workspace:
 
 ## `src/stores/`
 
+- `createLoreEntry` 统一条目序列化和取材范围，审阅后的头像与正文先写临时目录，整目录发布后仅刷新原会话。刷新失败不能重复新建。详情与双视图复用 `entryAvatar`，项目会话更换时销毁旧弹层。
+
 - `projectDocuments` 供文件树和转换按钮共用，`convertJobs` 按目录占用，避免并发挑中相同输出名。组件侧只订阅进度与失败回执。`treeTranscription` 与审批应用共用 `lib/asr/approved`，上传前重验已批准的模型、协议与组，完成后按发起项目记账再落稿，切换项目不会改变计费归属。
 - `agentStore` 仍是聊天状态入口。其私有 `agent/` 下，`sessionState` 维护会话更新，`externalSettings` 管外部代理选项，`approvals` 处理审批结算，`manualCompact` 和 `resumeTask` 处理手动压缩与任务恢复，`chatJob` 调度单次运行并将日志、正文及恢复文本交给 `chatOutput`。有 DOM 依赖的跨 store 延迟加载集中在 `lazyStores`，避免形成静态环。
 - `aiTaskStore` 拥有控制器和草稿调度，其私有 `aiTask/context` 组装带时钟的输入并检查会话，`cards` 接入当前运行的交互，`output` 发布草稿及恢复数据。聊天和任务只共用缓冲顺序，各自维护控制器和发布条件。
 - `projectStore` 保留开关项目、扫描及会话代次，`project/files` 与 `project/workspace` 分开文件变动和工作区配置。`appStore` 通过 `app/preferences` 和 `app/recent` 管理偏好和最近记录。
 
+- `chatJob` 统一提交聊天轮次。`chatRetrieval` 组装文档概览与查询扩展，`turnCompaction` 在当轮消息入列前优先更新结构化记忆、按设置回退到归纳。`chatBindings` 以发起会话和控制器绑定审批、委派及轮次卡。
 - 聊天出队时，`agent/chatJob.ts` 的 `pump` 同步登记运行名额与控制器。初始化也在同一轮的异常处理和清理范围内，避免读目录说明失败后队列停摆。异步恢复时核对控制器身份和项目路径，因为停止后同一个会话可以立即重发。停止生成时先交付缓冲的正文，再隔离旧运行持有的历史引用。持久化核对运行所属项目，避免切换项目后写错数据库。
 
 `LiveChat.codeDevelopment` 是绑定项目的临时执行授权，不进偏好或会话快照。`requestApproval` 只信调用时捕获的 chat/run/surface；在异步加载后的执行前再次校验，撤销回到逐条卡或中止，不追溯批准已有卡。
@@ -1109,6 +1118,8 @@ Rust 侧。
 - 测试内联在 `cmd.rs` / `commands.rs` / `docx.rs` / `fontproto.rs` / `instance.rs` / `lorehash.rs` / `pptx.rs` / `preview.rs` / `print.rs` / `protocol.rs` / `scope.rs` / `secrets.rs` / `sqltx.rs` / `transfer.rs` / `xlsx.rs` / `xlsx_write.rs` 里。
 
 ## `server/`
+
+- 概览页由 `collect_overview` 在阻塞池读取文件与磁盘状态，`OverviewHealth` 映射告警。Windows 托盘把目录检查与分块复制交给 `src/bin/tray/data_dir.rs`，停服排空后才开始复制，`confedit::switch_data_dir` 在写锁内复核来源。菜单、取消和重启只在托盘事件循环协调，见[目录切换](../feature/knowledge-base/kb-server-tray.md)。
 
 - `store.rs` 管理知识库，`store/configs.rs` 管配置版本，`store/maintenance.rs` 处理维护，沿用同一把写锁。服务端共用 `now_ms`，阻塞文件操作仍经 `blocking`。
 - `admin.rs` 集中登记路由和静态模块，处理器按鉴权、知识库、配置槽、令牌和设置分到 `admin/{auth,knowledge,slots,tokens,settings}.rs`。控制台由 `admin/app.js` 原生加载页面，`api.js` 统一处理会话过期，`navigation.js` 维护深链接。增加模块需同步 `MODULES` 嵌入清单，部署不需要前端构建。

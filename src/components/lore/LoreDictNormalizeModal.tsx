@@ -1,5 +1,7 @@
+import { useReviewSlot } from "./useReviewSlot";
+import { draftDictionary } from "../../lib/lore/reviewDictionary";
+import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
-import { chatModels } from "../../lib/ai/configDb";
 /**
  * 词典标准化 —— 把「翻译词典」条目的自由格式正文（表格、散文、任意分隔符）
  * 整理成 Sakura 词典格式：一行一条 `原文->译文 #备注`。设计稿 03f 屏 1d–1f。
@@ -27,14 +29,10 @@ import { X, Sparkles, RotateCw, AlertTriangle, Check } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { readEntityFile, saveEntityMetaAndBody, type LoreEntity } from "../../lib/lore";
 import { formatDictBody, parseDictBody, type GlossaryEntry } from "../../lib/translate/glossary";
 import { ModalShell } from "../common/ModalShell";
 import { parseFrontmatter } from "../../lib/fs/markdown";
-import { loadApiKey } from "../../lib/keyStore";
-import { runStructuredTask } from "../../lib/agent/structured";
-import type { ToolDefinition } from "../../lib/ai";
 import {
   LoreRunSteps, RunStatusLine, ThinkingPanel, estimateRunTokens, useRunClock,
   type RunStep,
@@ -119,7 +117,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const { projectPath } = useProjectStore();
   const { models, modelGroups, providers, activeModelId } = useAiStore();
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { refreshEntity } = useLoreStore();
+  const { refreshEntities } = useLoreStore();
 
   const [body, setBody] = useState("");
   const [phase, setPhase] = useState<Phase>("input");
@@ -132,7 +130,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const [view, setView] = useState<View>("table");
   const [onlyFlagged, setOnlyFlagged] = useState(false);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const review = useReviewSlot();
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLPreElement | null>(null);
   const liveRef = useRef<HTMLPreElement | null>(null);
@@ -177,13 +175,10 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   }, [view, draft]);
 
   const handleGenerate = async () => {
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0);
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { provider } = resolved;
-
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    const run = review.begin();
+    if (!run) return;
     setError(null);
     setRawOutput("");
     setReasoning("");
@@ -191,84 +186,29 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
     setPhase("generating");
 
     try {
-      const apiKey = (await loadApiKey(provider.id)) ?? "";
-
-      const dictTool: ToolDefinition = {
-        type: "function",
-        function: {
-          name: "submit_dict_entries",
-          description:
-            "Submit every translation term pair extracted from the dictionary body, in source order.",
-          parameters: {
-            type: "object",
-            properties: {
-              entries: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    src: { type: "string", description: "Japanese source term, copied VERBATIM" },
-                    dst: { type: "string", description: "Chinese translation, copied VERBATIM" },
-                    note: { type: "string", description: "Optional short note (person / place / skill …)" },
-                  },
-                  required: ["src", "dst"],
-                },
-              },
-            },
-            required: ["entries"],
-          },
-        },
+      const request = {
+        resolved, projectPath, signal: run.signal,
+        onText: run.guard<string>(setRawOutput), onReasoning: run.guard<string>(setReasoning),
       };
-
-      const toolArgs = await runStructuredTask({
-        ...connOptions({ ...resolved, apiKey }),
-        systemPrompt: [
-          "You are a data-migration assistant. The user gives you the body of a translation-dictionary",
-          "note in an arbitrary format (a markdown table, prose, lists, any separator). Extract every",
-          "Japanese→Chinese term pair it contains.",
-          "Rules:",
-          "- COPY both sides VERBATIM. You are moving the author's word list, not making one:",
-          "  never invent, translate, merge, or 'improve' a term. A pair you are unsure about is",
-          "  still copied as written.",
-          "- Keep the source order. Do not deduplicate unless two lines are literally identical.",
-          "- Prose or headings that are not term pairs are simply skipped.",
-          "- A note is only what the author attached to that pair (e.g. 人名/地名/技能); do not write new notes.",
-        ].join("\n"),
-        toolInstruction: "Call the submit_dict_entries tool exactly once with every pair.",
-        jsonInstruction:
-          'Respond with ONLY a JSON object — no markdown fences, no prose: {"entries": [{"src": string, "dst": string, "note"?: string}]}.',
-        outputTool: dictTool,
-        userContent: `DICTIONARY BODY:\n${body.trim() || "(empty)"}`,
-        signal: ctrl.signal,
-        onText: setRawOutput,
-        onReasoning: setReasoning,
-      });
-
-      const parsed = JSON.parse(toolArgs) as { entries?: Array<Partial<GlossaryEntry>> };
-      const entries: GlossaryEntry[] = (parsed.entries ?? [])
-        .filter((e): e is GlossaryEntry => typeof e?.src === "string" && typeof e?.dst === "string")
-        .map((e) => ({
-          src: e.src.trim(),
-          dst: e.dst.trim(),
-          note: typeof e.note === "string" && e.note.trim() ? e.note.trim() : undefined,
-        }))
-        .filter((e) => e.src && e.dst && e.src !== e.dst);
-
-      setDraft(formatDictBody(entries));
+      const next = await draftDictionary(request, body);
+      if (!run.current()) return;
+      setDraft(next);
       setView("table");
       setPhase("result");
     } catch (e) {
+      if (!run.current()) return;
       if ((e as Error).name !== "AbortError") {
         const msg = e instanceof Error ? e.message : String(e);
         setError(msg.includes("JSON") ? `模型未返回合法 JSON：${msg}` : msg);
       }
       setPhase(draft ? "result" : "input");
     } finally {
-      abortRef.current = null;
+      run.release();
     }
   };
 
   const handleApply = async () => {
+    if (!review.inProject()) return;
     if (!projectPath || !draft.trim() || parsedDraft === 0) return;
     setSaving(true);
     try {
@@ -285,8 +225,8 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
         draft.trim() + "\n",
       );
       // 名字与分类原样带回去，条目不搬家——重读这一个文件夹就够了。
-      await refreshEntity(projectPath, entity);
-      requestClose();
+      await refreshEntities(projectPath, [entity], review.inProject);
+      if (review.inProject()) requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -341,7 +281,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   }
 
   return (
-    <ModalShell overlayClassName={shell.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={shell.overlay} onClose={onClose} onClosing={review.close} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={shell.panel} style={{ maxWidth: 880 }}>
         <div className={styles.header}>
           <div className={styles.headRow}>
@@ -398,7 +338,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
                   elapsedSec={elapsedSec}
                   tokens={estimateRunTokens(rawOutput, reasoning)}
                   model={modelName}
-                  onStop={() => { abortRef.current?.abort(); setPhase(draft ? "result" : "input"); }}
+                  onStop={() => { review.stop(); setPhase(draft ? "result" : "input"); }}
                 />
                 <LoreRunSteps steps={steps} />
                 <ThinkingPanel text={reasoning} running />
@@ -564,7 +504,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
             {phase === "generating" && (
               <button
                 className={shell.btnAbort}
-                onClick={() => { abortRef.current?.abort(); setPhase(draft ? "result" : "input"); }}
+                onClick={() => { review.stop(); setPhase(draft ? "result" : "input"); }}
               >
                 {t("lore.improve.stop", { defaultValue: "停止" })}
               </button>

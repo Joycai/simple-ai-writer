@@ -159,7 +159,11 @@ Unix 从创建时就限制为至多 0600，Windows 沿用同目录新文件继�
 
 `admin/index.html` 加载 `app.css` 和原生模块入口 `app.js`。壳层只注册页面、菜单和渲染回调。导航与会话快照归 `navigation.js`，请求、401 和重连归 `api.js`。页面复用 `view.js`、`dialogs.js`，外部名称仍通过文本节点插入。会话过期保留原 hash，重新登录时回到该页。
 
-`admin.rs` 只公开静态资源清单里用 `include_str!` 嵌入的脚本。新模块须在清单中登记，不允许按请求路径任意读盘。HTML、CSS 和 JS 都要求重新验证缓存，ES 模块返回 JavaScript MIME。页面和登录、会话查询保持公开，其他后台 API 经 `require_session`，同步 token 不能代替登录。执行 `cargo build` 就能得到部署包。服务端 `console_tests` 通过回环 HTTP 校验跳转、模块加载、缓存头和登录前后的访问差异，仓库根目录 `node --test scripts/__tests__/admin-console.test.mjs` 校验原生导入和深链接。
+`admin.rs` 只公开静态资源清单里用 `include_str!` 嵌入的脚本。新模块须在清单中登记，不允许按请求路径任意读盘。HTML、CSS 和 JS 都要求重新验证缓存，ES 模块返回 JavaScript MIME。页面和登录、会话查询保持公开，其他后台 API 经 `require_session`，同步 token 不能代替登录。执行 `cargo build` 就能得到部署包。
+
+概览页在一次 `blocking` 调用里完成知识库大小、残留文件、磁盘容量和配置可写性检查，避免慢盘占用请求执行线程。只在复制公开状态时短暂读取配置锁，磁盘查询不持锁。容量未知时不发低空间告警，已知且可用比例严格低于 10% 时才提示。检查不改变原有登录要求。
+
+服务端 `console_tests` 通过回环 HTTP 校验跳转、模块加载、缓存头和登录前后的访问差异，仓库根目录 `node --test scripts/__tests__/admin-console.test.mjs` 校验原生导入和深链接。
 
 一个服务端半边只有五个依赖的仓库，为了一个管理页引入整套前端工具链是划不来的；
 几千行 vanilla JS 也确实装得进一个文件。代价是没有类型检查和组件框架，所以：

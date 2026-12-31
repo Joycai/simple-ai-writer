@@ -1,0 +1,2818 @@
+{
+  "server/admin/activity.js:renderActivity": {
+    "lines": 105,
+    "digest": "368e77a66a44a6ddf212",
+    "previous": "server/admin/app.js:renderActivity",
+    "responsibility": "活动日志筛选器、条件编码与事件详情",
+    "decision": "一次筛选共用查询参数和展开行状态，API 鉴权在 api.js，事件落盘在 Rust",
+    "verification": "admin-console.test.mjs 验证模块链接与会话；人工核查 412 事件详情和空列表"
+  },
+  "server/admin/entries.js:renderKbDetail": {
+    "lines": 155,
+    "digest": "7a4ea6b43921fd68f4e8",
+    "previous": "server/admin/app.js:renderKbDetail",
+    "responsibility": "知识库详情、分类筛选与分批加载",
+    "decision": "批量删除确认和延迟渲染依赖同一筛选集及选中项，底层删除与审计由服务端处理",
+    "verification": "console_tests 校验页面模块路由；手测切分类、滚动和取消删除"
+  },
+  "server/admin/maintenance.js:renderMaintenance": {
+    "lines": 125,
+    "digest": "e0f1bf3d2514e36cc644",
+    "previous": "server/admin/app.js:renderMaintenance",
+    "responsibility": "磁盘与暂存维护页的告警和操作回执",
+    "decision": "清理和去重只提交确认后的动作，统计、文件筛选及删除策略归 Rust",
+    "verification": "admin-console.test.mjs 及 Store 清理测试；现场核对确认和刷新"
+  },
+  "server/src/admin/settings.rs:config_page": {
+    "lines": 119,
+    "digest": "3980e4e8d79cbcff4f20",
+    "previous": "server/src/admin.rs:read_config",
+    "responsibility": "生成配置字段、来源和重启提示",
+    "decision": "Row 定义同一份配置页面契约，read_config 已把文件快照与可写检查放在阻塞池",
+    "verification": "config 模块测环境变量覆盖；人工核查密码字段与来源标记"
+  },
+  "server/src/admin/settings.rs:write_config": {
+    "lines": 125,
+    "digest": "bad73cc2d515daebd88c",
+    "previous": "server/src/admin.rs:write_config",
+    "responsibility": "校验后台配置补丁并提交一次批处理",
+    "decision": "所有字段先过环境锁和类型范围，再调用 confedit；成功才撤销其他会话并登记审计",
+    "verification": "confedit 测无效配置、提交失败与并发保留，人工核验密码变更后会话"
+  },
+  "server/src/config.rs:resolve": {
+    "lines": 233,
+    "digest": "58e7e50f194955e4bad0",
+    "previous": "server/src/config.rs:load_from",
+    "responsibility": "从环境、文件和默认值确定有效配置与来源",
+    "decision": "每个字段的取值、范围检查和来源必须一致，复用 pick，磁盘写入独立",
+    "verification": "config 测容器覆盖、会话有效期、无效数字和初始文件回读"
+  },
+  "server/src/maint.rs:run_checks": {
+    "lines": 117,
+    "digest": "f5d5e1cf4be23631e2b0",
+    "responsibility": "按部署环境汇总安全自检结论",
+    "decision": "同一批输入决定鉴权、代理和权限提示，网络探针与系统权限检查已分出",
+    "verification": "cargo test --all-features；人工复核匿名模式、401、未知探测值及权限分支"
+  },
+  "src-tauri/src/cmd_read.rs:prepare": {
+    "lines": 135,
+    "digest": "b4f84b549c7aaa766f0a",
+    "responsibility": "构造受限的免审只读命令环境",
+    "decision": "成功检查路径和程序后才构造命令，保留同一套环境清理及 Git 限制，实际执行另有边界",
+    "verification": "cmd_read 测原生命令状态和 Git 路径；Unix 另测环境剥离"
+  },
+  "src-tauri/src/commands/lore.rs:publish_lore_batch": {
+    "lines": 111,
+    "digest": "bbed846a678e6782f1ad",
+    "previous": "src-tauri/src/commands.rs:publish_lore_batch",
+    "responsibility": "同目录知识条目的乐观并发发布",
+    "decision": "目录锁覆盖成员校验、旧版本比对、临时文件与备份准备，统一交给发布步骤",
+    "verification": "state_group_batch 与 state_group_publish 测写入前全量校验、并发冲突"
+  },
+  "src-tauri/src/lib.rs:run": {
+    "lines": 211,
+    "digest": "a3e5b6d2b22f7a8b0310",
+    "responsibility": "装配 Tauri 插件、状态、协议和命令注册",
+    "decision": "大段为声明式注册，作用域和窗口事件需在同一初始化生命周期建立，命令实现分模块",
+    "verification": "默认及全特性编译测试，A3 在独立 WebView 调真实命令；产品窗口另验"
+  },
+  "src-tauri/src/oauth.rs:run_listener": {
+    "lines": 133,
+    "digest": "dbb11f3d55fc8b2d1fd4",
+    "responsibility": "接收一次本地 OAuth 重定向并传递结果",
+    "decision": "路由、取消和 state 判断共用单次等待者，只有通过校验才能交付授权码",
+    "verification": "oauth 测 state 错误不回显、取消、超时与成功回调"
+  },
+  "src-tauri/src/pptx.rs:parse_slide": {
+    "lines": 147,
+    "digest": "0a9a376d7d4f5c1530d2",
+    "responsibility": "解析单页 XML 事件并构建有序文本及图表块",
+    "decision": "标题、表格、段落和图片共享事件游标与上下文；压缩包读取、媒体提取与 Markdown 输出另行处理",
+    "verification": "pptx 测标题、表格、图片关系、缺失媒体和空页"
+  },
+  "src/App.tsx:App": {
+    "lines": 349,
+    "digest": "4a4f5a6369e9f2e820b2",
+    "responsibility": "应用根布局和全局事件生命周期",
+    "decision": "挂载时初始化、卸载时清理，知识库已按会话标识重挂以隔离旧输入",
+    "verification": "loreStoreSelectFile.test.ts 旧读取隔离，人工核对窗口拖动"
+  },
+  "src/components/ai/AgentChat.tsx:AgentChat": {
+    "lines": 508,
+    "digest": "df6f637cf5e0e3f39cf6",
+    "responsibility": "聊天轮次容器与待处理卡片",
+    "decision": "回退、审批和历史折叠绑定当前会话，输入与状态读取分由 ChatComposer 和 useChatDraft",
+    "verification": "agentStoreApprovals.test.ts 审批归属，chatRewind.test.ts 回退"
+  },
+  "src/components/ai/AgentLog.tsx:AgentLog": {
+    "lines": 515,
+    "digest": "125293bdbce702ea30d9",
+    "responsibility": "执行日志折叠、过滤与跟随滚动",
+    "decision": "保留展开键与滚动位置同生命周期，行映射和指标已分别拆分",
+    "verification": "logModel.test.ts 行归组，人工核对滚动"
+  },
+  "src/components/ai/AiDrawer.tsx:AiDrawer": {
+    "lines": 312,
+    "digest": "d6ddb8ef79c38f0b8db0",
+    "responsibility": "AI 侧栏模式与快捷入口",
+    "decision": "模式切换、会话菜单和焦点退回依赖相同抽屉状态",
+    "verification": "人工复核新聊天、模式切换和关闭"
+  },
+  "src/components/ai/AiPanel.tsx:AiPanel": {
+    "lines": 706,
+    "digest": "4a8f4d68db4000de950f",
+    "responsibility": "任务选择、输入开销和运行按钮协调",
+    "decision": "保留 planForecast 单一调用点，结果与落稿由 TaskResults 和 taskEdits 接管",
+    "verification": "contextForecast.test.ts 开销入口及 aiTaskDrafts.test.ts 草稿采纳"
+  },
+  "src/components/ai/ApprovalCard.tsx:ApprovalCard": {
+    "lines": 310,
+    "digest": "84c392d3cfcf0052d1c0",
+    "responsibility": "审批卡片确认入口",
+    "decision": "定位原文、批准和拒绝引用同一提案，执行由审批层处理",
+    "verification": "agentStoreApprovals.test.ts 重复点击，proposalApply.test.ts 应用"
+  },
+  "src/components/ai/BatchRunModal.tsx:BatchRunModal": {
+    "lines": 159,
+    "digest": "3f2031861bbde7e6a5de",
+    "responsibility": "批量运行对话框",
+    "decision": "开始、中断和打开输出共享本次运行状态，任务执行交批量存储层",
+    "verification": "人工核对中断、重试及输出跳转"
+  },
+  "src/components/ai/CapabilityMenu.tsx:CapabilityMenu": {
+    "lines": 166,
+    "digest": "5bbf4fd9c1f48a4208d2",
+    "responsibility": "能力切换弹层",
+    "decision": "标签、展开及焦点依据同一组选项，授权设置走回调",
+    "verification": "人工核对禁用项和外部点击"
+  },
+  "src/components/ai/ChatComposer.tsx:ChatComposer": {
+    "lines": 731,
+    "digest": "eb7720dea154acaa36b6",
+    "previous": "src/components/ai/AgentChat.tsx:AgentChat",
+    "responsibility": "聊天输入及运行中排队交互",
+    "decision": "发送、停止和提及操作共享输入引用，运行交 sendChat，草稿交 useChatDraft",
+    "verification": "chatMentions.test.ts 提及范围，人工核对排队"
+  },
+  "src/components/ai/ChatTurns.tsx:AssistantTurn": {
+    "lines": 111,
+    "digest": "e3d68b0f24c8c19b0943",
+    "previous": "src/components/ai/AgentChat.tsx:AssistantTurn",
+    "responsibility": "助手轮次正文与附属记录",
+    "decision": "同一轮的交接、执行日志和图片按事件归属共同展示",
+    "verification": "chatTurnImages.test.ts 图片归属，logModel.test.ts 日志"
+  },
+  "src/components/ai/ContextRing.tsx:ContextRing": {
+    "lines": 147,
+    "digest": "088c56629bf54df8982e",
+    "responsibility": "上下文占用环与说明弹层",
+    "decision": "焦点、外部点击和位置测量依赖同一按钮锚点，仅展示已算结果",
+    "verification": "contextForecast.test.ts 预测，人工核对溢出提示"
+  },
+  "src/components/ai/ExternalAgentPicker.tsx:ExternalAgentPicker": {
+    "lines": 511,
+    "digest": "4f421a64204b7a6cd5ea",
+    "responsibility": "外部代理模式与授权提示选择器",
+    "decision": "模式确认依附同一候选焦点，实际会话执行交 agentStore",
+    "verification": "agentExternal.test.ts 会话路由，核对取消"
+  },
+  "src/components/ai/ImageGenModal.tsx:ImageGenModal": {
+    "lines": 822,
+    "digest": "6217044e06edab2a6397",
+    "responsibility": "生成图、修改和校准的单次会话界面",
+    "decision": "三类动作共享一个中断控制与候选区，校准委托 runCalibration，保存交 target.save",
+    "verification": "imageCalibrate.test.ts 校准迭代，核对取消及候选保存"
+  },
+  "src/components/ai/InlineAiBubble.tsx:InlineAiBubble": {
+    "lines": 226,
+    "digest": "1d50c37edc356334e0e6",
+    "responsibility": "选区浮动 AI 工具条",
+    "decision": "坐标、关闭和提交依赖相同即时选区，执行交任务面板与知识库入口",
+    "verification": "人工核对清选区、提取与指令回车"
+  },
+  "src/components/ai/ModelSelector.tsx:ModelSelector": {
+    "lines": 574,
+    "digest": "c54a8106b5282b531366",
+    "responsibility": "对话模型筛选和键盘选择",
+    "decision": "筛选、分组和选中行同步依赖同一候选表，候选限定交 chatModels",
+    "verification": "modelTypes.test.ts 专用模型隔离"
+  },
+  "src/components/ai/PlanCard.tsx:PlanCard": {
+    "lines": 103,
+    "digest": "52962200563450968b30",
+    "responsibility": "代理计划确认卡",
+    "decision": "同一计划的条目和批准、拒绝按钮共享状态，不执行写操作",
+    "verification": "agentStoreApprovals.test.ts 计划归属"
+  },
+  "src/components/ai/ReasoningControls.tsx:ReasoningControls": {
+    "lines": 147,
+    "digest": "f379880c8e8efdd7b3ae",
+    "responsibility": "推理强度与预算快捷控件",
+    "decision": "根据模型能力选择同一套档位或预算输入，保存调用 updateModel",
+    "verification": "modelEffort.test.ts 强度档位与缺省"
+  },
+  "src/components/ai/SessionMenu.tsx:SessionMenu": {
+    "lines": 284,
+    "digest": "c8596bc8f22c54d0ece8",
+    "responsibility": "聊天会话菜单",
+    "decision": "搜索、重命名和键盘切换共享当前会话列表与锚点",
+    "verification": "chatSessions.test.ts 会话选择"
+  },
+  "src/components/ai/SessionTabs.tsx:SessionTab": {
+    "lines": 107,
+    "digest": "1c2eb8d34418cd42461f",
+    "responsibility": "单个会话标签交互",
+    "decision": "标签内选择、键盘关闭与忙碌状态绑定同一会话标识",
+    "verification": "chatSessions.test.ts 切换，人工核对关闭"
+  },
+  "src/components/ai/SnippetPicker.tsx:SnippetPicker": {
+    "lines": 356,
+    "digest": "bfea9c9c8859bf483bba",
+    "responsibility": "提示片段弹层搜索及插入",
+    "decision": "悬浮定位、键盘索引和输入法围绕同一选中片段，使用记录交 noteSnippetUsed",
+    "verification": "人工复核输入法、回车选中与关闭"
+  },
+  "src/components/ai/SnippetSaveMenu.tsx:useSnippetSave": {
+    "lines": 162,
+    "digest": "1194ce0b42818c28e58a",
+    "responsibility": "选区保存为提示片段",
+    "decision": "文本框和消息菜单沿用同一片段草稿与命名流程",
+    "verification": "人工核对空选区和保存取消"
+  },
+  "src/components/ai/TaskInstructions.tsx:TaskInstructions": {
+    "lines": 255,
+    "digest": "ea7e5cce9f76a741b70f",
+    "previous": "src/components/ai/AiPanel.tsx:AiPanel",
+    "responsibility": "写作目标的附加指令编辑",
+    "decision": "指令、续写位置和桥接章节联动，同区共享插入片段的输入框",
+    "verification": "contextForecast.test.ts 指令进入估算，核对续写模式"
+  },
+  "src/components/ai/TaskResults.tsx:TaskResults": {
+    "lines": 310,
+    "digest": "1250645001c12a798cbd",
+    "previous": "src/components/ai/AiPanel.tsx:AiPanel",
+    "responsibility": "单稿与并行稿结果区",
+    "decision": "流式滚动、审批和结果状态依赖当前稿，同步采纳条件交 taskEdits",
+    "verification": "aiTaskDrafts.test.ts 多稿和空态"
+  },
+  "src/components/ai/TaskWorkspaceView.tsx:TaskWorkspaceView": {
+    "lines": 396,
+    "digest": "c6460b2de5a1d7fbf133",
+    "responsibility": "持久任务阅读、恢复和清理确认",
+    "decision": "选中任务决定任务文档和步骤，恢复经 resumeTask，记录读写走任务服务",
+    "verification": "taskWorkspace.test.ts 恢复与任务状态"
+  },
+  "src/components/ai/WriterTurn.tsx:WorkOrderCard": {
+    "lines": 115,
+    "digest": "339efd529c7790119246",
+    "responsibility": "写作交接任务单回执",
+    "decision": "只读展示同一工单的来源、目标和当前状态，运行归代理",
+    "verification": "人工核对不同交接状态显示"
+  },
+  "src/components/ai/agentLogRows.tsx:AgentLogRow": {
+    "lines": 376,
+    "digest": "1ca49445b3fe5ea05991",
+    "previous": "src/components/ai/AgentLog.tsx:AgentLogRow",
+    "responsibility": "日志行按事件类型展示",
+    "decision": "Marker、ToolStepRow、SemanticReport 共用同一事件上下文，纯显示分支",
+    "verification": "logModel.test.ts 事件归类，核对明细展开"
+  },
+  "src/components/ai/approvalEdits.tsx:RewriteBody": {
+    "lines": 101,
+    "digest": "5f7c69e6eb067a03c738",
+    "previous": "src/components/ai/ApprovalCard.tsx:RewriteBody",
+    "responsibility": "重写提案差异预览",
+    "decision": "按单次重写展开摘要和 HTML 视图，正文应用交统一审批入口",
+    "verification": "proposalApply.test.ts 重写确认与写入"
+  },
+  "src/components/ai/approvalExports.tsx:DocxBody": {
+    "lines": 109,
+    "digest": "b98efbfae48a45f65ea8",
+    "previous": "src/components/ai/ApprovalCard.tsx:DocxBody",
+    "responsibility": "Word 导出提案预览",
+    "decision": "只展示来源、目标和格式差异，不直接触发文件写入",
+    "verification": "proposalApply.test.ts 确认后执行"
+  },
+  "src/components/ai/reviewResults.tsx:ReportBody": {
+    "lines": 341,
+    "digest": "a45b1020b5e9f48bb2ef",
+    "previous": "src/components/ai/ConsistencyCheck.tsx:ReportBody",
+    "responsibility": "一致性报告结果展示",
+    "decision": "问题卡、重试窗口和恢复操作引用同一报告，检查交业务运行器",
+    "verification": "consistencyReview.test.ts 报告定位"
+  },
+  "src/components/ai/reviewResults.tsx:IssueCard": {
+    "lines": 125,
+    "digest": "26105759e8d375ec564b",
+    "previous": "src/components/ai/ConsistencyCheck.tsx:IssueCard",
+    "responsibility": "一致性问题卡",
+    "decision": "按单个核验问题展示定位和处理状态，无扫描调用",
+    "verification": "consistencyReview.test.ts 问题定位"
+  },
+  "src/components/ai/reviewScope.tsx:RangeControl": {
+    "lines": 146,
+    "digest": "8c878fba46cb2c53736f",
+    "previous": "src/components/ai/ConsistencyCheck.tsx:RangeControl",
+    "responsibility": "一致性检查范围选择区",
+    "decision": "计数与过期标记取自同一范围，结果交检查入口",
+    "verification": "consistencyScope.test.ts 范围收敛"
+  },
+  "src/components/ai/taskReport.tsx:LoreReportSection": {
+    "lines": 149,
+    "digest": "2f562c1d85082bb91483",
+    "previous": "src/components/ai/AiPanel.tsx:LoreReportSection",
+    "responsibility": "本轮知识库注入报告",
+    "decision": "保留命中、丢弃原因、语义与配图追踪在同一只读报告内",
+    "verification": "loreSelect.test.ts 入选及预算"
+  },
+  "src/components/ai/taskSections.tsx:ContextAllocation": {
+    "lines": 110,
+    "digest": "14dbfea62dd9e4c57755",
+    "previous": "src/components/ai/AiPanel.tsx:ContextAllocation",
+    "responsibility": "上下文预算分配详情",
+    "decision": "以既有预测分段生成环图及说明，避免在 UI 重新估算",
+    "verification": "contextForecast.test.ts 分段与预算"
+  },
+  "src/components/ai/taskSections.tsx:LoreSection": {
+    "lines": 226,
+    "digest": "f3e58158f1dfa9a12ef6",
+    "previous": "src/components/ai/AiPanel.tsx:LoreSection",
+    "responsibility": "写作面板的知识库预算与引用选择",
+    "decision": "条目筛选、展开和预算调整共享本次引用快照，预测由父面板负责",
+    "verification": "loreSelect.test.ts 命中与预算，人工核对固定引用"
+  },
+  "src/components/ai/useChatDraft.ts:useChatDraft": {
+    "lines": 250,
+    "digest": "e7b61fcbf7be6fb510cd",
+    "previous": "src/components/ai/AgentChat.tsx:AgentChat",
+    "responsibility": "聊天草稿输入与恢复",
+    "decision": "输入、引用和丢弃动作共享当前会话与输入框，切换同步交草稿存储层",
+    "verification": "chatStash.test.ts 草稿隔离，人工核对引用保留"
+  },
+  "src/components/ai/useDropAttachments.ts:useDropAttachments": {
+    "lines": 276,
+    "digest": "c55d2e53686d78a37fc7",
+    "responsibility": "拖入附件的排队和跨窗口事件",
+    "decision": "监听和清理须共享拖放状态与落点，附件转存走内部 takeDropped",
+    "verification": "人工复核嵌套拖放与离开取消"
+  },
+  "src/components/ai/useDropAttachments.ts:takeDropped": {
+    "lines": 160,
+    "digest": "5dbb69d71272fd2c3d4c",
+    "responsibility": "处理单次拖入的附件批次",
+    "decision": "文件路径、暂存命名和读入须按同一批次顺序执行，交 attachProjectFile 解析",
+    "verification": "人工核对同名附件和读取失败"
+  },
+  "src/components/ai/usePasteImages.ts:usePasteImages": {
+    "lines": 182,
+    "digest": "e8fc9a756ee5ed34d9c1",
+    "responsibility": "粘贴图片与引用回填",
+    "decision": "暂存和粘贴后选区恢复依赖同一输入与项目，附件解析复用 attachProjectFile",
+    "verification": "pasteImages.test.ts 取消及插入范围"
+  },
+  "src/components/ai/useSlashCommands.tsx:useSlashCommands": {
+    "lines": 186,
+    "digest": "d1674884c206c2c75ecc",
+    "responsibility": "斜线命令补全与外部目录浏览",
+    "decision": "候选位置、键盘选择及命令草稿依附输入框，目录读取交 catalogue",
+    "verification": "slashCommands.test.ts 补全与选择"
+  },
+  "src/components/ai/useTaskOpening.ts:useTaskOpening": {
+    "lines": 102,
+    "digest": "a1be26c047f46d86ef65",
+    "previous": "src/components/ai/AiPanel.tsx:AiPanel",
+    "responsibility": "续写开篇与桥接章节候选",
+    "decision": "可用章节和文库状态依赖同一聚焦文档，磁盘更新交 updateMembersOnDisk",
+    "verification": "人工核对空文档、章节桥接及加入文库"
+  },
+  "src/components/command/CommandPalette.tsx:CommandPalette": {
+    "lines": 790,
+    "digest": "3644dfa5939ef4c4a76c",
+    "responsibility": "统一搜索面板的焦点和范围导航",
+    "decision": "命令、文件及全文结果共用选中索引和 runRow，具体跳转委托 openDocument 等入口",
+    "verification": "globalSearch.test.ts 搜索，人工复核范围切换键"
+  },
+  "src/components/command/CommandPalette.tsx:commands": {
+    "lines": 127,
+    "digest": "99294f8f604af5d424e3",
+    "responsibility": "命令面板的操作定义",
+    "decision": "静态标签、图标与既有动作一一绑定，不含命令具体实现",
+    "verification": "screenShortcuts.test.ts 目标，人工核对命令列表"
+  },
+  "src/components/command/CommandPalette.tsx:groups": {
+    "lines": 117,
+    "digest": "ddee1990391d1aa38693",
+    "responsibility": "命令面板按范围构建候选组",
+    "decision": "各结果类型使用同一查询与分组上限，不在分组内执行跳转",
+    "verification": "globalSearch.test.ts 搜索命中，人工核对各类上限"
+  },
+  "src/components/command/CommandPalette.tsx:renderRow": {
+    "lines": 124,
+    "digest": "d55f4e51fa71e77d745f",
+    "responsibility": "命令面板单行渲染",
+    "decision": "按结果判别联合展示不同图标、摘要和高亮，统一使用父级选择态",
+    "verification": "globalSearch.test.ts 返回结构，人工核对高亮"
+  },
+  "src/components/common/Combobox.tsx:Combobox": {
+    "lines": 175,
+    "digest": "b165c602a9d925e60ab7",
+    "responsibility": "可编辑下拉框",
+    "decision": "输入、弹层定位、候选与键盘回填共用光标焦点",
+    "verification": "人工核对键盘输入、失焦和滚动"
+  },
+  "src/components/common/ContextMenu.tsx:ContextMenu": {
+    "lines": 112,
+    "digest": "3a4e0a20dbff949aa3b1",
+    "responsibility": "通用右键菜单",
+    "decision": "指针关闭与键盘导航共享按钮顺序和焦点，动作由调用方提供",
+    "verification": "人工核对方向键、禁用项和退出"
+  },
+  "src/components/common/ImageLightbox.tsx:LightboxContent": {
+    "lines": 214,
+    "digest": "60f9077e9d907ac716c2",
+    "responsibility": "图片预览缩放与平移",
+    "decision": "滚轮、拖动和双击共享同一变换及边界夹取，无磁盘访问",
+    "verification": "人工核对双击复位、边缘缩放和 Esc"
+  },
+  "src/components/common/MentionPicker.tsx:MentionPicker": {
+    "lines": 126,
+    "digest": "986fd3cf29bcbd90423b",
+    "responsibility": "提及候选浮层",
+    "decision": "结果定位与键盘焦点依附同一输入，查询与替换已拆至 mentionSearch 和 mentionEditing",
+    "verification": "chatMentions.test.ts 输入边界，mentionSearch.test.ts 排序"
+  },
+  "src/components/common/ModalShell.tsx:ModalShell": {
+    "lines": 168,
+    "digest": "3102c924cab1dae460d8",
+    "responsibility": "通用模态框生命周期",
+    "decision": "焦点圈、Escape、遮罩和退出动画共用顶层栈，避免父子弹层重复关闭",
+    "verification": "核对嵌套焦点、拖动退出、输入法及取消确认时不调用 onClosing，useReviewSlot.test.ts 验证关闭后禁止发起请求"
+  },
+  "src/components/common/Select.tsx:Select": {
+    "lines": 265,
+    "digest": "555c686f7db4bb16facb",
+    "responsibility": "自定义选择菜单",
+    "decision": "展开、搜索和键盘索引统一维护焦点与外部点击关闭",
+    "verification": "人工复核滚动定位、组合输入和关闭"
+  },
+  "src/components/common/Slider.tsx:Slider": {
+    "lines": 156,
+    "digest": "4b3978173ff7a78a9486",
+    "responsibility": "通用滑块交互",
+    "decision": "指针与键盘共用同一值域、步长和位置换算",
+    "verification": "人工核对起止点及键盘微调"
+  },
+  "src/components/editor/CodeEditor.tsx:CodeEditor": {
+    "lines": 217,
+    "digest": "3011cd2f1c960ba083a0",
+    "responsibility": "CodeMirror 实例与受控正文同步",
+    "decision": "扩展、选区和内容监听必须绑定同一个 EditorView，图片导入委托 importDocumentAsset",
+    "verification": "A5 WebView 十万及百万字符录入和统计"
+  },
+  "src/components/editor/EditorToolbar.tsx:EditorToolbar": {
+    "lines": 127,
+    "digest": "b5c2923ef225c5c011ed",
+    "responsibility": "编辑工具栏的格式动作入口",
+    "decision": "按钮和快捷提示共用同一编辑选区，文本变换复用编辑命令",
+    "verification": "textareaFormat.test.ts 格式变换，人工核对禁用"
+  },
+  "src/components/editor/HtmlPreview.tsx:HtmlPreview": {
+    "lines": 132,
+    "digest": "de0a2df4e890e4ae1ed4",
+    "responsibility": "HTML 预览操作条和预览框",
+    "decision": "打开外部窗口及导出前共用当前路径与 flushIfOpen，转换交 exportHtmlToPptx",
+    "verification": "htmlSlides.test.ts 幻灯片输入，人工核对外部打开"
+  },
+  "src/components/editor/Preview.tsx:Preview": {
+    "lines": 393,
+    "digest": "52b1d8d72e8ecafdb4e0",
+    "responsibility": "渲染预览的滚动和媒体弹层",
+    "decision": "缩放、链接点击、回位依赖同一渲染节点，保留事件绑定和清理",
+    "verification": "previewZoom.test.ts 缩放，scrollSync.test.ts 滚动"
+  },
+  "src/components/editor/SlidesPreview.tsx:SlidesPreview": {
+    "lines": 106,
+    "digest": "8e077cdfadb05abf0cfa",
+    "responsibility": "幻灯片预览与应用确认",
+    "decision": "预览、差异和取消共享当前演示文稿快照，准备与写入分别交原生服务",
+    "verification": "NativeSlideView.test.ts 预览，人工核对应用取消"
+  },
+  "src/components/editor/searchPanel.ts:constructor": {
+    "lines": 108,
+    "digest": "363c93cde791bb768335",
+    "responsibility": "编辑搜索面板的控件初始化",
+    "decision": "构造时一次建立搜索控件、快捷键与宿主绑定，匹配由编辑搜索扩展执行",
+    "verification": "人工核对查找、替换及关闭焦点"
+  },
+  "src/components/layout/DocActions.tsx:DocActions": {
+    "lines": 110,
+    "digest": "eac10b7a36da055f1551",
+    "responsibility": "当前文档操作区",
+    "decision": "导出、打印及显示切换绑定活动文档，仅组合已有入口",
+    "verification": "人工核对文档类型与操作可见性"
+  },
+  "src/components/layout/EditorArea.tsx:EditorArea": {
+    "lines": 230,
+    "digest": "015089bf31e6e1f0e97d",
+    "responsibility": "活动文档编辑与预览布局",
+    "decision": "宽度测量和滚动联动依赖主视图与预览同时挂载，具体渲染交各编辑器",
+    "verification": "scrollSync.test.ts 滚动联动"
+  },
+  "src/components/layout/EditorBottomStrip.tsx:EditorBottomStrip": {
+    "lines": 118,
+    "digest": "9be36f5a593a1572e9b5",
+    "responsibility": "编辑器底栏的状态显示",
+    "decision": "只组合当前文档信息、统计和切换入口，统计计算交编辑存储层",
+    "verification": "A5 WebView 正文和统计时延，人工核对切文档"
+  },
+  "src/components/layout/ExportMenu.tsx:ExportMenu": {
+    "lines": 133,
+    "digest": "d2237bf79182cda23e67",
+    "responsibility": "文档导出菜单及反馈",
+    "decision": "格式选择、保存对话框和进度共享当前文档，序列化由各导出器完成",
+    "verification": "人工核对导出取消、选择格式和错误反馈"
+  },
+  "src/components/layout/FileNotice.tsx:FileNotice": {
+    "lines": 113,
+    "digest": "6ab6cf8e26f30fb49bfb",
+    "responsibility": "非正文文件提示条",
+    "decision": "打开、转换及在线编辑入口均以当前文件类型判定，转换复用 ConvertCta",
+    "verification": "projectDocuments.test.ts 转换，核对切文件"
+  },
+  "src/components/layout/FileTree.tsx:ProjectFileTree": {
+    "lines": 778,
+    "digest": "4b8946824321adf8bb5a",
+    "previous": "src/components/layout/FileTree.tsx:FileTree",
+    "responsibility": "文件树选区、命令与回执",
+    "decision": "节点和快捷键依赖同一当前选区，转换与转写已移到 projectDocuments 和 approved",
+    "verification": "projectDocuments.test.ts 目录互斥，projectSession.test.ts 审批去重"
+  },
+  "src/components/layout/GoogleSlidesBars.tsx:useGoogleSlidesFileWorkflow": {
+    "lines": 228,
+    "digest": "c4a2567c7999f66d6818",
+    "responsibility": "云端幻灯片单文件工作流交互",
+    "decision": "绑定路径决定打开链接或询问访问，云 API 经 Drive 服务",
+    "verification": "drive.test.ts 文件访问，人工核对切文件"
+  },
+  "src/components/layout/GoogleSlidesBars.tsx:GoogleSlidesInlineBar": {
+    "lines": 252,
+    "digest": "f32525f967f1ae5d3ee6",
+    "responsibility": "当前幻灯片的内联询问条",
+    "decision": "只展示当前绑定和编辑操作，云端检查在 useGoogleSlidesFileWorkflow",
+    "verification": "googleSlides/slides.test.ts 格式，人工核对拒绝"
+  },
+  "src/components/layout/GroupToolsModal.tsx:GroupToolsModal": {
+    "lines": 371,
+    "digest": "3dfddbd32f14831e3a8b",
+    "responsibility": "分组大纲与摘要面板",
+    "decision": "编排、重排和摘要取同一组，保存经 saveSpine，摘要交 loadDigest",
+    "verification": "人工复核组内排序、保存及摘要刷新"
+  },
+  "src/components/layout/ProjectCapsule.tsx:ProjectCapsule": {
+    "lines": 355,
+    "digest": "8dd39cecfca93a6ab287",
+    "responsibility": "项目胶囊菜单",
+    "decision": "切换、关闭项目和菜单位置共享锚点及焦点状态，打开关闭交统一项目入口",
+    "verification": "人工复核切换项目与 Escape"
+  },
+  "src/components/layout/ProjectLauncher.tsx:ProjectLauncher": {
+    "lines": 407,
+    "digest": "553cbd6b55cc7fd1016c",
+    "responsibility": "项目启动菜单和最近记录撤销",
+    "decision": "清空、新窗口和置顶共享最近记录与撤销时限，打开交项目入口",
+    "verification": "人工复核撤销时窗和新窗口"
+  },
+  "src/components/layout/ThemeMenu.tsx:ThemeMenu": {
+    "lines": 428,
+    "digest": "7d142998af5c80d1217d",
+    "responsibility": "主题菜单的焦点、键盘和弹层位置",
+    "decision": "两个轴共享弹层定位和输入法事件，实际主题应用交 scheme",
+    "verification": "themeMenuPosition.test.ts 边界与反向展开"
+  },
+  "src/components/layout/TitleBar.tsx:TitleBar": {
+    "lines": 246,
+    "digest": "1e177c10f57f3b76c399",
+    "responsibility": "标题栏及左右栏开关",
+    "decision": "同一条布局按窗口、导航和项目状态渲染，仅调已有视图动作",
+    "verification": "人工核对前进后退、切换侧栏"
+  },
+  "src/components/layout/WriteBookmarksDock.tsx:WriteBookmarksDock": {
+    "lines": 534,
+    "digest": "496443063543e035b548",
+    "responsibility": "项目书签分组与定位",
+    "decision": "组切换和置顶依赖当前项目和弹窗状态，记录交 bookmarkStore",
+    "verification": "loreCollections.test.ts 分组，人工核对切项目"
+  },
+  "src/components/layout/treeMenus.tsx:treeMenus": {
+    "lines": 325,
+    "digest": "cdc5c182c23b5ffc12a2",
+    "previous": "src/components/layout/FileTree.tsx:FileTree",
+    "responsibility": "树菜单回调和快捷键来源",
+    "decision": "文件与目录的菜单基于相同目标快照，命令复用传入操作",
+    "verification": "moveCopy.test.ts 移动边界，人工复核右键命令"
+  },
+  "src/components/layout/treeMenus.tsx:buildMenuItems": {
+    "lines": 281,
+    "digest": "4a4e32f4dc36ab92a6d3",
+    "previous": "src/components/layout/FileTree.tsx:buildMenuItems",
+    "responsibility": "按当前文件组装树菜单项",
+    "decision": "剪贴板、导入、预览操作仅绑定现有命令，保持不同节点同一权限入口",
+    "verification": "selection.test.ts 选区，人工核对文件与目录操作"
+  },
+  "src/components/layout/treeRows.tsx:TreeNode": {
+    "lines": 192,
+    "digest": "0d04802731d06aafc7f9",
+    "previous": "src/components/layout/FileTree.tsx:TreeNode",
+    "responsibility": "文件树递归单行",
+    "decision": "展开、命名和右侧操作依赖同一节点与 TreeCtx，不实现文件写入",
+    "verification": "selection.test.ts 选择，人工核对展开和重命名"
+  },
+  "src/components/layout/useTreeDocuments.ts:useTreeDocuments": {
+    "lines": 233,
+    "digest": "d994ba42066e2b780d73",
+    "previous": "src/components/layout/FileTree.tsx:FileTree",
+    "responsibility": "文件树慢操作的忙碌与结果反馈",
+    "decision": "同一路径共享 busy 条，转写经 approved 和一次性 claim，导入及转换交 projectDocuments",
+    "verification": "projectSession.test.ts 重复确认和取消，projectDocuments.test.ts 目录锁"
+  },
+  "src/components/layout/useTreeNavigation.ts:useTreeNavigation": {
+    "lines": 145,
+    "digest": "47fd0404518bf7760489",
+    "previous": "src/components/layout/FileTree.tsx:FileTree",
+    "responsibility": "文件树选择与导航快捷操作",
+    "decision": "展开、当前行定位与折叠共享同一个可见树顺序",
+    "verification": "selection.test.ts 区间与折叠"
+  },
+  "src/components/layout/useTreeTransfers.ts:useTreeTransfers": {
+    "lines": 219,
+    "digest": "780515c0af12ab340554",
+    "previous": "src/components/layout/FileTree.tsx:FileTree",
+    "responsibility": "文件树拖放与弹簧展开",
+    "decision": "拖拽源、候选目录和延时展开共享指针会话，实际变更经 copyEntry、moveEntry",
+    "verification": "moveCopy.test.ts 冲突，核对取消时收起"
+  },
+  "src/components/lore/CategoryDeleteModal.tsx:CategoryDeleteModal": {
+    "lines": 158,
+    "digest": "ced3f24856ac71c8b7cd",
+    "responsibility": "删除分类前的影响确认",
+    "decision": "仅汇总需迁移数量和选择去向，实际删除经 onConfirm",
+    "verification": "loreCategoryMove.test.ts 迁移，人工核对取消"
+  },
+  "src/components/lore/CategoryMoveMenu.tsx:CategoryMoveMenu": {
+    "lines": 208,
+    "digest": "c24cf540219391cf1ad3",
+    "responsibility": "知识库跨分类移动菜单",
+    "decision": "目的地选择、进度与失败摘要归属同一移动请求，调用 onPick",
+    "verification": "loreCategoryMove.test.ts 重名与失败"
+  },
+  "src/components/lore/CategorySlotsModal.tsx:CategorySlotsModal": {
+    "lines": 109,
+    "digest": "bdcdf3cacd5b65194fc1",
+    "responsibility": "分类槽位编辑窗",
+    "decision": "槽位顺序、输入和提交共用一份分类草稿，保存走分类更新接口",
+    "verification": "facetSlots.test.ts 槽位顺序及回退"
+  },
+  "src/components/lore/EntryActions.tsx:EntryActions": {
+    "lines": 156,
+    "digest": "8a647b489295bc123367",
+    "previous": "src/components/lore/LoreDetail.tsx:LoreDetail",
+    "responsibility": "知识库详情操作栏",
+    "decision": "编辑、导航和显示切换绑定当前条目，重复点击受父级忙碌状态约束",
+    "verification": "人工核对丢弃草稿和保存禁用"
+  },
+  "src/components/lore/EntryGallery.tsx:EntryGallery": {
+    "lines": 211,
+    "digest": "47b971ad61af2abe9a5c",
+    "previous": "src/components/lore/LoreDetail.tsx:LoreDetail",
+    "responsibility": "条目图库分组与交互",
+    "decision": "卡片、关联特征和编辑光标围绕同一图片，写操作经 useGalleryActions",
+    "verification": "facetImages.test.ts 图像关联，人工核对编辑"
+  },
+  "src/components/lore/EntryGallery.tsx:renderImageCard": {
+    "lines": 111,
+    "digest": "1589b5c7b1ef0f94c273",
+    "previous": "src/components/lore/LoreDetail.tsx:renderImageCard",
+    "responsibility": "条目图库单卡片渲染",
+    "decision": "卡片封面、编辑和关联特征使用相同图片标识，复用父层回调",
+    "verification": "facetImages.test.ts 图片关系，人工核对封面切换"
+  },
+  "src/components/lore/EntryInspector.tsx:EntryInspector": {
+    "lines": 401,
+    "digest": "25c64f045f7e8b2f7be6",
+    "previous": "src/components/lore/LoreDetail.tsx:LoreDetail",
+    "responsibility": "条目侧栏资料展示与特征操作",
+    "decision": "同一目录渲染槽位、集合、引用及删除确认，写入冲突交 publishLoreChanges",
+    "verification": "loreFacetBlocks.test.ts 分组，人工核对删除确认"
+  },
+  "src/components/lore/FacetEditModal.tsx:FacetEditModal": {
+    "lines": 729,
+    "digest": "ad1ddec4b21ac6eb3889",
+    "responsibility": "单个特征的文本、槽位与配图表单",
+    "decision": "保存和删除依赖打开时的同一原文快照，版本检查交 saveEditedFacetWithImages 和 publishLoreChanges",
+    "verification": "facetImages.test.ts 图片与正文更新，facetSlots.test.ts 槽位映射"
+  },
+  "src/components/lore/FacetImageEditor.tsx:FacetImageEditor": {
+    "lines": 169,
+    "digest": "274e352652f6235f1dda",
+    "responsibility": "特征配图候选表单",
+    "decision": "选择、本地预览与移除共用待提交列表，写入在外层确认后",
+    "verification": "facetImages.test.ts 图片入库，人工核对取消"
+  },
+  "src/components/lore/LoreDetail.tsx:LoreDetail": {
+    "lines": 866,
+    "digest": "24982c3e791c4c182f15",
+    "responsibility": "单条目查看与未保存草稿导航",
+    "decision": "切换详情、读写和关闭共用 requestDiscard，头像写入已合并到 entryAvatar",
+    "verification": "loreReadView.test.ts 锚点，核对丢弃确认"
+  },
+  "src/components/lore/LoreDetail.tsx:<anonymous>": {
+    "lines": 286,
+    "digest": "81e0d349545281624231",
+    "responsibility": "详情页响应式双栏内容",
+    "decision": "侧栏开关、孤立分类提示与阅读视图共用当前条目，仅内联布局",
+    "verification": "loreReadView.test.ts 目录，核对窄屏展开"
+  },
+  "src/components/lore/LoreDictNormalizeModal.tsx:LoreDictNormalizeModal": {
+    "lines": 420,
+    "digest": "9291b04ee24e0365824a",
+    "responsibility": "词表规范化预览与应用",
+    "decision": "拆至 reviewDictionary 组装工具与清洗条目，预览和原文共用草稿",
+    "verification": "reviewAccounting.test.ts 双账本及无项目，useReviewSlot.test.ts 验证停止后旧输出不能覆盖词表重试"
+  },
+  "src/components/lore/LoreGenerator.tsx:LoreGenerator": {
+    "lines": 399,
+    "digest": "fc32a0f0c1056810c30a",
+    "responsibility": "从用户输入生成并确认新条目",
+    "decision": "已移除手写 YAML 和二次覆盖，确认交 createLoreEntry 暂存并发布",
+    "verification": "createLoreEntry.test.ts 集合、多行转义、重名及取消"
+  },
+  "src/components/lore/LoreImproveModal.tsx:LoreImproveModal": {
+    "lines": 524,
+    "digest": "193805d1e074f5a3fc4f",
+    "responsibility": "条目正文或特征的润色审阅",
+    "decision": "拆出 reviewFacet 提示构建及新特征结构化解析，窗口只协调当前目标、输出差异与应用",
+    "verification": "reviewAccounting.test.ts 草稿及计量，facetSlots.test.ts 槽位，useReviewSlot.test.ts 验证延迟凭据和取消"
+  },
+  "src/components/lore/LoreMetaImproveModal.tsx:LoreMetaImproveModal": {
+    "lines": 369,
+    "digest": "02634eab049431ed225f",
+    "responsibility": "元数据候选预览和确认",
+    "decision": "拆至 reviewMetadata 处理图片预算及模型响应，表单保留作者确认和字段编辑",
+    "verification": "reviewAccounting.test.ts 未提供字段回退，aiTaskGallery.test.ts 图像预算，useReviewSlot.test.ts 覆盖原路径重开，核对改名后按会话全扫"
+  },
+  "src/components/lore/LoreReadView.tsx:LoreReadView": {
+    "lines": 638,
+    "digest": "5fc0362787e61a64d017",
+    "responsibility": "条目阅读视图与段落定位",
+    "decision": "目录锚点、配图和滚动共享同一正文节点树，保留同行定位",
+    "verification": "loreReadView.test.ts 目录与锚点"
+  },
+  "src/components/lore/LoreSplitModal.tsx:LoreSplitModal": {
+    "lines": 432,
+    "digest": "f1b84e51848377e3f103",
+    "responsibility": "拆分条目的草稿选择和确认",
+    "decision": "先读原文快照，模型生成交 splitLore，选择结果由 applyLoreSplit 校验发布",
+    "verification": "splitApply.test.ts 冲突和发布边界"
+  },
+  "src/components/lore/LoreWall.tsx:LoreWall": {
+    "lines": 831,
+    "digest": "bf9556a51fadbea15a43",
+    "responsibility": "知识库检索、过滤与导航",
+    "decision": "双视图共用筛选、全选区间，抽出头像更新与新建写盘，旧会话不能导航",
+    "verification": "wallSearch.test.ts、真实双视图万条结果及跨窗选择"
+  },
+  "src/components/lore/SyncPresence.tsx:SyncPresence": {
+    "lines": 310,
+    "digest": "27fdbd70d5057805d82b",
+    "responsibility": "同步状态弹窗",
+    "decision": "连接、重试和打开预览共用当前连接状态，检查和预览交同步层",
+    "verification": "syncStatus.test.ts 状态，人工核对重试"
+  },
+  "src/components/lore/WallEntries.tsx:WallEntries": {
+    "lines": 346,
+    "digest": "170803158bb074af140c",
+    "previous": "src/components/lore/LoreWall.tsx:LoreWall",
+    "responsibility": "知识库表格与卡片渲染",
+    "decision": "两种模式共享 WallRows 窗口与跨屏选择引用，检索不在行内执行",
+    "verification": "WebView 万条检索双视图复测"
+  },
+  "src/components/lore/WallEntries.tsx:<anonymous>": {
+    "lines": 184,
+    "digest": "2486ccfeb80bde67079e",
+    "previous": "src/components/lore/LoreWall.tsx:map",
+    "responsibility": "知识库虚拟行内的表格及卡片布局",
+    "decision": "回调绑定当前窗口的行测量与选择引用，实际范围由 WallRows 控制",
+    "verification": "B1 WebView 表格、网格结果一致性及焦点"
+  },
+  "src/components/lore/ai/AttachmentTextarea.tsx:AttachmentTextarea": {
+    "lines": 176,
+    "digest": "86769d9a89dc8c2bf812",
+    "responsibility": "带附件的多行输入",
+    "decision": "引用选择、拖放、异步读取均受同一输入控制，图片编码经 imageForModel",
+    "verification": "mentionReads.test.ts 读取计数，人工核对移除"
+  },
+  "src/components/lore/ai/FacetAiAssistantModal.tsx:FacetAiAssistantModal": {
+    "lines": 286,
+    "digest": "8dab80aedd4bd8766299",
+    "responsibility": "特征编辑助手的输入与预览",
+    "decision": "复用 resolveLoreModel 过滤附件能力，任务执行交 runLoreAgentTask",
+    "verification": "aiTaskGallery.test.ts 图片上下文，人工核对取消"
+  },
+  "src/components/lore/ai/LoreAvatarModal.tsx:ImageGenerationPanel": {
+    "lines": 650,
+    "digest": "4c038916981586db746f",
+    "responsibility": "头像和图库共用的图片生成草稿面板",
+    "decision": "保存前 flushDraft 与候选选择共享同一暂存，生成和落图交 avatarGeneration 或 galleryGeneration",
+    "verification": "avatarGeneration.test.ts、galleryGeneration.test.ts 草稿和引用隔离"
+  },
+  "src/components/lore/ai/LoreImageSourceFields.tsx:LoreImageSourceFields": {
+    "lines": 113,
+    "digest": "1506c497bb29811c0f9e",
+    "responsibility": "知识库图片参考来源字段",
+    "decision": "仅预览和勾选本次引用，出图和计量均由上层处理",
+    "verification": "galleryGeneration.test.ts 引用隔离"
+  },
+  "src/components/lore/collections/CollectionAssignMenu.tsx:CollectionAssignMenu": {
+    "lines": 242,
+    "digest": "9023f55038b843b77545",
+    "responsibility": "集合归属快捷菜单",
+    "decision": "单条和批量共用待变更集合及三态选择，apply 时一次提交",
+    "verification": "loreCollections.test.ts 归属，人工核对混选"
+  },
+  "src/components/lore/collections/CollectionMenu.tsx:CollectionMenu": {
+    "lines": 420,
+    "digest": "a35da6efb169481680cd",
+    "responsibility": "集合筛选与内联创建和重命名",
+    "decision": "菜单外部点击与编辑确认共享活动项，操作通过 onCreate 等回调",
+    "verification": "loreCollections.test.ts 冲突和过滤"
+  },
+  "src/components/lore/collections/CollectionsManageModal.tsx:CollectionsManageModal": {
+    "lines": 255,
+    "digest": "6799b2a5630517a1cec1",
+    "responsibility": "集合目录维护对话框",
+    "decision": "删除影响、排序和内联编辑针对同一目录，实际改动调用外部回调",
+    "verification": "loreCollections.test.ts 重命名、移除"
+  },
+  "src/components/lore/collections/ScopePicker.tsx:ScopeMenu": {
+    "lines": 204,
+    "digest": "2f2a7fc69d4659063f8b",
+    "responsibility": "取材范围多选菜单",
+    "decision": "过滤、勾选和全选以同一集合列表为准，范围计算交集合模块",
+    "verification": "loreCollections.test.ts 过滤范围和全选"
+  },
+  "src/components/lore/useGalleryActions.ts:useGalleryActions": {
+    "lines": 151,
+    "digest": "845e42316e8fe7d872d7",
+    "previous": "src/components/lore/LoreDetail.tsx:LoreDetail",
+    "responsibility": "图库条目修改与 AI 描述回执",
+    "decision": "封面、添加和描述操作共享当前图片和刷新回调，落盘调用对应图库接口",
+    "verification": "aiTaskGallery.test.ts 配图输入，人工核对取消"
+  },
+  "src/components/lore/useWallSelection.ts:useWallSelection": {
+    "lines": 154,
+    "digest": "af63efa398811a322342",
+    "previous": "src/components/lore/LoreWall.tsx:LoreWall",
+    "responsibility": "知识库选择状态和批量归集",
+    "decision": "键盘全选、框选和范围选择共用完整结果索引，归集提交交 fileIntoCollections",
+    "verification": "B1 WebView 跨窗选择与滚动定位"
+  },
+  "src/components/lore/wallMenu.tsx:wallMenu": {
+    "lines": 108,
+    "digest": "5e78a8930b90d92cce87",
+    "previous": "src/components/lore/LoreWall.tsx:LoreWall",
+    "responsibility": "知识库墙右键操作定义",
+    "decision": "当前条目和空白区域按上下文配置菜单，头像和传输复用独立动作",
+    "verification": "人工核对多选时导出与头像入口"
+  },
+  "src/components/onboarding/Onboarding.tsx:Onboarding": {
+    "lines": 358,
+    "digest": "cb8cc3d7d2bf0553dbfd",
+    "responsibility": "首次运行配置向导",
+    "decision": "跳步、保存渠道及打开文件夹共用步骤和退出状态，写入交 addProvider 与 openProject",
+    "verification": "人工复核取消文件夹选择和跳过"
+  },
+  "src/components/onboarding/Onboarding.tsx:renderStep": {
+    "lines": 160,
+    "digest": "aeefd7a95925a8bfa1b2",
+    "responsibility": "渲染向导当前步骤",
+    "decision": "内联分支根据当前步骤显示表单或选择按钮，复用父级提交动作",
+    "verification": "人工核对保存渠道与选目录步骤"
+  },
+  "src/components/roleplay/AgentComposer.tsx:AgentComposer": {
+    "lines": 452,
+    "digest": "f9d5ac98cb20eb915576",
+    "responsibility": "角色创建编辑表单与绑定初值",
+    "decision": "现有知识与默认绑定须在同一草稿切换，写入走角色操作；复用绑定和知识选择器",
+    "verification": "bindingPicker.test.ts、knowledge.test.ts；复核编辑已有角色后取消"
+  },
+  "src/components/roleplay/AreaBrowser.tsx:AreaBrowser": {
+    "lines": 343,
+    "digest": "1c5f93b854ae17328eb7",
+    "responsibility": "记忆区条目浏览与编辑确认",
+    "decision": "丢弃检查与当前条目绑定，增改删分别调用记忆区服务，刷新回调由使用方注入",
+    "verification": "area.test.ts；手测切条目丢弃保护和删除后刷新"
+  },
+  "src/components/roleplay/AreaPicker.tsx:AreaPicker": {
+    "lines": 232,
+    "digest": "49a94382f50104f4c17e",
+    "responsibility": "记忆区模式与候选键盘选择",
+    "decision": "模式切换、搜索和选中回调共享输入焦点，外部接管实际写入",
+    "verification": "area.test.ts；手测方向键与空结果"
+  },
+  "src/components/roleplay/MemoryPanel.tsx:Record": {
+    "lines": 103,
+    "digest": "e47ab206455ba3d8877d",
+    "responsibility": "记忆条目状态编辑及来源跳转",
+    "decision": "每条记录独立维护提交和错误，优先调用剧场注入的修订回调",
+    "verification": "memory.test.ts；手测状态修改失败与来源跳转"
+  },
+  "src/components/roleplay/MemoryPanel.tsx:MemoryPanel": {
+    "lines": 260,
+    "digest": "745363245a42a381a999",
+    "responsibility": "记忆记录面板、记忆区与表单切换",
+    "decision": "共用当前角色和记忆区的刷新周期，注入回调兼容单人与剧场",
+    "verification": "memory.test.ts、area.test.ts；复核切角色后表单重置"
+  },
+  "src/components/roleplay/RoleBindings.tsx:RoleBindings": {
+    "lines": 164,
+    "digest": "9d76272d142f09414cfc",
+    "responsibility": "角色绑定集合与候选投影",
+    "decision": "分组和单项共用选择语义，分类读取依赖当前 workspace，绑定计算复用 bindingSelection",
+    "verification": "bindingPicker.test.ts 复核集合与单项去重"
+  },
+  "src/components/roleplay/RoleKnowledgePicker.tsx:RoleKnowledgePicker": {
+    "lines": 519,
+    "digest": "5b6e2753155a9bfed1c2",
+    "responsibility": "角色可见知识与分面例外选择",
+    "decision": "知识池、分组和过滤共享同一条目身份与选中集，读者可见性规则在知识模型",
+    "verification": "knowledge.test.ts、facetState.test.ts 覆盖范围和例外重置"
+  },
+  "src/components/roleplay/RoleKnowledgePicker.tsx:map": {
+    "lines": 137,
+    "digest": "b6ad57e4b3064b2094b1",
+    "responsibility": "单条知识及分面覆盖控制",
+    "decision": "行内开合、正文和分面修改命中同一 pathKey，规则委托知识池辅助函数",
+    "verification": "facetState.test.ts、knowledge.test.ts；检查覆盖重置"
+  },
+  "src/components/roleplay/RoleplayChat.tsx:RoleplayChat": {
+    "lines": 309,
+    "digest": "c34342571f85c1735f3f",
+    "responsibility": "对话页面快捷键、绑定和消息卡装配",
+    "decision": "模态窗口与输入法共用键盘拦截，运行状态和草稿分给聊天上下文及输入组件",
+    "verification": "roleplayQueue.test.ts；复核弹窗打开时快捷键不穿透"
+  },
+  "src/components/roleplay/RoleplayChatComposer.tsx:RoleplayChatComposer": {
+    "lines": 475,
+    "digest": "5966843963ec65ddbc6f",
+    "responsibility": "单人角色聊天输入、图片与发送事件",
+    "decision": "附件、引用和输入法共享草稿及光标，模型流和知识查询交由运行层",
+    "verification": "roleplayQueue.test.ts、roleplayScheduler.test.ts；手测组合输入和排队"
+  },
+  "src/components/roleplay/RoleplayPanel.tsx:ProjectRoleplayPanel": {
+    "lines": 339,
+    "digest": "f6fef26b3688cef1a4b8",
+    "responsibility": "项目级角色会话入口与模式切换",
+    "decision": "项目加载、清理与离开确认由单一宿主持有，聊天与编辑 UI 由子面板绘制",
+    "verification": "storeDistribution.test.ts、roleplayScheduler.test.ts；复核跨项目清理"
+  },
+  "src/components/roleplay/RoleplayPersonaChip.tsx:RoleplayPersonaChip": {
+    "lines": 188,
+    "digest": "373f1f73c3c8dcfc217c",
+    "responsibility": "作者人设选择和作用域切换",
+    "decision": "角色范围与全局范围共用一个浮层，点击离开时统一收起",
+    "verification": "context.test.ts；复核切换角色局部与作者默认项"
+  },
+  "src/components/roleplay/RoleplayRoster.tsx:Row": {
+    "lines": 108,
+    "digest": "709c3b69113cd563594f",
+    "responsibility": "角色名单单行选择、编辑和删除确认",
+    "decision": "仅绑定当前角色标识和错误提示，列表存取由 store 负责",
+    "verification": "roleplayScheduler.test.ts；手测删除失败后仍选中原项"
+  },
+  "src/components/roleplay/RoleplayTranscript.tsx:RoleplayTranscript": {
+    "lines": 379,
+    "digest": "6aa29e158f98e14667e1",
+    "responsibility": "当前场次消息与回退确认",
+    "decision": "自动滚动、耗时和草稿恢复绑定同一消息序列，转录内容构造交给模型层",
+    "verification": "transcript.test.ts；复核回退成功后草稿恢复"
+  },
+  "src/components/roleplay/SceneTransition.tsx:SceneTransition": {
+    "lines": 386,
+    "digest": "4c5a373b76ad3f6d3f4e",
+    "responsibility": "单人对话转场草稿、估算与提交反馈",
+    "decision": "弹窗确认、计时器和关闭条件共同保护一次提交，沉降规则归转场服务",
+    "verification": "scene.test.ts、recap.test.ts；手测生成中关闭和失败重试"
+  },
+  "src/components/roleplay/TurnTrace.tsx:TraceBody": {
+    "lines": 302,
+    "digest": "ade886cb3a95f54a347b",
+    "responsibility": "角色单轮追踪详情",
+    "decision": "各追踪区共用同一回合数据，投影由 traceView 提供，保留逐区缺省显示",
+    "verification": "trace.test.ts、traceView.test.ts 检查缺失字段和展示投影"
+  },
+  "src/components/roleplay/story/StoryCastEditor.tsx:StoryCastEditor": {
+    "lines": 325,
+    "digest": "be9de4eebee6bd8d5e78",
+    "responsibility": "剧场人物绑定及知识草稿",
+    "decision": "名字、知识和默认值共属同一确认单，外部服务校验知识范围",
+    "verification": "knowledge.test.ts、storyRoleplayStore.test.ts；复核保存与撤回"
+  },
+  "src/components/roleplay/story/StoryComposer.tsx:StoryComposer": {
+    "lines": 379,
+    "digest": "c5552cddd107e72595bf",
+    "responsibility": "剧场输入框、发言对象和立场",
+    "decision": "私发对象、选角与提交共用可编辑状态和输入法保护，发送逻辑在父级",
+    "verification": "storyRoleplayStore.test.ts；手测切换私发对象及发送失败"
+  },
+  "src/components/roleplay/story/StoryDirectorPane.tsx:StoryDirectorPane": {
+    "lines": 494,
+    "digest": "c1fedc7cadf15dba5e5f",
+    "responsibility": "导演目标、前提及推进操作",
+    "decision": "操作前须先提交修改的场景元数据，同一错误和忙碌状态保护推进与转场",
+    "verification": "director.test.ts、storyRoleplayStore.test.ts；复核编辑后立即推进"
+  },
+  "src/components/roleplay/story/StoryDirectorPlanCard.tsx:StoryDirectorPlanCard": {
+    "lines": 360,
+    "digest": "dfeced0d89d53b9ca441",
+    "responsibility": "导演推进计划的编辑与确认",
+    "decision": "增删、移动、演员选取共同产生一份计划草稿，不执行导演模型请求",
+    "verification": "director.test.ts；复核调整顺序和自动轮次上限"
+  },
+  "src/components/roleplay/story/StoryDirectorPlanCard.tsx:map": {
+    "lines": 166,
+    "digest": "55d4caff6e3a6049203b",
+    "responsibility": "单个导演计划步骤编辑行",
+    "decision": "回调闭包引用当前步骤顺序和计划编辑器，自身无持久化或模型调用",
+    "verification": "director.test.ts；手测移动步骤后修改正确对象"
+  },
+  "src/components/roleplay/story/StoryDirectorProgressList.tsx:StoryDirectorProgressList": {
+    "lines": 206,
+    "digest": "55aa012ccc4a9daf9322",
+    "responsibility": "导演执行进度、暂停与重排入口",
+    "decision": "围绕当前计划步提供动作回调，调度器单独判定能否继续",
+    "verification": "director.test.ts、orchestrator.test.ts；手测暂停、跳过和重排"
+  },
+  "src/components/roleplay/story/StoryNarratorPane.tsx:StoryNarratorPane": {
+    "lines": 207,
+    "digest": "41633a61d46e8261ae6d",
+    "responsibility": "旁白对话、选型和清空确认",
+    "decision": "面板草稿与滚动围绕单一旁白会话，运行和清空经回调",
+    "verification": "storyRoleplayStore.test.ts；复核切模型和清空取消"
+  },
+  "src/components/roleplay/story/StoryNotebook.tsx:useStoryNotebook": {
+    "lines": 136,
+    "digest": "2f621e26b01b0ddfa797",
+    "responsibility": "剧场人物笔记本与记忆区适配",
+    "decision": "当前演员身份、场景可写状态和刷新回调统一适配到 MemoryPanel",
+    "verification": "memory.test.ts、storyRoleplayStore.test.ts；复核只读场景禁改"
+  },
+  "src/components/roleplay/story/StorySettlementModal.tsx:StorySettlementModal": {
+    "lines": 276,
+    "digest": "c92bd3324a5c6c43ef86",
+    "responsibility": "结算预览草稿、选择与确认",
+    "decision": "生成与提交分两个回调，复用同一份可编辑预览，拒绝时不提交",
+    "verification": "settlement.test.ts；手测取消预览与提交失败"
+  },
+  "src/components/roleplay/story/StorySharedKnowledgeModal.tsx:StorySharedKnowledgeModal": {
+    "lines": 318,
+    "digest": "ec9f463a5a75aa92134a",
+    "responsibility": "剧场共享知识条目选择",
+    "decision": "分类索引、路径去重与搜索围绕同一个待确认的共享集合，区别角色私有知识",
+    "verification": "knowledge.test.ts；人工验证别名路径不会重复选择"
+  },
+  "src/components/roleplay/story/StorySidebar.tsx:StorySidebar": {
+    "lines": 477,
+    "digest": "84c1a7c9a6ade3bf1c5f",
+    "responsibility": "故事列表、创建删除和人物导航",
+    "decision": "列表选择、重命名及删除确认共用会话焦点和忙碌条件，实际变更由回调执行",
+    "verification": "storyRoleplayStore.test.ts 覆盖故事 CRUD；手测删除取消和输入法提交"
+  },
+  "src/components/roleplay/story/StoryStage.tsx:StoryStage": {
+    "lines": 435,
+    "digest": "aada966437bc1684e447",
+    "responsibility": "舞台场景滚动与发言历史",
+    "decision": "场景可编辑条件与在场角色索引为重绘、回退和查看追踪共用，推进策略在外部",
+    "verification": "timeline.test.ts、storyRoleplayStore.test.ts；手测跳转与追踪"
+  },
+  "src/components/roleplay/story/StoryStage.tsx:map": {
+    "lines": 105,
+    "digest": "5699bdaaca2b9c9e620b",
+    "responsibility": "单轮舞台发言、追踪与回退按钮",
+    "decision": "依赖舞台已建立的角色索引及当前轮权限，不额外调度模型",
+    "verification": "traceView.test.ts、timeline.test.ts；手测回退目标轮次"
+  },
+  "src/components/roleplay/story/StoryTheaterPanel.tsx:StoryTheaterPanel": {
+    "lines": 628,
+    "digest": "789bf95d3551965ad61c",
+    "responsibility": "剧场项目容器、角色上下文复查及侧栏弹窗路由",
+    "decision": "保留同一场景中角色、导演和结算的回调装配，故事动作交给 store；后续可按抽屉拆视图",
+    "verification": "storyRoleplayStore.test.ts 核对切换故事与角色状态；现场复核侧栏开关"
+  },
+  "src/components/roleplay/story/StoryTimelineRail.tsx:StoryTimelineRail": {
+    "lines": 257,
+    "digest": "f75d35b0d4c4b38cbaf9",
+    "responsibility": "时间线选点、场景插入和推进菜单",
+    "decision": "节点归属和当前操作状态决定同一组可用动作，写入经外部回调",
+    "verification": "timeline.test.ts、storyRoleplayStore.test.ts；复核插入位置与推进"
+  },
+  "src/components/roleplay/story/StoryTransitionCard.tsx:StoryTransitionCard": {
+    "lines": 145,
+    "digest": "67d9be75e0ef0fe13937",
+    "responsibility": "剧场转场卡与演员候选",
+    "decision": "直接转场和结算后转场使用同一标题、前提与选角草稿，执行由调用方负责",
+    "verification": "timeline.test.ts、settlement.test.ts；手测两种转场确认"
+  },
+  "src/components/roleplay/useRoleplayChatContext.ts:useRoleplayChatContext": {
+    "lines": 240,
+    "digest": "c83f818ffc00a103a9ae",
+    "responsibility": "当前角色聊天上下文与人物资料投影",
+    "decision": "同一项目与角色订阅派生头像、知识和过期引用，避免各组件自行查找",
+    "verification": "context.test.ts、knowledge.test.ts；复核角色切换后资料更新"
+  },
+  "src/components/settings/ModelProbePanel.tsx:ModelProbePanel": {
+    "lines": 167,
+    "digest": "efe629fa643df5d84430",
+    "responsibility": "模型探测与选择性采纳",
+    "decision": "一次探测对应同一 AbortController 和报告，网络过程交 probeEndpoint",
+    "verification": "modelDrawerCalibration.test.ts 采纳探测值"
+  },
+  "src/components/settings/ProjectConfigModal.tsx:ProjectConfigModal": {
+    "lines": 194,
+    "digest": "fa3651a9d52ff241330d",
+    "responsibility": "项目配置窗与区段导航",
+    "decision": "滚动同步和焦点依赖同一滚动容器，各区段交给配置组件",
+    "verification": "人工核对滚动高亮和区段跳转"
+  },
+  "src/components/settings/ResetAppDialog.tsx:ResetAppDialog": {
+    "lines": 154,
+    "digest": "1ad7b0ec6f95f9109e85",
+    "responsibility": "清空应用数据确认流程",
+    "decision": "清单、输入确认和进度围绕同一次重置，执行委托 resetApp",
+    "verification": "appReset.test.ts 密钥先于数据库"
+  },
+  "src/components/settings/SettingsPage.tsx:SettingsPage": {
+    "lines": 376,
+    "digest": "6b0751e0ecfea8b35385",
+    "responsibility": "设置页导航和焦点管理",
+    "decision": "选项卡、Escape 拦截和焦点环必须共享当前窗口生命周期",
+    "verification": "人工复核 Tab 环、抽屉优先关闭"
+  },
+  "src/components/settings/panes/AppearancePane.tsx:AppearancePane": {
+    "lines": 174,
+    "digest": "2d102837969c4db5c655",
+    "responsibility": "外观设置区及主题入口",
+    "decision": "排版、配色和目录窗口共享显示偏好，主题应用交主题服务",
+    "verification": "themeValidate.test.ts 主题约束，核对目录跳转"
+  },
+  "src/components/settings/panes/AppearanceThemes.tsx:ThemeCard": {
+    "lines": 124,
+    "digest": "1d5085548b40deadfab0",
+    "responsibility": "主题卡状态展示",
+    "decision": "当前主题的重载入口和错误表依赖同一校验结果",
+    "verification": "themeValidate.test.ts 错误原因"
+  },
+  "src/components/settings/panes/AppearanceThemes.tsx:ThemeFiles": {
+    "lines": 263,
+    "digest": "58e9797d238048500507",
+    "responsibility": "主题文件导入与状态反馈",
+    "decision": "目录、差异与短时反馈共用定时器，校验走主题安装入口",
+    "verification": "themeInstall.test.ts 安装与回退"
+  },
+  "src/components/settings/panes/CliAllowlist.tsx:CliAllowlist": {
+    "lines": 130,
+    "digest": "9b12166af2aadc0e5724",
+    "responsibility": "命令免审列表编辑",
+    "decision": "新增与失败提示围绕单条规则，命令审批不在此执行",
+    "verification": "人工核对空规则和非法输入拒绝"
+  },
+  "src/components/settings/panes/ConfigBackupSection.tsx:ConfigBackupSection": {
+    "lines": 294,
+    "digest": "988284fb7f7022c0220e",
+    "responsibility": "配置备份与恢复审批",
+    "decision": "暂存和确认共用同一导入摘要，解密和应用委托 stageConfigImport 与 applyConfigImport",
+    "verification": "configSyncStore.test.ts 导入确认和恢复"
+  },
+  "src/components/settings/panes/ContentColors.tsx:ContentColors": {
+    "lines": 102,
+    "digest": "f1320d989cef203a1dd6",
+    "responsibility": "内容区域配色配置",
+    "decision": "主题卡和色样只显示当前选择，配色应用仍由 scheme 负责",
+    "verification": "themeValidate.test.ts 配色约束"
+  },
+  "src/components/settings/panes/ContextMemoryPane.tsx:ContextMemoryPane": {
+    "lines": 376,
+    "digest": "3b5431ec4fad435bf175",
+    "responsibility": "上下文和记忆预算设置",
+    "decision": "阈值、比例与示例共享一份预览，修改经 commitRatio 等字段回调",
+    "verification": "contextForecast.test.ts 预算，核对滑动与输入"
+  },
+  "src/components/settings/panes/DocFormatDrawer.tsx:DocFormatDrawer": {
+    "lines": 545,
+    "digest": "178a1b8cbcc00e7d4d7d",
+    "responsibility": "文档排版设置与纸张预览",
+    "decision": "字体、行距、页边距共用待保存格式，解析交 docx 格式函数",
+    "verification": "format.test.ts 排版校验，人工核对预览"
+  },
+  "src/components/settings/panes/DocFormatPane.tsx:DocFormatPane": {
+    "lines": 202,
+    "digest": "d7e7f90238f561e88fb7",
+    "responsibility": "文档排版预设列表与导入入口",
+    "decision": "新建、复制、删除和编辑共享预设集合，持久化交格式存储层",
+    "verification": "format.test.ts 字段约束，人工核对复制"
+  },
+  "src/components/settings/panes/DocFormatPane.tsx:PresetRow": {
+    "lines": 113,
+    "digest": "9dd745224ce9a912b4fd",
+    "responsibility": "排版预设单行菜单",
+    "decision": "依据当前预设提供复制、编辑和删除入口，持久化由父级执行",
+    "verification": "人工核对默认预设和自定义预设操作"
+  },
+  "src/components/settings/panes/DocxImportModal.tsx:DocxImportModal": {
+    "lines": 212,
+    "digest": "9d422482bfe2a31500e3",
+    "responsibility": "从 Word 导入排版的预览窗",
+    "decision": "选择、解析失败和确认遵循单次导入阶段，格式读取交 readPickedDocFormat",
+    "verification": "parseFormat.test.ts 导入格式，人工核对取消"
+  },
+  "src/components/settings/panes/ExternalAgentLabControl.tsx:AgentCard": {
+    "lines": 221,
+    "digest": "79459e0d0735298f1f9a",
+    "responsibility": "单个外部代理实验设置卡",
+    "decision": "路径检测、恢复和连接测试共享该代理的配置草稿",
+    "verification": "agentExternal.test.ts 代理执行边界，人工核对路径"
+  },
+  "src/components/settings/panes/FeeGroupDrawer.tsx:FeeGroupDrawer": {
+    "lines": 262,
+    "digest": "ddb1dcbc010211357051",
+    "responsibility": "计费组字段编辑和保存确认",
+    "decision": "费率和规格共用表单及校验，成本汇总不在抽屉计算",
+    "verification": "usageRow.test.ts 计价快照，人工核对零费率"
+  },
+  "src/components/settings/panes/FeeGroupsPane.tsx:FeeGroupsPane": {
+    "lines": 256,
+    "digest": "52cafb52135011e3d77f",
+    "responsibility": "计费组列表和抽屉入口",
+    "decision": "绑定计数、筛选与删除提示来自同一组列表，保存及删除交计费组服务",
+    "verification": "usageRow.test.ts 历史价格快照，人工核对删除提示"
+  },
+  "src/components/settings/panes/FontPackCard.tsx:FontPackCard": {
+    "lines": 188,
+    "digest": "14ce7feb50c71bd3fded",
+    "responsibility": "单个字体包安装卡片",
+    "decision": "下载、取消和移除共享一个字体包进度，操作调用字体包服务",
+    "verification": "人工核对中断下载与移除确认"
+  },
+  "src/components/settings/panes/GeneralPane.tsx:GeneralPane": {
+    "lines": 239,
+    "digest": "e6b61916cc37ed359319",
+    "responsibility": "通用设置和通知交互",
+    "decision": "仅显示偏好及清理、通知测试入口，扫描、权限请求和重置分派给已有服务",
+    "verification": "appReset.test.ts 重置顺序，人工核对拒绝通知"
+  },
+  "src/components/settings/panes/GoogleSlidesLabControl.tsx:GoogleSlidesLabControl": {
+    "lines": 253,
+    "digest": "cc5246bb792c36cdba62",
+    "responsibility": "在线幻灯片实验开关与凭据提示",
+    "decision": "保存、清空及检测都依赖同一 OAuth 客户端状态，私钥交凭据接口",
+    "verification": "googleSlides/oauth.test.ts 授权，人工核对清除"
+  },
+  "src/components/settings/panes/KbPicker.tsx:KbPicker": {
+    "lines": 245,
+    "digest": "67301629eead07ea5ba9",
+    "responsibility": "远端知识库选择与绑定",
+    "decision": "筛选、新建和键盘选择共享当前服务器列表，绑定由 bind 执行",
+    "verification": "kbPicker.test.ts 选择与排序"
+  },
+  "src/components/settings/panes/LabPane.tsx:LabPane": {
+    "lines": 253,
+    "digest": "b5fc7f143cf2b6e65382",
+    "responsibility": "实验功能依赖开关",
+    "decision": "依据平台和功能状态渲染可用项，关闭外部代理时经统一停机入口",
+    "verification": "人工核对关闭功能、跳转设置及重新打开"
+  },
+  "src/components/settings/panes/McpConnectionFacts.tsx:McpConnectionFacts": {
+    "lines": 155,
+    "digest": "ecbc109a1bed3ad9a3f2",
+    "previous": "src/components/settings/panes/McpServers.tsx:renderDetail",
+    "responsibility": "MCP 连接信息面板",
+    "decision": "仅根据当前连接快照展示诊断和复制入口，无认证写入",
+    "verification": "人工核对脱敏及复制入口"
+  },
+  "src/components/settings/panes/McpEditor.tsx:McpEditor": {
+    "lines": 870,
+    "digest": "7803e979e3042f32047a",
+    "responsibility": "MCP 单连接认证与提交表单",
+    "decision": "预设、认证方式和请求头由一份草稿驱动，保存委托 saveMcpServer，密钥补丁交 mcpEditorAuth",
+    "verification": "mcpEditorAuth.test.ts 保留、替换、删除密钥"
+  },
+  "src/components/settings/panes/McpImport.tsx:McpImport": {
+    "lines": 281,
+    "digest": "22faa77b56392c5f38cb",
+    "responsibility": "MCP 批量导入和确认",
+    "decision": "条目错误与勾选受同一批次控制，逐项持久化复用 saveMcpServer",
+    "verification": "mcpEditorAuth.test.ts 凭据处理，人工核对跳过无效项"
+  },
+  "src/components/settings/panes/McpOAuthStatus.tsx:McpOAuthStatus": {
+    "lines": 137,
+    "digest": "ab53f89c45250aff3ed6",
+    "previous": "src/components/settings/panes/McpServers.tsx:renderDetail",
+    "responsibility": "MCP 授权连接状态提示",
+    "decision": "登录、取消和断开共享单服务授权进度，流程交 OAuth 服务",
+    "verification": "McpOAuthStatus.test.ts 授权状态"
+  },
+  "src/components/settings/panes/McpServerDetail.tsx:McpServerDetail": {
+    "lines": 301,
+    "digest": "3f892c3baf7ddfffe030",
+    "previous": "src/components/settings/panes/McpServers.tsx:renderDetail",
+    "responsibility": "单服务详情与工具面板",
+    "decision": "当前连接约束 OAuth、工具与诊断展示，授权执行沿用 startOAuth 回调",
+    "verification": "McpOAuthStatus.test.ts 单服务授权展示"
+  },
+  "src/components/settings/panes/McpServers.tsx:McpServers": {
+    "lines": 311,
+    "digest": "850bea19fbb4083c77e4",
+    "responsibility": "MCP 服务列表与操作入口",
+    "decision": "编辑、导入和授权操作共享当前服务标识，详情与授权状态分别渲染",
+    "verification": "McpOAuthStatus.test.ts 授权状态，人工核对选择"
+  },
+  "src/components/settings/panes/McpTools.tsx:McpTools": {
+    "lines": 258,
+    "digest": "f6b93a27a8370a42ea90",
+    "responsibility": "MCP 工具检索和详情浏览",
+    "decision": "过滤、展开和复制绑定同一份工具清单，不执行工具",
+    "verification": "人工复核搜索结果与复制"
+  },
+  "src/components/settings/panes/McpTools.tsx:map": {
+    "lines": 137,
+    "digest": "1fdbc4ac5bda84ddc114",
+    "responsibility": "MCP 工具行的参数与复制按钮",
+    "decision": "map 回调按选中工具展示参数，复用父级复制和展开状态",
+    "verification": "人工核对展开、搜索与复制"
+  },
+  "src/components/settings/panes/ModelCapabilities.tsx:ModelCapabilities": {
+    "lines": 269,
+    "digest": "bb2005dd554ea139ff37",
+    "previous": "src/components/settings/panes/ModelDrawer.tsx:ModelDrawer",
+    "responsibility": "模型能力矩阵及输入声明",
+    "decision": "多线路共享控件和当前模型，保存投影留给 modelDrawerSave",
+    "verification": "modelDrawerSave.test.ts 能力清除及线路"
+  },
+  "src/components/settings/panes/ModelCatalogDrawer.tsx:ModelCatalogDrawer": {
+    "lines": 670,
+    "digest": "666cd028b19d8eb0a8f9",
+    "responsibility": "在线模型目录加载、安装和更新反馈",
+    "decision": "筛选、操作锁和进度共用目录快照，实际解析、校验和安装调用 modelCatalog",
+    "verification": "modelCatalogSync.test.ts 更新与重载"
+  },
+  "src/components/settings/panes/ModelCatalogDrawer.tsx:renderPackCard": {
+    "lines": 110,
+    "digest": "0228aa0bd34b11bdb5de",
+    "responsibility": "本地模型包单卡片",
+    "decision": "展示版本、展开和模板入口，导入导出复用目录层操作",
+    "verification": "modelCatalog.test.ts 包解析，人工核对导出"
+  },
+  "src/components/settings/panes/ModelCatalogDrawer.tsx:map": {
+    "lines": 144,
+    "digest": "72c4c9651df3790ebe72",
+    "responsibility": "模型目录在线行渲染",
+    "decision": "安装和移除只绑定父级处理函数，按当前包状态显示",
+    "verification": "modelCatalogSync.test.ts 包状态"
+  },
+  "src/components/settings/panes/ModelDrawer.tsx:ModelDrawer": {
+    "lines": 797,
+    "digest": "28b026e07c04f1e071c7",
+    "responsibility": "模型草稿、切换线路与变更确认",
+    "decision": "初值和保存投影已由 modelDrawerSave 负责，跨区块共享当前编辑线路与折叠状态",
+    "verification": "modelDrawerSave.test.ts 缺省、零及跨类型清理"
+  },
+  "src/components/settings/panes/ModelGroupsPane.tsx:ModelGroupsPane": {
+    "lines": 129,
+    "digest": "129e2d0c31f3153bfdb3",
+    "responsibility": "模型组列表的筛选和编辑入口",
+    "decision": "当前组选择关联抽屉显示，保存删除走模型组接口",
+    "verification": "modelGroups.test.ts 组候选及顺序"
+  },
+  "src/components/settings/panes/ModelGroupsPane.tsx:ModelGroupDrawer": {
+    "lines": 233,
+    "digest": "16fd8333acedd461fdeb",
+    "responsibility": "模型组编辑和提交",
+    "decision": "编辑顺序、勾选与删除确认共享当前模型组草稿，保存经 onSave",
+    "verification": "modelGroups.test.ts 候选顺序"
+  },
+  "src/components/settings/panes/ModelIdentity.tsx:ModelIdentity": {
+    "lines": 157,
+    "digest": "e092955de8eb21a938d1",
+    "previous": "src/components/settings/panes/ModelDrawer.tsx:ModelDrawer",
+    "responsibility": "模型标识与计费组选择",
+    "decision": "复用 ModelSectionControls，计价归属由 modelDrawerSave 的绑定决定",
+    "verification": "modelDrawerFeeGroup.test.ts 默认绑定"
+  },
+  "src/components/settings/panes/ModelLimits.tsx:ModelLimits": {
+    "lines": 231,
+    "digest": "af67da19f62297846520",
+    "previous": "src/components/settings/panes/ModelDrawer.tsx:ModelDrawer",
+    "responsibility": "模型上下文和推理选项区",
+    "decision": "线路、探测和来源标记面向同一能力事实，数值来源由 valueFacts 提供",
+    "verification": "modelDrawerCalibration.test.ts 探测标记、线路编辑"
+  },
+  "src/components/settings/panes/ModelMedia.tsx:ModelMedia": {
+    "lines": 233,
+    "digest": "2260a6fc09c3e11daaa0",
+    "previous": "src/components/settings/panes/ModelDrawer.tsx:ModelDrawer",
+    "responsibility": "图像与音频专用配置区",
+    "decision": "两种同位置的互斥表单共用 ModelSectionControls，由 modelDrawerSave 清除旧字段",
+    "verification": "modelDrawerSave.test.ts 跨类型计价字段"
+  },
+  "src/components/settings/panes/ModelRoutes.tsx:ModelRoutes": {
+    "lines": 194,
+    "digest": "f1324b46e0ee5681b19b",
+    "previous": "src/components/settings/panes/ModelDrawer.tsx:ModelDrawer",
+    "responsibility": "模型线路导航和切换确认",
+    "decision": "切换、差异摘要和折叠切换共同展示当前线路，保存映射交 modelDrawerCalibration",
+    "verification": "modelDrawerCalibration.test.ts 切换及保留"
+  },
+  "src/components/settings/panes/PaperPreview.tsx:PaperPreview": {
+    "lines": 181,
+    "digest": "4e5ab0096d0c946a7733",
+    "responsibility": "纸张版式缩略图",
+    "decision": "统一纸张、页边距与行高的缩比坐标，仅渲染预览",
+    "verification": "format.test.ts 版式字段，人工核对边距"
+  },
+  "src/components/settings/panes/PromptDrawer.tsx:PromptDrawer": {
+    "lines": 193,
+    "digest": "519b3c6c68cd2aaee958",
+    "responsibility": "系统提示词草稿编辑",
+    "decision": "新增、修改、删除共享单条草稿，写入经提示词存储接口",
+    "verification": "人工核对编辑、取消和删除"
+  },
+  "src/components/settings/panes/PromptsPane.tsx:PromptsPane": {
+    "lines": 419,
+    "digest": "ec4efd6e5d2302fd8dd3",
+    "responsibility": "提示词列表的选择与批量操作",
+    "decision": "分组移动和删除共用勾选集合，写入经 updatePrompt 和 removePrompt",
+    "verification": "人工复核批量选择、删除取消与分组移动"
+  },
+  "src/components/settings/panes/ProviderDrawer.tsx:ProviderDrawer": {
+    "lines": 618,
+    "digest": "ae84575e5cfb0fce25d5",
+    "responsibility": "渠道配置草稿与连通性提示",
+    "decision": "协议区和预设已拆到 providerSections 与 starterModels，保留渠道表单联动",
+    "verification": "capabilityFamilyRatchet.test.ts 协议分支限额"
+  },
+  "src/components/settings/panes/ProvidersModelsPane.tsx:ProvidersModelsPane": {
+    "lines": 707,
+    "digest": "bcdb8c3b090cd94406df",
+    "responsibility": "渠道列表、排序与模型抽屉调度",
+    "decision": "搜索、回执及变更确认需要同一行选择，读密钥只在配置操作需要时调用凭据层",
+    "verification": "retrievalModelWarning.test.ts 检索模型变更提示"
+  },
+  "src/components/settings/panes/ProvidersModelsPane.tsx:map": {
+    "lines": 220,
+    "digest": "e12c90d57d538361f5a4",
+    "responsibility": "渲染渠道列表单个渠道及其模型行",
+    "decision": "菜单、排序键和打开抽屉绑定同一渠道 ID，未另设写入口",
+    "verification": "人工核对渠道折叠、模型行焦点及入口"
+  },
+  "src/components/settings/panes/SubAgentsPane.tsx:SubAgentsPane": {
+    "lines": 431,
+    "digest": "3973e90618deca732f9c",
+    "responsibility": "子代理设置列表",
+    "decision": "按同一组模型与能力状态渲染各行，绑定沿用统一配置入口",
+    "verification": "modelTypes.test.ts 专用通道可选性"
+  },
+  "src/components/settings/panes/SubAgentsPane.tsx:map#1": {
+    "lines": 207,
+    "digest": "f80acec536402c80ee27",
+    "responsibility": "按子代理类别渲染设置分组",
+    "decision": "外层 map 维护类别标题和候选区结构，复用内部模型选择行",
+    "verification": "modelTypes.test.ts 类别候选约束"
+  },
+  "src/components/settings/panes/SubAgentsPane.tsx:map#2": {
+    "lines": 184,
+    "digest": "8b6e2e521d83da4c2fd1",
+    "responsibility": "按单个子代理渲染绑定控件",
+    "decision": "内层 map 为当前代理构造开关、模型和不可用提示，无网络调用",
+    "verification": "modelTypes.test.ts 专用模型过滤"
+  },
+  "src/components/settings/panes/SyncPane.tsx:SyncPane": {
+    "lines": 407,
+    "digest": "f9b645c70f13e39d6605",
+    "responsibility": "同步设置连接状态与记录",
+    "decision": "连接、备份和最近结果共享服务器状态，执行交 syncStore 和 configSyncStore",
+    "verification": "syncStore.test.ts 同步结果、configSyncStore.test.ts 配置备份"
+  },
+  "src/components/settings/panes/ThemeCatalogDrawer.tsx:ThemeCatalogDrawer": {
+    "lines": 646,
+    "digest": "7fefbe4d84a711f395c4",
+    "responsibility": "主题目录检索及安装反馈",
+    "decision": "下载、移除、批量进度共用条目状态，安装和刷新交 catalog 与主题注册表",
+    "verification": "themeCatalog.test.ts 来源、版本及校验"
+  },
+  "src/components/settings/panes/ThemeCatalogDrawer.tsx:map": {
+    "lines": 231,
+    "digest": "d43f0e79bc894eaf4da0",
+    "responsibility": "渲染单个在线主题条目",
+    "decision": "列表内回调按目录项状态选择安装或移除按钮，未实现下载",
+    "verification": "themeCatalog.test.ts 目录状态，核对操作键"
+  },
+  "src/components/settings/panes/UsagePane.tsx:UsagePane": {
+    "lines": 447,
+    "digest": "07d69bc4f4e804a6834b",
+    "responsibility": "用量账本的维度、排序及清除确认",
+    "decision": "范围与各视图读取同一汇总，不从模型现价重算历史支出",
+    "verification": "usageRow.test.ts 价格快照，usageMeter.test.ts 展示计量"
+  },
+  "src/components/settings/panes/WorkspacePane.tsx:WorkspacePane": {
+    "lines": 151,
+    "digest": "57397751a9dd4046bc95",
+    "responsibility": "项目能力包设置概览",
+    "decision": "按启用包展示当前项目可用区段，修改交 setPacks 与独立子区",
+    "verification": "resolveWorkspace.test.ts 包合并"
+  },
+  "src/components/settings/panes/WorkspacePane.tsx:WorkflowCardsSection": {
+    "lines": 197,
+    "digest": "1de2e4b8a0d822842f88",
+    "responsibility": "工作流卡片编辑与启停",
+    "decision": "草稿与扫描结果共享当前工作区，保存经 saveWorkflowCard",
+    "verification": "人工核对内置覆盖、恢复及重新扫描"
+  },
+  "src/components/settings/panes/WorkspacePane.tsx:CustomCategoriesSection": {
+    "lines": 136,
+    "digest": "14162f17291b065ac9d2",
+    "responsibility": "自定义分类列表维护",
+    "decision": "重命名、删除和迁移共享当前分类，更新经 setCustomCategories 和 moveToCategory",
+    "verification": "loreCategoryMove.test.ts 失败保护"
+  },
+  "src/components/settings/panes/modelDrawerSave.ts:toModelSave": {
+    "lines": 121,
+    "digest": "7490ab6e55cc50372f11",
+    "previous": "src/components/settings/panes/ModelDrawer.tsx:handleSave",
+    "responsibility": "模型草稿到保存载荷的纯映射",
+    "decision": "同一次转换必须同时清除不适用路由字段、保留零值和绑定，没有任何持久化调用",
+    "verification": "modelDrawerSave.test.ts 费组、路由、类型清理"
+  },
+  "src/components/settings/panes/useMcpConnection.ts:useMcpConnection": {
+    "lines": 174,
+    "digest": "8fd0fd52350c91e8ad46",
+    "previous": "src/components/settings/panes/McpServers.tsx:McpServers",
+    "responsibility": "MCP 单连接异步状态",
+    "decision": "请求、错误提示、重连和刷新按同一服务生命周期清理",
+    "verification": "McpOAuthStatus.test.ts 授权，人工核对切连接"
+  },
+  "src/components/sync/ConfigRestoreModal.tsx:ConfigRestoreModal": {
+    "lines": 180,
+    "digest": "a298ceb090106727b70c",
+    "responsibility": "配置恢复摘要与确认",
+    "decision": "弹层展示同一份暂存配置的差异与选项，不执行恢复写入",
+    "verification": "configSyncStore.test.ts 确认前暂存"
+  },
+  "src/components/sync/SyncPreviewModal.tsx:SyncPreviewModal": {
+    "lines": 142,
+    "digest": "687ce28f9f0882d2c9ce",
+    "responsibility": "同步预览及执行确认外壳",
+    "decision": "传输前筛选与完成结果围绕同一同步会话，执行交同步层",
+    "verification": "syncRun.test.ts 确认后执行"
+  },
+  "src/components/sync/SyncPreviewModal.tsx:PreviewBody": {
+    "lines": 317,
+    "digest": "c5158d7eb6fe407f93b7",
+    "responsibility": "同步方案冲突审阅页",
+    "decision": "筛选结果和批量决定都使用相同待确认方案，不在预览执行传输",
+    "verification": "syncPlan.test.ts 冲突分类，人工核对批量选择"
+  },
+  "src/lib/agent/chatRefs.ts:buildChatMessage": {
+    "lines": 192,
+    "digest": "e3b87aaae107e291a4c0",
+    "responsibility": "将正文、选区和引用编成当前用户消息",
+    "decision": "逐种引用决定可发送内容，需在同一位置保证正文与多媒体占位顺序",
+    "verification": "chatRefsVideo、chatRefsVision 检查引用能力降级"
+  },
+  "src/lib/agent/contextBreakdown.ts:computeContextBreakdown": {
+    "lines": 132,
+    "digest": "fe78511d40a2646ac72a",
+    "responsibility": "核算聊天窗口各层已用与可用预算",
+    "decision": "工具开销、历史和当前请求的分类必须与总数相加一致，集中保留纯计算",
+    "verification": "contextBreakdown 对照组合占用和窗口上限"
+  },
+  "src/lib/agent/docxTools.ts:exportDocxTool": {
+    "lines": 108,
+    "digest": "4fbf048794186841f7c3",
+    "responsibility": "生成 DOCX 导出确认提案",
+    "decision": "格式来源与覆盖项必须对应同一源文档快照，批准后才交给导出器",
+    "verification": "exportPreflight、docx/resolve 检查预检与格式选择"
+  },
+  "src/lib/agent/googleSlidesTools.ts:googleSlidesCreateTool": {
+    "lines": 132,
+    "digest": "4e7bdc00fdf99046ae8e",
+    "responsibility": "校验在线演示创建参数并构造确认卡",
+    "decision": "主题、页面和复用键共同决定一次创建，网络落地走审批后流程",
+    "verification": "googleSlides/tools 核对创建参数与授权"
+  },
+  "src/lib/agent/googleSlidesTools.ts:googleSlidesEditTool": {
+    "lines": 129,
+    "digest": "72d3ad5e8785b0767361",
+    "responsibility": "根据当前在线演示生成修订提案",
+    "decision": "目标元素和修订号必须同版，重读后重新定位可避免错改",
+    "verification": "googleSlides/tools 检查版本冲突和修订范围"
+  },
+  "src/lib/agent/handoff.ts:runWriterHandoff": {
+    "lines": 128,
+    "digest": "737360063f4e7f4c9cea",
+    "responsibility": "运行写作交接并归还最终正文",
+    "decision": "写作子任务有独立文本事件和用量归属，保留单一开始结束边界",
+    "verification": "agentRuntimeHandoff、handoff 核对降级、正文和令牌"
+  },
+  "src/lib/agent/imageTools.ts:proposeIllustration": {
+    "lines": 161,
+    "digest": "5b6315a0229b5c256844",
+    "responsibility": "构造文档或条目绘图提案",
+    "decision": "引用、目标和模型档位构成同一授权范围，生成动作留给批准后入口",
+    "verification": "agentImageTools 验证引用和编辑参数"
+  },
+  "src/lib/agent/logModel.ts:buildLogModel": {
+    "lines": 168,
+    "digest": "3f4ae41fc478eb38dd42",
+    "responsibility": "将事件投影为分轮日志模型",
+    "decision": "父步骤索引与局部用量聚合依赖同一遍历，纯变换不执行工具",
+    "verification": "logModel 检查嵌套行和用量合并"
+  },
+  "src/lib/agent/organizeTools.ts:manageCategoryTool": {
+    "lines": 110,
+    "digest": "67b0d014ae347e953a44",
+    "responsibility": "处理分类管理工具动作",
+    "decision": "动作共用分类存在性和改动围栏，实际资料变更交给组织接口",
+    "verification": "agentOrganizeTools 检查改名与移动限制"
+  },
+  "src/lib/agent/packs.ts:executeRunPack": {
+    "lines": 170,
+    "digest": "9a2ab25df3d4be38efef",
+    "responsibility": "在独立子运行中执行能力包",
+    "decision": "工具裁剪、继承连接和子事件必需共用同一执行范围，禁止旁路主运行",
+    "verification": "packs、agentToolBudget 检查包路由和工具集"
+  },
+  "src/lib/agent/pptxTools.ts:exportPptxTool": {
+    "lines": 110,
+    "digest": "08c6c6d3f5a1e62f7197",
+    "responsibility": "预检演示源并生成导出提案",
+    "decision": "两种源格式共享审批目标，布局与字节写入已隔离",
+    "verification": "pptxTools 检查源文件校验和提案"
+  },
+  "src/lib/agent/readLore.ts:readLoreEntity": {
+    "lines": 128,
+    "digest": "08e058b0468f617d9c41",
+    "previous": "src/lib/agent/tools.ts:readLoreEntity",
+    "responsibility": "按所选层读取知识条目",
+    "decision": "正文、分面和图片清单共享同一条目快照，遵循同一返回范围",
+    "verification": "agentReadTools、hiddenLoreTools 检查分面与隐藏条目"
+  },
+  "src/lib/agent/readPages.ts:pageLines": {
+    "lines": 105,
+    "digest": "d9a8a42e9c19dcaaf196",
+    "previous": "src/lib/agent/tools.ts:pageLines",
+    "responsibility": "对文本按行区间分页",
+    "decision": "页头行号、截断和续读位置共用字符预算，必须以同一切片为准",
+    "verification": "agentReadTools 检查页边界与后续读取提示"
+  },
+  "src/lib/agent/routing.ts:route": {
+    "lines": 138,
+    "digest": "d8ea95c89de803994247",
+    "responsibility": "确定某运行面实际可用的工具组合",
+    "decision": "委派、写入、交接和可用卡片之间相互制约，需保持统一决策表",
+    "verification": "routing、agentToolBudget 对照授权面和工具预算"
+  },
+  "src/lib/agent/runtime.ts:runAgentInner": {
+    "lines": 566,
+    "digest": "9e1375653c5afacc1727",
+    "responsibility": "主模型循环的轮次编排与历史提交",
+    "decision": "工具、传输、重试和终止策略已拆分，交接、截断与工具配对按同一历史顺序提交",
+    "verification": "agentRuntimeHandoff、agentRuntimeTruncation、agentRuntimeTaskNudge 校验收尾及取消"
+  },
+  "src/lib/agent/runtimeStream.ts:createRunStream": {
+    "lines": 353,
+    "digest": "1cd4dcf7bd4683c4c358",
+    "previous": "src/lib/agent/runtime.ts:runAgentInner",
+    "responsibility": "建立本次运行的连接、投影与计量环境",
+    "decision": "闭包持有当前候选及累计量，跨轮复用，长内层 request 单独审查",
+    "verification": "agentRuntimeModelGroup 验证切换候选与用量归属"
+  },
+  "src/lib/agent/runtimeStream.ts:request": {
+    "lines": 316,
+    "digest": "ecde4d36a6a8529c5606",
+    "previous": "src/lib/agent/runtime.ts:runAgentInner",
+    "responsibility": "发出单轮模型请求并收集响应",
+    "decision": "请求本地取消、推理预算和临时提示回收必须由同一个 finally 管理",
+    "verification": "agentRuntimeThinkingGuard、agentRuntimeTaskNudge 检查中断及提示撤回"
+  },
+  "src/lib/agent/runtimeStream.ts:onChunk": {
+    "lines": 116,
+    "digest": "0109a798b62c70e27faf",
+    "previous": "src/lib/agent/runtime.ts:onChunk",
+    "responsibility": "合并单轮流式分片",
+    "decision": "工具参数进度、推理与正文共用流顺序，轮内可撤回正文并结算令牌",
+    "verification": "agentRuntime、agentRuntimeTruncation 核对分片及截断事件"
+  },
+  "src/lib/agent/runtimeTools.ts:createRunTools": {
+    "lines": 247,
+    "digest": "0987ce626aabb2330916",
+    "previous": "src/lib/agent/runtime.ts:runAgentInner",
+    "responsibility": "构建一次运行可见的工具集和调度器",
+    "decision": "已加载工具组和计划门禁跨轮变化，保留同一私有状态供准备和执行共享",
+    "verification": "agentRuntimeToolGroups、agentToolBudget 检查实际可见工具"
+  },
+  "src/lib/agent/runtimeTools.ts:dispatch": {
+    "lines": 154,
+    "digest": "20e22f1c10fe8e59a08b",
+    "previous": "src/lib/agent/runtime.ts:runAgentInner",
+    "responsibility": "调度一轮工具并按顺序附回结果",
+    "decision": "并行读与串行写受共同屏障约束，提前中止也必须补全调用配对",
+    "verification": "agentRuntimeParallel 检查屏障、顺序和中止"
+  },
+  "src/lib/agent/searchFiles.ts:searchWritingFiles": {
+    "lines": 137,
+    "digest": "27fab0b4b999b0a0f0d0",
+    "previous": "src/lib/agent/tools.ts:searchWritingFiles",
+    "responsibility": "搜索项目文本并截断结果",
+    "decision": "候选过滤、命中统计和上下文预览共享扫描预算，逐文件读取在独立模块",
+    "verification": "agentReadTools 检查路径范围与匹配输出"
+  },
+  "src/lib/agent/structured.ts:runStructuredTask": {
+    "lines": 101,
+    "digest": "aeebafffc9b56c0c2f95",
+    "responsibility": "获取并验证结构化任务结果",
+    "decision": "工具输出与 JSON 降级遵循相同目标契约，保留有界重试及统一解析出口",
+    "verification": "agentStructured、agentStructuredJson 检查格式和解析失败"
+  },
+  "src/lib/agent/subagent.ts:executeDelegate": {
+    "lines": 259,
+    "digest": "c4e90e375edc266af010",
+    "responsibility": "为指定子代理准备隔离上下文并执行",
+    "decision": "子代理可见工具、事件父步骤和用量要随本次委派统一，真实传输由运行时处理",
+    "verification": "subagent、delegateShape 检查允许的角色与调用形状"
+  },
+  "src/lib/agent/write/loreAssets.ts:copyLoreFileTool": {
+    "lines": 121,
+    "digest": "9417306ed841ef01c0a4",
+    "responsibility": "复制指定知识条目附件",
+    "decision": "源和目标均需完成路径校验及冲突判断后才允许写入，回执跟随实际落点",
+    "verification": "agentWriteTools 检查附件复制与重名"
+  },
+  "src/lib/agent/write/loreAssets.ts:moveLoreEntityTool": {
+    "lines": 123,
+    "digest": "202c0721a1b1d875ffe3",
+    "responsibility": "移动知识条目并更新索引",
+    "decision": "计划许可、目标分类和原条目身份绑定，迁移后才发布变更",
+    "verification": "agentOrganizeTools、agentWriteTools 验证移动和许可"
+  },
+  "src/lib/agent/write/loreBody.ts:editLoreFileTool": {
+    "lines": 109,
+    "digest": "3ad9fd6cb72ebd7ff32d",
+    "previous": "src/lib/agent/write/loreFiles.ts:editLoreFileTool",
+    "responsibility": "按精确查找片段编辑条目正文",
+    "decision": "匹配唯一性和备份必须针对同一输入版本，禁止前置元数据误改",
+    "verification": "agentWriteTools 检查匹配歧义和正文边界"
+  },
+  "src/lib/agent/write/loreBody.ts:rewriteLoreLinesTool": {
+    "lines": 103,
+    "digest": "c5a068dbf23cf1af2196",
+    "previous": "src/lib/agent/write/loreFiles.ts:rewriteLoreLinesTool",
+    "responsibility": "按行改写条目正文",
+    "decision": "行号与被替换文本同源，先验证目标范围再保存并更新记录",
+    "verification": "agentWriteTools 检查行区间和变更回执"
+  },
+  "src/lib/agent/write/loreFacets.ts:createLoreFacetTool": {
+    "lines": 148,
+    "digest": "c7487397e2aed3d5bde9",
+    "previous": "src/lib/agent/write/loreFiles.ts:createLoreFacetTool",
+    "responsibility": "创建知识条目的分面",
+    "decision": "分面文件名、槽位和归属实体受共同约束，成功写入后再发布",
+    "verification": "agentWriteTools、facetSlots 验证分面创建与槽位"
+  },
+  "src/lib/agent/write/loreFacets.ts:updateFacetMetaTool": {
+    "lines": 175,
+    "digest": "540220a7ca344050a758",
+    "previous": "src/lib/agent/write/loreFiles.ts:updateFacetMetaTool",
+    "responsibility": "变更分面元数据并保留原文",
+    "decision": "标题、展示和归组共享同一前置元数据，需原子地合成一次改写",
+    "verification": "agentWriteTools、loreFacetBlocks 检查分组和保留项"
+  },
+  "src/lib/agent/write/loreFiles.ts:updateLoreFileTool": {
+    "lines": 214,
+    "digest": "f951ac4c16975a9d8798",
+    "responsibility": "替换知识条目整份文件",
+    "decision": "完整内容写入需识别主文件或分面、保留受保护字段并备份旧稿",
+    "verification": "agentWriteTools 检查主文件与分面替换"
+  },
+  "src/lib/agent/write/loreFiles.ts:updateLoreMetaTool": {
+    "lines": 142,
+    "digest": "6c006eca248af6e5eaac",
+    "responsibility": "更新条目头部字段",
+    "decision": "按字段合并而不重建正文，空值和显式清除在同一解析位置处理",
+    "verification": "agentWriteTools、entityFrontmatter 核对字段保存"
+  },
+  "src/lib/agent/write/manuscriptEdit.ts:insertLinesTool": {
+    "lines": 123,
+    "digest": "8b2fca35dad2705149df",
+    "previous": "src/lib/agent/write/manuscript.ts:insertLinesTool",
+    "responsibility": "构造多点插行审批提案",
+    "decision": "所有插入点基于未改稿的同一行号空间，先验证再计算预览",
+    "verification": "agentWriteTools、editApply 检查批量插入顺序与范围"
+  },
+  "src/lib/agent/write/planGate.ts:proposeLorePlanTool": {
+    "lines": 108,
+    "digest": "f4a80f18e38c254ed6dd",
+    "responsibility": "生成知识库写入计划并等待确认",
+    "decision": "计划版本与下一步许可绑定，批准前不得开放写工具",
+    "verification": "plan、planLedger 验证批准、拒绝和计划消耗"
+  },
+  "src/lib/ai/anthropic.ts:streamAnthropic": {
+    "lines": 567,
+    "digest": "4f214ed32d221340681c",
+    "responsibility": "Anthropic 流式轮次协调",
+    "decision": "保留外层协议重试，单次请求及事件归并有独立闭包，重试需保留已输出标志",
+    "verification": "aiClient、streamUsage 检查回退与用量"
+  },
+  "src/lib/ai/anthropic.ts:runOnce": {
+    "lines": 320,
+    "digest": "72845db0f828d6507cb2",
+    "responsibility": "发送一次 Anthropic 消息请求",
+    "decision": "流解析占主要嵌套跨度，同次请求的响应状态与取消在本层闭合",
+    "verification": "aiClient、sseDrain 检查流结束"
+  },
+  "src/lib/ai/anthropic.ts:parseData": {
+    "lines": 150,
+    "digest": "9dd96f697bfce40b7f43",
+    "responsibility": "合并 Anthropic SSE 事件",
+    "decision": "增量文本、推理与工具按 block 序号对应，结束事件才能结算",
+    "verification": "streamUsage、aiClient 检查工具片段"
+  },
+  "src/lib/ai/apiLog.ts:beginApiLog": {
+    "lines": 112,
+    "digest": "6e35fe0a838d99002767",
+    "responsibility": "管理单次 API 日志",
+    "decision": "创建、脱敏、收尾共用同一日志记录，保留局部回调",
+    "verification": "apiLog 检查敏感字段与完成态"
+  },
+  "src/lib/ai/chatDelta.ts:createChatDeltaReader": {
+    "lines": 127,
+    "digest": "a6cb391f5d3c1472781f",
+    "responsibility": "生成增量聊天响应读取器",
+    "decision": "同一个闭包追踪跨帧工具参数和文本，避免跨请求共享",
+    "verification": "chatDelta 检查分包与工具参数"
+  },
+  "src/lib/ai/configSchema.ts:ensureAiSchema": {
+    "lines": 121,
+    "digest": "beb91ecf6cbb32e015ee",
+    "previous": "src/lib/ai/configDb.ts:ensureAiSchema",
+    "responsibility": "初始化 AI 配置库表",
+    "decision": "升级顺序依赖旧列存在性，保持一个幂等入口",
+    "verification": "configImportTx、usageBackfill 检查升级后的读写"
+  },
+  "src/lib/ai/configTransfer.ts:parseConfigBundle": {
+    "lines": 234,
+    "digest": "defb1312fe3039de43ac",
+    "responsibility": "校验并归一化配置包",
+    "decision": "各版本字段需交叉验证引用，解析与实际导入分离",
+    "verification": "configTransferFormats、configTransferRoundTrip 检查兼容与往返"
+  },
+  "src/lib/ai/dashscope.ts:streamDashscope": {
+    "lines": 107,
+    "digest": "376baa122d226dd6a0c3",
+    "responsibility": "转接 DashScope 原生流",
+    "decision": "协议事件、增量回调与终止按单次响应串联",
+    "verification": "dashscope 检查原生消息"
+  },
+  "src/lib/ai/endpointProbe.ts:chatRequest": {
+    "lines": 187,
+    "digest": "07aeaa25abc2dcb897a0",
+    "responsibility": "构造端点能力探测请求",
+    "decision": "不同探针的请求形状集中选择，发送与判定独立",
+    "verification": "endpointProbe、endpointProbeNative 检查探针负载"
+  },
+  "src/lib/ai/gemini.ts:streamGemini": {
+    "lines": 284,
+    "digest": "339eb42a5c2c3714095c",
+    "responsibility": "驱动 Gemini 内容生成流",
+    "decision": "单次消费统一累积候选、结束原因与服务用量，保持事件先后",
+    "verification": "aiClient、streamUsage 检查 Gemini 输出"
+  },
+  "src/lib/ai/geminiInteractions.ts:streamGeminiInteractions": {
+    "lines": 440,
+    "digest": "74ec9f991839d7aa9207",
+    "responsibility": "协调 Gemini Interactions 事件流",
+    "decision": "内嵌行解析器占部分跨度，同一次交互 id 与增量状态必须一致",
+    "verification": "geminiInteractions 检查交互事件与结束"
+  },
+  "src/lib/ai/geminiInteractions.ts:processLine": {
+    "lines": 163,
+    "digest": "32c1fac0baed9477ceb2",
+    "responsibility": "解析交互流的单行事件",
+    "decision": "根据同一协议判别字段分流，跨事件拼接复用闭包",
+    "verification": "geminiInteractions 检查工具分片"
+  },
+  "src/lib/ai/imageChat.ts:chatImage": {
+    "lines": 159,
+    "digest": "f8d4b3bc3ed892fa8120",
+    "previous": "src/lib/ai/image.ts:chatImage",
+    "responsibility": "按会话协议请求图片",
+    "decision": "保留同一接口的媒体编码及返回提取，图片路径由上层路由决定",
+    "verification": "imageClient、imageDialects 检查会话协议"
+  },
+  "src/lib/ai/imageComfy.ts:comfyImage": {
+    "lines": 131,
+    "digest": "736982bb2e0e7eb211e2",
+    "previous": "src/lib/ai/image.ts:comfyImage",
+    "responsibility": "执行 Comfy 工作流出图",
+    "decision": "任务提交、轮询和取回共享一次任务标识及取消信号",
+    "verification": "workflow、imageClient 检查工作流参数与结果"
+  },
+  "src/lib/ai/index.ts:sendOnce": {
+    "lines": 110,
+    "digest": "ff6797c04aaf81685e16",
+    "responsibility": "执行一次统一模型请求",
+    "decision": "只负责匹配传输适配器及回调，不在此复制供应商解析",
+    "verification": "aiClient、routes 检查路由选择"
+  },
+  "src/lib/ai/jsonMode.ts:jsonModeShaping": {
+    "lines": 142,
+    "digest": "e8cd46d5f3d04c2897af",
+    "responsibility": "选择 JSON 输出约束",
+    "decision": "结构化模式与兼容回退互斥，放在一个纯策略中便于穷举",
+    "verification": "aiJsonMode、aiJsonSchemaStrict 检查降级"
+  },
+  "src/lib/ai/modelCatalog/compile.ts:compileModelRegistry": {
+    "lines": 294,
+    "digest": "c0f756955e277a02067b",
+    "responsibility": "编译模型注册表",
+    "decision": "名称、别名及能力来源在同次构建中校验，全量冲突不可分批吞掉",
+    "verification": "modelCatalog、modelCatalogSync 检查唯一性及同步"
+  },
+  "src/lib/ai/openai.ts:streamOpenAI": {
+    "lines": 143,
+    "digest": "0bad87f640e6d289f8a5",
+    "responsibility": "发起 OpenAI 会话流",
+    "decision": "保留传输生命周期，分包处理已委派增量读取器",
+    "verification": "aiClient、chatDelta 检查工具流"
+  },
+  "src/lib/ai/reasoning.ts:reasoningBody": {
+    "lines": 102,
+    "digest": "2e2bc95518b02ea4cdf2",
+    "responsibility": "生成推理请求选项",
+    "decision": "模型分类匹配有优先级，保留单一纯函数防止发送冲突字段",
+    "verification": "thinkingCategory、wireThinks 检查字段形状"
+  },
+  "src/lib/ai/responses.ts:streamResponses": {
+    "lines": 343,
+    "digest": "2767db1b0510d00357b0",
+    "responsibility": "消费 Responses API 流",
+    "decision": "每次响应以同一清单追踪输出项，事件解析已分层，保持结束顺序",
+    "verification": "responses、streamUsage 检查文本与计费"
+  },
+  "src/lib/ai/responses.ts:parseData": {
+    "lines": 111,
+    "digest": "9661fa4513a540308cf3",
+    "responsibility": "分发 Responses 事件",
+    "decision": "增量与最终消息互为补充，统一去重避免重复输出",
+    "verification": "responses 检查增量及完成事件"
+  },
+  "src/lib/asr/run.ts:transcribeFileInner": {
+    "lines": 137,
+    "digest": "13e9dcdc74e40ed05278",
+    "responsibility": "编排单文件语音识别",
+    "decision": "命中缓存、上传与轮询是互斥或有序步骤，保持计费边界清晰",
+    "verification": "runFiletrans、runSync 检查缓存和请求"
+  },
+  "src/lib/asr/tool.ts:transcribeAudioTool": {
+    "lines": 125,
+    "digest": "d8a1fec4b65107508b93",
+    "responsibility": "构造转写审批工具",
+    "decision": "参数、媒体校验和审批卡共用同一文件信息，未批准不能上传",
+    "verification": "asr/tool、proposalApply 检查付费前置条件"
+  },
+  "src/lib/configsync/client.ts:createConfigSyncClient": {
+    "lines": 104,
+    "digest": "76caddfbf2fdde1c8b03",
+    "responsibility": "创建配置同步客户端",
+    "decision": "各端点共用认证配置和请求封装，跨度包括方法集合",
+    "verification": "configSyncClient 检查路径与错误"
+  },
+  "src/lib/consistency/review.ts:runWindow": {
+    "lines": 227,
+    "digest": "06a6c9ec242c2e210e33",
+    "responsibility": "运行一致性检查单窗口",
+    "decision": "窗口局部的工具与证据只在本轮生效，保留局部状态隔离",
+    "verification": "consistencyReview、consistencyReviewTools 检查发现范围"
+  },
+  "src/lib/context/budget.ts:planContextBudget": {
+    "lines": 107,
+    "digest": "029bded02ad862ab12dc",
+    "responsibility": "分配上下文预算",
+    "decision": "各层额度消耗同一个剩余量，保留计算顺序和边界取整",
+    "verification": "budget 检查窗口上限"
+  },
+  "src/lib/context/documentRetrieval.ts:retrieveDocument": {
+    "lines": 109,
+    "digest": "71e409e758a62e63e9d9",
+    "responsibility": "检索相关文档片段",
+    "decision": "返回片段的排名与裁剪使用同一候选集合，读盘由外部提供",
+    "verification": "documentRetrieval 检查匹配和降级"
+  },
+  "src/lib/context/facetImages.ts:prepareFacetImages": {
+    "lines": 114,
+    "digest": "16901987b4bd4fb58cca",
+    "responsibility": "准备侧面图片上下文",
+    "decision": "图片准入及可用额度在集合内递减，失败后继续筛选",
+    "verification": "facetImages 检查图片限额"
+  },
+  "src/lib/context/loreSelect.ts:selectLore": {
+    "lines": 451,
+    "digest": "ec90e183821a9f42369c",
+    "responsibility": "按相关性和预算选取知识条目",
+    "decision": "多轮优先级共享已选条目与预算，拆成独立筛选器易重复注入，保留纯选择过程",
+    "verification": "loreSelect、collectionDigest 检查优先级及截断"
+  },
+  "src/lib/context/rag.ts:assembleContext": {
+    "lines": 136,
+    "digest": "d302b312fb3bdaea2af0",
+    "responsibility": "组装写作任务上下文",
+    "decision": "各来源已独立计算，保留统一装配次序便于核对预算和实际提示",
+    "verification": "rag、currentTime 检查层次与时钟"
+  },
+  "src/lib/context/rag.ts:assembleTurnInjection": {
+    "lines": 111,
+    "digest": "f0bc065f2afa3728c04f",
+    "responsibility": "组装聊天当轮注入",
+    "decision": "遵循与历史分开的当轮顺序，避免切换时重写旧消息",
+    "verification": "rag、chatInject 检查当轮材料"
+  },
+  "src/lib/context/stateGroups.ts:prepareStateGroups": {
+    "lines": 116,
+    "digest": "dc4a355a3c5de4e3968d",
+    "responsibility": "预备结构化状态组",
+    "decision": "按组筛选并汇集对应材料，读取失败处理随分组执行",
+    "verification": "stateGroups 检查分组范围"
+  },
+  "src/lib/diff/blocks.ts:rewriteWindows": {
+    "lines": 121,
+    "digest": "b9eb0534820e66123096",
+    "responsibility": "划分改写差异窗口",
+    "decision": "窗口边界与重叠合并依赖前一窗口位置，保留有序扫描",
+    "verification": "diffWindows 检查相邻块和重叠"
+  },
+  "src/lib/docx/blocks.ts:markdownToBlocks": {
+    "lines": 117,
+    "digest": "9d4b47cf1a7dd5fb3332",
+    "responsibility": "转换 Markdown 块为文档中间结构",
+    "decision": "不同块共享解析状态，保持原文顺序，样式解析独立",
+    "verification": "docx/blocks 检查块语义"
+  },
+  "src/lib/docx/format.ts:parseDocFormat": {
+    "lines": 104,
+    "digest": "2672f7266cd77ee6a0ed",
+    "responsibility": "解码文档格式定义",
+    "decision": "对同一输入进行字段校验与缺省填充，布局应用在下游",
+    "verification": "parseFormat 检查非法值"
+  },
+  "src/lib/docx/write.ts:blocksToDocx": {
+    "lines": 111,
+    "digest": "84b48926f05a9910f62d",
+    "responsibility": "把文档块组装成 DOCX",
+    "decision": "包级资源与段落共享引用，块渲染已独立",
+    "verification": "docx/roundtrip 检查导出回读"
+  },
+  "src/lib/docx/write.ts:renderBlock": {
+    "lines": 120,
+    "digest": "c5eb5ad4e76ae079af10",
+    "responsibility": "按类型渲染单个文档块",
+    "decision": "按可辨识联合进行一次分派，保留完整分支便于发现遗漏",
+    "verification": "docx/blocks、roundtrip 检查块映射"
+  },
+  "src/lib/editor/scrollSync.ts:linkScrollers": {
+    "lines": 121,
+    "digest": "5d954c091a81c0b743fc",
+    "responsibility": "绑定编辑与预览滚动同步",
+    "decision": "双向事件互斥且共用解绑时机，闭包避免同步反馈循环",
+    "verification": "scrollSync 检查滚动映射与解除"
+  },
+  "src/lib/extagent/drivers/agy/driver.ts:runTurn": {
+    "lines": 178,
+    "digest": "ada2a851c3e4d56e759a",
+    "responsibility": "执行 agy 驱动一轮交互",
+    "decision": "会话、事件订阅和中止按单轮收放，底层协议复用 RPC",
+    "verification": "agy 检查会话恢复和取消"
+  },
+  "src/lib/extagent/drivers/codex/driver.ts:runTurn": {
+    "lines": 242,
+    "digest": "05b1f4b65af3a44cb4f8",
+    "responsibility": "执行 Codex 驱动一轮交互",
+    "decision": "同轮通知和审批必须匹配当前线程及轮次，保留清理顺序",
+    "verification": "codex 检查通知路由及权限"
+  },
+  "src/lib/googleSlides/deckRequests.ts:buildCreateDeckRequests": {
+    "lines": 458,
+    "digest": "a2cf5111aeb4f26678e1",
+    "previous": "src/lib/googleSlides/slides.ts:buildCreateDeckRequests",
+    "responsibility": "生成整套 Slides API 请求",
+    "decision": "纯构建过程，无网络副作用，外层包含逐页回调并统一控制对象顺序",
+    "verification": "googleSlides/slides 检查批次和引用"
+  },
+  "src/lib/googleSlides/deckRequests.ts:forEach": {
+    "lines": 440,
+    "digest": "d5e2fc0b33ad80d75c6c",
+    "previous": "src/lib/googleSlides/slides.ts:forEach",
+    "responsibility": "把当前幻灯片编成对象请求",
+    "decision": "按版式互斥选择，创建与引用须同序，文本框和卡片网格已委派布局模块",
+    "verification": "googleSlides/slides 检查版式请求"
+  },
+  "src/lib/googleSlides/drive.ts:uploadPptxToSlides": {
+    "lines": 125,
+    "digest": "6f2d2254fd4b1faa8853",
+    "responsibility": "上传并转换演示文档",
+    "decision": "同一上传事务依次处理元数据、文件内容和返回资源标识",
+    "verification": "googleSlides/drive 检查 MIME 与上传结果"
+  },
+  "src/lib/googleSlides/slideLayout.ts:addTextBox": {
+    "lines": 117,
+    "digest": "5168267716f635deb306",
+    "previous": "src/lib/googleSlides/slides.ts:addTextBox",
+    "responsibility": "生成文本框创建及样式操作",
+    "decision": "同一对象 id 串接创建和格式化，保持操作依赖",
+    "verification": "googleSlides/slides 检查文字和样式"
+  },
+  "src/lib/googleSlides/slideLayout.ts:renderCardGrid": {
+    "lines": 139,
+    "digest": "4ee70ddab7211563e9bc",
+    "previous": "src/lib/googleSlides/slides.ts:renderCardGrid",
+    "responsibility": "排版幻灯片卡片网格",
+    "decision": "网格尺寸和每格定位依赖统一测算，底层形状通过共用函数创建",
+    "verification": "googleSlides/slides 检查网格位置"
+  },
+  "src/lib/googleSlides/slides.ts:createPresentationWithSlides": {
+    "lines": 151,
+    "digest": "6a00624d8ab5140122e9",
+    "responsibility": "协调云端创建演示文稿",
+    "decision": "先创建再批量填充，部分成功需保留云端标识，布局已抽走",
+    "verification": "googleSlides/slides 检查创建及异常"
+  },
+  "src/lib/image/illustrate.ts:runIllustration": {
+    "lines": 164,
+    "digest": "5e2b55e9eff82e1c7c88",
+    "responsibility": "执行批准后的插图任务",
+    "decision": "模型选择、参考图与成品共享目的地和取消信号，实际传输由图片适配器负责",
+    "verification": "illustrateEditSize、illustrateNegative 检查编辑与退化"
+  },
+  "src/lib/lore/entity.ts:scanEntity": {
+    "lines": 134,
+    "digest": "832cd80c96ac89e3dacb",
+    "responsibility": "扫描单个知识实体目录",
+    "decision": "同一目录索引和侧面合并产出一个实体，目录遍历在上层",
+    "verification": "loreScanListing、entityFrontmatter 检查索引解析"
+  },
+  "src/lib/lore/galleryGeneration.ts:runGalleryBatch": {
+    "lines": 115,
+    "digest": "7cf2772767aad8eeb2cb",
+    "responsibility": "执行图集批处理",
+    "decision": "逐图结果共享当前条目和进度，保留部分成功记录",
+    "verification": "galleryGeneration 检查逐图结果和失败"
+  },
+  "src/lib/lore/generator.ts:generateLore": {
+    "lines": 131,
+    "digest": "bcf116fbe1f98e287d4d",
+    "responsibility": "按输入生成知识实体候选",
+    "decision": "一次生成共用提示上下文、回调及解析策略，保存由上层确认",
+    "verification": "loreGenerator 检查候选结构"
+  },
+  "src/lib/lore/presentation.ts:buildEntryPresentation": {
+    "lines": 123,
+    "digest": "e92b5e9cc4fddfd51e82",
+    "responsibility": "投影条目阅读模型",
+    "decision": "纯映射需统一字段顺序和可见性，不写回原始材料",
+    "verification": "presentation 检查阅读视图"
+  },
+  "src/lib/lore/splitter.ts:splitLore": {
+    "lines": 141,
+    "digest": "92033922046269ecc2b2",
+    "responsibility": "构造知识拆分建议",
+    "decision": "候选均取自同一输入，解析结果与原文关联，落盘另有入口",
+    "verification": "splitter、splitApply 检查候选和应用边界"
+  },
+  "src/lib/mcp/config.ts:saveMcpServer": {
+    "lines": 158,
+    "digest": "6c868957a3276b5593d2",
+    "responsibility": "提交 MCP 服务配置",
+    "decision": "外层持有配置更新边界，主要跨度来自内嵌修改器，不拆散写入锁",
+    "verification": "mcp/config 检查配置合并"
+  },
+  "src/lib/mcp/config.ts:mutate": {
+    "lines": 156,
+    "digest": "671c03b0dc70abb52562",
+    "responsibility": "修改单个 MCP 服务条目",
+    "decision": "连接方式互斥，改名及旧字段清理必须在同一配置快照内完成",
+    "verification": "mcp/config 检查改名与兼容"
+  },
+  "src/lib/mcp/oauth.ts:authorizeMcpServer": {
+    "lines": 180,
+    "digest": "f439fa77b0f257cb2417",
+    "responsibility": "管理 MCP 授权流程",
+    "decision": "单次授权的状态、回调及凭据交换必须配对并统一清理",
+    "verification": "mcp/oauth 检查回调校验与失败"
+  },
+  "src/lib/pptx/harvester.js:<anonymous>": {
+    "lines": 807,
+    "digest": "490e26075606d2e044a6",
+    "responsibility": "隔离沙箱内的幻灯片采集环境",
+    "decision": "外壳包住多个内部函数以隔绝页面全局对象，执行边界由 CSP 哈希固定",
+    "verification": "pptxHarvesterCsp、pptxHarvester 检查完整性和采集"
+  },
+  "src/lib/pptx/harvester.js:harvestSlide": {
+    "lines": 286,
+    "digest": "66367d8f5672b556f78a",
+    "responsibility": "从单页 DOM 采集元素",
+    "decision": "保留同页几何快照与累积顺序，测量已下沉",
+    "verification": "pptxHarvester 检查单页元素"
+  },
+  "src/lib/pptx/harvester.js:measure": {
+    "lines": 186,
+    "digest": "8f11b77d390d974eb032",
+    "responsibility": "测量可导出的 DOM 节点",
+    "decision": "共享同一坐标系和计算样式，对应元素的形状与文本须对齐",
+    "verification": "pptxHarvester 检查坐标及样式"
+  },
+  "src/lib/pptx/lint.ts:lintDeckSource": {
+    "lines": 136,
+    "digest": "7c882c651aa074870cb9",
+    "responsibility": "检查幻灯片源文档",
+    "decision": "同一遍历归并规则告警，修复与导出不在此处",
+    "verification": "pptxLint 检查问题定位"
+  },
+  "src/lib/pptx/native/layout.ts:layoutDeck": {
+    "lines": 103,
+    "digest": "d59d4c759f24078a6d1f",
+    "responsibility": "计算原生幻灯片布局",
+    "decision": "同一页尺寸和主题驱动所有元素几何，输出阶段不再定位",
+    "verification": "native/layout 检查边界和溢出"
+  },
+  "src/lib/profile/parseProfile.ts:parseProfile": {
+    "lines": 148,
+    "digest": "3883a81fca6eb4f34f60",
+    "previous": "src/lib/profile/model.ts:parseProfile",
+    "responsibility": "解析工作区能力配置",
+    "decision": "多版输入归一为当前结构，版本分支互斥且不涉及启用状态写入",
+    "verification": "profileFile、profile 检查旧版兼容"
+  },
+  "src/lib/roleplay/context.ts:seedRoleplayHistory": {
+    "lines": 136,
+    "digest": "cd4355810526829bac11",
+    "responsibility": "生成角色扮演初始历史",
+    "decision": "绑定与种子消息各有生命周期，统一构建固定相对次序",
+    "verification": "roleplay/context 检查绑定块和种子分离"
+  },
+  "src/lib/roleplay/run.ts:prepareContinuedHistory": {
+    "lines": 101,
+    "digest": "5b1e501fb6ece14b9b07",
+    "responsibility": "准备连续角色回合历史",
+    "decision": "按会话延续上轮上下文，避免压缩时重建不变的绑定",
+    "verification": "roleplay/run 检查连续回合"
+  },
+  "src/lib/roleplay/story/context.ts:seedStoryActorHistory": {
+    "lines": 166,
+    "digest": "dd76342d00ea4847871d",
+    "responsibility": "初始化剧情演员历史",
+    "decision": "演员身份与可见信息按同一演员快照生成，不共享其他角色私密材料",
+    "verification": "story/context 检查演员视角"
+  },
+  "src/lib/roleplay/story/directorContext.ts:buildDirectorContext": {
+    "lines": 179,
+    "digest": "3ac8919ad4fec344f79b",
+    "responsibility": "组装导演上下文",
+    "decision": "统一选择导演可见的叙事状态和演员材料，执行计划由另一层负责",
+    "verification": "story/director 检查提示内容"
+  },
+  "src/lib/roleplay/story/directorDossier.ts:buildPresentCastDossier": {
+    "lines": 101,
+    "digest": "99f869c84926c7232ef1",
+    "responsibility": "整理在场演员档案",
+    "decision": "根据同一场景名单筛选与排列，避免缺席演员资料混入",
+    "verification": "story/director 检查在场范围"
+  },
+  "src/lib/roleplay/story/knowledge.ts:mergeStoryKnowledge": {
+    "lines": 124,
+    "digest": "fd878a0935793c6a1ffb",
+    "responsibility": "合并剧情知识",
+    "decision": "同一知识集合内处理可见性与重复记录，保持输入不可变",
+    "verification": "story/knowledge 检查去重与范围"
+  },
+  "src/lib/roleplay/story/orchestrator.ts:runSceneOrchestration": {
+    "lines": 263,
+    "digest": "6668e297883d7641063f",
+    "responsibility": "协调单场剧情调度",
+    "decision": "按导演决策串联角色步骤，角色执行经依赖注入，保留终止判断与次序",
+    "verification": "story/orchestrator 检查调度边界"
+  },
+  "src/lib/roleplay/story/readers.ts:storySceneReader": {
+    "lines": 157,
+    "digest": "e6f568ab23ba6b3b9eac",
+    "responsibility": "创建剧情场景读取接口",
+    "decision": "多个读取方法共用可见性约束，闭包只持有本场景数据",
+    "verification": "story/readers 检查跨角色隔离"
+  },
+  "src/lib/roleplay/story/run.ts:prepareStorySeededHistory": {
+    "lines": 109,
+    "digest": "8200cdca8be0625fa226",
+    "responsibility": "准备新剧情回合历史",
+    "decision": "新会话只装入一次初始材料，与延续回合的折叠路径分开",
+    "verification": "story/run 检查首轮历史"
+  },
+  "src/lib/roleplay/story/run.ts:prepareStoryContinuedHistory": {
+    "lines": 157,
+    "digest": "67cc634011a14131945c",
+    "responsibility": "准备延续剧情回合历史",
+    "decision": "复用已有上下文并增补本轮可见信息，维持消息顺序",
+    "verification": "story/run 检查延续和压缩"
+  },
+  "src/lib/roleplay/story/settlement.ts:previewStorySettlement": {
+    "lines": 108,
+    "digest": "47aa181c538e5862ee48",
+    "responsibility": "预览剧情结算结果",
+    "decision": "同一候选变更集在确认前只读计算，避免预览触发落盘",
+    "verification": "story/settlement 检查预览无副作用"
+  },
+  "src/lib/roleplay/story/settlement.ts:commitStorySettlement": {
+    "lines": 277,
+    "digest": "64c37a77149df15aab6b",
+    "responsibility": "提交剧情结算",
+    "decision": "多份记录有一致性依赖，按一次提交组织校验及失败处理",
+    "verification": "story/settlement 检查提交和冲突"
+  },
+  "src/lib/roleplay/story/transcript.ts:parseStoryTranscript": {
+    "lines": 124,
+    "digest": "584cb417803fa8cb009a",
+    "responsibility": "解析剧情记录",
+    "decision": "逐段解析和兼容旧格式在同一语法入口，写回由独立序列化处理",
+    "verification": "story/transcript 检查往返"
+  },
+  "src/lib/sync/client.ts:createSyncClient": {
+    "lines": 141,
+    "digest": "6c65fa47b8a6aba627c4",
+    "responsibility": "创建知识库同步客户端",
+    "decision": "各端点共享认证与传输，冲突决策由同步计划负责",
+    "verification": "syncClient 检查服务请求"
+  },
+  "src/lib/theme/markdownThemes.ts:baseCss": {
+    "lines": 169,
+    "digest": "d5c3de427ae1ab9d3600",
+    "responsibility": "生成 Markdown 主题基础 CSS",
+    "decision": "主要为连续样式文本，无跨层执行或状态写入",
+    "verification": "markdownThemes 检查主题输出"
+  },
+  "src/lib/theme/validate.ts:validateMarkdownRules": {
+    "lines": 133,
+    "digest": "8eb225d5179bc8e6632f",
+    "responsibility": "验证 Markdown 主题规则",
+    "decision": "单一规则集统一产生拒绝代码，不在验证器内拼接界面措辞",
+    "verification": "themeMarkdownValidate 检查拒绝原因"
+  },
+  "src/stores/agent/approvals.ts:approvalActions": {
+    "lines": 384,
+    "digest": "bbfff7aa287aa0948f1d",
+    "previous": "src/stores/agentStore.ts:useAgentStore",
+    "responsibility": "创建审批队列动作",
+    "decision": "多种卡片共享 runId 作用域和批量拒绝，付费申请现绑定项目会话，执行委派独立模块",
+    "verification": "agentStoreApprovals、agentIllustrateGrant 检查重复批准和撤销"
+  },
+  "src/stores/agent/chatJob.ts:executeChatJob": {
+    "lines": 483,
+    "digest": "993173248fc2160ccfa8",
+    "responsibility": "驱动单轮模型聊天",
+    "decision": "已拆检索、归纳和工具绑定，保留一处历史追加与控制器生命周期，检查异步返回所有权",
+    "verification": "agentStoreRetry、agentStoreCompact 检查失败重试与折叠"
+  },
+  "src/stores/agent/externalJob.ts:executeExternalJob": {
+    "lines": 238,
+    "digest": "3414ac034fd23df827b2",
+    "responsibility": "执行外部代理聊天作业",
+    "decision": "外部会话事件与权限回调只对当前作业生效，统一结束清理",
+    "verification": "agentExternal 检查驱动事件"
+  },
+  "src/stores/agent/externalSettings.ts:externalSettings": {
+    "lines": 236,
+    "digest": "2dfc67adef22886bce74",
+    "previous": "src/stores/agentStore.ts:useAgentStore",
+    "responsibility": "创建外部代理设置动作",
+    "decision": "多个会话配置变更共同维护预热失效条件，与执行作业分离",
+    "verification": "agentExternal 检查设置同步"
+  },
+  "src/stores/agent/manualCompact.ts:manualCompact": {
+    "lines": 108,
+    "digest": "ffc0759143cc2a977182",
+    "previous": "src/stores/agentStore.ts:useAgentStore",
+    "responsibility": "创建手动归纳动作",
+    "decision": "外层仅绑定读写状态，主要跨度来自明确要求归纳的内部动作",
+    "verification": "agentStoreCompact 检查手动入口"
+  },
+  "src/stores/agent/manualCompact.ts:compactChatNow": {
+    "lines": 101,
+    "digest": "07f4c9a632805634f37f",
+    "previous": "src/stores/agentStore.ts:compactChatNow",
+    "responsibility": "即时压缩指定聊天",
+    "decision": "强制归纳与轮前自动折叠触发条件不同，保留明确的反馈与恢复逻辑",
+    "verification": "agentStoreCompact 检查成功及失败反馈"
+  },
+  "src/stores/agentStore.ts:useAgentStore": {
+    "lines": 790,
+    "digest": "b7c3569b596d18ce3792",
+    "responsibility": "注册多会话聊天状态和操作",
+    "decision": "跨度包含多项独立动作，调度、审批和各类作业均已委派，保留共享会话表的统一更新",
+    "verification": "agentStoreStartup、agentStoreRetry 检查初始化和队列"
+  },
+  "src/stores/agentStore.ts:sendChatTo": {
+    "lines": 174,
+    "digest": "e2cd50730677be2f1f0a",
+    "responsibility": "冻结发送时的聊天任务",
+    "decision": "会话、文件焦点和模型快照必须一起确定，实际请求在队列执行阶段发送",
+    "verification": "chatTurnImages、agentStoreStartup 检查发送快照"
+  },
+  "src/stores/aiStore.ts:useAiStore": {
+    "lines": 407,
+    "digest": "bb5d6f9fe994efbf1697",
+    "responsibility": "注册模型与服务商配置状态",
+    "decision": "选择、删除和重载保持同一份模型引用，数据库访问由配置库封装",
+    "verification": "aiStoreRemoval、aiStoreSelection 检查失效选择"
+  },
+  "src/stores/aiTask/context.ts:prepareTask": {
+    "lines": 239,
+    "digest": "40565971aba7aba6a6e6",
+    "previous": "src/stores/aiTaskStore.ts:runTask",
+    "responsibility": "构建写作任务执行快照",
+    "decision": "一处校验能力包、目标文件和模型，生成可跨异步步骤复核的会话谓词",
+    "verification": "aiTaskDrafts、projectSession 检查任务归属"
+  },
+  "src/stores/aiTask/output.ts:taskOutput": {
+    "lines": 212,
+    "digest": "e7c2c3764f36814a59f4",
+    "previous": "src/stores/aiTaskStore.ts:runTask",
+    "responsibility": "建立写作任务输出通道",
+    "decision": "流更新、草稿落位及结束事件共享控制器，复用同一输出状态",
+    "verification": "aiTaskDrafts 检查多稿更新"
+  },
+  "src/stores/aiTask/output.ts:runDrafts": {
+    "lines": 121,
+    "digest": "785a14650a6896f1686d",
+    "previous": "src/stores/aiTaskStore.ts:runTask",
+    "responsibility": "运行多稿并发生成",
+    "decision": "各稿按序号保存结果，需等待本批完成后统一结束",
+    "verification": "aiTaskDrafts 检查并发与部分失败"
+  },
+  "src/stores/aiTaskStore.ts:runWritingComparison": {
+    "lines": 132,
+    "digest": "00591be050f738e2f5c0",
+    "responsibility": "协调对照写作任务",
+    "decision": "多份结果共用输入和对照状态，独立任务执行复用同一运行入口",
+    "verification": "aiTaskDrafts、aiTaskBadge 检查对照状态"
+  },
+  "src/stores/aiTaskStore.ts:createTaskState": {
+    "lines": 428,
+    "digest": "94d8893d634c6a44a9f3",
+    "responsibility": "创建独立任务状态容器",
+    "decision": "工厂包住初始化器，可为并行对照建立独立状态，无需复制动作定义",
+    "verification": "aiTaskDrafts 检查草稿隔离"
+  },
+  "src/stores/aiTaskStore.ts:<anonymous>": {
+    "lines": 425,
+    "digest": "849153581b6cde62aeb9",
+    "responsibility": "初始化任务状态和命令",
+    "decision": "外层回调登记任务状态与动作，大部分行属于内嵌 runTask，不重复拆出相同状态",
+    "verification": "aiTaskBadge、aiTaskDrafts 检查任务重置"
+  },
+  "src/stores/aiTaskStore.ts:runTask": {
+    "lines": 332,
+    "digest": "afdbb1c8af45ca35f2bf",
+    "responsibility": "编排写作任务运行",
+    "decision": "已分离准备、输出和审批卡，保留单个控制器的上下文装配、执行和回收，并传递会话谓词",
+    "verification": "aiTaskDrafts、agentStoreApprovals 检查控制器与卡片"
+  },
+  "src/stores/app/recent.ts:recentActions": {
+    "lines": 134,
+    "digest": "87100bc5e4f15f5a4f2b",
+    "previous": "src/stores/appStore.ts:useAppStore",
+    "responsibility": "维护最近项目操作",
+    "decision": "最近列表与固定项的变更共享持久化约束，路径标准化交由公共函数",
+    "verification": "recentProjects、pinnedProjects 检查去重和固定"
+  },
+  "src/stores/appStore.ts:useAppStore": {
+    "lines": 389,
+    "digest": "6f3e441772eccc4bec29",
+    "responsibility": "注册应用偏好及窗口动作",
+    "decision": "多项用户偏好同属应用层，存储使用统一偏好键，最近项目已独立",
+    "verification": "appStoreFontPacks、prefs 检查偏好读写"
+  },
+  "src/stores/batchStore.ts:useBatchStore": {
+    "lines": 118,
+    "digest": "0a8a4177fbe082a0a526",
+    "responsibility": "管理批处理执行状态",
+    "decision": "批次进度及取消标记随同一轮扫描更新，单项请求由任务层执行",
+    "verification": "batchRun 检查中断与推进"
+  },
+  "src/stores/configSyncStore.ts:useConfigSyncStore": {
+    "lines": 174,
+    "digest": "5ae19953490cde16a97a",
+    "responsibility": "维护配置备份的交互状态",
+    "decision": "上传下载共享端点和忙碌状态，传输和导入分别委派",
+    "verification": "configSyncStore 检查恢复与错误"
+  },
+  "src/stores/consistencyStore.ts:useConsistencyStore": {
+    "lines": 375,
+    "digest": "22aca5c9a9da5e41f840",
+    "responsibility": "注册一致性检查操作",
+    "decision": "状态工厂覆盖选择、进度和扫描动作，发现判定委派检查库",
+    "verification": "consistencySelection 检查选区状态"
+  },
+  "src/stores/consistencyStore.ts:scan": {
+    "lines": 199,
+    "digest": "7b6cbcfd1101db7549aa",
+    "responsibility": "调度一致性扫描",
+    "decision": "窗口依次推进且共用中止、轮次及已发现问题，保留完整扫描生命周期",
+    "verification": "consistencyRoundLimit 检查轮次处理"
+  },
+  "src/stores/editorStore.ts:useEditorStore": {
+    "lines": 191,
+    "digest": "b47e2930cbdc141311b2",
+    "responsibility": "协调编辑缓冲区状态",
+    "decision": "打开、修改和保存共同维护脏标记及计时器，字数和目录派生独立",
+    "verification": "editorStoreLoadFile、editorStoreSaveNow 检查切换与保存"
+  },
+  "src/stores/imageStore.ts:useImageStore": {
+    "lines": 153,
+    "digest": "e15bce5ff57b952070aa",
+    "responsibility": "管理出图会话状态",
+    "decision": "参数、结果和进行态按会话更新，模型请求和费用计算由下层负责",
+    "verification": "imageSession、imageOutput 检查会话与结果"
+  },
+  "src/stores/loreStore.ts:useLoreStore": {
+    "lines": 302,
+    "digest": "902dc92f50b1e0de591e",
+    "responsibility": "注册知识索引操作",
+    "decision": "增量刷新与全扫依赖同一队列；新条目写入与发布已转交 createLoreEntry",
+    "verification": "loreStoreRefresh、loreStoreScan、loreStoreSelectFile 检查旧会话"
+  },
+  "src/stores/memoryStore.ts:useMemoryStore": {
+    "lines": 185,
+    "digest": "77a4d7f0a513bb0d9b82",
+    "responsibility": "管理当前文档记忆状态",
+    "decision": "加载、生成与保存需匹配同一活动文件，保留覆盖防护",
+    "verification": "memoryStoreGenerate 检查生成归属"
+  },
+  "src/stores/outputRecoveryStore.ts:useOutputRecoveryStore": {
+    "lines": 126,
+    "digest": "0d37d7961bd59cae6edb",
+    "responsibility": "管理中断输出恢复状态",
+    "decision": "选取、恢复与丢弃共用记录列表，序列化在恢复库中完成",
+    "verification": "outputRecoveryStore 检查恢复后清理"
+  },
+  "src/stores/project/files.ts:fileActions": {
+    "lines": 178,
+    "digest": "888b793c069d25fd06bb",
+    "previous": "src/stores/projectStore.ts:useProjectStore",
+    "responsibility": "绑定项目文件树操作",
+    "decision": "增删移动后统一维护树和活动文件位置，文件系统操作封装在下层",
+    "verification": "projectDocuments、projectMoveSpine 检查移动与刷新"
+  },
+  "src/stores/project/workspace.ts:workspaceActions": {
+    "lines": 199,
+    "digest": "faca872a9ce0dbd7d36b",
+    "previous": "src/stores/projectStore.ts:useProjectStore",
+    "responsibility": "绑定工作区配置操作",
+    "decision": "能力包和类别调整共同更新工作区快照，持久化由配置模块负责",
+    "verification": "projectStoreProfile 检查配置重载"
+  },
+  "src/stores/projectStore.ts:useProjectStore": {
+    "lines": 148,
+    "digest": "b1cccb681ccfc1564c52",
+    "responsibility": "注册项目开关与状态入口",
+    "decision": "切换代次、项目锁和回调顺序必须一致，文件树和配置动作已分离",
+    "verification": "projectSession、projectStoreProfile 检查重开及会话"
+  },
+  "src/stores/roleplay/prepareJob.ts:prepareJob": {
+    "lines": 214,
+    "digest": "638cd6638e5848ced9f3",
+    "responsibility": "预备角色作业上下文",
+    "decision": "演员、当前场景与记忆在同一快照中解析，实际执行另有入口",
+    "verification": "roleplay/store、roleplayQueue 检查作业准备"
+  },
+  "src/stores/roleplay/queue.ts:createJobQueue": {
+    "lines": 187,
+    "digest": "fe09669d05e6bd1123b0",
+    "responsibility": "创建角色作业队列",
+    "decision": "排队、运行和取消共享槽位计数，避免不同角色互相解除审批",
+    "verification": "roleplayQueue 检查并发与排队取消"
+  },
+  "src/stores/roleplay/runJob.ts:runJob": {
+    "lines": 335,
+    "digest": "e165a594f7d504fb4e8b",
+    "responsibility": "执行角色单轮任务",
+    "decision": "工具、记忆和审批回调按角色控制器绑定，模型执行及记忆实现已有独立入口",
+    "verification": "roleplay/run、roleplayQueue 检查作业隔离"
+  },
+  "src/stores/roleplay/sceneLifecycle.ts:sceneActions": {
+    "lines": 332,
+    "digest": "ffc9977537dbebf20e0b",
+    "responsibility": "登记场景生命周期动作",
+    "decision": "创建与切换在同一场景状态上互斥，主要跨度来自新会话初始化",
+    "verification": "roleplay/store 检查场景生命周期"
+  },
+  "src/stores/roleplay/sceneLifecycle.ts:newSession": {
+    "lines": 159,
+    "digest": "5ae2bdebccd603ba6fcb",
+    "responsibility": "开立角色新会话",
+    "decision": "旧会话归档及新状态初始化必须有序执行，避免历史串入新会话",
+    "verification": "roleplay/store、archive 检查会话重建"
+  },
+  "src/stores/roleplay/sceneReader.ts:createSceneReader": {
+    "lines": 159,
+    "digest": "32d40a7358c12a96011d",
+    "responsibility": "创建角色场景读取器",
+    "decision": "共享当前角色可见范围，多个读取入口须受同一边界约束",
+    "verification": "sceneTools、conversationTools 检查可见性"
+  },
+  "src/stores/roleplay/sessions.ts:createSessions": {
+    "lines": 198,
+    "digest": "e82f66714256de228c43",
+    "responsibility": "绑定角色会话持久化操作",
+    "decision": "会话加载、切换和保存按统一标识管理，底层归档单独处理",
+    "verification": "roleplay/store、archive 检查落盘与切换"
+  },
+  "src/stores/roleplayStore.ts:useRoleplayStore": {
+    "lines": 620,
+    "digest": "b26020425551d0a750e3",
+    "responsibility": "装配角色扮演状态与模块",
+    "decision": "跨度覆盖状态声明及动作集合；作业、场景和会话各有专门模块，保留单一状态源",
+    "verification": "roleplay/store、roleplayQueue 检查模块协作"
+  },
+  "src/stores/storyRoleplay/actorTurn.ts:executeActorTurn": {
+    "lines": 347,
+    "digest": "4c48d6bf709e26569905",
+    "responsibility": "执行剧情演员单轮行动",
+    "decision": "单次行动需把角色视角、模型事件和最终记录绑定，同一轮结束才能释放状态",
+    "verification": "storyRoleplayStore、story/run 检查演员轮次"
+  },
+  "src/stores/storyRoleplay/cast.ts:createCastActions": {
+    "lines": 378,
+    "digest": "ebe00064605ffa693390",
+    "responsibility": "创建剧情演员表操作",
+    "decision": "多项增删和修改共享选中角色及场景引用，保持演员表一致性",
+    "verification": "storyRoleplayStore 检查演员变更"
+  },
+  "src/stores/storyRoleplay/catalog.ts:createCatalogActions": {
+    "lines": 312,
+    "digest": "cc28eb22f7dc306316d4",
+    "responsibility": "创建剧情目录操作",
+    "decision": "同一项目下的条目装载与选择共同维护索引，不负责剧情生成",
+    "verification": "storyRoleplayStore 检查目录切换"
+  },
+  "src/stores/storyRoleplay/director.ts:createDirectorActions": {
+    "lines": 287,
+    "digest": "e709f0cabe9502f8d1b9",
+    "responsibility": "注册导演控制动作",
+    "decision": "导演请求、结果预览和取消绑定同一场景，计划执行另设入口",
+    "verification": "storyRoleplayStore、story/director 检查导演状态"
+  },
+  "src/stores/storyRoleplay/executePlan.ts:executeDirectorPlan": {
+    "lines": 356,
+    "digest": "206f272e2d34f21c5139",
+    "responsibility": "推进已确认导演计划",
+    "decision": "保持逐步执行、暂停及失败恢复的顺序，具体演员行为由独立作业执行",
+    "verification": "story/orchestrator、storyRoleplayStore 检查计划推进"
+  },
+  "src/stores/storyRoleplay/interaction.ts:createInteractionActions": {
+    "lines": 413,
+    "digest": "0f2f80469744a517432b",
+    "responsibility": "绑定剧情互动操作",
+    "decision": "作者输入及响应控制共用同一交互状态，演员和旁白执行独立",
+    "verification": "storyRoleplayStore 检查互动入口"
+  },
+  "src/stores/storyRoleplay/interaction.ts:sendAuthorTurn": {
+    "lines": 188,
+    "digest": "8d4ec2f704837f6bdc16",
+    "responsibility": "提交作者剧情回合",
+    "decision": "记录输入和触发后续角色按同一时间线顺序执行",
+    "verification": "storyRoleplayStore、story/timeline 检查作者回合"
+  },
+  "src/stores/storyRoleplay/lifecycle.ts:createLifecycleActions": {
+    "lines": 187,
+    "digest": "4b9d30caecdf6a4f58a4",
+    "responsibility": "管理剧情项目生命周期",
+    "decision": "切换与卸载必须清理同一组运行态，避免旧场景继续发布",
+    "verification": "storyRoleplayStore 检查场景关闭"
+  },
+  "src/stores/storyRoleplay/loadScene.ts:loadSceneAndCastContexts": {
+    "lines": 153,
+    "digest": "7e29c7681b5299bc1759",
+    "responsibility": "加载剧情场景和演员上下文",
+    "decision": "同一批次材料必须对应同一场景，集中返回避免半更新",
+    "verification": "storyRoleplayStore、story/context 检查上下文装载"
+  },
+  "src/stores/storyRoleplay/memory.ts:createMemoryActions": {
+    "lines": 189,
+    "digest": "89b535ce6a424eaf5d87",
+    "responsibility": "登记剧情记忆维护操作",
+    "decision": "预览及确认基于同一记忆状态，具体结算由独立模块承担",
+    "verification": "story/memory、story/settlement 检查确认写入"
+  },
+  "src/stores/storyRoleplay/narrator.ts:createNarratorActions": {
+    "lines": 248,
+    "digest": "5a67334cf43952f84fe2",
+    "responsibility": "登记剧情旁白动作",
+    "decision": "旁白专有的运行与取消状态集中，主要跨度来自内嵌发送流程",
+    "verification": "storyRoleplayStore 检查旁白入口"
+  },
+  "src/stores/storyRoleplay/narrator.ts:sendNarratorTurn": {
+    "lines": 207,
+    "digest": "b0a9532b8971a7611018",
+    "responsibility": "执行旁白回合",
+    "decision": "本轮记忆访问、审批及流式反馈需共享控制器和目标场景",
+    "verification": "storyRoleplayStore、story/run 检查旁白提交"
+  },
+  "src/stores/storyRoleplay/runtime.ts:createStoryRuntime": {
+    "lines": 284,
+    "digest": "b6d898f14d8795f22e32",
+    "responsibility": "构造剧情运行期依赖",
+    "decision": "多个动作共用运行标识、读写接口及清理状态，避免多套运行期",
+    "verification": "storyRoleplayStore 检查运行态隔离"
+  },
+  "src/stores/storyRoleplay/scene.ts:createSceneActions": {
+    "lines": 253,
+    "digest": "019b197512ae76c95218",
+    "responsibility": "绑定剧情场景管理动作",
+    "decision": "场景修改及选择维护同一份活动场景引用，加载由单独模块负责",
+    "verification": "storyRoleplayStore 检查场景变更"
+  },
+  "src/stores/storyRoleplay/timeline.ts:createTimelineActions": {
+    "lines": 215,
+    "digest": "505e70bc55b138024c36",
+    "responsibility": "登记剧情时间线操作",
+    "decision": "多项操作依赖相同节点顺序，删除逻辑在内嵌动作中独立审查",
+    "verification": "story/timeline 检查节点顺序"
+  },
+  "src/stores/storyRoleplay/timeline.ts:deleteTimelineNode": {
+    "lines": 143,
+    "digest": "159e986f1cc8b29f2359",
+    "responsibility": "删除剧情时间线节点",
+    "decision": "删除需同步影响后续记录，按同次修改处理关联状态",
+    "verification": "storyRoleplayStore、story/timeline 检查节点删除"
+  },
+  "src/stores/storyRoleplay/timeline.ts:applied": {
+    "lines": 108,
+    "digest": "b64566fbb3aeb6aee3e4",
+    "responsibility": "落实时间线删除的关联更新",
+    "decision": "修改建立在本次删除快照上，后续引用不能先于节点校验发布",
+    "verification": "storyRoleplayStore 检查删除后引用"
+  },
+  "src/stores/storyRoleplay/transition.ts:createTransitionActions": {
+    "lines": 339,
+    "digest": "62f19897f40284075da9",
+    "responsibility": "创建剧情过场操作",
+    "decision": "建议生成和确认应用分离，外层集中持有同一份候选状态",
+    "verification": "storyRoleplayStore 检查过场状态"
+  },
+  "src/stores/storyRoleplay/transition.ts:draftSceneTransition": {
+    "lines": 174,
+    "digest": "83382e53875801f0a9e5",
+    "responsibility": "生成过场候选",
+    "decision": "先完成场景材料和模型请求，候选仅供审阅，不提前推进场景",
+    "verification": "storyRoleplayStore 检查建议预览"
+  },
+  "src/stores/storyRoleplay/transition.ts:applyTransitionSuggestion": {
+    "lines": 142,
+    "digest": "a41305a182fd0f5e4980",
+    "responsibility": "应用过场建议",
+    "decision": "经确认的场景和参与者变更依次落地，不重跑生成请求",
+    "verification": "storyRoleplayStore 检查过场确认"
+  },
+  "src/stores/syncStore.ts:useSyncStore": {
+    "lines": 538,
+    "digest": "ab39624f7783b4b4ca28",
+    "responsibility": "登记知识库同步状态及操作",
+    "decision": "连接、计划预览和确认共用同步状态，差异决策及传输由同步库承担",
+    "verification": "syncStore、syncPlan、syncRun 检查三方计划与同步"
+  },
+  "src/useGlobalShortcuts.ts:useGlobalShortcuts": {
+    "lines": 152,
+    "digest": "2208c5337535bd8d67b3",
+    "responsibility": "全局快捷键注册",
+    "decision": "平台按键与输入法监听共用一个挂载周期，卸载成对解绑",
+    "verification": "screenShortcuts.test.ts 目标匹配，closeDocShortcut.test.ts 关闭"
+  },
+  "src/useGlobalShortcuts.ts:useEffect": {
+    "lines": 150,
+    "digest": "a3afef891bb833b3f328",
+    "responsibility": "快捷键监听副作用",
+    "decision": "同一 effect 同时注册组合输入和按键处理器，卸载统一移除",
+    "verification": "screenShortcuts.test.ts 目标匹配，人工核对解绑"
+  },
+  "src/useGlobalShortcuts.ts:onKey": {
+    "lines": 134,
+    "digest": "eae91daa894b03eefa2d",
+    "responsibility": "按上下文分派快捷键",
+    "decision": "单事件按优先级短路，保存和关闭复用已有文档命令",
+    "verification": "closeDocShortcut.test.ts 关闭键，人工核对输入法"
+  }
+}

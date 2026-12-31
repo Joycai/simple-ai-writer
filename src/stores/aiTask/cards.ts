@@ -6,7 +6,7 @@ import type { AgentRuntimeOptions } from "../../lib/agent/runtime";
 /** Interactive cards are scoped to the exact task controller, never the active chat. */
 export function taskCards(
   controller: AbortController, workspace: TaskWorkspaceHandle, maxRounds: number,
-  parallel: boolean, inBatch: boolean, canAsk: boolean,
+  parallel: boolean, inBatch: boolean, canAsk: boolean, inProject: () => boolean,
 ) {
   const approvals: Pick<AgentRuntimeOptions["toolContext"],
     "requestApproval" | "requestPlanApproval" | "askAuthor" | "lorePlan"> = {
@@ -19,6 +19,7 @@ export function taskCards(
     // the run (agentStore.rejectAll clears it on every exit path).
     requestApproval: parallel ? undefined : (p, onApplyProgress) =>
       useAgentStore.getState().requestApproval(p, controller, {
+        inProject,
         signal: controller.signal,
         autoApproveKey: controller,
         onApplyProgress,

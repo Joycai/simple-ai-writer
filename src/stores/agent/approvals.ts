@@ -33,9 +33,15 @@ import { loadProjectModule } from "./lazyStores";
 let roundLimitCounter = 0;
 let truncationCounter = 0;
 let questionCounter = 0;
-async function proposalApplyDeps(): Promise<ProposalApplyDeps> {
+async function proposalApplyDeps(item: PendingApproval): Promise<ProposalApplyDeps> {
   const { useProjectStore } = await loadProjectModule();
+  const session = useProjectStore.getState();
   return {
+    inProject: item.inProject ?? (() => {
+      const active = useProjectStore.getState();
+      return active.projectPath === (item.projectPath ?? session.projectPath)
+        && active.projectSession === session.projectSession;
+    }),
     projectPath: () => useProjectStore.getState().projectPath,
     activeFilePath: () => useProjectStore.getState().activeFilePath,
     editor: () => useEditorStore.getState(),
@@ -61,7 +67,8 @@ async function settleApproval(
   authorization?: { check: (projectPath: string | null) => boolean; revoked: () => void },
 ): Promise<void> {
   try {
-    const deps = await proposalApplyDeps();
+    const deps = await proposalApplyDeps(item);
+    if (item.inProject && !item.inProject()) throw new Error("The workspace changed before approval.");
     if (item.projectPath && isWorkspaceInstructionsWrite(item.projectPath, item.proposal) && !isSamePath(item.projectPath, deps.projectPath())) {
       throw new Error("The workspace changed before applying AGENTS.md.");
     }
@@ -71,34 +78,9 @@ async function settleApproval(
     const { report, imagePath, resultPath, exportSummary } = await applyProposal(
       item.proposal, deps, item.signal, item.onApplyProgress,
     );
-    // A picture goes into the transcript as well as onto disk — into the turn
-    // the request came from, named at request time. The task panel shares
-    // this queue and binds no turn, so its images stay out of the chat.
-    if (imagePath && item.turnId) {
-      set((s) => {
-        // Whichever open conversation holds the turn — the run may be on a
-        // background tab by the time the picture is drawn.
-        const key = Object.keys(s.chats).find((k) =>
-          s.chats[k].turns.some((tn) => tn.id === item.turnId));
-        if (!key) return {};
-        const chat = s.chats[key];
-        return {
-          chats: {
-            ...s.chats,
-            [key]: {
-              ...chat,
-              turns: chat.turns.map((tn) =>
-                tn.id === item.turnId ? { ...tn, images: [...(tn.images ?? []), imagePath] } : tn),
-            },
-          },
-        };
-      });
-    }
-    // An export lands in the transcript on the same terms a picture does: the
-    // turn that asked for it keeps the receipt, and a run that binds no turn
-    // (the task panel) keeps none — there the model's own sentence is all there
-    // is, and inventing a card with nowhere to live would be worse.
-    if (exportSummary && item.turnId) {
+    // Images and exports belong to the turn that requested them, even on
+    // a background tab. The task panel binds no turn and gets no chat card.
+    if ((imagePath || exportSummary) && item.turnId && deps.inProject?.()) {
       set((s) => {
         const key = Object.keys(s.chats).find((k) =>
           s.chats[k].turns.some((tn) => tn.id === item.turnId));
@@ -109,10 +91,11 @@ async function settleApproval(
             ...s.chats,
             [key]: {
               ...chat,
-              turns: chat.turns.map((tn) =>
-                tn.id === item.turnId
-                  ? { ...tn, exports: [...(tn.exports ?? []), exportSummary] }
-                  : tn),
+              turns: chat.turns.map((tn) => tn.id !== item.turnId ? tn : {
+                ...tn,
+                ...(imagePath ? { images: [...(tn.images ?? []), imagePath] } : {}),
+                ...(exportSummary ? { exports: [...(tn.exports ?? []), exportSummary] } : {}),
+              }),
             },
           },
         };
@@ -259,7 +242,7 @@ export function approvalActions(set: Set, get: Get): Pick<AgentState,
 
     requestApproval: (proposal, runId, binding) =>
       new Promise<ApprovalDecision>((resolve) => {
-        if (binding?.signal?.aborted) {
+        if (binding?.signal?.aborted || (binding?.inProject && !binding.inProject())) {
           resolve({ approved: false, reason: "Stopped before approval" });
           return;
         }

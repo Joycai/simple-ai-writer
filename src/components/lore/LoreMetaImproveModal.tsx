@@ -1,3 +1,6 @@
+import { useReviewSlot } from "./useReviewSlot";
+import { draftMetadata, type MetaProposal } from "../../lib/lore/reviewMetadata";
+import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup, resolveModelSelection } from "../../lib/ai/modelGroups";
 import { canSeeImages, chatModels } from "../../lib/ai/configDb";
 import { useState, useEffect, useRef } from "react";
@@ -6,22 +9,16 @@ import { X, Sparkles, RotateCw, AlertTriangle, Check } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions, resolveConn } from "../../lib/ai/conn";
-import { imagePart, imagesWithinBudget } from "../../lib/ai/imagePart";
 import {
   assignableCategories, readEntityFile, saveEntityMetaAndBody,
   type CategoryId, type LoreEntity,
 } from "../../lib/lore";
-import { categoryLabel, findCategory, loreCategoryIds } from "../../lib/profile";
+import { categoryLabel } from "../../lib/profile";
 import { useImageDataUrl } from "./useImageDataUrl";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { ModalShell } from "../common/ModalShell";
 import { parseFrontmatter } from "../../lib/fs/markdown";
-import { loadApiKey } from "../../lib/keyStore";
-import { imageForModel } from "../../lib/image/normalize";
 import { useImeGuard } from "../../lib/ime";
-import { runStructuredTask } from "../../lib/agent/structured";
-import type { ToolDefinition } from "../../lib/ai";
 import {
   LoreRunSteps, RunStatusLine, ThinkingPanel, estimateRunTokens, useRunClock,
   type RunStep,
@@ -30,19 +27,13 @@ import { ModelPicker } from "./ai/ModelPicker";
 import { Select } from "../common/Select";
 import styles from "./LoreImproveModal.module.css";
 import extra from "./LoreMetaImproveModal.module.css";
-import { baseName } from "../../lib/paths";
 
 interface Props {
   entity: LoreEntity;
   onClose: () => void;
 }
 
-interface MetaProposal {
-  name: string;
-  aliases: string[];
-  category: CategoryId;
-  summary: string;
-}
+
 
 export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const { t, i18n } = useTranslation();
@@ -51,7 +42,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { scanProject, refreshEntity } = useLoreStore();
+  const { scanProject, refreshEntities } = useLoreStore();
   const avatarUrl = useImageDataUrl(entity.avatarPath);
 
   const [body, setBody] = useState("");
@@ -69,7 +60,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const [pSummary, setPSummary] = useState(entity.summary);
   const [aliasInput, setAliasInput] = useState("");
 
-  const abortRef = useRef<AbortController | null>(null);
+  const review = useReviewSlot();
   const elapsedSec = useRunClock(phase === "generating");
 
   useEffect(() => {
@@ -82,150 +73,41 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   }, [entity.dirPath]);
 
   const handleGenerate = async () => {
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0);
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { model, provider } = resolved;
-
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    const run = review.begin();
+    if (!run) return;
     setError(null);
     setRawOutput("");
     setReasoning("");
     setPhase("generating");
 
     try {
-      const apiKey = (await loadApiKey(provider.id)) ?? "";
-      const catIds = loreCategoryIds();
-
-      // Multimodal models additionally receive the entity's avatar + gallery
-      // images as binary payloads. Text-only models still get the textual
-      // gallery descriptions embedded in the prompt below.
-      const supportsImages = canSeeImages(model);
-      const gallery = [
-        ...(entity.avatarPath
-          ? [{ path: entity.avatarPath, line: `- ${baseName(entity.avatarPath) || "avatar"}: (avatar)` }]
-          : []),
-        ...entity.images.map((img) => ({
-          path: img.absPath,
-          line: `- ${img.file}: ${img.desc || "(no description)"}`,
-        })),
-      ];
-
-      // The whole gallery rides along, so it is fitted to the request's
-      // picture budget here (lib/ai/imagePart): an entity with a large gallery
-      // would otherwise be refused outright on every attempt, and nothing in
-      // this modal lets the author pick fewer. A picture that doesn't fit is
-      // still described in the list, and marked so the model doesn't claim to
-      // have looked at it.
-      const imageDataUrls: string[] = [];
-      const galleryLines: string[] = [];
-      let payload = 0;
-      for (const g of gallery) {
-        if (!supportsImages) {
-          galleryLines.push(g.line);
-          continue;
-        }
-        try {
-          const { dataUrl } = await imageForModel(g.path);
-          if (imagesWithinBudget([dataUrl.length], payload) === 0) {
-            galleryLines.push(`${g.line} (not attached: over the request's image size limit)`);
-            continue;
-          }
-          payload += dataUrl.length;
-          imageDataUrls.push(dataUrl);
-        } catch { /* skip unreadable image */ }
-        galleryLines.push(g.line);
-      }
-
-      const systemBase = [
-        "You are a metadata curator for a writing workspace's knowledge base.",
-        "Given an entity's current metadata, the body content of its index.md, and",
-        "optionally its images, produce REFINED metadata fields — WITHOUT changing the body.",
-        "Rules:",
-        "- Preserve user intent. If a field is already good, return it unchanged.",
-        "- Infer missing aliases from the body and images (e.g. honorifics, titles, short forms).",
-        "- The category should match the entity's nature; only change it if clearly wrong.",
-        "- Respond in the same language as the body (Chinese body → Chinese summary).",
-      ].join("\n");
-      const userText = [
-        "CURRENT METADATA:",
-        `  name: ${entity.name}`,
-        `  aliases: ${JSON.stringify(entity.aliases)}`,
-        `  category: ${entity.category}`,
-        `  summary: ${entity.summary || "(empty)"}`,
-        "",
-        "BODY (index.md content after frontmatter):",
-        body.trim() || "(empty)",
-        galleryLines.length ? `\nIMAGES:\n${galleryLines.join("\n")}` : "",
-        instruction.trim() ? `\nADDITIONAL USER INSTRUCTION:\n${instruction.trim()}` : "",
-      ].filter(Boolean).join("\n");
-
-      const userContent = imageDataUrls.length
-        ? [
-            { type: "text" as const, text: userText },
-            ...imageDataUrls.map((url) => imagePart(url)),
-          ]
-        : userText;
-
-      const metadataTool: ToolDefinition = {
-        type: "function",
-        function: {
-          name: "update_lore_metadata",
-          description:
-            "Persist refined metadata (name, aliases, category, summary) for the lore entity. Does not touch the entity body.",
-          parameters: {
-            type: "object",
-            properties: {
-              name: { type: "string", description: "Canonical display name" },
-              aliases: {
-                type: "array",
-                items: { type: "string" },
-                description: "Alternative names / nicknames / honorifics for RAG keyword matching",
-              },
-              category: { type: "string", enum: catIds, description: "Entity category" },
-              summary: { type: "string", description: "One concise sentence, ≤ 60 chars when possible" },
-            },
-            required: ["name", "aliases", "category", "summary"],
-          },
-        },
+      const request = {
+        resolved, projectPath, signal: run.signal,
+        onText: run.guard<string>(setRawOutput), onReasoning: run.guard<string>(setReasoning),
       };
-
-      // Unified structured-output path: forced tool_choice with JSON fallback
-      // for models that reject it — see lib/agent/structured.ts.
-      const toolArgs = await runStructuredTask({
-        ...connOptions({ ...resolved, apiKey }),
-        systemPrompt: systemBase,
-        toolInstruction: "Call the update_lore_metadata tool exactly once with the refined fields.",
-        jsonInstruction: `Respond with ONLY a JSON object — no markdown fences, no prose — with exactly these keys: {"name": string, "aliases": string[], "category": one of [${catIds.join(", ")}], "summary": string}.`,
-        outputTool: metadataTool,
-        userContent,
-        signal: ctrl.signal,
-        onText: setRawOutput,
-        onReasoning: setReasoning,
-      });
-
-      const parsed = JSON.parse(toolArgs) as Partial<MetaProposal>;
-      const cat = typeof parsed.category === "string" ? findCategory(parsed.category) : null;
-      setPName(typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim() : entity.name);
-      setPAliases(Array.isArray(parsed.aliases)
-        ? parsed.aliases.filter((a): a is string => typeof a === "string" && a.trim().length > 0).map((a) => a.trim())
-        : entity.aliases);
-      setPCategory(cat ? cat.id : entity.category);
-      setPSummary(typeof parsed.summary === "string" ? parsed.summary : entity.summary);
+      const next = await draftMetadata(request, entity, body, instruction);
+      if (!run.current()) return;
+      setPName(next.name);
+      setPAliases(next.aliases);
+      setPCategory(next.category);
+      setPSummary(next.summary);
       setPhase("result");
     } catch (e) {
+      if (!run.current()) return;
       if ((e as Error).name !== "AbortError") {
         const msg = e instanceof Error ? e.message : String(e);
         setError(msg.includes("JSON") ? `模型未返回合法 JSON：${msg}` : msg);
       }
       setPhase(rawOutput ? "result" : "input");
     } finally {
-      abortRef.current = null;
+      run.release();
     }
   };
 
   const handleApply = async () => {
+    if (!review.inProject()) return;
     if (!projectPath || !pName.trim()) return;
     setSaving(true);
     try {
@@ -239,12 +121,12 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
       const moved = await saveEntityMetaAndBody(projectPath, entity, { ...meta, dict: entity.dict }, body);
       // 建议里可能含改名或换分类——那两样会把文件夹搬走，索引里的位置也跟着变，
       // 只有落点没动时才重读一个文件夹。
-      if (moved.dirPath === entity.dirPath) await refreshEntity(projectPath, moved);
+      if (moved.dirPath === entity.dirPath) await refreshEntities(projectPath, [moved], review.inProject);
       else {
-        await scanProject(projectPath);
-        useLoreStore.getState().markMutated();
+        await scanProject(projectPath, review.inProject);
+        if (review.inProject()) useLoreStore.getState().markMutated();
       }
-      requestClose();
+      if (review.inProject()) requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -284,7 +166,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const requestClose = () => (shellCloseRef.current ?? onClose)();
 
   return (
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.overlay} onClose={onClose} onClosing={review.close} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={styles.panel}>
         {/* Header */}
         <div className={styles.header}>
@@ -491,7 +373,7 @@ summary: ${entity.summary}
             {phase === "generating" && (
               <button
                 className={styles.btnAbort}
-                onClick={() => { abortRef.current?.abort(); setPhase(rawOutput ? "result" : "input"); }}
+                onClick={() => { review.stop(); setPhase(rawOutput ? "result" : "input"); }}
               >
                 {t("lore.improve.stop", { defaultValue: "停止" })}
               </button>

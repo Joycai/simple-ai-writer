@@ -1,3 +1,4 @@
+import { resolveLoreModel } from "../../../lib/lore/reviewRequest";
 import { selectedModelGroup } from "../../../lib/ai/modelGroups";
 /**
  * AI assistant scoped to a SINGLE facet, launched from FacetEditModal.
@@ -13,14 +14,13 @@ import { selectedModelGroup } from "../../../lib/ai/modelGroups";
  * works even on an unsaved / brand-new facet.
  */
 
-import { canSeeImages, chatModels } from "../../../lib/ai/configDb";
+import { canSeeImages } from "../../../lib/ai/configDb";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle, PlusCircle, Wand2, Tags, Minimize2 } from "lucide-react";
 import { useAiStore } from "../../../stores/aiStore";
 import { useProjectFiles, useProjectStore } from "../../../stores/projectStore";
 import { useLoreStore } from "../../../stores/loreStore";
-import { resolveConn } from "../../../lib/ai/conn";
 import type { LoreEntity } from "../../../lib/lore";
 import {
   collectAttachmentContext, entityGalleryListing, buildUserContent, stripCodeFence,
@@ -136,13 +136,8 @@ export function FacetAiAssistantModal({
   };
 
   const handleGenerate = async () => {
-    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0
-      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups, attached);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { model, provider } = resolved;
-
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setError(null);
@@ -152,8 +147,8 @@ export function FacetAiAssistantModal({
     setPhase("generating");
 
     try {
-      const apiKey = (await loadApiKey(provider.id)) ?? "";
-      const supportsImages = canSeeImages(model);
+      const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
+      const supportsImages = canSeeImages(resolved.model);
       const { loreRefs, textRefs, images } = await collectAttachmentContext(attached, supportsImages);
 
       const defaultInstruction = kind === "append"

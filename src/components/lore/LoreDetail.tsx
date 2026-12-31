@@ -462,7 +462,8 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
   };
 
   const { handleAvatarPick, handleAvatarRemove } = entryAvatar({
-    projectPath, busy, setBusy, entity, refreshEntity, setAvatarVersion,
+    projectPath, busy, setActive: (entry) => setBusy(!!entry),
+    changed: () => setAvatarVersion((v) => v + 1),
   });
 
   const enterEditWorkbench = () => {
@@ -690,7 +691,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                             <button
                               type="button"
                               className={styles.avatarAction}
-                              onClick={handleAvatarPick}
+                              onClick={() => handleAvatarPick(entity)}
                               disabled={busy}
                               title={t("lore.wall.changeAvatar", { defaultValue: "更换头像" })}
                             >
@@ -700,7 +701,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                               <button
                                 type="button"
                                 className={styles.avatarAction}
-                                onClick={handleAvatarRemove}
+                                onClick={() => handleAvatarRemove(entity)}
                                 disabled={busy}
                                 title={t("lore.wall.removeAvatar")}
                               >
