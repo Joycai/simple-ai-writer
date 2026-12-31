@@ -26,7 +26,7 @@ import { basename } from "./taskLabels";
 interface TaskResultsProps {
   draft: {
     parallelResult: boolean;
-    activeDraft: Draft;
+    activeDraft: Draft | null;
     output: string;
     resultRunning: boolean;
     writingBatchId: string | undefined;
@@ -74,7 +74,7 @@ export function TaskResults({
   const taskAbortController = useAiTaskStore((s) => s.abortController);
   const outputRef = useRef<HTMLDivElement>(null);
   const { ref: parallelOutputRef, onScroll: onParallelOutputScroll } =
-    useParallelDraftScroll(parallelResult ? activeDraft.id : null, output, resultRunning, writingBatchId ?? null);
+    useParallelDraftScroll(parallelResult && activeDraft ? activeDraft.id : null, output, resultRunning, writingBatchId ?? null);
 
   useEffect(() => {
     if (!parallelResult && outputRef.current) {
@@ -83,7 +83,7 @@ export function TaskResults({
   }, [activeDraft?.id, output, parallelResult]);
   return (
     <>
-      {parallelResult ? (
+      {parallelResult && activeDraft ? (
         <div className={styles.writingResult}>
           <SectionHead
             label={t("ai.panel.resultSection")}

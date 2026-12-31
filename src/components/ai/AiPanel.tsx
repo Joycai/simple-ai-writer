@@ -648,16 +648,16 @@ export function AiPanel() {
                     <TaskTarget
                       target={{ task, isContinue, focus, continueMode, continueAnchor, content, locateAnchor }}
                       selectionState={{ selection, selectionSource, currentTaskLabel, targetSelectionRange, locateSelection,
-      dismissTarget, needsAnchor, needsSelection }}
+                        dismissTarget, needsAnchor, needsSelection }}
                       batch={{ hasConfig, writingBusy, setShowBatch, batchRunning }}
                     />
                     <TaskInstructions
                       request={{ task, agentMode, terms, customInstr, setCustomInstr, snippetSave, agentTask }}
                       opening={{ isContinue, continueLength, continueMode, setPanelDocument, activeFilePath,
-      outsideLibrary, activeRel, addActiveToLibrary, wantsOpeningChoice, bridgeCandidates,
-      openingMode, bridgePath, volumes }}
+                        outsideLibrary, activeRel, addActiveToLibrary, wantsOpeningChoice, bridgeCandidates,
+                        openingMode, bridgePath, volumes }}
                       draft={{ outline, requirement, setRequirement, maxDrafts, parallelModelIds, supportsExtras,
-      contextChars }}
+                        contextChars }}
                     />
                 </motion.div>
 

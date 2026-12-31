@@ -19,7 +19,7 @@ export function writingIsBusy() {
 
 interface TaskEditsProps {
   parallelResult: boolean;
-  activeDraft: Draft;
+  activeDraft: Draft | null;
   outputMismatched: boolean;
   replaceRange: { from: number; to: number; } | null;
   content: string;

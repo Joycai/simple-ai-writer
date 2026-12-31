@@ -565,10 +565,10 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
       <EntryDialogs
         entry={{ entity, projectPath, busy, content, refresh, setContentVersion, setAvatarVersion }}
         ai={{ showAiHub, setShowAiHub, showMetaImprove, setShowMetaImprove, showImprove,
-      setShowImprove, showDictNormalize, setShowDictNormalize }}
+          setShowImprove, showDictNormalize, setShowDictNormalize }}
         media={{ imagePurpose, setImagePurpose, imageDataUrls }}
         organize={{ showGroups, setShowGroups, facetModal, setFacetModal, triggerFlash, showSplit,
-      setShowSplit }}
+          setShowSplit }}
       />
       <EntryLightbox
         previewImg={previewImg}
@@ -611,7 +611,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
               entry={{ terms, entity, cat, neighbors, projectPath, pinnedBookmarks, toggleBookmark }}
               links={{ requestDiscard, onBack, openDetail }}
               edit={{ isEditMode, switchToRead, switchToEdit, draftDirty, resetDraft, busy, handleSaveEdit,
-      dName, contentLoaded, contentLoadFailed }}
+                dName, contentLoaded, contentLoadFailed }}
               display={{ setShowAiHub, showSideControl, sideOpen, toggleSide, sideLabel, setMoreMenu }}
             />
 
@@ -847,7 +847,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                       <EntryGallery
                         gallery={{ entity, projectPath, imageDataUrls, setPreviewIndex, imageSlots, imgSections }}
                         edit={{ editingFile, editingDraft, setEditingDraft, editingSlot, setEditingSlot, startEdit,
-      commitEdit, cancelEdit }}
+                          commitEdit, cancelEdit }}
                         actions={{ handleSetCover, handleAiDesc, handleRemove, handleAddImages, setImagePurpose }}
                         state={{ busy, visionReady, aiDescFile }}
                         facets={{ linkedFacets, navigateToFacet }}
@@ -861,7 +861,7 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                       actions={{ busy, setBusy, openInEditor, reveal, requestDiscard, openDetail, setShowSplit }}
                       facets={{ facetRows, setFacetModal, openFileInEditor, imageDataUrls, setPreviewIndex, sections }}
                       groups={{ cols, setAssignAnchor, collections, collectionCounts, fileIntoCollections, scope,
-      setShowGroups }}
+                        setShowGroups }}
                       view={{ compact, resolvedCitations }}
                     />
                   )}
