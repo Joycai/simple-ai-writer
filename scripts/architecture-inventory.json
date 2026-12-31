@@ -15,9 +15,9 @@
     "owner": "服务端",
     "responsibility": "后台路由、静态资源和运维查询",
     "task": "阶段 1 · A4 → 阶段 2 · B3 → 阶段 3",
-    "acceptance": "console_tests 回环请求校验模块与登录，admin::tests 覆盖重启",
-    "status": "阶段 3 已复核，认证、知识库、配置槽、凭据、配置编辑各自处理，集中定义公开与受保护路由",
-    "lines": 452
+    "acceptance": "console_tests 回环验权限和统计，overview_notices 覆盖磁盘比例与告警顺序",
+    "status": "阶段 4 已复核，管理概览在一次阻塞调用内读取存储与容量，告警投影独立，持配置锁期间不访问磁盘",
+    "lines": 488
   },
   "server/src/bin/tray.rs": {
     "originalPath": "server/src/bin/tray.rs",
@@ -25,9 +25,9 @@
     "owner": "服务端",
     "responsibility": "Windows 托盘运行与迁移",
     "task": "阶段 1 · A4 → 阶段 2 · B3 → 阶段 3",
-    "acceptance": "tray::app::tests 路径与目录复制，admin::tests 重启排空",
-    "status": "阶段 3 已复核，保留依赖同一事件循环的启动代次、停机回调和迁移状态，磁盘策略归 audit/writer 与 confedit",
-    "lines": 768
+    "acceptance": "tray 的 data_dir 测嵌套目录、目标已有文件、取消与时间戳，confedit 测并发配置，菜单仍需手动检查",
+    "status": "阶段 4 已复核，保留菜单与服务代次、迁移结果和退出的事件协调，目录规范化与分块复制在 tray/data_dir，配置发布复用 confedit",
+    "lines": 912
   },
   "server/src/config.rs": {
     "originalPath": "server/src/config.rs",
@@ -325,9 +325,9 @@
     "owner": "知识库",
     "responsibility": "条目导航及读写模式与未保存草稿",
     "task": "阶段 3 · 知识库职责复核",
-    "acceptance": "loreReadView.test.ts 锚点、loreFacetBlocks.test.ts 资料展示",
-    "status": "阶段 3 拆至 EntryActions、EntryGallery、EntryInspector、EntryDialogs、EntryLightbox、entryAvatar、useGalleryActions，保留丢弃确认",
-    "lines": 930
+    "acceptance": "loreReadView、loreFacetBlocks 和 loreStoreSelectFile；现场验证头像失败提示",
+    "status": "阶段 4 已复核，与知识库双视图复用 entryAvatar 头像动作，保留条目导航和离开确认",
+    "lines": 931
   },
   "src/components/lore/LoreDictNormalizeModal.tsx": {
     "originalPath": "src/components/lore/LoreDictNormalizeModal.tsx",
@@ -335,9 +335,9 @@
     "owner": "知识库",
     "responsibility": "词表规范化结果预览与确认",
     "task": "阶段 3 · 知识库职责复核",
-    "acceptance": "localeTerms.test.ts 用语，人工核验流式预览与拒绝",
-    "status": "阶段 3 已复核，保留流式键值对预览与可编辑列表，规范化依赖 glossary，复核重跑和取消",
-    "lines": 594
+    "acceptance": "reviewAccounting 测原项目入账、取消和缺失工具后的回退，useReviewSlot 检查停止、重试与项目切换",
+    "status": "阶段 4 已复核，保留词典建议的流式预览和确认，reviewDictionary 负责结构化提示和解析",
+    "lines": 534
   },
   "src/components/lore/LoreImproveModal.tsx": {
     "originalPath": "src/components/lore/LoreImproveModal.tsx",
@@ -345,9 +345,9 @@
     "owner": "知识库",
     "responsibility": "条目正文润色与差异预览",
     "task": "阶段 3 · 知识库职责复核",
-    "acceptance": "loreGenerator.test.ts 生成输入，人工核验确认前无落盘",
-    "status": "阶段 3 已复核，保留模式切换、进度和审阅确认共同状态，生成交 agent 运行入口",
-    "lines": 690
+    "acceptance": "reviewAccounting 验证分面请求计量与非法模式回退，useReviewSlot 检查停止、重试与项目切换",
+    "status": "阶段 4 已复核，保留模式切换和建议审阅，分面结构化请求委托 reviewFacet 与 reviewRequest",
+    "lines": 570
   },
   "src/components/lore/LoreMetaImproveModal.tsx": {
     "originalPath": "src/components/lore/LoreMetaImproveModal.tsx",
@@ -355,9 +355,9 @@
     "owner": "知识库",
     "responsibility": "条目元数据建议审阅",
     "task": "阶段 3 · 知识库职责复核",
-    "acceptance": "loreStoreRefresh.test.ts 刷新边界，人工核验取消",
-    "status": "阶段 3 已复核，保留封面与元数据提案选择的局部状态，确认后调用条目更新",
-    "lines": 524
+    "acceptance": "reviewAccounting 验证空缺字段保留、按请求入账，loreStoreRefresh 验证索引归属，useReviewSlot 检查停止、重试与项目切换",
+    "status": "阶段 4 已复核，保留属性修改的可选项和提交，图片上下文与元数据请求在 reviewMetadata",
+    "lines": 406
   },
   "src/components/lore/LoreReadView.tsx": {
     "originalPath": "src/components/lore/LoreReadView.tsx",
@@ -385,9 +385,9 @@
     "owner": "知识库",
     "responsibility": "知识库筛选、导航与视图切换",
     "task": "阶段 2 · B1 → 阶段 3",
-    "acceptance": "wallSearch.test.ts 筛选、wallLayout.test.ts 定位与 WebView 双视图",
-    "status": "阶段 3 拆至 WallEntries、useWallSelection、useWallTransfer、wallMenu 和 wallModals，复用窗口渲染",
-    "lines": 925
+    "acceptance": "createLoreEntry 测发布与刷新，同机 WebView 双视图各 300 次检索",
+    "status": "阶段 4 已复核，筛选与视图切换共用选中集，新建条目和头像回执委托 createLoreEntry 与 entryAvatar",
+    "lines": 902
   },
   "src/components/lore/ai/LoreAvatarModal.tsx": {
     "originalPath": "src/components/lore/ai/LoreAvatarModal.tsx",
@@ -665,9 +665,9 @@
     "owner": "Agent",
     "responsibility": "提案批准后的执行分派与结果回执",
     "task": "阶段 3 · Agent职责复核",
-    "acceptance": "proposalApply 检查转写、编辑审批与写入",
-    "status": "阶段 3 拆出 asr/approved 复用授权复核及用量写入，保留批准后的分支与编辑器冲突检查",
-    "lines": 672
+    "acceptance": "proposalApply 验证收费前取消、原项目归属和已生成文件的刷新失败",
+    "status": "阶段 4 已复核，保留文档冲突与提案分派，导出、媒体和计费前校验分离到 proposalExports 与 proposalMedia",
+    "lines": 372
   },
   "src/lib/agent/runtime.ts": {
     "originalPath": "src/lib/agent/runtime.ts",
@@ -1255,9 +1255,9 @@
     "owner": "Agent 与交互",
     "responsibility": "审批等待与结算状态",
     "task": "阶段 3 · 职责复核",
-    "acceptance": "agentStoreApprovals、agentStoreApplyEdit 检查确认与结算",
-    "status": "阶段 3 拆出审批分片，集中处理执行依赖、批准拒绝和回调收尾，界面只提交决策",
-    "lines": 532
+    "acceptance": "agentStoreApprovals 和 agentIllustrateGrant 验证批准、退出与项目切换",
+    "status": "阶段 4 已复核，确认前后核验发起会话，按运行清理授权，回执只写入仍有效的对话",
+    "lines": 515
   },
   "src/stores/agent/chatJob.ts": {
     "originalPath": "src/stores/agent/chatJob.ts",
@@ -1265,9 +1265,9 @@
     "owner": "Agent",
     "responsibility": "单次聊天生命周期、队列归属与发布",
     "task": "阶段 1 · A2 → 阶段 3",
-    "acceptance": "agentStoreRetry、streamThrottle 检查重试与流事件",
-    "status": "阶段 3 拆出 chatOutput，仍由任务入口校验控制器和项目代次",
-    "lines": 908
+    "acceptance": "agentStoreRetry、agentStoreCompact 和 streamThrottle 验证重试、折叠、流式顺序",
+    "status": "阶段 4 已复核，聊天运行独占历史发布与控制器，角色绑定、检索和轮前压缩分离到 chatBindings、chatRetrieval、turnCompaction",
+    "lines": 702
   },
   "src/stores/agent/types.ts": {
     "originalPath": "src/stores/agent/types.ts",
@@ -1275,9 +1275,9 @@
     "owner": "Agent",
     "responsibility": "会话、任务与 store 类型契约",
     "task": "阶段 1 · A2 → 阶段 3 · Agent职责复核",
-    "acceptance": "tsc --noEmit、chatSessionRoundtrip 检查接口与持久化",
-    "status": "阶段 3 已复核，保留无运行时副作用的共享会话类型，供各分片引用",
-    "lines": 603
+    "acceptance": "tsc --noEmit 和 agentIllustrateGrant 验证审批归属",
+    "status": "阶段 4 已复核，会话和审批共用无运行时副作用的类型，新增项目归属校验契约避免暴露可变 store",
+    "lines": 605
   },
   "src/stores/agentStore.ts": {
     "originalPath": "src/stores/agentStore.ts",
@@ -1335,9 +1335,9 @@
     "owner": "知识库",
     "responsibility": "知识库索引与编辑状态",
     "task": "阶段 1 · A2 → 阶段 3",
-    "acceptance": "loreStoreRefresh、loreStoreSaveNow 检查刷新和写入",
-    "status": "阶段 3 已复核，保留刷新代次和顺序写入对同一索引状态的协调，实体 I/O 在 lore",
-    "lines": 553
+    "acceptance": "createLoreEntry、loreStoreSelectFile、loreStoreRefresh 复核失败与异步切换",
+    "status": "阶段 4 已复核，保留知识索引代次和写入状态，新建与审阅后的发布复用 createLoreEntry",
+    "lines": 545
   },
   "src/stores/projectStore.ts": {
     "originalPath": "src/stores/projectStore.ts",
