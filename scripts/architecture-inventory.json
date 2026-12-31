@@ -14,20 +14,20 @@
     "originalLines": 1561,
     "owner": "服务端",
     "responsibility": "管理 API 与配置变更",
-    "task": "阶段 1 · A4 → 阶段 3",
-    "acceptance": "并发写、重载和失败恢复",
-    "status": "阶段 1 已复核，阶段 3 待审",
-    "lines": 1541
+    "task": "阶段 1 · A4 → 阶段 2 · B3 → 阶段 3",
+    "acceptance": "并发写、重载、失败恢复和审计重启",
+    "status": "阶段 2 已复核，阶段 3 待审",
+    "lines": 1528
   },
   "server/src/bin/tray.rs": {
     "originalPath": "server/src/bin/tray.rs",
     "originalLines": 731,
     "owner": "服务端",
     "responsibility": "托盘交互与配置入口",
-    "task": "阶段 1 · A4",
-    "acceptance": "托盘与管理端并发修改",
-    "status": "阶段 1 已复核，阶段 3 待审",
-    "lines": 727
+    "task": "阶段 1 · A4 → 阶段 2 · B3 → 阶段 3",
+    "acceptance": "托盘与管理端并发修改，停服排空后迁移或退出",
+    "status": "阶段 2 已复核，阶段 3 待审",
+    "lines": 768
   },
   "server/src/config.rs": {
     "originalPath": "server/src/config.rs",
@@ -44,10 +44,10 @@
     "originalLines": 839,
     "owner": "服务端",
     "responsibility": "同步 API 路由",
-    "task": "阶段 1 · A4 → 阶段 3 · 服务端职责复核",
-    "acceptance": "认证与错误响应",
-    "status": "阶段 1 已复核，阶段 3 待审",
-    "lines": 825
+    "task": "阶段 1 · A4 → 阶段 2 · B3 → 阶段 3 · 服务端职责复核",
+    "acceptance": "认证、错误响应和异步审计发布",
+    "status": "阶段 2 已复核，阶段 3 待审",
+    "lines": 833
   },
   "server/src/store.rs": {
     "originalPath": "server/src/store.rs",
@@ -316,8 +316,8 @@
     "responsibility": "条目墙检索与展示",
     "task": "阶段 2 · B1 → 阶段 3",
     "acceptance": "万条检索、键盘、滚动定位",
-    "status": "待审",
-    "lines": 1738
+    "status": "阶段 2 已复核，阶段 3 待审",
+    "lines": 1729
   },
   "src/components/lore/ai/LoreAvatarModal.tsx": {
     "originalPath": "src/components/lore/ai/LoreAvatarModal.tsx",
@@ -603,11 +603,11 @@
     "originalPath": "src/lib/agent/runtime.ts",
     "originalLines": 1998,
     "owner": "Agent",
-    "responsibility": "历史裁剪与执行循环",
+    "responsibility": "工具准备、单轮请求与执行循环",
     "task": "阶段 2 · B2 → 阶段 3",
     "acceptance": "agentRuntime、runtimeClipFps、tokenEstimate",
-    "status": "待审",
-    "lines": 1998
+    "status": "阶段 2 已复核，阶段 3 待审",
+    "lines": 1699
   },
   "src/lib/agent/taskWorkspace.ts": {
     "originalPath": "src/lib/agent/taskWorkspace.ts",

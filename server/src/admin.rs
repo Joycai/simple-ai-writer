@@ -40,7 +40,8 @@ use crate::confedit::{self, Setting};
 use crate::config::{self, Source, TokenEntry};
 use crate::error::ApiError;
 use crate::maint;
-use crate::routes::AppState;
+use crate::now_ms;
+use crate::routes::{blocking, AppState};
 use crate::session::{LoginAttempt, LoginOutcome, COOKIE_NAME};
 use crate::store::KbSummary;
 
@@ -256,7 +257,7 @@ async fn login(
                 session_hours * 3600,
                 if secure { "; Secure" } else { "" }
             );
-            state.audit.record(AuditEvent {
+            let event = AuditEvent {
                 at_ms: now_ms(),
                 action: "admin-login".into(),
                 kb: None,
@@ -265,7 +266,8 @@ async fn login(
                 token: None,
                 status: 200,
                 detail: None,
-            });
+            };
+            state.audit.record(event).await;
             Ok((
                 [(header::SET_COOKIE, cookie)],
                 Json(json!({ "username": admin.0 })),
@@ -273,7 +275,7 @@ async fn login(
                 .into_response())
         }
         LoginOutcome::Wrong => {
-            state.audit.record(AuditEvent {
+            let event = AuditEvent {
                 at_ms: now_ms(),
                 action: "admin-login".into(),
                 kb: None,
@@ -282,7 +284,8 @@ async fn login(
                 token: None,
                 status: 401,
                 detail: Some("用户名或密码不正确".into()),
-            });
+            };
+            state.audit.record(event).await;
             Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "bad_credentials",
@@ -525,7 +528,7 @@ async fn create_kb(
     let handle = Arc::clone(&state);
     let id = body.id.clone();
     let summary = blocking(move || handle.store.create_kb(&body.name, id.as_deref())).await??;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "create-kb".into(),
         kb: Some(summary.meta.id.clone()),
@@ -534,7 +537,8 @@ async fn create_kb(
         token: None,
         status: 201,
         detail: None,
-    });
+    };
+    state.audit.record(event).await;
     Ok((StatusCode::CREATED, Json(kb_json(&summary, 0, None))))
 }
 
@@ -591,7 +595,7 @@ async fn rename_kb(
     let handle = Arc::clone(&state);
     let id = kb.clone();
     let summary = blocking(move || handle.store.rename_kb(&id, &body.name)).await??;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "rename-kb".into(),
         kb: Some(kb),
@@ -600,7 +604,8 @@ async fn rename_kb(
         token: None,
         status: 200,
         detail: Some(format!("改名为 {}", summary.meta.name)),
-    });
+    };
+    state.audit.record(event).await;
     Ok(Json(kb_json(&summary, 0, None)))
 }
 
@@ -612,7 +617,7 @@ async fn delete_kb(
     let handle = Arc::clone(&state);
     let id = kb.clone();
     blocking(move || handle.store.delete_kb(&id)).await??;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "delete-kb".into(),
         kb: Some(kb),
@@ -621,7 +626,8 @@ async fn delete_kb(
         token: None,
         status: 204,
         detail: None,
-    });
+    };
+    state.audit.record(event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -663,7 +669,7 @@ async fn delete_entry(
             .delete_entry(&kb, &category, &id, crate::store::Precondition::None, None)
     })
     .await??;
-    state.audit.entry(EntryLog {
+    let event = EntryLog {
         action: "delete",
         kb: &kb_id,
         path: &label,
@@ -671,7 +677,8 @@ async fn delete_entry(
         token: None,
         status: 204,
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -710,7 +717,7 @@ async fn delete_entries(
         match result {
             Ok(()) => {
                 deleted += 1;
-                state.audit.entry(EntryLog {
+                let event = EntryLog {
                     action: "delete",
                     kb: &kb,
                     path: &path,
@@ -718,7 +725,8 @@ async fn delete_entries(
                     token: None,
                     status: 204,
                     detail: None,
-                });
+                };
+                state.audit.entry(event).await;
             }
             // One failure does not abandon the rest: a batch delete of forty
             // entries where the third is already gone should remove the other
@@ -845,7 +853,7 @@ async fn rename_slot(
     let handle = Arc::clone(&state);
     let id = slot.clone();
     let summary = blocking(move || handle.store.rename_slot(&id, &body.name)).await??;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "config-rename".into(),
         kb: None,
@@ -854,7 +862,8 @@ async fn rename_slot(
         token: None,
         status: 200,
         detail: Some(format!("改名为 {}", summary.meta.name)),
-    });
+    };
+    state.audit.record(event).await;
     Ok(Json(
         json!({ "id": summary.meta.id, "name": summary.meta.name }),
     ))
@@ -868,7 +877,7 @@ async fn delete_slot(
     let handle = Arc::clone(&state);
     let id = slot.clone();
     blocking(move || handle.store.delete_slot(&id)).await??;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "config-delete".into(),
         kb: None,
@@ -877,7 +886,8 @@ async fn delete_slot(
         token: None,
         status: 204,
         detail: Some("整个备份档".into()),
-    });
+    };
+    state.audit.record(event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -889,7 +899,7 @@ async fn delete_slot_version(
     let handle = Arc::clone(&state);
     let id = slot.clone();
     blocking(move || handle.store.delete_config_version(&id, at)).await??;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "config-delete".into(),
         kb: None,
@@ -898,7 +908,8 @@ async fn delete_slot_version(
         token: None,
         status: 204,
         detail: Some(format!("版本 {at}")),
-    });
+    };
+    state.audit.record(event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1072,6 +1083,7 @@ async fn activity(
     Json(json!({
         "events": events,
         "devices": state.audit.devices(),
+        "writer": state.audit.writer_status(),
         "histogram": state.audit.histogram(since, bucket_ms.max(1), buckets),
         "sinceMs": since,
         "bucketMs": bucket_ms,
@@ -1419,7 +1431,7 @@ async fn write_config(
     })
     .await?
     .map_err(ApiError::bad_request)?;
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "config".into(),
         kb: None,
@@ -1428,7 +1440,8 @@ async fn write_config(
         token: None,
         status: 200,
         detail: Some(format!("改了 {changed} 项")),
-    });
+    };
+    state.audit.record(event).await;
 
     Ok(Json(json!({
         "changed": changed,
@@ -1472,7 +1485,7 @@ async fn restart(
         "restart requested from the admin console by {}",
         user.username
     );
-    state.audit.record(AuditEvent {
+    let event = AuditEvent {
         at_ms: now_ms(),
         action: "restart".into(),
         kb: None,
@@ -1481,39 +1494,13 @@ async fn restart(
         token: None,
         status: 200,
         detail: None,
-    });
-    tokio::spawn(async {
-        // Long enough for this response to reach the browser, short enough that
-        // the page's reconnect poll is still waiting when the socket drops.
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        std::process::exit(0);
-    });
+    };
+    state.audit.record(event).await;
+    state.restart.send_replace(true);
     Json(json!({ "ok": true }))
 }
 
 // ─── Plumbing ────────────────────────────────────────────────────────────────
-
-async fn blocking<T, F>(f: F) -> Result<T, ApiError>
-where
-    F: FnOnce() -> T + Send + 'static,
-    T: Send + 'static,
-{
-    tokio::task::spawn_blocking(f).await.map_err(|e| {
-        tracing::error!("admin worker task failed: {e}");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal_error",
-            "the server could not complete that operation",
-        )
-    })
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
 
 fn human_bytes(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -1542,6 +1529,42 @@ fn human_duration(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn restart_drains_audit_before_reusing_the_data_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = || {
+            let mut cfg = config::Config::edited(
+                temp.path().join("fixture.toml"),
+                config::PathOrigin::Cli,
+                "[server]\nbind='127.0.0.1:0'\nallow_anonymous=true\n",
+            )
+            .unwrap();
+            cfg.server.data_dir = temp.path().to_owned();
+            cfg
+        };
+        let bound = crate::bind(config()).await.unwrap();
+        let state = Arc::clone(bound.state());
+        let result = restart(
+            State(state.clone()),
+            Extension(CurrentUser {
+                username: "fixture".to_owned(),
+                session_id: String::new(),
+            }),
+        )
+        .await;
+        assert_eq!(result.0["ok"], true);
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            bound.run(std::future::pending()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let next = crate::bind(config()).await.unwrap();
+        assert_eq!(next.state().audit.snapshot()[0].action, "restart");
+        next.run(async {}).await.unwrap();
+    }
 
     #[test]
     fn cookies_are_parsed_out_of_a_crowded_header() {

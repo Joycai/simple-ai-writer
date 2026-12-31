@@ -1,4 +1,4 @@
-// run.mjs injects smoke and the current LoreWall filter into the bundle.
+import { wallSearch } from "../../src/lib/lore/wallSearch";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
 import JSZip from "jszip";
@@ -104,12 +104,13 @@ async function search() {
   const rows = Array.from({ length: 10000 }, (_, i) => ({
     name: "Name" + i, aliases: ["Alias" + i], summary: "样本".repeat(50) + "Group" + i % 100 + ".",
   }));
+  const searchWall = wallSearch(rows);
   const metrics = { frame: [], filter: [] };
   await frame();
   for (let i = 0; i < count; i++) {
     const term = ["Name9999", "alias1234", "Group42.", "absent", "Group"][i % 5];
     const start = performance.now();
-    const matches = searchWall(rows, term);
+    const matches = searchWall(term);
     metrics.filter.push(performance.now() - start);
     check(matches.length === [1, 1, 100, 0, 10000][i % 5], "search mismatch");
     main.textContent = String(matches.length);
@@ -156,6 +157,10 @@ async function presentation(n) {
 
 async function run() {
   report.version = await invoke("version");
+  if (wallMode) {
+    const { measureWall } = await import("./wall.js");
+    return measureWall({ main, wallMode, wallBaseline, measure, check, count, frame, wait });
+  }
   if (xlsxOnly) return spreadsheets();
   const dir = await invoke("root");
   const srcDir = dir + "/lore";

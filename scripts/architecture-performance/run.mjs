@@ -11,7 +11,10 @@ const ioWait = process.argv.includes("--io-wait");
 const editorOnly = process.argv.includes("--editor-only");
 const xlsxOnly = process.argv.includes("--xlsx-only");
 const ipcOnly = process.argv.includes("--ipc-only") || ioWait;
-if ([editorOnly, ipcOnly, xlsxOnly].filter(Boolean).length > 1) throw new Error("Select a single probe mode");
+const wallModes = ["grid", "table"].filter(view => process.argv.includes("--wall-" + view));
+const wallMode = wallModes[0];
+const wallBaseline = !!wallMode && process.argv.includes("--wall-baseline");
+if ([editorOnly, ipcOnly, xlsxOnly, ...wallModes].filter(Boolean).length > 1) throw new Error("Select a single probe mode");
 const home = resolve("architecture-performance.local");
 mkdirSync(home, { recursive: true });
 const dir = mkdtempSync(join(home, "run-"));
@@ -21,9 +24,10 @@ const write = (name, text) => writeFileSync(join(dir, name), text);
 const command = (exe, args) => execFileSync(exe, args, { encoding: "utf8" }).trim();
 const env = {
   commit: command("git", ["rev-parse", "HEAD"]), cpu: cpus()[0].model.trim(), os: release(),
-  node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly,
+  node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly, wallMode, wallBaseline,
   modified: command("git", ["diff", "--name-only", "HEAD", "--", "src-tauri/src", "src/stores/editorStore.ts",
-    "src/lib/fs/markdown.ts", "src/components/editor/CodeEditor.tsx", "src/lib/xlsx/write.ts", "src/lib/import/xlsx.ts"]),
+    "src/lib/fs/markdown.ts", "src/components/editor/CodeEditor.tsx", "src/lib/xlsx/write.ts", "src/lib/import/xlsx.ts",
+    "src/components/lore", "src/lib/lore/wallSearch.ts"]),
 };
 write("environment.json", JSON.stringify(env, null, 2));
 for (const folder of ["src", "icons", "data", "profile"]) mkdirSync(join(dir, folder));
@@ -42,17 +46,14 @@ if (ioWait) {
   write("src/scope.rs", scope.replace(check, check + "\n        std::thread::sleep(std::time::Duration::from_millis(250));"));
 }
 copyFileSync("scripts/architecture-performance/main.rs", join(dir, "src/main.rs"));
+copyFileSync("scripts/architecture-performance/wall.js", join(dir, "wall.js"));
 write("tauri.conf.json", JSON.stringify({
   identifier: "local.architecture.probe", productName: "Architecture Probe",
   build: { frontendDist: "dist" }, app: { windows: [] },
 }));
 write("index.html", '<!doctype html><meta charset="utf-8"><main></main><script type="module" src="./probe.js"></script>');
-const wall = read("src/components/lore/LoreWall.tsx");
-const filter = wall.match(/const filtered = useMemo\(\(\) => \{([\s\S]*?return list;)/);
-if (!filter) throw new Error("Review the LoreWall search path before measuring.");
-write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly}) +
-  ";\nfunction searchWall(collectionFilteredEntities, search, filter='all') {" +
-  filter[1] + "}\n" + read("scripts/architecture-performance/probe.js"));
+write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline}) +
+  ";\n" + read("scripts/architecture-performance/probe.js"));
 await build({ root: dir, configFile: false, envDir: false, base: "./", logLevel: "warn",
   css: { transformer: "lightningcss", lightningcss: { cssModules: { animation: false } } },
   resolve: { alias: [{ find: /^katex$/, replacement: "katex/dist/katex.mjs" }] },
@@ -61,13 +62,13 @@ const target = resolve("src-tauri/target");
 execFileSync("cargo", ["build", "--offline", "--locked", "--target-dir", target, "--bin", "architecture-probe"],
   { cwd: dir, stdio: "inherit", windowsHide: true });
 const lore = join(dir, "data", "lore", "fixture");
-for (let i = 0; !editorOnly && !xlsxOnly && i < (smoke ? 2 : 100); i++) {
+for (let i = 0; !editorOnly && !xlsxOnly && !wallMode && i < (smoke ? 2 : 100); i++) {
   const entry = join(lore, String(i));
   mkdirSync(entry, { recursive: true });
   for (let j = 0; j < 100; j++) writeFileSync(join(entry, j + ".md"), (i + ":" + j).padEnd(1024, "a"));
 }
 execFileSync(join(target, "debug", "architecture-probe.exe"), [], {
-  cwd: dir, stdio: "inherit", windowsHide: true, timeout: 300000,
+  cwd: dir, stdio: "inherit", windowsHide: true, timeout: wallMode ? 900000 : 300000,
   env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(dir, "profile") },
 });
 const result = JSON.parse(read(join(dir, "result.json")));

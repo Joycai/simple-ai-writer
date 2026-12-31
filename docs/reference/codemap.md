@@ -189,6 +189,8 @@ AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPic
 
 ### `src/components/lore/`
 
+`LoreWall` builds a `lib/lore/wallSearch` index per collection-filtered snapshot. The complete ordered result drives counts, Shift ranges, bulk actions and exports. Only rendering uses `WallRows`: above 48 entries it measures variable-height rows with the live CSS grid column count or the native table layout. `wallLayout` estimates unvisited rows and reserves neighboring rows for focus. The WebView [probe and limitations](../feature/architecture-performance-baseline.md) cover both layouts.
+
 Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**阅读模式**——墙上摊开的一张纸，与三栏管理台并列切换（`loreStore.detailMode`，快捷键 R）；注入语义收进节头短线与 mono 边注，见 `docs/reference/design-system.md` → v3 · 条目阅读模式）, `collections/` (the second axis's UI — 装订栏 / 卡片装订边 / 取材范围切换器 / 归集清单 / 集合管理; **分类用颜色，集合用装订**, and the `3px double` rule that keeps the fence from ever looking like a filter — see `docs/reference/design-system.md` → 集合 · 装订语汇), FacetEditModal + `ai/FacetAiAssistantModal` (AI-assisted facet splitting), LoreDictNormalizeModal（词典标准化：AI 只搬运词对、格式由 `formatDictBody` 渲染；入口在 AI 中心，仅 `dict` 条目可见；结果态是 03c 同款词表预览 + 可编辑原文两态，待核行点出来而不只报数——设计稿 03f，口径在 `docs/reference/design-system.md` → 分类操作与词典标准化，`CategoryDeleteModal` / `CategoryMoveMenu` 同处）
 
 ### `src/components/settings/`
@@ -474,6 +476,7 @@ unified agent runtime 的各模块：
 #### 运行时核心
 
 - `runtime.ts` loop
+- `historyTrim.ts` 负责历史媒体上限、按预算裁剪和请求过大后的图片清理。入口仍从 `runtime.ts` 导出。媒体投影逐条映射，估算器按消息累加，工作区说明只改系统层，所以每次裁剪先量全量，再按候选消息的投影差额递减，最后复核完整请求才提交修改。预算已扣工具 schema，不能重复扣除。投影若改为跨消息联动，必须先重做增量算法。见 [B2 验证](../feature/agent/window-edge-plan.md)。
 - `registry.ts` tool registry（条目在 `toolTable/`，类型在 `toolTypes.ts`——见上面「文件怎么分」）
 - `presets.ts` per-task config
 - `tools.ts` handlers + path containment

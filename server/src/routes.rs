@@ -55,6 +55,7 @@ use std::sync::{Arc, RwLock};
 use crate::audit::AuditLog;
 use crate::config::Config;
 use crate::error::ApiError;
+use crate::now_ms;
 use crate::session::SessionStore;
 use crate::store::{
     ConfigWrite, EntryWrite, KbSummary, Manifest, Precondition, PutOutcome, SlotSummary,
@@ -70,6 +71,7 @@ pub struct AppState {
     pub config: RwLock<Config>,
     pub sessions: SessionStore,
     pub audit: AuditLog,
+    pub(crate) restart: tokio::sync::watch::Sender<bool>,
     pub started_at_ms: u64,
 }
 
@@ -202,7 +204,7 @@ async fn require_token(
         // Logged rather than only counted: "someone has been hitting this with
         // a token that no longer works" is the question the activity page
         // exists to answer, and a 401 never reaches a handler that could log it.
-        state.audit.record(crate::audit::AuditEvent {
+        let event = crate::audit::AuditEvent {
             at_ms: now_ms(),
             action: "unauthorized".into(),
             kb: None,
@@ -215,7 +217,8 @@ async fn require_token(
             } else {
                 Some("token 不在当前配置里".into())
             },
-        });
+        };
+        state.audit.record(event).await;
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
@@ -223,13 +226,6 @@ async fn require_token(
         ));
     }
     Ok(next.run(request).await)
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 // ─── Knowledge bases ─────────────────────────────────────────────────────────
@@ -257,7 +253,7 @@ async fn create_kb(
     let device = device_from(&headers);
     let store = Arc::clone(&state);
     let meta = blocking(move || store.store.create_kb(&body.name, body.id.as_deref())).await??;
-    state.audit.record(crate::audit::AuditEvent {
+    let event = crate::audit::AuditEvent {
         at_ms: now_ms(),
         action: "create-kb".into(),
         kb: Some(meta.meta.id.clone()),
@@ -266,7 +262,8 @@ async fn create_kb(
         token,
         status: 201,
         detail: None,
-    });
+    };
+    state.audit.record(event).await;
     Ok((StatusCode::CREATED, Json(meta)))
 }
 
@@ -358,7 +355,7 @@ async fn report_sync(
         )
     })
     .await??;
-    state.audit.record(crate::audit::AuditEvent {
+    let event = crate::audit::AuditEvent {
         at_ms: now_ms(),
         action: "sync".into(),
         kb: Some(kb_id),
@@ -370,7 +367,8 @@ async fn report_sync(
             "{} · +{} ~{} -{}",
             record.direction, record.created, record.replaced, record.deleted
         )),
-    });
+    };
+    state.audit.record(event).await;
     Ok((StatusCode::CREATED, Json(record)))
 }
 
@@ -387,7 +385,7 @@ async fn get_entry(
     let kb_id = kb.clone();
     let store = Arc::clone(&state);
     let (bytes, hash) = blocking(move || store.store.read_entry(&kb, &category, &id)).await??;
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action: "download",
         kb: &kb_id,
         path: &label,
@@ -395,7 +393,8 @@ async fn get_entry(
         token: token.as_deref(),
         status: 200,
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
 
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -464,7 +463,7 @@ async fn put_entry(
         Ok(outcome) => outcome,
         Err(e) => {
             let error = ApiError::from(e);
-            state.audit.entry(crate::audit::EntryLog {
+            let event = crate::audit::EntryLog {
                 action: "replace",
                 kb: &kb_id,
                 path: &label,
@@ -472,7 +471,8 @@ async fn put_entry(
                 token: token.as_deref(),
                 status: error.status.as_u16(),
                 detail: Some(error.message.clone()),
-            });
+            };
+            state.audit.entry(event).await;
             return Err(error);
         }
     };
@@ -481,7 +481,7 @@ async fn put_entry(
         PutOutcome::Created => ("create", StatusCode::CREATED),
         PutOutcome::Replaced => ("replace", StatusCode::NO_CONTENT),
     };
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action,
         kb: &kb_id,
         path: &label,
@@ -489,7 +489,8 @@ async fn put_entry(
         token: token.as_deref(),
         status: status.as_u16(),
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
     Ok(status)
 }
 
@@ -513,7 +514,7 @@ async fn delete_entry(
     .await?;
     if let Err(e) = result {
         let error = ApiError::from(e);
-        state.audit.entry(crate::audit::EntryLog {
+        let event = crate::audit::EntryLog {
             action: "delete",
             kb: &kb_id,
             path: &label,
@@ -521,10 +522,11 @@ async fn delete_entry(
             token: token.as_deref(),
             status: error.status.as_u16(),
             detail: Some(error.message.clone()),
-        });
+        };
+        state.audit.entry(event).await;
         return Err(error);
     }
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action: "delete",
         kb: &kb_id,
         path: &label,
@@ -532,7 +534,8 @@ async fn delete_entry(
         token: token.as_deref(),
         status: 204,
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -561,7 +564,7 @@ async fn create_slot(
     let device = device_from(&headers);
     let handle = Arc::clone(&state);
     let slot = blocking(move || handle.store.create_slot(&body.name, body.id.as_deref())).await??;
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action: "config-create",
         kb: "",
         path: &format!("configs/{}", slot.meta.id),
@@ -569,7 +572,8 @@ async fn create_slot(
         token: token.as_deref(),
         status: 201,
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
     Ok((StatusCode::CREATED, Json(slot)))
 }
 
@@ -611,7 +615,7 @@ async fn read_config_version(
     let label = format!("configs/{slot}");
     let handle = Arc::clone(&state);
     let (bytes, version) = blocking(move || handle.store.read_config(&slot, at_ms)).await??;
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action: "config-download",
         kb: "",
         path: &label,
@@ -619,7 +623,8 @@ async fn read_config_version(
         token: token.as_deref(),
         status: 200,
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
 
     let mut out = HeaderMap::new();
     // Not `application/json` even though the envelope is JSON: an encrypted one
@@ -695,7 +700,7 @@ async fn put_config(
         Ok(v) => v,
         Err(e) => {
             let error = ApiError::from(e);
-            state.audit.entry(crate::audit::EntryLog {
+            let event = crate::audit::EntryLog {
                 action: "config-upload",
                 kb: "",
                 path: &label,
@@ -703,7 +708,8 @@ async fn put_config(
                 token: token.as_deref(),
                 status: error.status.as_u16(),
                 detail: Some(error.message.clone()),
-            });
+            };
+            state.audit.entry(event).await;
             return Err(error);
         }
     };
@@ -712,7 +718,7 @@ async fn put_config(
         PutOutcome::Created => StatusCode::CREATED,
         PutOutcome::Replaced => StatusCode::NO_CONTENT,
     };
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action: "config-upload",
         kb: "",
         path: &label,
@@ -720,7 +726,8 @@ async fn put_config(
         token: token.as_deref(),
         status: status.as_u16(),
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
 
     let mut out = HeaderMap::new();
     if let Ok(v) = HeaderValue::from_str(&hash) {
@@ -742,7 +749,7 @@ async fn delete_slot(
     let label = format!("configs/{slot}");
     let handle = Arc::clone(&state);
     blocking(move || handle.store.delete_slot(&slot)).await??;
-    state.audit.entry(crate::audit::EntryLog {
+    let event = crate::audit::EntryLog {
         action: "config-delete",
         kb: "",
         path: &label,
@@ -750,7 +757,8 @@ async fn delete_slot(
         token: token.as_deref(),
         status: 204,
         detail: None,
-    });
+    };
+    state.audit.entry(event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -809,7 +817,7 @@ fn precondition_from(headers: &HeaderMap) -> Result<Precondition, ApiError> {
 /// Every `store` method is synchronous filesystem work. Called directly from a
 /// handler it would block a runtime worker for the duration of a multi-megabyte
 /// read or write, which on a small server is a meaningful share of them.
-async fn blocking<T, F>(f: F) -> Result<T, ApiError>
+pub(crate) async fn blocking<T, F>(f: F) -> Result<T, ApiError>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
