@@ -3,7 +3,7 @@ import { distributionAllows } from "../distribution";
 import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../context/workspaceInstructions";
 import i18n from "../../i18n";
 import type { ConnOptions } from "../ai/conn";
-import { nonWebServerTools } from "../ai/serverTools";
+import { proseDisposition, roundPolicy, shouldAskRoundLimit } from "./runtimePolicy";
 import type { StreamOptions, ContentPart, StreamMessage } from "../ai/types";
 import type { AgentEvent, RoundLimitDecision, TruncationDecision } from "./events";
 import {
@@ -328,28 +328,10 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
 
     const { messageCeiling, imageModel } = tools.prepare(round, runToolContext);
 
-    // On the final round of a force-text task: inject a "write now" instruction
-    // and omit tools so the model must produce text without further tool calls.
-    let isLastRound = round === maxRounds;
-
-    // Reaching the final round of a tool-using run means every earlier round
-    // ended in a tool call — the model is mid-work, and forcing text now cuts
-    // it off. Ask the author before doing that. Asking here (not after the
-    // forced round) is the only spot that can still resume: once tools are
-    // withheld and the model writes, the run has ended. `round > 1` keeps
-    // single-round presets out — their one round *is* the whole run.
-    if (
-      (preset.finalization
-        ? !finalizationStarted && !researchEnded && round > maxRounds - preset.finalization.rounds
-        : isLastRound) &&
-      round > 1 &&
-      // A retry after a thinking cut is the runtime's doing: the author was not
-      // asked when the cut round started, and is not asked twice for it.
-      !retryingAfterCut &&
-      (preset.finalization || preset.finishPolicy === "force-text" || preset.finishPolicy === "handoff") &&
-      preset.tools.length > 0 &&
-      opts.onRoundLimit
-    ) {
+    let extended = false;
+    if (opts.onRoundLimit && shouldAskRoundLimit(preset, {
+      round, maxRounds, finalizationStarted, researchEnded, retryingAfterCut,
+    })) {
       const decision = await opts.onRoundLimit(round - 1);
       if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
       opts.onEvent({ kind: "round-limit", roundsUsed: round - 1, decision, at: Date.now() });
@@ -362,12 +344,12 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       }
       if (decision.action === "extend") {
         maxRounds += decision.rounds;
-        isLastRound = false;
+        extended = true;
       }
     }
 
-    const finalizing = !!preset.finalization &&
-      (finalizationStarted || round > maxRounds - preset.finalization.rounds);
+    const { finalizing, handoffPreset, forceHandoff, withholdTools, roundServerTools, forceTextNotice } =
+      roundPolicy(preset, { round, maxRounds, extended, finalizationStarted, handoffForced }, opts.serverTools);
     if (finalizing && !finalizationStarted) {
       finalizationStarted = true;
       history.push({ role: "user", content: preset.finalization!.instruction });
@@ -378,40 +360,6 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
     const toolDefinitions = getToolDefinitions(roundTools, searchable, opts.toolContext.searchReadsPages, imageModel);
 
     /**
-     * This run ends by handing a work order to the writer rather than by
-     * writing anything itself (lib/agent/handoff).
-     *
-     * `handoff` is therefore on the table from round 1, not saved for the round
-     * cap: the model finishes its research whenever it finishes, and calling
-     * the tool is simply what "I am done, here is the job" looks like. What
-     * makes the author's switch deterministic is not that the tool is forced
-     * on every round — it is that **prose is not an accepted ending** on this
-     * preset (see the handoff branch after the request).
-     */
-    const handoffPreset = preset.finishPolicy === "handoff";
-    /**
-     * …and this is the round where it stops being a choice: the retry after a
-     * prose round, or the round cap. One tool on the wire and `tool_choice`
-     * pinned to it — the model has had its whole run to read and think, and
-     * leaving `read_file` on the table here only buys research the cap has
-     * already ended.
-     */
-    const forceHandoff = handoffPreset && (handoffForced || isLastRound);
-    const withholdTools =
-      !handoffPreset &&
-      (preset.tools.length === 0 || (isLastRound && preset.finishPolicy === "force-text"));
-    const serverToolPolicy = preset.serverTools ?? "final-round-off";
-    const withholdServerTools =
-      finalizing || forceHandoff ||
-      serverToolPolicy === "off" ||
-      ((serverToolPolicy === "final-round-off" || serverToolPolicy === "no-web") &&
-        isLastRound && preset.finishPolicy === "force-text");
-    const roundServerTools = withholdServerTools
-      ? undefined
-      : serverToolPolicy === "no-web"
-        ? nonWebServerTools(opts.serverTools)
-        : opts.serverTools;
-    /**
      * The "stop calling tools" nudge, retracted after this round's request.
      *
      * It is an instruction about *this* round, but for chat the history is
@@ -420,7 +368,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
      * pictures with nothing on screen to explain why.
      */
     let forcedTextNotice: StreamMessage | null = null;
-    if (isLastRound && preset.finishPolicy === "force-text" && preset.tools.length > 0) {
+    if (forceTextNotice) {
       forcedTextNotice = {
         role: "user",
         content: i18n.t("ai.instructions.roundCapReached"),
@@ -650,35 +598,25 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       ...(roundThinkingBlocks ? { _thinkingBlocks: roundThinkingBlocks } : {}),
       ...(roundCarryScope ? { _carryScope: roundCarryScope } : {}),
     } satisfies StreamMessage;
-    // An early prose answer ends research, not the collector contract. Give
-    // it the same bounded submission phase without reopening research.
-    if (!hasPlan && !finalizing && roundToolCalls.length === 0) {
-      if (roundText.trim() || roundResponseItems?.items.length || roundInteractionSteps?.steps.length) {
-        history.push(plainReply);
-      }
-      history.push({ role: "user", content: "Create the task plan with task_plan before investigating or answering." });
-      opts.onOutputText(committedText);
-      continue;
-    }
-    if (preset.finalization && !finalizing && roundToolCalls.length === 0) {
-      if (roundText.trim() || roundResponseItems?.items.length || roundInteractionSteps?.steps.length) {
-        history.push(plainReply);
-      }
-      researchEnded = true;
-      maxRounds = round + preset.finalization.rounds;
-      opts.onOutputText(committedText);
-      continue;
-    }
-
-    // No tool calls → the model produced prose → that prose is the answer.
     if (roundToolCalls.length === 0) {
-      committedText += roundText;
+      const disposition = proseDisposition(preset, hasPlan, finalizing);
+      if (disposition.kind === "answer") committedText += roundText;
       // The reply belongs in the wire history, not just on screen: `history`
       // IS the chat session's transcript, and without this the next turn's
       // model has never seen its own answer. Empty text stays out — Anthropic
       // rejects empty content blocks.
       if (roundText.trim() || roundResponseItems?.items.length || roundInteractionSteps?.steps.length) {
         history.push(plainReply);
+      }
+      if (disposition.kind !== "answer") {
+        if (disposition.kind === "require-plan") {
+          history.push({ role: "user", content: "Create the task plan with task_plan before investigating or answering." });
+        } else {
+          researchEnded = true;
+          maxRounds = round + disposition.rounds;
+        }
+        opts.onOutputText(committedText);
+        continue;
       }
 
       // Cut off mid-sentence: ask for the rest instead of handing the author
