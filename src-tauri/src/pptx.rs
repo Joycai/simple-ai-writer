@@ -821,11 +821,14 @@ fn convert_import(bytes: Vec<u8>, asset_dir: String) -> Result<PptxImport, Strin
 }
 
 #[command]
-pub fn pptx_to_markdown(data: String, asset_dir: String) -> Result<PptxImport, String> {
-    let bytes = BASE64
-        .decode(data.as_bytes())
-        .map_err(|e| format!("not valid base64: {e}"))?;
-    convert_import(bytes, asset_dir)
+pub async fn pptx_to_markdown(data: String, asset_dir: String) -> Result<PptxImport, String> {
+    crate::blocking::blocking(move || {
+        let bytes = BASE64
+            .decode(data.as_bytes())
+            .map_err(|e| format!("not valid base64: {e}"))?;
+        convert_import(bytes, asset_dir)
+    })
+    .await
 }
 
 /// Read one range of slides from a .pptx **inside the project**.
@@ -835,16 +838,20 @@ pub fn pptx_to_markdown(data: String, asset_dir: String) -> Result<PptxImport, S
 /// whole deck across IPC just to page through it would defeat the paging. The
 /// scope check is the same one every `fs_*` command runs (see scope.rs).
 #[command]
-pub fn pptx_read_slides(
+pub async fn pptx_read_slides(
     path: String,
     start_slide: Option<usize>,
     max_chars: Option<usize>,
     scope: State<'_, FsScope>,
 ) -> Result<SlideRange, String> {
-    scope.check(&path)?;
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-    let budget = max_chars.unwrap_or(4000).clamp(500, MAX_READ_CHARS);
-    convert_range(bytes, start_slide.unwrap_or(1), budget, None)
+    let scope = scope.inner().clone();
+    crate::blocking::blocking(move || {
+        scope.check(&path)?;
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let budget = max_chars.unwrap_or(4000).clamp(500, MAX_READ_CHARS);
+        convert_range(bytes, start_slide.unwrap_or(1), budget, None)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -963,6 +970,39 @@ mod tests {
     }
 
     // ─── Round-trips through a real package ─────────────────────────────────
+
+    #[tokio::test]
+    async fn commands_preserve_import_errors_and_scoped_paging() {
+        use tauri::Manager;
+        let bytes = deck(vec![(plain("first"), None), (plain("second"), None)]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.pptx");
+        std::fs::write(&path, &bytes).unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let app = tauri::test::mock_app();
+        app.manage(FsScope::new());
+        assert!(pptx_read_slides(path.clone(), None, None, app.state())
+            .await
+            .unwrap_err()
+            .contains("outside"));
+        app.state::<FsScope>().allow(dir.path());
+        let range = pptx_read_slides(path, Some(2), None, app.state())
+            .await
+            .unwrap();
+        assert_eq!(range.total_slides, 2);
+        assert!(range.markdown.contains("second") && !range.markdown.contains("first"));
+        let full = pptx_to_markdown(BASE64.encode(bytes), "images".into())
+            .await
+            .unwrap();
+        assert!(full.markdown.contains("first") && full.markdown.contains("second"));
+        assert!(pptx_to_markdown("!".into(), "images".into())
+            .await
+            .unwrap_err()
+            .contains("not valid base64"));
+        assert!(pptx_to_markdown(BASE64.encode(b"bad zip"), "images".into())
+            .await
+            .is_err());
+    }
 
     #[test]
     fn slides_come_back_in_running_order_not_file_name_order() {
