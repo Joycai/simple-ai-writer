@@ -7,6 +7,11 @@ import { build } from "vite";
 
 if (process.platform !== "win32") throw new Error("This probe targets Windows WebView2.");
 const smoke = process.argv.includes("--smoke");
+const ioWait = process.argv.includes("--io-wait");
+const editorOnly = process.argv.includes("--editor-only");
+const xlsxOnly = process.argv.includes("--xlsx-only");
+const ipcOnly = process.argv.includes("--ipc-only") || ioWait;
+if ([editorOnly, ipcOnly, xlsxOnly].filter(Boolean).length > 1) throw new Error("Select a single probe mode");
 const home = resolve("architecture-performance.local");
 mkdirSync(home, { recursive: true });
 const dir = mkdtempSync(join(home, "run-"));
@@ -16,7 +21,9 @@ const write = (name, text) => writeFileSync(join(dir, name), text);
 const command = (exe, args) => execFileSync(exe, args, { encoding: "utf8" }).trim();
 const env = {
   commit: command("git", ["rev-parse", "HEAD"]), cpu: cpus()[0].model.trim(), os: release(),
-  node: process.version, rust: command("rustc", ["-V"]), smoke,
+  node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly,
+  modified: command("git", ["diff", "--name-only", "HEAD", "--", "src-tauri/src", "src/stores/editorStore.ts",
+    "src/lib/fs/markdown.ts", "src/components/editor/CodeEditor.tsx", "src/lib/xlsx/write.ts", "src/lib/import/xlsx.ts"]),
 };
 write("environment.json", JSON.stringify(env, null, 2));
 for (const folder of ["src", "icons", "data", "profile"]) mkdirSync(join(dir, folder));
@@ -27,6 +34,13 @@ write("Cargo.toml", read("src-tauri/Cargo.toml").replace(/\[lib\][\s\S]*?\[build
   '[[bin]]\nname = "architecture-probe"\npath = "src/main.rs"\n\n[build-dependencies]'));
 for (const module of ["scope", "blocking", "lorehash", "transfer", "xlsx", "xlsx_write", "pptx"])
   copyFileSync("src-tauri/src/" + module + ".rs", join(dir, "src", module + ".rs"));
+if (ioWait) {
+  // Inject latency only into the private copy at the actual command path check.
+  const scope = read(join(dir, "src/scope.rs"));
+  const check = "pub fn check(&self, path: &str) -> Result<(), String> {";
+  if (!scope.includes(check)) throw new Error("Review the scope delay injection point");
+  write("src/scope.rs", scope.replace(check, check + "\n        std::thread::sleep(std::time::Duration::from_millis(250));"));
+}
 copyFileSync("scripts/architecture-performance/main.rs", join(dir, "src/main.rs"));
 write("tauri.conf.json", JSON.stringify({
   identifier: "local.architecture.probe", productName: "Architecture Probe",
@@ -36,14 +50,18 @@ write("index.html", '<!doctype html><meta charset="utf-8"><main></main><script t
 const wall = read("src/components/lore/LoreWall.tsx");
 const filter = wall.match(/const filtered = useMemo\(\(\) => \{([\s\S]*?return list;)/);
 if (!filter) throw new Error("Review the LoreWall search path before measuring.");
-write("probe.js", "const smoke = " + smoke + ";\nfunction searchWall(collectionFilteredEntities, search, filter='all') {" +
+write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly}) +
+  ";\nfunction searchWall(collectionFilteredEntities, search, filter='all') {" +
   filter[1] + "}\n" + read("scripts/architecture-performance/probe.js"));
-await build({ root: dir, configFile: false, envDir: false, base: "./", logLevel: "warn" });
+await build({ root: dir, configFile: false, envDir: false, base: "./", logLevel: "warn",
+  css: { transformer: "lightningcss", lightningcss: { cssModules: { animation: false } } },
+  resolve: { alias: [{ find: /^katex$/, replacement: "katex/dist/katex.mjs" }] },
+});
 const target = resolve("src-tauri/target");
 execFileSync("cargo", ["build", "--offline", "--locked", "--target-dir", target, "--bin", "architecture-probe"],
   { cwd: dir, stdio: "inherit", windowsHide: true });
 const lore = join(dir, "data", "lore", "fixture");
-for (let i = 0; i < (smoke ? 2 : 100); i++) {
+for (let i = 0; !editorOnly && !xlsxOnly && i < (smoke ? 2 : 100); i++) {
   const entry = join(lore, String(i));
   mkdirSync(entry, { recursive: true });
   for (let j = 0; j < 100; j++) writeFileSync(join(entry, j + ".md"), (i + ":" + j).padEnd(1024, "a"));
