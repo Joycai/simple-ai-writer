@@ -6,8 +6,8 @@ import { totalUsage, type Draft } from "../../lib/ai/drafts";
 import { costFor, type Model } from "../../lib/ai/configDb";
 import { connOptions } from "../../lib/ai/conn";
 import { recordRunOutcome } from "../../lib/ai/modelHealth";
-import { createServerToolLog, type AgentEvent } from "../../lib/agent/events";
-import { createStreamThrottle } from "../../lib/agent/streamThrottle";
+import { createServerToolLog } from "../../lib/agent/events";
+import { createAgentOutputBuffer } from "../../lib/agent/streamThrottle";
 import type { AgentRuntimeOptions } from "../../lib/agent/runtime";
 import type { TaskKind, AiTaskState } from "../aiTaskStore";
 
@@ -51,14 +51,8 @@ export function taskOutput(
   // and the simple path's per-draft text deltas (accumulated). This also
   // covers batch runs, where AiPanel kept re-rendering per token behind the
   // batch modal for output nobody could see.
-  let pendingOutputText: string | null = null;
-  let pendingReasoning: (AgentEvent & { kind: "reasoning" }) | null = null;
   const pendingAppends = new Map<string, string>();
-  const stream = createStreamThrottle(() => {
-    const output = pendingOutputText;
-    const reasoning = pendingReasoning;
-    pendingOutputText = null;
-    pendingReasoning = null;
+  const stream = createAgentOutputBuffer((output, reasoning) => {
     if (reasoning && get().abortController === controller) get().appendAgentEvent(reasoning);
     if (output !== null) {
       patchDraft(set, drafts[0].id, { text: output });
@@ -89,26 +83,8 @@ export function taskOutput(
     // rounds/tool-steps into the new run's fresh agentLog.
     onEvent: (event) => {
       if (get().abortController !== controller) return;
-      if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
-        recoveries.get(drafts[0].id)?.setModel(event.attempt.modelId);
-      }
-      if (event.kind === "reasoning") {
-        // Latest-wins per (parentStep, round); a fragment for a new
-        // stream flushes the buffered one first (see agentStore).
-        if (
-          pendingReasoning &&
-          (pendingReasoning.parentStep !== event.parentStep ||
-            pendingReasoning.round !== event.round)
-        ) {
-          stream.flush();
-        }
-        pendingReasoning = event;
-        stream.schedule();
-        return;
-      }
-      // Ordering barrier: buffered reasoning/text land before this event.
-      stream.flush();
-      get().appendAgentEvent(event);
+      stream.event(event, id => recoveries.get(drafts[0].id)?.setModel(id),
+        entry => get().appendAgentEvent(entry));
     },
     // Always the single draft — draftCountFor pins tool-using tasks to 1.
     // Assigned rather than appended: the runtime sends the whole output
@@ -116,8 +92,7 @@ export function taskOutput(
     // id-keyed and already a no-op once this run's draft id is gone, so
     // it needs no separate guard.
     onOutputText: (text) => {
-      pendingOutputText = text;
-      stream.schedule();
+      stream.output(text);
     },
   };
 

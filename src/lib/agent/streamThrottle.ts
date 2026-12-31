@@ -1,3 +1,5 @@
+import type { AgentEvent } from "./events";
+
 /**
  * Coalesce high-frequency, latest-wins streaming updates into at most one
  * store write per interval.
@@ -23,6 +25,47 @@ interface StreamThrottle {
 }
 
 const STREAM_FLUSH_MS = 80;
+
+type Reasoning = AgentEvent & { kind: "reasoning" };
+
+/** Chat and task runs buffer whole text and reasoning snapshots. Never let
+ * another round or nested step replace a pending fragment from its parent.
+ * The caller still owns controller checks and how each update is stored. */
+export function createAgentOutputBuffer(
+  apply: (text: string | null, reasoning: Reasoning | null) => void,
+) {
+  let text: string | null = null;
+  let reasoning: Reasoning | null = null;
+  const stream = createStreamThrottle(() => {
+    const latestText = text;
+    const latestReasoning = reasoning;
+    text = null;
+    reasoning = null;
+    apply(latestText, latestReasoning);
+  });
+  return {
+    ...stream,
+    output(full: string) {
+      text = full;
+      stream.schedule();
+    },
+    event(event: AgentEvent, onModel: (id: string) => void, publish: (event: AgentEvent) => void) {
+      if (event.kind === "reasoning") {
+        if (reasoning && (reasoning.parentStep !== event.parentStep || reasoning.round !== event.round)) {
+          stream.flush();
+        }
+        reasoning = event;
+        stream.schedule();
+        return;
+      }
+      if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
+        onModel(event.attempt.modelId);
+      }
+      stream.flush();
+      publish(event);
+    },
+  };
+}
 
 export function createStreamThrottle(
   apply: () => void,

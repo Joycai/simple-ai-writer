@@ -1,6 +1,6 @@
 import { trackOutput, recoveryRequest } from "../outputRecoveryStore";
-import { appendAgentEventTo, type AgentEvent } from "../../lib/agent/events";
-import { createStreamThrottle } from "../../lib/agent/streamThrottle";
+import { appendAgentEventTo } from "../../lib/agent/events";
+import { createAgentOutputBuffer } from "../../lib/agent/streamThrottle";
 import type { ChatTurn, ModelChatJob } from "./types";
 import type { AgentRuntimeOptions } from "../../lib/agent/runtime";
 import { type Set, type Get, patchChat } from "./sessionState";
@@ -39,13 +39,7 @@ export function chatOutput(
   });
   let recoveryStatus: "complete" | "interrupted" | "truncated" = "interrupted";
   let recoveryContext: string | undefined;
-  let pendingText: string | null = null;
-  let pendingReasoning: (AgentEvent & { kind: "reasoning" }) | null = null;
-  const stream = createStreamThrottle(() => {
-    const text = pendingText;
-    const reasoning = pendingReasoning;
-    pendingText = null;
-    pendingReasoning = null;
+  const stream = createAgentOutputBuffer((text, reasoning) => {
     if (text === null && reasoning === null) return;
     if (text !== null) recovery.update(text, recoveryContext);
     patchAssistant((tn) => ({
@@ -79,36 +73,16 @@ export function chatOutput(
     // over every message) dozens of times per second while a model thought.
     onEvent: (event) => {
       if (!current()) return;
-      if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
-        recovery.setModel(event.attempt.modelId);
-      }
-      if (event.kind === "reasoning") {
-        // Latest-wins per (parentStep, round) — a fragment for a *new*
-        // stream must not overwrite a buffered one from the previous, so
-        // flush across the boundary (in practice a round-start or
-        // tool-step always sits between, but this doesn't rely on it).
-        if (
-          pendingReasoning &&
-          (pendingReasoning.parentStep !== event.parentStep ||
-            pendingReasoning.round !== event.round)
-        ) {
-          stream.flush();
-        }
-        pendingReasoning = event;
-        stream.schedule();
-        return;
-      }
-      // Ordering barrier: buffered text/reasoning land before this event.
-      stream.flush();
-      patchAssistant((tn) => ({ ...tn, log: appendAgentEventTo(tn.log, event) }));
-      bumpContext();
+      stream.event(event, id => recovery.setModel(id), entry => {
+        patchAssistant((tn) => ({ ...tn, log: appendAgentEventTo(tn.log, entry) }));
+        bumpContext();
+      });
     },
     // Assign, not append — the runtime hands over the whole output each
     // time so it can retract a tool round's narration.
     onOutputText: (text) => {
       if (!current()) return;
-      pendingText = text;
-      stream.schedule();
+      stream.output(text);
     },
   };
 
