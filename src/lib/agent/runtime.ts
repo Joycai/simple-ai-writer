@@ -1,3 +1,31 @@
+import { withAiActivity } from "../aiActivity";
+import { distributionAllows } from "../distribution";
+import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../context/workspaceInstructions";
+import i18n from "../../i18n";
+import type { ConnOptions } from "../ai/conn";
+import { nonWebServerTools } from "../ai/serverTools";
+import type { StreamOptions, ContentPart, StreamMessage } from "../ai/types";
+import type { AgentEvent, RoundLimitDecision, TruncationDecision } from "./events";
+import {
+  collectRunNotes,
+  fallbackBrief,
+  HANDOFF_TOOL_NAME,
+  parseHandoffBrief,
+  runWriterHandoff,
+  type HandoffBrief,
+} from "./handoff";
+import { trimHistory } from "./historyTrim";
+import { cloneLoreIndex } from "../lore";
+import { TOOL_ARGS_DETAIL_CHARS } from "./logFormat";
+import type { TaskPreset } from "./presets";
+import { getToolDefinitions, type ToolContext } from "./registry";
+import { handoffToolTokens, messageCeilingForTools, toolTokensOf } from "./toolCost";
+import { loadTaskDoc, parseSteps, type TaskStep } from "./taskWorkspace";
+import { createRunTools } from "./runtimeTools";
+import { createRunStream } from "./runtimeStream";
+import { argumentsUsable, createTruncationRecovery, thinkingRetry } from "./runtimeRecovery";
+export { repairToolCallPairing } from "./runtimeTools";
+
 /**
  * Unified agent runtime — the tool loop every AI task runs on.
  *
@@ -12,194 +40,10 @@
  * message to the same history and call runAgent again.
  */
 
-import { withAiActivity } from "../aiActivity";
-import { distributionAllows } from "../distribution";
-import { includeWorkspaceInstructions, loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../context/workspaceInstructions";
-import { projectTurnContextParts } from "../context/turnContextParts";
-import i18n from "../../i18n";
-import { streamCompletion } from "../ai";
-import { connOptions, pickConnOptions, type ConnOptions } from "../ai/conn";
-import { canSeeImages } from "../ai/configDb";
-import { estimateMessagesTokens, estimateTextTokens } from "../ai/tokenEstimate";
-import { mediaProjection } from "../ai/capability/plan";
-import { imagePart } from "../ai/imagePart";
-import { nonWebServerTools } from "../ai/serverTools";
-import { addReportedCost } from "../ai/reportedCost";
-import { applyPrefix, ImagePayloadError, type StreamOptions } from "../ai/types";
-import { isOnOffCategory, type NativeReasoning } from "../ai/reasoning";
-import { effortMenuOnWire, resolveThinkingCategory } from "../ai/capabilities";
-import { wireOf } from "../ai/platforms";
-import { capabilityModelOf } from "../ai/relayUpstream";
-import { activeImageModel } from "./imageTools";
-import type {
-  AccumulatedToolCall, ContentPart, InteractionStepCarry, ResponseItemCarry, StreamMessage, ThinkingBlockCarry,
-} from "../ai/types";
-import {
-  createServerToolLog, type AgentEvent, type RoundLimitDecision, type ToolStep,
-  type TruncationCause, type TruncationDecision,
-} from "./events";
-
 // Re-exported: callers reach the round-cap contract through the runtime that
 // enforces it, not through the event module that only has to describe it.
 export type { RoundLimitDecision, TruncationDecision };
-import {
-  collectRunNotes, fallbackBrief, handoffToolDefinition, HANDOFF_TOOL_NAME,
-  parseHandoffBrief, runWriterHandoff, type HandoffBrief,
-} from "./handoff";
-import { hasImageParts } from "./imageHistory";
-import { elideUnsendableImages, trimHistory } from "./historyTrim";
-import { planLoadsEntityWrites, planLoadsOrganize } from "./plan";
-import { groupsUsedIn, SEARCHABLE_GROUPS, type SearchableGroup } from "./toolSearch";
-import { cloneLoreIndex } from "../lore";
-import { TOOL_ARGS_DETAIL_CHARS, TOOL_RESULT_DETAIL_CHARS } from "./logFormat";
-import type { TaskPreset } from "./presets";
-import {
-  executeRegisteredTool,
-  getToolDefinitions,
-  isParallelSafeTool,
-  partitionByGroup,
-  type ToolContext,
-  type ToolGroup,
-  type ToolId,
-} from "./registry";
-import { handoffToolTokens, messageCeilingForTools, toolTokensOf } from "./toolCost";
-import { loadTaskDoc, parseSteps, type TaskStep } from "./taskWorkspace";
-import type { ToolCall, ToolResult } from "./tools";
-
 export { trimHistory };
-
-/** Stand-in for a tool call that never ran, because the run was stopped. */
-const ABORTED_TOOL_RESULT = "[not run — the user stopped the task]";
-
-/**
- * How many times one run recovers from the output cap on its own.
- *
- * A long answer running into `max_tokens` once is ordinary, and a card for it
- * would be noise. Three in a row is not: either the model keeps trying to emit
- * something no single reply can hold, or the cap is configured far too low —
- * and every retry is another paid request. So the run recovers silently this
- * many times, then asks (see AgentRuntimeOptions.onTruncationLimit). Answering
- * 继续 grants the same allowance again.
- */
-const TRUNCATION_RECOVERY_LIMIT = 3;
-
-/**
- * Which limit a truncated round ran into, or undefined when that can't be told.
- *
- * The context window and the per-reply cap want opposite remedies. A capped
- * reply is resumed by asking for the rest; a full window cannot be, because the
- * continuation request carries a longer history than the one that just ran out.
- * Telling them apart needs the window size and the endpoint's usage figures,
- * and without either the answer is "don't know" rather than a guess.
- *
- * The slack absorbs framing tokens the usage figures leave out, and the common
- * gap between a window the author declared (32,768) and the one the server
- * actually loaded — LM Studio reported exactly 32,000 when it ran out.
- */
-function truncationCause(
-  inputTokens: number,
-  outputTokens: number,
-  contextSize: number | undefined,
-): TruncationCause | undefined {
-  if (!contextSize || contextSize <= 0 || inputTokens <= 0) return undefined;
-  const slack = Math.max(64, Math.floor(contextSize * 0.03));
-  return inputTokens + outputTokens >= contextSize - slack ? "window" : "output-cap";
-}
-
-/**
- * Share of the room left in the window a round's thinking may use before the
- * runtime cuts the round (docs/feature/agent/window-edge-plan.md D6).
- *
- * Half, because past that line a model that stopped thinking at once would
- * still have less room for its answer than it had already spent — and the
- * measured failure is a model that never stops: 42k–117k characters of
- * deliberation on a 32k local model, then a truncation with nothing written.
- * On a 200k window the line sits ~100k tokens out, which no ordinary run
- * reaches, so the guard only ever acts where the window is actually at stake.
- */
-const THINKING_BUDGET_SHARE = 0.5;
-/** Floor, so a nearly full window doesn't cut a model that has barely begun. */
-const THINKING_BUDGET_MIN_TOKENS = 512;
-
-/** Tokens of thinking a round may spend, or undefined when the window size is unknown. */
-function thinkingBudgetTokens(
-  contextSize: number | undefined,
-  inputTokens: number,
-): number | undefined {
-  if (!contextSize || contextSize <= 0) return undefined;
-  return Math.max(
-    THINKING_BUDGET_MIN_TOKENS,
-    Math.floor((contextSize - inputTokens) * THINKING_BUDGET_SHARE),
-  );
-}
-
-/** Whether a tool call's arguments survived the response intact. */
-function argumentsUsable(raw: string): boolean {
-  if (!raw.trim()) return true; // a no-argument call legitimately sends ""
-  try {
-    JSON.parse(raw);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Most read-tier calls one round runs at once. The number matters for
- * `delegate`: each delegation is a whole sub-run against some endpoint, and a
- * round that fans out into many should not open them all simultaneously —
- * providers rate-limit, and every lane past the author's patience is still a
- * paid request. Local reads finish in milliseconds either way.
- */
-const MAX_PARALLEL_TOOLS = 4;
-
-/** One stretch of a round's tool calls that may (or must not) overlap. */
-interface ToolSegment {
-  parallel: boolean;
-  calls: AccumulatedToolCall[];
-}
-
-/**
- * Split one round's calls into segments, preserving the model's order:
- * consecutive read-tier calls form one parallel segment; every write call is a
- * segment of its own — a barrier that runs only after everything before it has
- * settled. See {@link isParallelSafeTool} for why the write tiers must not
- * overlap anything, including each other.
- */
-function partitionParallelSegments(calls: readonly AccumulatedToolCall[]): ToolSegment[] {
-  const segments: ToolSegment[] = [];
-  for (const tc of calls) {
-    const parallel = isParallelSafeTool(tc.name);
-    const last = segments[segments.length - 1];
-    if (parallel && last?.parallel) last.calls.push(tc);
-    else segments.push({ parallel, calls: [tc] });
-  }
-  return segments;
-}
-
-/**
- * Run `worker` over every item with at most `limit` in flight.
- *
- * Workers must not throw — each lane is a plain while-loop, so a throw would
- * reject the whole pool and strand the other lanes' items. The runtime's
- * worker guarantees that (it records a result for every item, error text
- * included), which is also what keeps the tool_call/reply pairing whole.
- */
-async function runLanes<T>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<void>,
-): Promise<void> {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        await worker(items[i], i);
-      }
-    }),
-  );
-}
 
 /**
  * Context utilization threshold (fraction of input ceiling) at which the agent
@@ -248,44 +92,6 @@ async function loadTaskSteps(projectPath: string, taskId: string): Promise<TaskS
   } catch {
     return [];
   }
-}
-
-
-/**
- * Give every assistant `tool_calls` entry in `history` a matching tool reply.
- *
- * The pairing is a hard protocol requirement — OpenAI answers "An assistant
- * message with 'tool_calls' must be followed by tool messages responding to
- * each tool_call_id", Gemini refuses likewise — and a broken history is
- * permanent, since it *is* the session's history: every later turn is appended
- * to it, so one gap ends the conversation for good and the only recovery the
- * author has is 新建对话.
- *
- * The loop below keeps its own history paired even on abort. This is the belt
- * to that pair of braces: a second run sharing the same array, a crash between
- * the two pushes, or a history restored from anywhere else. Returns how many
- * stubs it had to add.
- */
-export function repairToolCallPairing(history: StreamMessage[]): number {
-  const answered = new Set<string>();
-  for (const m of history) {
-    if (m.role === "tool" && m.tool_call_id) answered.add(m.tool_call_id);
-  }
-  let inserted = 0;
-  // Backwards, so each splice leaves the earlier indices untouched.
-  for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i];
-    if (m.role !== "assistant" || !("tool_calls" in m) || !m.tool_calls.length) continue;
-    const missing = m.tool_calls.filter((tc) => !answered.has(tc.id));
-    if (!missing.length) continue;
-    history.splice(i + 1, 0, ...missing.map((tc): StreamMessage => ({
-      role: "tool",
-      tool_call_id: tc.id,
-      content: ABORTED_TOOL_RESULT,
-    })));
-    inserted += missing.length;
-  }
-  return inserted;
 }
 
 export interface AgentRunResult {
@@ -437,53 +243,16 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
   }
   const history = opts.messages;
   const turn = opts.turnContextCarrier ?? history[history.length - 1];
-  /**
-   * The toolset as it stands, growing as the run earns groups (see
-   * `partitionByGroup`). Resident tools keep their original positions and
-   * loaded ones are appended, which is what lets the Anthropic cache prefix
-   * covering the resident half survive a mid-run load.
-   *
-   * An array rather than a Set precisely because that order is load-bearing.
-   */
-  const { resident, deferred, searchable } = partitionByGroup(preset.tools, preset.residentGroups);
-  const activeTools: ToolId[] = [...resident];
-  const loadedGroups = new Set<ToolGroup>();
-  /**
-   * Searchable groups asked for (`search_tools`, or a direct call to one of
-   * their tools) and not yet loaded — loaded at the top of the next round, the
-   * same place and for the same reason as the plan-driven groups.
-   *
-   * Seeded from the conversation so far: every chat turn is a new run, and a
-   * group the model already used two turns ago should not cost it a round to
-   * ask for again.
-   */
-  const requestedGroups = new Set<SearchableGroup>(groupsUsedIn(history, searchable));
-  /**
-   * The message ceiling as it stands *now*. The caller computed
-   * `inputCeilingTokens` against the resident toolset (`plannedToolTokens`
-   * counts only that half, because no request planned before a run can carry a
-   * deferred group — the plan gate is per-run). When a group loads mid-run, the
-   * schemas grow and the messages' share of the window shrinks by exactly that
-   * much; this is the one place that knows the load happened, so this is where
-   * the ceiling moves. Without it, a run that earns `lore_write` after a long
-   * conversation would keep trimming to a ceiling ~5k too generous — the same
-   * silent overflow this ceiling exists to prevent, reintroduced only for the
-   * runs that write lore on a small window.
-   */
-  let messageCeiling = opts.inputCeilingTokens;
+  const tools = createRunTools(opts);
+  const { activeTools, requestedGroups, loadedGroups, searchable, resident, deferred } = tools;
   // Weigh history as the active connection carries it. A group can change
   // that connection between attempts and rounds.
   const rules = opts.workspaceInstructions ?? await loadWorkspaceInstructions(opts.toolContext.projectPath);
   if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-  let activeConn = pickConnOptions(opts);
-  let project = mediaProjection(activeConn);
   const { systemPromptOverride } = opts;
-  const workspaceInstructions = workspaceInstructionsForBudget(rules, messageCeiling ?? opts.contextSize);
-  const projectWire = (h: StreamMessage[]) => applyPrefix(
-    includeWorkspaceInstructions(project(h), workspaceInstructions, systemPromptOverride),
-    opts.turnContextParts?.length ? activeConn.prefix : undefined,
-  );
-  const measure = (h: StreamMessage[]) => estimateMessagesTokens(projectWire(h));
+  const workspaceInstructions = workspaceInstructionsForBudget(rules, opts.inputCeilingTokens ?? opts.contextSize);
+  const stream = createRunStream(opts, turn, workspaceInstructions);
+  const { finish, measure } = stream;
 
   // The run's own lore snapshot. The write tools patch it and resync it in
   // place (see writeTools.syncLore) — but the object callers hand in is the
@@ -511,12 +280,6 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       : undefined,
   };
 
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalCachedTokens = 0;
-  /** `undefined` until a round ends; see {@link AgentRunResult.reportedCost}. */
-  let totalReportedCost: number | null | undefined;
-  let modelGroupCost = opts.modelGroup && opts.accounting ? 0 : undefined;
   /** Text from rounds that ended in prose — the run's output as it stands. */
   let committedText = "";
 
@@ -525,8 +288,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
   let finalizationStarted = false;
   let researchEnded = false;
   let hasPlan = !preset.planFirst;
-  /** Output-cap recoveries spent in this run — reset when the author grants more. */
-  let truncationRecoveries = 0;
+  const recovery = createTruncationRecovery(opts);
   /** Whether this run has already cut a round for its thinking budget — at most once. */
   let thinkingCutUsed = false;
   /**
@@ -544,31 +306,6 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
   let thinkingFallback: { off: boolean; nudge: boolean } | null = null;
   /** The round right after a cut — the round-limit card is not asked twice for it. */
   let retryingAfterCut = false;
-  /**
-   * May the run recover from one more truncation?
-   *
-   * Silent for the first {@link TRUNCATION_RECOVERY_LIMIT}; past that the
-   * author decides, because from here on the loop is spending money on requests
-   * that keep getting cut off. A surface with no card to show says no — the
-   * conservative answer, and the only honest one when nobody can be asked.
-   */
-  const mayRecoverFromTruncation = async (): Promise<boolean> => {
-    truncationRecoveries++;
-    if (truncationRecoveries <= TRUNCATION_RECOVERY_LIMIT) return true;
-    if (!opts.onTruncationLimit) return false;
-    const decision = await opts.onTruncationLimit(truncationRecoveries - 1);
-    if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-    opts.onEvent({
-      kind: "truncation-limit",
-      recoveries: truncationRecoveries - 1,
-      decision,
-      at: Date.now(),
-    });
-    if (decision.action === "stop") return false;
-    // 继续 buys the same allowance again, exactly like the round cap's 继续.
-    truncationRecoveries = 0;
-    return true;
-  };
   /** Round of the last checkpoint notice; 0 = none yet this run. */
   let lastCheckpointRound = 0;
   /** Whether trimming has dropped anything since that notice — what re-arms it. */
@@ -586,59 +323,10 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
    */
   let handoffForced = false;
 
-  const modelGroupCursor = opts.modelGroup ? { index: 0 } : undefined;
   for (let round = 1; round <= maxRounds; round++) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
-    // Lore writes become legal the moment the author approves a plan, and
-    // that is exactly when they become worth sending. The gate itself is the
-    // signal — `plan.ts` is the one record of what the author signed off on,
-    // and a second flag beside it would be a second truth to keep in step.
-    //
-    // Checked at the top of the round, so the tools arrive on the round *after*
-    // the one that proposed. That costs nothing: propose_lore_plan blocks until
-    // the author decides and then ends its round with a tool result, so the
-    // model's next chance to write is that following round either way.
-    // 装载是**按方案形状**分的，不是全有全无：批准一份「改写条目正文」的方案不该
-    // 顺手把集合工具也塞进来，反过来也一样。同一个信号（已批准的步骤）回答两个
-    // 不同的问题——「有没有条目要写」和「有没有组织结构要动」。
-    //
-    // 「哪种步骤由哪个工具兑现」这条映射住在 plan.ts：它是关于 target 轴的知识，
-    // 而不是关于这个循环的（尤其 category/move 走的是 lore_write，见那里的注释）。
-    const steps = runToolContext.lorePlan?.steps ?? [];
-    const wantsWrite = planLoadsEntityWrites(steps);
-    const wantsOrganize = planLoadsOrganize(steps);
-    // 可搜的组没有方案这道门：要过（search_tools 或直接点名）就装。
-    const wanted: [ToolGroup, boolean][] = [
-      ["lore_write", wantsWrite],
-      ["lore_organize", wantsOrganize],
-      ...SEARCHABLE_GROUPS.map((g): [ToolGroup, boolean] => [g, requestedGroups.has(g)]),
-    ];
-    for (const [group, wantsGroup] of wanted) {
-      if (!wantsGroup || loadedGroups.has(group) || deferred[group].length === 0) continue;
-      loadedGroups.add(group);
-      activeTools.push(...deferred[group]);
-      if (messageCeiling !== undefined) {
-        // Floored at 1, never 0: trimHistory and the checkpoint nudge both read
-        // a falsy ceiling as "no ceiling" — a clamp to 0 would turn trimming
-        // OFF at the exact moment the schemas outgrew the window (see
-        // toolCost.flooredCeiling, the same rule at the pre-run producers).
-        messageCeiling = Math.max(1, messageCeiling - toolTokensOf(deferred[group]));
-      }
-      opts.onEvent({
-        kind: "tools-loaded",
-        group,
-        names: [...deferred[group]],
-        round,
-        at: Date.now(),
-      });
-    }
-    // Rebuilt per round because `activeTools` grows. `getToolDefinitions` also
-    // re-patches the active profile's lore categories, which is free to redo
-    // and wrong to cache across a project switch.
-    const imageModel = searchable.image?.length
-      || activeTools.some((id) => id === "generate_image" || id === "edit_image" || id === "redraw_lore_image")
-      ? activeImageModel(runToolContext) : null;
+    const { messageCeiling, imageModel } = tools.prepare(round, runToolContext);
 
     // On the final round of a force-text task: inject a "write now" instruction
     // and omit tools so the model must produce text without further tool calls.
@@ -670,15 +358,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         // Clean exit point: we are at the **start** of a round, so every
         // tool_call from the previous round already has its paired tool reply.
         // No repairToolCallPairing needed — the history is valid as-is.
-        return {
-          rounds: round - 1,
-          inputTokens: totalInputTokens,
-          outputTokens: totalOutputTokens,
-          cachedTokens: totalCachedTokens,
-          reportedCost: totalReportedCost ?? null,
-          ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
-          outcome: "paused",
-        };
+        return finish(round - 1, "paused");
       }
       if (decision.action === "extend") {
         maxRounds += decision.rounds;
@@ -757,54 +437,6 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       history.push(forcedTextNotice);
     }
 
-    let roundToolCalls: AccumulatedToolCall[] = [];
-    /** Whether the endpoint cut this round off at `max_tokens`. */
-    let roundTruncated = false;
-    /**
-     * Did the endpoint run a tool for itself this round? Not "were they
-     * offered": an offered-but-unused server tool adds nothing to the prompt,
-     * and throwing those samples away would discard most of a search-enabled
-     * model's rounds for no reason.
-     */
-    let roundUsedServerTools = false;
-    let roundStopReason: string | undefined;
-    /** Which limit cut this round off, when the runtime could tell. */
-    let roundTruncationCause: TruncationCause | undefined;
-    let roundGeminiModelParts: unknown[] | undefined;
-    let roundReasoning: NativeReasoning | undefined;
-    let roundThinkingBlocks: ThinkingBlockCarry | undefined;
-    let roundResponseItems: ResponseItemCarry | undefined;
-    let roundInteractionSteps: InteractionStepCarry | undefined;
-    let roundCarryScope: string | undefined;
-    // Streamed reasoning for this round, reported to the log as it grows. The
-    // start time is captured on the first fragment rather than at round start:
-    // a model that thinks only after reading a tool result would otherwise be
-    // credited with the wait for that result.
-    let reasoningText = "";
-    let reasoningStart = 0;
-    let reasoningDone = false;
-    const reportReasoning = (done: boolean) => {
-      if (!reasoningText) return;
-      opts.onEvent({
-        kind: "reasoning",
-        round,
-        text: reasoningText,
-        done,
-        ...(done ? { elapsedMs: Date.now() - reasoningStart } : {}),
-        at: reasoningStart,
-      });
-    };
-    /**
-     * The last tool-arguments progress this round reported, or null if it never
-     * got slow enough to report one. Held so the row can be settled at the end
-     * — a spinner stranded above the step it produced reads as still running.
-     */
-    const argsRow: { last: { name: string; chars: number } | null } = { last: null };
-    /** This round's text, still provisional — kept only if it ends in prose. */
-    let roundText = "";
-    /** Searches the endpoint ran for itself this round, as log rows. */
-    const logServerTool = createServerToolLog(round);
-
     let checkpointNotice: StreamMessage | null = null;
     if (
       preset.scratchpad === "required" &&
@@ -862,7 +494,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       }
     }
 
-    const dropped = trimHistory(history, messageCeiling, project, workspaceInstructions, systemPromptOverride);
+    const dropped = trimHistory(history, messageCeiling, stream.project, workspaceInstructions, systemPromptOverride);
     if (dropped > 0) {
       opts.onEvent({ kind: "context-trimmed", count: dropped, at: Date.now() });
       // Re-arms the checkpoint notice, but only past CHECKPOINT_MIN_GAP_ROUNDS.
@@ -885,11 +517,6 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       history.push(answerNowNotice);
     }
 
-    const contextProjection = opts.turnContextParts?.length
-      ? projectTurnContextParts(history, opts.turnContextParts, turn, projectWire, messageCeiling ?? Infinity)
-      : undefined;
-    const wireHistory = contextProjection?.messages ?? history;
-    const estInputTokens = measure(wireHistory);
     // The handoff round carries one hand-written definition rather than the
     // preset's toolset, so the run's usual figure would overstate it wildly.
     const roundToolTokens = forceHandoff
@@ -897,302 +524,20 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       : withholdTools
         ? 0
         : toolTokensOf(roundTools, searchable, opts.toolContext.searchReadsPages, imageModel) + (handoffPreset ? handoffToolTokens() : 0);
-    opts.onEvent({
-      kind: "round-start",
-      round,
-      maxRounds,
-      estInputTokens,
-      toolTokens: roundToolTokens,
-      at: Date.now(),
+    const response = await stream.request({
+      round, maxRounds, runToolContext, messageCeiling, roundToolTokens, toolDefinitions, roundServerTools,
+      forceHandoff, handoffPreset, withholdTools, committedText, thinkingCutUsed, thinkingFallback,
+      notices: [forcedTextNotice, checkpointNotice, taskNudgeNotice, answerNowNotice],
     });
+    const { roundTruncated, roundStopReason, roundTruncationCause, roundCarryScope,
+      thinkingCut, reasoningText, roundText } = response;
+    let { roundToolCalls, roundGeminiModelParts, roundReasoning, roundThinkingBlocks,
+      roundResponseItems, roundInteractionSteps } = response;
 
-    // The thinking guard (docs/feature/agent/window-edge-plan.md D6): once this
-    // round's thinking alone has used half the room left in the window, with no
-    // answer and no tool call started, the round is cut and retried once below.
-    // Its own controller, forwarding the run's, so the cut is this request's
-    // and an author's stop is still the run's.
-    let thinkingBudget = thinkingCutUsed
-      ? undefined
-      : thinkingBudgetTokens(activeConn.contextSize, estInputTokens + roundToolTokens);
-    let thinkingTokens = 0;
-    let thinkingCut = false;
-    const roundAbort = new AbortController();
-    const forwardAbort = () => roundAbort.abort();
-    opts.signal.addEventListener("abort", forwardAbort, { once: true });
-
-    try {
-      if (round === 1 && contextProjection) {
-        opts.onFirstTurnContextProjection?.(contextProjection.parts, wireHistory);
-      }
-      await streamCompletion({
-        accounting: opts.accounting,
-        collectUsageSettlement: opts.collectUsageSettlement,
-        ...pickConnOptions(opts),
-        modelGroupCursor,
-        onModelGroupConnection: (conn, index) => {
-          if (modelGroupCursor) modelGroupCursor.index = index;
-          activeConn = connOptions(conn);
-          project = mediaProjection(activeConn);
-          runToolContext.multimodal = canSeeImages(conn.model);
-          if (runToolContext.selfConn && opts.modelGroup) {
-            runToolContext.selfConn = {
-              ...conn,
-              modelGroup: { ...opts.modelGroup, candidates: opts.modelGroup.candidates.slice(index) },
-            };
-          }
-          thinkingBudget = thinkingCutUsed ? undefined : thinkingBudgetTokens(
-            activeConn.contextSize, measure(wireHistory) + roundToolTokens,
-          );
-        },
-        onModelGroupCost: modelGroupCost === undefined ? undefined : (amount) => { modelGroupCost = (modelGroupCost ?? 0) + amount; },
-        modelGroupOverrides: thinkingFallback?.off ? { reasoningEffort: "off" } : undefined,
-        requiredServerTools: preset.id === "subagent-search" ? roundServerTools : undefined,
-        onModelGroupAttempt: (attempt) => {
-          if (attempt.state === "trying") {
-            reasoningText = "";
-            reasoningStart = 0;
-            thinkingTokens = 0;
-          }
-          opts.onEvent({ kind: "model-group-attempt", attempt, round, at: Date.now() });
-        },
-        ...(thinkingFallback?.off ? { reasoningEffort: "off" as const } : {}),
-        messages: includeWorkspaceInstructions(wireHistory, workspaceInstructions, systemPromptOverride),
-        structured: opts.structured,
-        tools: forceHandoff
-          ? [handoffToolDefinition()]
-          : withholdTools
-            ? undefined
-            : handoffPreset ? [...toolDefinitions, handoffToolDefinition()] : toolDefinitions,
-        // Forced — but never *relied* upon: some endpoints downgrade a forced
-        // choice to "auto" without saying so (the request plan's tool choice,
-        // lib/ai/capability/plan.ts — the `switch` thinking dialect, a table
-        // cell), and some reject it outright with a 400, after which
-        // streamCompletion (lib/ai/index.ts) resends this same round with "auto". The handoff
-        // below therefore runs whether or not the call arrives; see
-        // handoff.fallbackBrief.
-        ...(forceHandoff
-          ? { toolChoice: { type: "function" as const, function: { name: HANDOFF_TOOL_NAME } } }
-          : {}),
-        // Governed by preset.serverTools (final-round-off | off | always | no-web).
-        // Separate from local tools because search subagent has no local tools
-        // (preset.tools: []) but requires serverTools enabled on every round.
-        serverTools: roundServerTools,
-        signal: roundAbort.signal,
-        onChunk: (chunk) => {
-          if ("reasoning" in chunk) {
-            if (!reasoningText) reasoningStart = Date.now();
-            reasoningDone = false;
-            reasoningText += chunk.reasoning;
-            reportReasoning(false);
-            thinkingTokens += estimateTextTokens(chunk.reasoning);
-            if (
-              thinkingBudget !== undefined &&
-              !thinkingCut &&
-              thinkingTokens > thinkingBudget &&
-              !roundText &&
-              !argsRow.last &&
-              roundToolCalls.length === 0
-            ) {
-              thinkingCut = true;
-              roundAbort.abort();
-            }
-          } else if ("turnResumed" in chunk) {
-            opts.onEvent({
-              kind: "turn-resumed",
-              round,
-              leg: chunk.turnResumed.leg,
-              final: chunk.turnResumed.final,
-              at: Date.now(),
-            });
-          } else if ("serverTool" in chunk) {
-            roundUsedServerTools = true;
-            // A tool the endpoint ran for itself. Reported as a tool step so it
-            // reads like every other one in the log — but it never touches
-            // `roundToolCalls`: there is nothing left to execute, and answering
-            // it with a tool_result would break the round's message pairing.
-            opts.onEvent(logServerTool(chunk.serverTool));
-          } else if ("text" in chunk) {
-            // The answer has started, so the thinking is over. Reported here
-            // rather than at round end because on a text round the answer
-            // streams for a while afterwards — the log would otherwise show
-            // "still thinking" while prose is visibly arriving.
-            if (reasoningText && !reasoningDone) {
-              reasoningDone = true;
-              reportReasoning(true);
-            }
-            // Streamed live, but on top of `committedText` rather than into it —
-            // if this round turns out to be a tool round, the whole of `roundText`
-            // is dropped below and the display reverts.
-            roundText += chunk.text;
-            opts.onOutputText(committedText + roundText);
-          } else if ("toolArgs" in chunk) {
-            // The call has started, so the thinking is over — the same rule the
-            // `text` branch above applies, for the other way a round can end.
-            // Without it a thinking model's headline stays on 正在思考 while a
-            // chapter's worth of arguments streams past underneath it.
-            if (reasoningText && !reasoningDone) {
-              reasoningDone = true;
-              reportReasoning(true);
-            }
-            argsRow.last = chunk.toolArgs;
-            opts.onEvent({
-              kind: "tool-args",
-              round,
-              name: chunk.toolArgs.name,
-              chars: chunk.toolArgs.chars,
-              done: false,
-              at: Date.now(),
-            });
-          } else if ("toolCalls" in chunk) {
-            roundToolCalls = chunk.toolCalls;
-            roundGeminiModelParts = chunk._geminiModelParts;
-            roundReasoning = chunk._reasoning;
-            roundThinkingBlocks = chunk._thinkingBlocks;
-            roundResponseItems = chunk._responseItems;
-            roundInteractionSteps = chunk._interactionSteps;
-            roundCarryScope = chunk._carryScope;
-          } else if ("done" in chunk) {
-            roundReasoning = chunk._reasoning ?? roundReasoning;
-            roundThinkingBlocks = chunk._thinkingBlocks ?? roundThinkingBlocks;
-            roundResponseItems = chunk._responseItems ?? roundResponseItems;
-            roundInteractionSteps = chunk._interactionSteps ?? roundInteractionSteps;
-            roundCarryScope = chunk._carryScope ?? roundCarryScope;
-            totalInputTokens += chunk.inputTokens;
-            totalOutputTokens += chunk.outputTokens;
-            totalCachedTokens += chunk.cachedTokens ?? 0;
-            totalReportedCost = addReportedCost(totalReportedCost, chunk.reportedCost);
-            // The measurement half of the pair `round-start` opened, emitted
-            // here because this is the one place that holds both the request we
-            // composed and the count the endpoint returned for it. What makes
-            // the two incomparable is decided here too, where the answer is
-            // known — a later reader can only guess (see events.ts).
-            opts.onEvent({
-              kind: "round-done",
-              round,
-              actualInputTokens: chunk.initialInputTokens ?? chunk.inputTokens,
-              runUsage: { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
-              ...(chunk.wireRewrites?.length ? { wireRewrites: chunk.wireRewrites } : {}),
-              incomparable:
-                (chunk.initialInputTokens ?? chunk.inputTokens) <= 0
-                  ? "no-usage"
-                  : roundUsedServerTools
-                    ? "server-tools"
-                    : history.some(hasImageParts)
-                      ? "images"
-                      : undefined,
-              at: Date.now(),
-            });
-            // Held, not emitted: the event now also reports what the runtime
-            // *did* about it, and that isn't known until we see whether this
-            // round's casualty was the prose or a tool call's arguments.
-            if (chunk.truncated) {
-              roundTruncated = true;
-              roundStopReason = chunk.stopReason;
-              roundTruncationCause = truncationCause(
-                chunk.initialInputTokens ?? chunk.inputTokens, chunk.outputTokens, activeConn.contextSize,
-              );
-            }
-          }
-        },
-      });
-    } catch (err) {
-      // The runtime's own thinking cut is not a failure: nothing was written,
-      // so nothing enters the transcript, and the run carries on below.
-      if (!(thinkingCut && !opts.signal.aborted)) {
-        // A stop mid-prose: the text already streamed stays on screen, so it
-        // must also stay in the transcript — otherwise the next turn's model
-        // never saw what the author is replying to. Tool-round narration keeps
-        // its rollback: commit only when no tool call had been emitted.
-        if (
-          err instanceof DOMException &&
-          err.name === "AbortError" &&
-          roundToolCalls.length === 0 &&
-          roundText.trim()
-        ) {
-          history.push({ role: "assistant", content: roundText });
-        }
-        if (err instanceof ImagePayloadError) elideUnsendableImages(history);
-        throw err;
-      }
-    } finally {
-      opts.signal.removeEventListener("abort", forwardAbort);
-      // A round that called a tool without ever emitting prose, or one that
-      // failed part-way: the thinking that did happen is still worth showing,
-      // and leaving it marked in-progress would strand a spinner in the log.
-      if (!reasoningDone) {
-        reasoningDone = true;
-        reportReasoning(true);
-      }
-      // Same for the arguments row: whatever happened to this round, they are
-      // not still arriving. Emitted only when one was reported at all, so a
-      // round whose calls streamed in under a report period stays silent.
-      if (argsRow.last) {
-        opts.onEvent({
-          kind: "tool-args",
-          round,
-          name: argsRow.last.name,
-          chars: argsRow.last.chars,
-          done: true,
-          at: Date.now(),
-        });
-        argsRow.last = null;
-      }
-      // The request has been sent, so the nudge has done its job. Retracting
-      // it here (rather than never adding it) keeps it out of a persistent
-      // history without changing what this round asked for.
-      if (forcedTextNotice) {
-        const at = history.indexOf(forcedTextNotice);
-        if (at >= 0) history.splice(at, 1);
-      }
-      if (checkpointNotice) {
-        const at = history.indexOf(checkpointNotice);
-        if (at >= 0) history.splice(at, 1);
-      }
-      if (taskNudgeNotice) {
-        const at = history.indexOf(taskNudgeNotice);
-        if (at >= 0) history.splice(at, 1);
-      }
-      if (answerNowNotice) {
-        const at = history.indexOf(answerNowNotice);
-        if (at >= 0) history.splice(at, 1);
-      }
-    }
-
-    // ── The thinking cut: retry, and stop deliberating for the rest of the run ──
-    //
-    // Checked whether or not the adapter threw — one that ends its stream
-    // quietly on abort must not fall through into "a text round with no text".
-    // Thinking off is sent only where the model's own dial offers it on this
-    // wire (a level menu with "off" the model takes, or an on/off switch), so
-    // the run never sends a value the author could not have picked; elsewhere
-    // each request carries a notice. "On this wire" is the dial's own reading
-    // (`effortMenuOnWire`): a model measured without an off level has its off
-    // rewritten to low (`effortOnWire`), which would keep it thinking.
-    // Where the model's own off is only its lowest level (`offSpelling:
-    // "lowest"` — Gemini 3, Claude), off is sent *and* the notice rides along:
-    // measured, an unset Gemini row already thinks at about its lowest level,
-    // so off alone left the retry thinking as much as the round that was cut,
-    // while off with the notice was the leanest on both vendors
-    // (capability-resolution-lld.md §9.12).
     if (thinkingCut && !opts.signal.aborted) {
       thinkingCutUsed = true;
       retryingAfterCut = true;
-      const wire = wireOf(activeConn);
-      const category = resolveThinkingCategory({ thinkingCategory: activeConn.thinkingCategory, modelId: activeConn.modelId }, activeConn.standard, wire.platform);
-      const offOnWire = effortMenuOnWire(category.menu, wire, capabilityModelOf(activeConn)).includes("off");
-      const off = offOnWire || isOnOffCategory(category);
-      thinkingFallback = { off, nudge: !off || category.offSpelling === "lowest" };
-      opts.onEvent({
-        kind: "output-truncated",
-        round,
-        cause: "thinking-budget",
-        thinkingOnly: true,
-        recovery: {
-          kind: thinkingFallback.off ? (thinkingFallback.nudge ? "thinking-low" : "thinking-off") : "answer-now",
-          attempt: 1,
-        },
-        at: Date.now(),
-      });
+      thinkingFallback = thinkingRetry(stream.activeConn, opts, round);
       // The author's round cap does not pay for the runtime's retry.
       maxRounds++;
       opts.onOutputText(committedText);
@@ -1293,15 +638,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         // turn appends nothing: Anthropic rejects empty content blocks, and a
         // turn where nothing was said should not claim otherwise.
         if (finalText) history.push({ role: "assistant", content: finalText });
-        return {
-          rounds: round,
-          inputTokens: totalInputTokens,
-          outputTokens: totalOutputTokens,
-          cachedTokens: totalCachedTokens,
-          reportedCost: totalReportedCost ?? null,
-          ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
-          outcome: "completed",
-        };
+        return finish(round, "completed");
       }
       // Anything else this round called is an ordinary tool round; fall through.
     }
@@ -1358,14 +695,14 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
         roundTruncated &&
         roundText.trim() &&
         roundTruncationCause !== "window" &&
-        (await mayRecoverFromTruncation())
+        (await recovery.mayRecoverFromTruncation())
       ) {
         opts.onEvent({
           kind: "output-truncated",
           round,
           stopReason: roundStopReason,
           ...(roundTruncationCause ? { cause: roundTruncationCause } : {}),
-          recovery: { kind: "text", attempt: truncationRecoveries },
+          recovery: { kind: "text", attempt: recovery.attempt },
           at: Date.now(),
         });
         history.push({
@@ -1394,15 +731,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
           at: Date.now(),
         });
       }
-      return {
-        rounds: round,
-        inputTokens: totalInputTokens,
-        outputTokens: totalOutputTokens,
-        cachedTokens: totalCachedTokens,
-        reportedCost: totalReportedCost ?? null,
-        ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
-        outcome: roundTruncated ? "truncated" : "completed",
-      };
+      return finish(round, roundTruncated ? "truncated" : "completed");
     }
 
     // A tool round: whatever the model said before calling the tool was it
@@ -1487,155 +816,9 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       });
     }
 
-    // Execute the round's tool calls and append results.
-    //
-    // *Execution* order is no longer strictly the model's: consecutive
-    // read-tier calls (`delegate` included) run concurrently, because each is
-    // pure IO against its own inputs and a round of three delegations used to
-    // pay for them end to end. Every write call is a barrier — it runs alone,
-    // after everything before it has settled (see isParallelSafeTool for why
-    // that is correctness, not caution). *History* order is unchanged: a
-    // segment's results are appended in the model's call order however its
-    // lanes settled, so the transcript reads exactly as it did when the loop
-    // was serial.
-    //
-    // Abort is re-checked per call, not just per round: the model can emit
-    // several tool calls in one round, and an abort mid-round — including one
-    // that arrives *as* rejectAll() resolves a blocked approval — must stop
-    // the calls not yet dispatched rather than only taking effect at the next
-    // round's top-of-loop check. (A call already in flight when the abort
-    // lands runs to its own end — it holds the same signal and cuts itself
-    // short.) An abort part-way through must still leave every tool_call
-    // answered — the assistant message naming N of them is already in
-    // `history`, and `history` IS the chat session's history. Stopping with
-    // k < N replies used to wedge the conversation permanently: the next turn
-    // appended a user message onto a malformed transcript and every provider
-    // rejected it.
-    let abortedMidRound = false;
-    let touchedChecklist = false;
-
-    /** Execute one call, emitting its running/done log steps. Never throws. */
-    const runOneToolCall = async (tc: AccumulatedToolCall): Promise<ToolResult> => {
-      const toolCall: ToolCall = { id: tc.id, name: tc.name, arguments: tc.arguments };
-      // Kept as valid JSON rather than pre-truncated: the log formats these for
-      // display (lib/agent/logFormat), and it can only pull out the identifying
-      // argument if the object still parses. Bounded by what the model emits.
-      const argsTruncated = tc.arguments.length > TOOL_ARGS_DETAIL_CHARS;
-      const argumentSummary = argsTruncated
-        ? tc.arguments.slice(0, TOOL_ARGS_DETAIL_CHARS)
-        : tc.arguments;
-
-      // Held rather than inlined so a progress report can re-send *this* step.
-      // `appendAgentEventTo` supersedes a row by (parentStep, call id, name), so
-      // resending the same object advances the one row — a step rebuilt by the
-      // tool, with an id of its own, would print a second row under the first.
-      const runningStep: ToolStep = {
-        round, toolCallId: tc.id, name: tc.name, argumentSummary, status: "running", argsTruncated,
-      };
-      opts.onEvent({ kind: "tool-step", step: runningStep, at: Date.now() });
-
-      // Executor never throws — bad calls come back as error-text results the
-      // model can read and correct on the next round.
-      const callContext: ToolContext = {
-        ...runToolContext,
-        signal: opts.signal,
-        onNestedEvent: opts.onEvent,
-        onProgress: (progress) =>
-          opts.onEvent({ kind: "tool-step", step: { ...runningStep, progress }, at: Date.now() }),
-      };
-      // `roundTools`, NOT `preset.tools`: this list is the security boundary,
-      // not an optimisation. Leave it as the preset's full set and a deferred
-      // tool stays callable while its schema is being withheld — which is the
-      // gate doing nothing at all, dressed up as a saving.
-      // 还没装载的那些：模型调到它们时该听见「再提一份方案就有」，而不是
-      // 「这个工具不存在」——后者是它唯一能读到的意思，也是它放弃的原因。
-      const pendingTools = (Object.keys(deferred) as ToolGroup[])
-        .filter((g) => !loadedGroups.has(g))
-        .flatMap((g) => deferred[g]);
-      const result: ToolResult = await executeRegisteredTool(
-        toolCall,
-        roundTools,
-        callContext,
-        pendingTools,
-      );
-      const isError = result.content.startsWith("Error") || result.content.startsWith("Unknown tool");
-      if (!isError && tc.name === "task_plan") hasPlan = true;
-      if (!isError && (tc.name === "task_plan" || tc.name === "task_progress")) {
-        touchedChecklist = true;
-      }
-      opts.onEvent({
-        kind: "tool-step",
-        step: {
-          round,
-          toolCallId: tc.id,
-          name: tc.name,
-          argumentSummary,
-          status: isError ? "error" : "done",
-          // Enough for the expanded row to be worth opening — a 200-char slice
-          // stopped inside the first paragraph of a chapter read.
-          resultSummary: result.content.slice(0, TOOL_RESULT_DETAIL_CHARS),
-          argsTruncated,
-          resultTruncated: result.content.length > TOOL_RESULT_DETAIL_CHARS,
-          change: result.change,
-          plan: result.plan,
-          // A call can pass the gate and still fail afterwards (a write error, a
-          // missing file); only a call that went through carried its step out.
-          planStep: isError ? undefined : callContext.lorePlan?.matched.get(tc.id),
-          planRefused: callContext.lorePlan?.refused.has(tc.id) ? true : undefined,
-          planSkipped: callContext.lorePlan?.skipped.has(tc.id) ? true : undefined,
-          autoApproved: result.autoApproved,
-        },
-        at: Date.now(),
-      });
-      return result;
-    };
-
-    for (const segment of partitionParallelSegments(roundToolCalls)) {
-      // Indexed by position, not a Map keyed on id: a confused model can emit
-      // two calls sharing an id, and both still need their own reply.
-      const results: ToolResult[] = new Array(segment.calls.length);
-      const dispatch = async (tc: AccumulatedToolCall, i: number): Promise<void> => {
-        if (abortedMidRound || opts.signal.aborted) {
-          abortedMidRound = true;
-          results[i] = { toolCallId: tc.id, content: ABORTED_TOOL_RESULT };
-          return;
-        }
-        try {
-          results[i] = await runOneToolCall(tc);
-        } catch (e) {
-          // executeRegisteredTool never throws; this guards the surrounding
-          // event plumbing so one lane's surprise cannot reject the pool and
-          // leave a sibling's tool_call unanswered.
-          results[i] = { toolCallId: tc.id, content: `Error: ${String(e)}` };
-        }
-      };
-      if (segment.parallel && segment.calls.length > 1) {
-        await runLanes(segment.calls, MAX_PARALLEL_TOOLS, dispatch);
-      } else {
-        for (let i = 0; i < segment.calls.length; i++) await dispatch(segment.calls[i], i);
-      }
-
-      for (let i = 0; i < segment.calls.length; i++) {
-        const tc = segment.calls[i];
-        const result = results[i];
-
-        // Text result: role "tool" satisfies the tool_call_id protocol
-        history.push({ role: "tool", tool_call_id: tc.id, content: result.content });
-
-        // Image result: follow-up user message (OpenAI role:"tool" only allows string content)
-        if (result.imageDataUrls?.length) {
-          const imageParts: ContentPart[] = [
-            { type: "text", text: `Visual reference for ${tc.name}:\n${result.content}` },
-            ...result.imageDataUrls.map((url) => imagePart(url)),
-          ];
-          history.push({ role: "user", content: imageParts });
-        }
-      }
-    }
-    roundsSinceTaskTouch = touchedChecklist ? 0 : roundsSinceTaskTouch + 1;
-    // Thrown only once the round's history is complete, so what the caller
-    // keeps is a transcript the next turn can be appended to.
-    if (abortedMidRound) throw new DOMException("Aborted", "AbortError");
+    const result = await tools.dispatch(round, runToolContext, roundTools, roundToolCalls);
+    hasPlan ||= result.hasPlan;
+    roundsSinceTaskTouch = result.touchedChecklist ? 0 : roundsSinceTaskTouch + 1;
 
     // Now that every surviving call has its reply, tell the model about the
     // ones the cap ate. Placed after the tool replies rather than instead of
@@ -1644,7 +827,7 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
       // Writing it in smaller pieces is the remedy for the per-reply cap only:
       // on a full window every piece rides on the same history, so the retry is
       // cut off again before it gets anywhere.
-      if (roundTruncationCause === "window" || !(await mayRecoverFromTruncation())) {
+      if (roundTruncationCause === "window" || !(await recovery.mayRecoverFromTruncation())) {
         opts.onEvent({
           kind: "output-truncated",
           round,
@@ -1652,22 +835,14 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
           ...(roundTruncationCause ? { cause: roundTruncationCause } : {}),
           at: Date.now(),
         });
-        return {
-          rounds: round,
-          inputTokens: totalInputTokens,
-          outputTokens: totalOutputTokens,
-          cachedTokens: totalCachedTokens,
-          reportedCost: totalReportedCost ?? null,
-          ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
-          outcome: "truncated",
-        };
+        return finish(round, "truncated");
       }
       opts.onEvent({
         kind: "output-truncated",
         round,
         stopReason: roundStopReason,
         ...(roundTruncationCause ? { cause: roundTruncationCause } : {}),
-        recovery: { kind: "tool-args", attempt: truncationRecoveries },
+        recovery: { kind: "tool-args", attempt: recovery.attempt },
         at: Date.now(),
       });
       history.push({
@@ -1687,13 +862,5 @@ async function runAgentInner(opts: AgentRuntimeOptions): Promise<AgentRunResult>
   // Fell through maxRounds without the model producing text — shouldn't happen
   // for force-text presets (the last round withholds tools), but return usage
   // defensively rather than throwing away a completed run's accounting.
-  return {
-    rounds: maxRounds,
-    inputTokens: totalInputTokens,
-    outputTokens: totalOutputTokens,
-    cachedTokens: totalCachedTokens,
-    reportedCost: totalReportedCost ?? null,
-    ...(modelGroupCost !== undefined ? { modelGroupCost } : {}),
-    outcome: preset.finalization ? "truncated" : "completed",
-  };
+  return finish(maxRounds, preset.finalization ? "truncated" : "completed");
 }
