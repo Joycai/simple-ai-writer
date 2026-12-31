@@ -189,108 +189,46 @@ fn asset(body: &'static str, content_type: &'static str) -> Response {
 // ─── Overview ────────────────────────────────────────────────────────────────
 
 async fn overview(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
-    let handle = Arc::clone(&state);
-    let (summaries, strays, duplicates) = blocking(move || {
-        let summaries = handle.store.list_kbs().unwrap_or_default();
-        let strays = handle.store.stray_staging();
-        let duplicates = handle.store.duplicate_payloads();
-        (summaries, strays, duplicates)
-    })
-    .await?;
+    blocking(move || collect_overview(&state)).await
+}
 
-    let handle = Arc::clone(&state);
-    let sizes: Vec<(String, u64)> = {
-        let ids: Vec<String> = summaries.iter().map(|s| s.meta.id.clone()).collect();
-        blocking(move || {
-            ids.into_iter()
-                .map(|id| {
-                    let bytes = handle.store.kb_bytes(&id);
-                    (id, bytes)
-                })
-                .collect()
-        })
-        .await?
+// Keep every filesystem probe on the blocking pool. Copy only public status
+// fields and release the config read lock before querying the filesystem.
+fn collect_overview(state: &AppState) -> Json<Value> {
+    let summaries = state.store.list_kbs().unwrap_or_default();
+    let strays = state.store.stray_staging();
+    let duplicates = state.store.duplicate_payloads().len();
+    let bytes: u64 = summaries
+        .iter()
+        .map(|s| state.store.kb_bytes(&s.meta.id))
+        .sum();
+    let (anonymous, bind, data_dir, config_path, file_error) = {
+        let config = state.config();
+        (
+            config.server.allow_anonymous,
+            config.server.bind,
+            config.server.data_dir.clone(),
+            config.file_path.clone(),
+            config.file_error.clone(),
+        )
     };
-
-    let config = state.config();
-    let disk_available = std::fs::canonicalize(&config.server.data_dir)
-        .ok()
-        .and_then(|p| fs2::available_space(&p).ok());
-    let disk_total = std::fs::canonicalize(&config.server.data_dir)
-        .ok()
-        .and_then(|p| fs2::total_space(&p).ok());
-
-    let mut notices: Vec<Value> = Vec::new();
-    if config.server.allow_anonymous {
-        notices.push(json!({
-            "id": "anonymous",
-            "level": "error",
-            "title": "匿名模式开着",
-            "body": "任何人都能读写全部知识库。若在公网，等于全盘公开。",
-            "action": "config",
-            "actionLabel": "查看关闭方法",
-        }));
+    let space = std::fs::canonicalize(&data_dir).ok().and_then(|path| {
+        Some((
+            fs2::available_space(&path).ok()?,
+            fs2::total_space(&path).ok()?,
+        ))
+    });
+    let notices = OverviewHealth {
+        anonymous,
+        config_path: &config_path,
+        file_error: file_error.as_deref(),
+        writable: config_writable(&config_path),
+        stray_count: strays.len(),
+        stray_bytes: strays.iter().map(|s| s.size).sum(),
+        duplicates,
+        space,
     }
-    if let Some(error) = &config.file_error {
-        notices.push(json!({
-            "id": "config-broken",
-            "level": "error",
-            "title": "配置文件解析失败，正在用默认值运行",
-            "body": format!("{}：{error}", config.file_path.display()),
-            "action": "config",
-            "actionLabel": "去配置页",
-        }));
-    }
-    if !config_writable(&config.file_path) {
-        notices.push(json!({
-            "id": "config-readonly",
-            "level": "warn",
-            "title": "配置文件不可写",
-            "body": format!(
-                "{} 写不了，后台里的改动保存不下去。手工编辑它，或者改掉它的权限。",
-                config.file_path.display()
-            ),
-            "action": "config",
-            "actionLabel": "去配置页",
-        }));
-    }
-    if !strays.is_empty() {
-        let bytes: u64 = strays.iter().map(|s| s.size).sum();
-        notices.push(json!({
-            "id": "tmp",
-            "level": "warn",
-            "title": format!("tmp/ 有 {} 个残留文件（{}）", strays.len(), human_bytes(bytes)),
-            "body": "中断上传留下的暂存，不含任何已提交数据，可随时清空。",
-            "action": "maintenance",
-            "actionLabel": "去维护页清理",
-        }));
-    }
-    if !duplicates.is_empty() {
-        notices.push(json!({
-            "id": "duplicates",
-            "level": "warn",
-            "title": format!("{} 个条目存在两个 zip", duplicates.len()),
-            "body": "服务端按 mtime 取新的，下次写入会自清。手动清理只是提前回收空间。",
-            "action": "maintenance",
-            "actionLabel": "去维护页处理",
-        }));
-    }
-    if let (Some(available), Some(total)) = (disk_available, disk_total) {
-        if total > 0 && available * 10 < total {
-            notices.push(json!({
-                "id": "disk",
-                "level": "warn",
-                "title": format!(
-                    "磁盘剩余 {}%（{}）",
-                    available * 100 / total,
-                    human_bytes(available)
-                ),
-                "body": "数据目录所在分区快满了。写入失败会返回 storage_error。",
-                "action": "maintenance",
-                "actionLabel": "查看按库占用",
-            }));
-        }
-    }
+    .notices();
 
     let day_ago = now_ms().saturating_sub(24 * 3_600_000);
     let response = json!({
@@ -298,21 +236,119 @@ async fn overview(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Api
             "version": env!("CARGO_PKG_VERSION"),
             "startedAtMs": state.started_at_ms,
             "uptimeMs": now_ms().saturating_sub(state.started_at_ms),
-            "bind": config.server.bind.to_string(),
-            "dataDir": config.server.data_dir.display().to_string(),
-            "configPath": config.file_path.display().to_string(),
-            "anonymous": config.server.allow_anonymous,
+            "bind": bind.to_string(),
+            "dataDir": data_dir.display().to_string(),
+            "configPath": config_path.display().to_string(),
+            "anonymous": anonymous,
         },
         "stats": {
             "kbs": summaries.len(),
             "entries": summaries.iter().map(|s| s.entry_count).sum::<usize>(),
-            "bytes": sizes.iter().map(|(_, b)| *b).sum::<u64>(),
+            "bytes": bytes,
             "writes24h": state.audit.write_count_since(day_ago),
         },
         "notices": notices,
         "recent": state.audit.query(&AuditFilter { limit: 8, ..Default::default() }),
     });
-    Ok(Json(response))
+    Json(response)
+}
+
+struct OverviewHealth<'a> {
+    anonymous: bool,
+    config_path: &'a std::path::Path,
+    file_error: Option<&'a str>,
+    writable: bool,
+    stray_count: usize,
+    stray_bytes: u64,
+    duplicates: usize,
+    // Both fields must be available to judge the free-space threshold.
+    space: Option<(u64, u64)>,
+}
+
+impl OverviewHealth<'_> {
+    fn notices(self) -> Vec<Value> {
+        let Self {
+            anonymous,
+            config_path,
+            file_error,
+            writable,
+            stray_count,
+            stray_bytes,
+            duplicates,
+            space,
+        } = self;
+        let mut notices: Vec<Value> = Vec::new();
+        if anonymous {
+            notices.push(json!({
+                "id": "anonymous",
+                "level": "error",
+                "title": "匿名模式开着",
+                "body": "任何人都能读写全部知识库。若在公网，等于全盘公开。",
+                "action": "config",
+                "actionLabel": "查看关闭方法",
+            }));
+        }
+        if let Some(error) = file_error {
+            notices.push(json!({
+                "id": "config-broken",
+                "level": "error",
+                "title": "配置文件解析失败，正在用默认值运行",
+                "body": format!("{}：{error}", config_path.display()),
+                "action": "config",
+                "actionLabel": "去配置页",
+            }));
+        }
+        if !writable {
+            notices.push(json!({
+                "id": "config-readonly",
+                "level": "warn",
+                "title": "配置文件不可写",
+                "body": format!(
+                    "{} 写不了，后台里的改动保存不下去。手工编辑它，或者改掉它的权限。",
+                    config_path.display()
+                ),
+                "action": "config",
+                "actionLabel": "去配置页",
+            }));
+        }
+        if stray_count > 0 {
+            notices.push(json!({
+            "id": "tmp",
+            "level": "warn",
+            "title": format!("tmp/ 有 {} 个残留文件（{}）", stray_count, human_bytes(stray_bytes)),
+            "body": "中断上传留下的暂存，不含任何已提交数据，可随时清空。",
+            "action": "maintenance",
+            "actionLabel": "去维护页清理",
+        }));
+        }
+        if duplicates > 0 {
+            notices.push(json!({
+                "id": "duplicates",
+                "level": "warn",
+                "title": format!("{} 个条目存在两个 zip", duplicates),
+                "body": "服务端按 mtime 取新的，下次写入会自清。手动清理只是提前回收空间。",
+                "action": "maintenance",
+                "actionLabel": "去维护页处理",
+            }));
+        }
+        if let Some((available, total)) =
+            space.filter(|&(free, total)| u128::from(free) * 10 < u128::from(total))
+        {
+            notices.push(json!({
+                "id": "disk",
+                "level": "warn",
+                "title": format!(
+                    "磁盘剩余 {}%（{}）",
+                    u128::from(available) * 100 / u128::from(total),
+                    human_bytes(available)
+                ),
+                "body": "数据目录所在分区快满了。写入失败会返回 storage_error。",
+                "action": "maintenance",
+                "actionLabel": "查看按库占用",
+            }));
+        }
+        notices
+    }
 }
 
 fn config_writable(path: &std::path::Path) -> bool {
@@ -545,6 +581,38 @@ mod console_tests {
         reply
     }
 
+    #[test]
+    fn overview_notices_preserve_order_and_ignore_unknown_disk_space() {
+        let notices = |space| {
+            super::OverviewHealth {
+                anonymous: true,
+                config_path: std::path::Path::new("fixture"),
+                file_error: Some("fixture"),
+                writable: false,
+                stray_count: 1,
+                stray_bytes: 10,
+                duplicates: 2,
+                space,
+            }
+            .notices()
+            .into_iter()
+            .map(|n| n["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+        };
+        let expected = [
+            "anonymous",
+            "config-broken",
+            "config-readonly",
+            "tmp",
+            "duplicates",
+        ];
+        assert_eq!(notices(None), expected);
+        assert_eq!(notices(Some((0, 0))), expected);
+        assert_eq!(notices(Some((10, 100))), expected);
+        assert_eq!(notices(Some((u64::MAX, u64::MAX))), expected);
+        assert_eq!(notices(Some((9, 100))).last().unwrap(), "disk");
+    }
+
     #[tokio::test]
     async fn modules_are_public_but_private_routes_require_session() {
         let tmp = tempfile::tempdir().unwrap();
@@ -600,6 +668,10 @@ value="synthetic-test-token-for-the-sync-api"
         let private = "/admin/api/kbs";
         let denied = request(addr, private, "", "").await;
         assert!(denied.starts_with("HTTP/1.1 401"));
+        let overview = "/admin/api/overview";
+        assert!(request(addr, overview, "", "")
+            .await
+            .starts_with("HTTP/1.1 401"));
         let login = request(
             addr,
             "/admin/api/login",
@@ -617,6 +689,15 @@ value="synthetic-test-token-for-the-sync-api"
         assert!(request(addr, private, "", cookie)
             .await
             .starts_with("HTTP/1.1 200"));
+        let status = request(addr, overview, "", cookie).await;
+        assert!(status.starts_with("HTTP/1.1 200"));
+        let (_, body) = status.split_once("\r\n\r\n").unwrap();
+        let json: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(json["stats"]["kbs"], 0);
+        assert_eq!(json["stats"]["bytes"], 0);
+        assert_eq!(json["server"]["anonymous"], false);
+        assert!(json["notices"].is_array() && json["recent"].is_array());
+        assert!(!body.contains("a synthetic password") && !body.contains("synthetic-test-token"));
         tx.send(()).unwrap();
         serve.await.unwrap().unwrap();
     }
