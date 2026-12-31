@@ -1,0 +1,10 @@
+[package]
+name = "fn-scan"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Same parser versions as the desktop and server lockfiles. No app dependency.
+[dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }

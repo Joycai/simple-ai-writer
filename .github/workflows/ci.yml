@@ -72,6 +72,14 @@ jobs:
           node --test scripts/__tests__/architecture-size.test.mjs scripts/__tests__/admin-console.test.mjs
           node scripts/architecture-size.mjs --base "$BASE_SHA"
 
+      - name: Install Rust parser toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Long function review
+        run: |
+          node --test scripts/__tests__/architecture-functions.test.mjs
+          node scripts/architecture-functions.mjs
+
       - name: macOS release guards
         run: node --test scripts/__tests__/macos-release.test.mjs
 
