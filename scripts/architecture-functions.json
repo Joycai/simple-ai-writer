@@ -442,11 +442,11 @@
     "verification": "chatMentions.test.ts 输入边界，mentionSearch.test.ts 排序"
   },
   "src/components/common/ModalShell.tsx:ModalShell": {
-    "lines": 166,
-    "digest": "891f37a732f2f651d5bb",
+    "lines": 168,
+    "digest": "3102c924cab1dae460d8",
     "responsibility": "通用模态框生命周期",
     "decision": "焦点圈、Escape、遮罩和退出动画共用顶层栈，避免父子弹层重复关闭",
-    "verification": "人工核对嵌套焦点、拖动退出、输入法"
+    "verification": "核对嵌套焦点、拖动退出、输入法及取消确认时不调用 onClosing，useReviewSlot.test.ts 验证关闭后禁止发起请求"
   },
   "src/components/common/Select.tsx:Select": {
     "lines": 265,
@@ -733,11 +733,11 @@
     "verification": "loreReadView.test.ts 目录，核对窄屏展开"
   },
   "src/components/lore/LoreDictNormalizeModal.tsx:LoreDictNormalizeModal": {
-    "lines": 413,
-    "digest": "9e6e2bb64b19158292d5",
+    "lines": 420,
+    "digest": "9291b04ee24e0365824a",
     "responsibility": "词表规范化预览与应用",
     "decision": "拆至 reviewDictionary 组装工具与清洗条目，预览和原文共用草稿",
-    "verification": "reviewAccounting.test.ts 双账本及无项目，核对逐行提示"
+    "verification": "reviewAccounting.test.ts 双账本及无项目，useReviewSlot.test.ts 验证停止后旧输出不能覆盖词表重试"
   },
   "src/components/lore/LoreGenerator.tsx:LoreGenerator": {
     "lines": 399,
@@ -747,18 +747,18 @@
     "verification": "createLoreEntry.test.ts 集合、多行转义、重名及取消"
   },
   "src/components/lore/LoreImproveModal.tsx:LoreImproveModal": {
-    "lines": 520,
-    "digest": "7d6812a20ab9e20e1d73",
+    "lines": 524,
+    "digest": "193805d1e074f5a3fc4f",
     "responsibility": "条目正文或特征的润色审阅",
     "decision": "拆出 reviewFacet 提示构建及新特征结构化解析，窗口只协调当前目标、输出差异与应用",
-    "verification": "reviewAccounting.test.ts 草稿及计量，facetSlots.test.ts 槽位"
+    "verification": "reviewAccounting.test.ts 草稿及计量，facetSlots.test.ts 槽位，useReviewSlot.test.ts 验证延迟凭据和取消"
   },
   "src/components/lore/LoreMetaImproveModal.tsx:LoreMetaImproveModal": {
-    "lines": 363,
-    "digest": "c2910f43dd729e2ca31f",
+    "lines": 369,
+    "digest": "02634eab049431ed225f",
     "responsibility": "元数据候选预览和确认",
     "decision": "拆至 reviewMetadata 处理图片预算及模型响应，表单保留作者确认和字段编辑",
-    "verification": "reviewAccounting.test.ts 未提供字段回退，aiTaskGallery.test.ts 图像预算"
+    "verification": "reviewAccounting.test.ts 未提供字段回退，aiTaskGallery.test.ts 图像预算，useReviewSlot.test.ts 覆盖原路径重开，核对改名后按会话全扫"
   },
   "src/components/lore/LoreReadView.tsx:LoreReadView": {
     "lines": 638,
