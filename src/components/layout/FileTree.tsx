@@ -52,6 +52,8 @@ import { chatComposerOf, useComposerStore } from "../../stores/composerStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { closeDocument, flushIfOpen, whenFocusSettles } from "../../stores/openDocument";
+import { ownsProject, revealProjectResult } from "../../stores/projectSession";
+import { transcriptionApproval, transcribeApproved } from "../../stores/treeTranscription";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import type { FileNode } from "../../lib/project";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
@@ -64,6 +66,7 @@ import styles from "./FileTree.module.css";
  * 这一次的初值（子代理里的默认），作者在条上改的只管这一次。
  */
 interface TranscribeAskState {
+  approval: ReturnType<typeof transcriptionApproval>;
   path: string;
   name: string;
   ext: string;
@@ -679,16 +682,22 @@ interface CtxMenuState { x: number; y: number; node: FileNode | null }
 
 // ── Main FileTree ─────────────────────────────────────────────────────────────
 
-export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
+export function FileTree(props: { headerTabs?: ReactNode } = {}) {
+  const session = useProjectStore(s => s.projectSession);
+  // Pending confirmations, notices and busy flags belong to this open only.
+  return <ProjectFileTree key={session} projectSession={session} {...props} />;
+}
+
+function ProjectFileTree({ headerTabs, projectSession }: { headerTabs?: ReactNode; projectSession: number }) {
   const { t, i18n } = useTranslation();
   const terms = useTerms();
   const [filterQuery, setFilterQuery] = useState("");
-  // Field selectors, not a whole-store destructure: projectStore is also where
-  // the word/char counters live, and those are written on every keystroke —
-  // an unselected subscription re-rendered the entire tree per character typed.
   const fileTree = useProjectStore((s) => s.fileTree);
   const expandedDirs = useProjectStore((s) => s.expandedDirs);
   const projectPath = useProjectStore((s) => s.projectPath);
+  const session = { projectPath, projectSession };
+  const current = () => ownsProject(session, useProjectStore.getState());
+  const revealResult = (path: string) => revealProjectResult(session, useProjectStore.getState, path);
   const refreshFileTree = useProjectStore((s) => s.refreshFileTree);
   const activeFilePath = useProjectStore((s) => s.activeFilePath);
   const setActiveFilePath = useProjectStore((s) => s.setActiveFilePath);
@@ -1177,15 +1186,12 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   // Single-flight: a pdf conversion can take seconds, and a second dialog over
   // a running batch would interleave two writes into the same folder.
   const handleImport = async (destDir: string) => {
-    if (importing) return;
+    if (importing || !current()) return;
     setImporting(true);
     try {
       const outcome = await importDocumentsDialog(destDir, t("fileTree.importFilter"));
-      if (!outcome) return;
-      if (outcome.imported.length > 0) {
-        await refreshFileTree();
-        setActiveFilePath(outcome.imported[0].path);
-      }
+      if (!outcome || !current()) return;
+      if (outcome.imported.length && !await revealResult(outcome.imported[0].path)) return;
       if (outcome.failures.length > 0) {
         const lines = outcome.failures.map((f) => `${baseName(f.source)}: ${f.error}`);
         setTransferError(`${t("fileTree.importFailed")} ${lines.join(" · ")}`);
@@ -1195,21 +1201,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     }
   };
 
-  /**
-   * 把树里已有的 .docx / .xlsx / .pdf / .pptx 转成同目录下的 .md，**原件保留**
-   * （见 lib/import 的 `convertProjectFile`：转换是有损的，作者撤不回来）。
-   *
-   * 之前这件事只在**导入那一刻**发生，于是拖进来的、git 拉下来的、上个版本导入
-   * 时还没有转换器的那些文档，在应用里就是一个打不开的行。
-   *
-   * 单飞与导入同理：一份几十页的 pdf 要转好几秒，两次并发会往同一个
-   * `assets/<文档名>/` 里写。转完把新文档打开——作者点它就是为了读它。
-   */
+  // The toolbar shares the same directory lock, so concurrent conversions
+  // cannot reserve the same output name and assets folder.
   const handleConvert = async (node: FileNode) => {
-    if (busy) return;
-    // 与顶栏的「转换文档」共用一份占位（convertJobs）：同一文件夹里两次并发的转换
-    // 会挑中同一个目标名，互相覆盖。被占着时说一句，不静默——占着的可能正是它自己
-    // （顶栏上刚点过），那就不说「另一份」。
+    if (busy || !current()) return;
     const blocker = convertBlocker(getConvertJobs(), node.path);
     if (blocker) {
       setTransferError(isSamePath(blocker, node.path)
@@ -1222,8 +1217,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     setTransferError(null);
     try {
       const target = await convertProjectFile(node.path);
-      await refreshFileTree();
-      setActiveFilePath(target);
+      if (!await revealResult(target)) return;
       setNotice({ text: t("fileTree.converted", { name: baseName(target) }) });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1243,7 +1237,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
    * 而不是把一份几百 MB 的录音整个读进来只为了看它的头四个字节。
    */
   const askTranscribe = async (node: FileNode) => {
-    if (busy) return;
+    if (busy || !current()) return;
     const ext = transcribeExtOf(node.name);
     if (!ext) return;
     try {
@@ -1269,7 +1263,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       const pricePerSecond = groupConn ? asr.asrSelectionRate(groupConn, seconds)
         : model ? unitRateFor(model, { seconds: seconds ?? undefined }) : undefined;
       const sync = (groupConn?.format ?? model?.asrFormat) === "dashscope-sync";
+      const target = await asr.transcriptTargetFor(node.path);
+      if (!current()) return;
       setTranscribeAsk({
+        approval: transcriptionApproval(session, useProjectStore.getState),
         path: node.path,
         name: node.name,
         ext,
@@ -1277,7 +1274,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         seconds,
         pricePerSecond,
         estimate: seconds === null ? null : estimateCost(seconds, pricePerSecond),
-        target: await asr.transcriptTargetFor(node.path),
+        target,
         selectionId,
         ...(groupConn ? { modelGroup: asr.asrGroupApproval(groupConn) } : {}),
         diarization: sync ? false : isAsrDiarizationDefault(),
@@ -1298,7 +1295,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const handleTranscribe = async (diarization: boolean) => {
     const ask = transcribeAsk;
     setTranscribeAsk(null);
-    if (!ask || busy || !projectPath) return;
+    if (!ask || busy || !projectPath || ask.refusal || !ask.approval.claim()) return;
     setBusy({ path: ask.path, text: t("fileTree.transcribeReading", { name: ask.name }) });
     setTransferError(null);
     try {
@@ -1308,6 +1305,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       const conn = await asr.resolveAsrConn(settings, ask, ask.modelGroup);
       if (asr.isAsrUnavailable(conn)) throw new Error(conn.error);
       if ((conn.format === "dashscope-sync") !== ask.sync) throw new Error(t("ai.approval.transcribeGroupChanged"));
+      if (!current()) return;
       let runningModel = "";
       const request: TranscribeRequest = {
         projectPath,
@@ -1315,6 +1313,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         conn,
         options: { diarization },
         onProgress: (p) => {
+          if (!current()) return;
           const text = p.phase === "uploading" ? t("fileTree.transcribeUploading", { size: formatBytes(ask.bytes) })
             : p.phase === "queued" ? t("fileTree.transcribeQueued")
             // The synchronous endpoint reports "running" once, with no poll count.
@@ -1324,26 +1323,18 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
           setBusy({ path: ask.path, text: runningModel ? `${runningModel} · ${text}` : text });
         },
       };
-      const { conn: used, outcome } = conn.modelGroup
-        ? await asr.transcribeModelGroup({
-          ...request, conn,
-          onAttempt: ({ groupName, modelName, state }) => {
-            runningModel = modelName;
-            const text = t("ai.approval.transcribeGroupProgress", {
-              group: groupName, model: modelName, state: t(`ai.modelGroupAttempt.${state}`),
-            });
-            setBusy({ path: ask.path, text });
-          },
-        })
-        : { conn, outcome: await asr.transcribeFile(request) };
-      const cost = await asr.recordTranscriptionUsage(projectPath, used.model, outcome);
-      const target = await asr.writeTranscript(ask.path, outcome.transcript, {
-        modelId: used.modelId,
-        timestamps: isAsrTimestampsEnabled(),
-        speakers: diarization && !ask.sync,
-      });
-      await refreshFileTree();
-      setActiveFilePath(target);
+      const { used, outcome, cost, target } = await transcribeApproved(asr, {
+        ...request, conn,
+        onAttempt: ({ groupName, modelName, state }) => {
+          if (!current()) return;
+          runningModel = modelName;
+          const text = t("ai.approval.transcribeGroupProgress", {
+            group: groupName, model: modelName, state: t(`ai.modelGroupAttempt.${state}`),
+          });
+          setBusy({ path: ask.path, text });
+        },
+      }, { timestamps: isAsrTimestampsEnabled(), speakers: diarization && !ask.sync });
+      if (!await revealResult(target)) return;
       const seconds = outcome.billedSeconds ?? Math.round(outcome.transcript.durationMs / 1000);
       const name = baseName(target);
       const done = outcome.cached
@@ -2050,7 +2041,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     cancelDelete: () => setDeleteAsk(null),
     confirmRelink, cancelRelink: () => setRelinkAsk(null),
     confirmTranscribe: (diarization: boolean) => void handleTranscribe(diarization),
-    cancelTranscribe: () => setTranscribeAsk(null),
+    cancelTranscribe: () => { transcribeAsk?.approval.cancel(); setTranscribeAsk(null); },
     onGoogleSlidesClose: () => googleSlides.setAsk(null),
     onGoogleSlidesUpload: (path: string) => void googleSlides.confirmUploadAndOpen(path),
     onGoogleSlidesRetryOpen: (path: string, editUrl: string) =>

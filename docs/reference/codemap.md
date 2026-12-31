@@ -994,6 +994,7 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 - **`loreStore`** — 已索引的知识库条目、别名映射、条目摘要；项目打开时自动扫 `.ai-writer/lore/`（`scanLore`）。另带 `categoryNotes`：墙筛到某分类时读一次的分类说明摘要（`loadCategoryNote`，`null` 也缓存），换项目随索引清空、同项目重扫保留，`describe` 写盘经 `ToolAppState.categoryNoteWritten` 逐出一条——它**不在** `LoreIndex` 上，重扫读不到它（`docs/feature/lore/folder-note-plan.md` §5.2）。
 - **`aiStore`** — 供应商、模型、提示词。**API 密钥不在这里**：它们经 Rust 的 `secret_*` 命令住在 OS 钥匙串里（`src/lib/keyStore.ts`），这个 store 只存「有哪些 provider」，而那几行也是「钥匙串里有哪些账户」的唯一记录（见 `appReset` 的顺序规矩）。
 - **`outputRecoveryStore`** — 项目级恢复列表、流式正文检查点和按大纲分节生成；恢复只续写文字，绝不复原审批授权。
+- **`projectSession`** — 每次打开或关闭项目递增，即使 A→B→A 也不复用旧会话。聊天和生成通过 `runLoreRefresh` 将会话与运行身份传入知识库队列，入队、执行和发布前复核。只有相同守卫能共用扫描，避免取消一轮后漏掉另一轮请求。合法跨项目全扫仍可执行。文件树和顶栏转换使用 `revealProjectResult` 在刷新前后校验，转写确认只消费一次，已付费的请求按发起路径记账、写回，不能激活新项目文件。
 - **`aiTaskStore`** — 正在跑的 AI 任务：流式输出、token 用量、中断信号。任务按声明的 `tools` / `target` / `continuation` 分支，**从不按 id 分支**。
 - **`aiTaskBadge.ts`** — 启动后常驻的系统红点。复用任务 store 的运行状态，`lib/aiActivity.ts` 跟踪统一 Agent、模型调用、生图、转写及语义索引的向量生成，所以独立入口也能点亮红点。审批卡按运行的 controller 暂停所属任务，另一个仍在执行的任务继续点亮红点。系统更新串行发送，临时失败会有限重试，避免较早的更新覆盖最终状态或红点在任务结束后滞留。Windows 使用任务栏叠加图标，macOS 使用带圆点的 Dock tile，每个项目进程管理自己的徽标。
 - **`agentStore`** — 对话助手的家：L2 审批队列 **和** 会话状态。同时开几个会话（`chats: Record<key, LiveChat>` + `activeChatKey` 一根轴，`runningChats` / `chatQueue` 另一根，信号量在 `lib/agent/scheduler.ts`，与 roleplay 共用）；每张卡片带 `surface: chat:<key>`，「本次都批准」的 key 是 `chatAutoApproveKey(key)` 而不是一个共享字面量。
