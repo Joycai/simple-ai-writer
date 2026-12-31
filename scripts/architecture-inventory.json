@@ -1,0 +1,1252 @@
+{
+  "server/admin/app.js": {
+    "originalPath": "server/admin/app.js",
+    "originalLines": 2004,
+    "owner": "服务端",
+    "responsibility": "管理台路由与页面",
+    "task": "阶段 3 · P2-04",
+    "acceptance": "鉴权、深链接、静态资源打包",
+    "status": "待审",
+    "lines": 2004
+  },
+  "server/src/admin.rs": {
+    "originalPath": "server/src/admin.rs",
+    "originalLines": 1561,
+    "owner": "服务端",
+    "responsibility": "管理 API 与配置变更",
+    "task": "阶段 1 · A4 → 阶段 3",
+    "acceptance": "并发写、重载和失败恢复",
+    "status": "待审",
+    "lines": 1561
+  },
+  "server/src/bin/tray.rs": {
+    "originalPath": "server/src/bin/tray.rs",
+    "originalLines": 731,
+    "owner": "服务端",
+    "responsibility": "托盘交互与配置入口",
+    "task": "阶段 1 · A4",
+    "acceptance": "托盘与管理端并发修改",
+    "status": "待审",
+    "lines": 731
+  },
+  "server/src/config.rs": {
+    "originalPath": "server/src/config.rs",
+    "originalLines": 731,
+    "owner": "服务端",
+    "responsibility": "服务配置读取和验证",
+    "task": "阶段 1 · A4",
+    "acceptance": "无效配置、默认值及重载失败",
+    "status": "待审",
+    "lines": 731
+  },
+  "server/src/routes.rs": {
+    "originalPath": "server/src/routes.rs",
+    "originalLines": 839,
+    "owner": "服务端",
+    "responsibility": "同步 API 路由",
+    "task": "阶段 3 · 服务端职责复核",
+    "acceptance": "认证与错误响应",
+    "status": "待审",
+    "lines": 839
+  },
+  "server/src/store.rs": {
+    "originalPath": "server/src/store.rs",
+    "originalLines": 1596,
+    "owner": "服务端",
+    "responsibility": "知识库与配置版本存储",
+    "task": "阶段 3 · 服务端职责复核",
+    "acceptance": "写入、读取、版本清理",
+    "status": "待审",
+    "lines": 1596
+  },
+  "src-tauri/src/acp.rs": {
+    "originalPath": "src-tauri/src/acp.rs",
+    "originalLines": 712,
+    "owner": "桌面",
+    "responsibility": "ACP 进程与消息通信",
+    "task": "阶段 3 · 桌面职责复核",
+    "acceptance": "取消及子进程退出",
+    "status": "待审",
+    "lines": 712
+  },
+  "src-tauri/src/cmd.rs": {
+    "originalPath": "src-tauri/src/cmd.rs",
+    "originalLines": 620,
+    "owner": "桌面",
+    "responsibility": "命令执行与输出",
+    "task": "阶段 3 · 桌面职责复核",
+    "acceptance": "审批、超时及输出限制",
+    "status": "待审",
+    "lines": 620
+  },
+  "src-tauri/src/commands.rs": {
+    "originalPath": "src-tauri/src/commands.rs",
+    "originalLines": 1237,
+    "owner": "桌面",
+    "responsibility": "文件 IPC 与路径检查",
+    "task": "阶段 3 · 桌面职责复核",
+    "acceptance": "docKind、越界路径、IPC 名称",
+    "status": "待审",
+    "lines": 1237
+  },
+  "src-tauri/src/instance.rs": {
+    "originalPath": "src-tauri/src/instance.rs",
+    "originalLines": 544,
+    "owner": "桌面",
+    "responsibility": "项目实例与窗口激活",
+    "task": "阶段 3 · 桌面职责复核",
+    "acceptance": "多窗口抢占、聚焦及释放",
+    "status": "待审",
+    "lines": 544
+  },
+  "src-tauri/src/pptx.rs": {
+    "originalPath": "src-tauri/src/pptx.rs",
+    "originalLines": 849,
+    "owner": "桌面",
+    "responsibility": "演示文稿解析",
+    "task": "阶段 1 · A3 → 阶段 3",
+    "acceptance": "损坏输入与响应性",
+    "status": "待审",
+    "lines": 849
+  },
+  "src/components/ai/AgentChat.tsx": {
+    "originalPath": "src/components/ai/AgentChat.tsx",
+    "originalLines": 2052,
+    "owner": "Agent",
+    "responsibility": "聊天交互与会话控制",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "续跑、取消、事件顺序",
+    "status": "待审",
+    "lines": 2052
+  },
+  "src/components/ai/AgentLog.tsx": {
+    "originalPath": "src/components/ai/AgentLog.tsx",
+    "originalLines": 1727,
+    "owner": "Agent",
+    "responsibility": "执行日志展示",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "事件顺序与折叠",
+    "status": "待审",
+    "lines": 1727
+  },
+  "src/components/ai/AiPanel.tsx": {
+    "originalPath": "src/components/ai/AiPanel.tsx",
+    "originalLines": 2461,
+    "owner": "AI 任务",
+    "responsibility": "任务参数、预算与结果展示",
+    "task": "阶段 1 · A1 → 阶段 3",
+    "acceptance": "中英文任务预估与发送一致",
+    "status": "待审",
+    "lines": 2461
+  },
+  "src/components/ai/ApprovalCard.tsx": {
+    "originalPath": "src/components/ai/ApprovalCard.tsx",
+    "originalLines": 2111,
+    "owner": "Agent",
+    "responsibility": "提案审批卡片",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "拒绝、取消、分会话授权",
+    "status": "待审",
+    "lines": 2111
+  },
+  "src/components/ai/ConsistencyCheck.tsx": {
+    "originalPath": "src/components/ai/ConsistencyCheck.tsx",
+    "originalLines": 1267,
+    "owner": "一致性检查",
+    "responsibility": "检查窗口与结果展示",
+    "task": "阶段 3 · 一致性检查职责复核",
+    "acceptance": "检查中断与结果回看",
+    "status": "待审",
+    "lines": 1267
+  },
+  "src/components/ai/ExternalAgentPicker.tsx": {
+    "originalPath": "src/components/ai/ExternalAgentPicker.tsx",
+    "originalLines": 656,
+    "owner": "外部代理",
+    "responsibility": "外部代理选择",
+    "task": "阶段 3 · 外部代理职责复核",
+    "acceptance": "断开连接与切换代理",
+    "status": "待审",
+    "lines": 656
+  },
+  "src/components/ai/ImageGenModal.tsx": {
+    "originalPath": "src/components/ai/ImageGenModal.tsx",
+    "originalLines": 891,
+    "owner": "图像",
+    "responsibility": "生图与编辑对话框",
+    "task": "阶段 3 · 图像职责复核",
+    "acceptance": "候选切换、取消与重试",
+    "status": "待审",
+    "lines": 891
+  },
+  "src/components/ai/ModelSelector.tsx": {
+    "originalPath": "src/components/ai/ModelSelector.tsx",
+    "originalLines": 679,
+    "owner": "模型",
+    "responsibility": "模型选择",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "翻译和转写模型不可进入对话",
+    "status": "待审",
+    "lines": 679
+  },
+  "src/components/command/CommandPalette.tsx": {
+    "originalPath": "src/components/command/CommandPalette.tsx",
+    "originalLines": 925,
+    "owner": "命令",
+    "responsibility": "命令面板与全局检索",
+    "task": "阶段 3 · 命令职责复核",
+    "acceptance": "快捷键及检索导航",
+    "status": "待审",
+    "lines": 925
+  },
+  "src/components/common/MentionPicker.tsx": {
+    "originalPath": "src/components/common/MentionPicker.tsx",
+    "originalLines": 1205,
+    "owner": "编辑器",
+    "responsibility": "引用候选选择",
+    "task": "阶段 3 · 编辑器职责复核",
+    "acceptance": "键盘选择与取消",
+    "status": "待审",
+    "lines": 1205
+  },
+  "src/components/layout/FileTree.tsx": {
+    "originalPath": "src/components/layout/FileTree.tsx",
+    "originalLines": 2334,
+    "owner": "文件树",
+    "responsibility": "文件树、导入和转写",
+    "task": "阶段 1 · A2b → 阶段 3",
+    "acceptance": "项目切换、计费审批、源文件不变",
+    "status": "待审",
+    "lines": 2334
+  },
+  "src/components/layout/GoogleSlidesBars.tsx": {
+    "originalPath": "src/components/layout/GoogleSlidesBars.tsx",
+    "originalLines": 522,
+    "owner": "演示",
+    "responsibility": "在线幻灯片操作栏",
+    "task": "阶段 3 · 演示职责复核",
+    "acceptance": "绑定与解除绑定",
+    "status": "待审",
+    "lines": 522
+  },
+  "src/components/layout/WriteBookmarksDock.tsx": {
+    "originalPath": "src/components/layout/WriteBookmarksDock.tsx",
+    "originalLines": 575,
+    "owner": "编辑器",
+    "responsibility": "书签侧栏",
+    "task": "阶段 3 · 编辑器职责复核",
+    "acceptance": "跨文档定位与取消钉选",
+    "status": "待审",
+    "lines": 575
+  },
+  "src/components/lore/FacetEditModal.tsx": {
+    "originalPath": "src/components/lore/FacetEditModal.tsx",
+    "originalLines": 812,
+    "owner": "知识库",
+    "responsibility": "分面编辑",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "校验与取消保存",
+    "status": "待审",
+    "lines": 812
+  },
+  "src/components/lore/LoreDetail.tsx": {
+    "originalPath": "src/components/lore/LoreDetail.tsx",
+    "originalLines": 1958,
+    "owner": "知识库",
+    "responsibility": "条目详情",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "编辑、切换与保存失败",
+    "status": "待审",
+    "lines": 1958
+  },
+  "src/components/lore/LoreDictNormalizeModal.tsx": {
+    "originalPath": "src/components/lore/LoreDictNormalizeModal.tsx",
+    "originalLines": 594,
+    "owner": "知识库",
+    "responsibility": "字典规范化预览",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "预览和实际变更一致",
+    "status": "待审",
+    "lines": 594
+  },
+  "src/components/lore/LoreImproveModal.tsx": {
+    "originalPath": "src/components/lore/LoreImproveModal.tsx",
+    "originalLines": 690,
+    "owner": "知识库",
+    "responsibility": "条目改进预览",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "采纳与拒绝",
+    "status": "待审",
+    "lines": 690
+  },
+  "src/components/lore/LoreMetaImproveModal.tsx": {
+    "originalPath": "src/components/lore/LoreMetaImproveModal.tsx",
+    "originalLines": 524,
+    "owner": "知识库",
+    "responsibility": "元数据改进预览",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "逐条采纳与拒绝",
+    "status": "待审",
+    "lines": 524
+  },
+  "src/components/lore/LoreReadView.tsx": {
+    "originalPath": "src/components/lore/LoreReadView.tsx",
+    "originalLines": 739,
+    "owner": "知识库",
+    "responsibility": "条目阅读",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "分面导航与快捷键",
+    "status": "待审",
+    "lines": 739
+  },
+  "src/components/lore/LoreSplitModal.tsx": {
+    "originalPath": "src/components/lore/LoreSplitModal.tsx",
+    "originalLines": 516,
+    "owner": "知识库",
+    "responsibility": "条目拆分界面",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "预览、取消与部分失败",
+    "status": "待审",
+    "lines": 516
+  },
+  "src/components/lore/LoreWall.tsx": {
+    "originalPath": "src/components/lore/LoreWall.tsx",
+    "originalLines": 1738,
+    "owner": "知识库",
+    "responsibility": "条目墙检索与展示",
+    "task": "阶段 2 · B1 → 阶段 3",
+    "acceptance": "万条检索、键盘、滚动定位",
+    "status": "待审",
+    "lines": 1738
+  },
+  "src/components/lore/ai/LoreAvatarModal.tsx": {
+    "originalPath": "src/components/lore/ai/LoreAvatarModal.tsx",
+    "originalLines": 734,
+    "owner": "知识库",
+    "responsibility": "头像生成界面",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "候选选择与失败重试",
+    "status": "待审",
+    "lines": 734
+  },
+  "src/components/roleplay/MemoryPanel.tsx": {
+    "originalPath": "src/components/roleplay/MemoryPanel.tsx",
+    "originalLines": 511,
+    "owner": "角色扮演",
+    "responsibility": "记忆面板",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "保存和切换记忆区",
+    "status": "待审",
+    "lines": 511
+  },
+  "src/components/roleplay/RoleKnowledgePicker.tsx": {
+    "originalPath": "src/components/roleplay/RoleKnowledgePicker.tsx",
+    "originalLines": 609,
+    "owner": "角色扮演",
+    "responsibility": "角色知识选择",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "范围过滤与清空",
+    "status": "待审",
+    "lines": 609
+  },
+  "src/components/roleplay/RoleplayChatComposer.tsx": {
+    "originalPath": "src/components/roleplay/RoleplayChatComposer.tsx",
+    "originalLines": 564,
+    "owner": "角色扮演",
+    "responsibility": "发言输入",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "发送、取消与草稿保留",
+    "status": "待审",
+    "lines": 564
+  },
+  "src/components/roleplay/RoleplayTranscript.tsx": {
+    "originalPath": "src/components/roleplay/RoleplayTranscript.tsx",
+    "originalLines": 560,
+    "owner": "角色扮演",
+    "responsibility": "对话记录展示",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "消息顺序和回退",
+    "status": "待审",
+    "lines": 560
+  },
+  "src/components/roleplay/TurnTrace.tsx": {
+    "originalPath": "src/components/roleplay/TurnTrace.tsx",
+    "originalLines": 823,
+    "owner": "角色扮演",
+    "responsibility": "单轮跟踪",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "多轮切换与事件完整性",
+    "status": "待审",
+    "lines": 823
+  },
+  "src/components/roleplay/story/StoryDirectorPane.tsx": {
+    "originalPath": "src/components/roleplay/story/StoryDirectorPane.tsx",
+    "originalLines": 512,
+    "owner": "角色扮演",
+    "responsibility": "故事导演计划面板",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "计划预览与取消",
+    "status": "待审",
+    "lines": 512
+  },
+  "src/components/roleplay/story/StoryTheaterPanel.tsx": {
+    "originalPath": "src/components/roleplay/story/StoryTheaterPanel.tsx",
+    "originalLines": 653,
+    "owner": "角色扮演",
+    "responsibility": "故事演出界面",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "转场与回退",
+    "status": "待审",
+    "lines": 653
+  },
+  "src/components/settings/SettingsPage.tsx": {
+    "originalPath": "src/components/settings/SettingsPage.tsx",
+    "originalLines": 566,
+    "owner": "设置",
+    "responsibility": "设置导航和面板装配",
+    "task": "阶段 3 · 设置职责复核",
+    "acceptance": "切换与返回",
+    "status": "待审",
+    "lines": 566
+  },
+  "src/components/settings/panes/AppearanceThemes.tsx": {
+    "originalPath": "src/components/settings/panes/AppearanceThemes.tsx",
+    "originalLines": 863,
+    "owner": "主题",
+    "responsibility": "外观主题设置",
+    "task": "阶段 3 · 主题职责复核",
+    "acceptance": "导入与主题切换",
+    "status": "待审",
+    "lines": 863
+  },
+  "src/components/settings/panes/DocFormatDrawer.tsx": {
+    "originalPath": "src/components/settings/panes/DocFormatDrawer.tsx",
+    "originalLines": 862,
+    "owner": "文档格式",
+    "responsibility": "文档格式抽屉",
+    "task": "阶段 3 · 文档格式职责复核",
+    "acceptance": "保存与重开",
+    "status": "待审",
+    "lines": 862
+  },
+  "src/components/settings/panes/McpEditor.tsx": {
+    "originalPath": "src/components/settings/panes/McpEditor.tsx",
+    "originalLines": 994,
+    "owner": "工具接入",
+    "responsibility": "MCP 配置编辑",
+    "task": "阶段 3 · 工具接入职责复核",
+    "acceptance": "参数校验与保存",
+    "status": "待审",
+    "lines": 994
+  },
+  "src/components/settings/panes/McpServers.tsx": {
+    "originalPath": "src/components/settings/panes/McpServers.tsx",
+    "originalLines": 1091,
+    "owner": "工具接入",
+    "responsibility": "MCP 服务管理",
+    "task": "阶段 3 · 工具接入职责复核",
+    "acceptance": "连接失败与停用",
+    "status": "待审",
+    "lines": 1091
+  },
+  "src/components/settings/panes/ModelCatalogDrawer.tsx": {
+    "originalPath": "src/components/settings/panes/ModelCatalogDrawer.tsx",
+    "originalLines": 747,
+    "owner": "模型",
+    "responsibility": "模型目录抽屉",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "检索和导入",
+    "status": "待审",
+    "lines": 747
+  },
+  "src/components/settings/panes/ModelDrawer.tsx": {
+    "originalPath": "src/components/settings/panes/ModelDrawer.tsx",
+    "originalLines": 2206,
+    "owner": "模型",
+    "responsibility": "模型编辑、验证与保存",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "类型切换及空值与零值",
+    "status": "待审",
+    "lines": 2206
+  },
+  "src/components/settings/panes/ProviderDrawer.tsx": {
+    "originalPath": "src/components/settings/panes/ProviderDrawer.tsx",
+    "originalLines": 1051,
+    "owner": "模型",
+    "responsibility": "渠道编辑",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "切换协议和保存",
+    "status": "待审",
+    "lines": 1051
+  },
+  "src/components/settings/panes/ProvidersModelsPane.tsx": {
+    "originalPath": "src/components/settings/panes/ProvidersModelsPane.tsx",
+    "originalLines": 777,
+    "owner": "模型",
+    "responsibility": "渠道和模型列表",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "增删与失效引用",
+    "status": "待审",
+    "lines": 777
+  },
+  "src/components/settings/panes/SyncPane.tsx": {
+    "originalPath": "src/components/settings/panes/SyncPane.tsx",
+    "originalLines": 798,
+    "owner": "同步",
+    "responsibility": "同步设置",
+    "task": "阶段 3 · 同步职责复核",
+    "acceptance": "连接与解绑",
+    "status": "待审",
+    "lines": 798
+  },
+  "src/components/settings/panes/ThemeCatalogDrawer.tsx": {
+    "originalPath": "src/components/settings/panes/ThemeCatalogDrawer.tsx",
+    "originalLines": 701,
+    "owner": "主题",
+    "responsibility": "主题目录",
+    "task": "阶段 3 · 主题职责复核",
+    "acceptance": "安装失败与重试",
+    "status": "待审",
+    "lines": 701
+  },
+  "src/components/settings/panes/UsagePane.tsx": {
+    "originalPath": "src/components/settings/panes/UsagePane.tsx",
+    "originalLines": 519,
+    "owner": "计费",
+    "responsibility": "用量展示",
+    "task": "阶段 3 · 计费职责复核",
+    "acceptance": "历史快照与分项汇总",
+    "status": "待审",
+    "lines": 519
+  },
+  "src/components/settings/panes/WorkspacePane.tsx": {
+    "originalPath": "src/components/settings/panes/WorkspacePane.tsx",
+    "originalLines": 649,
+    "owner": "项目状态",
+    "responsibility": "工作区偏好",
+    "task": "阶段 3 · 项目状态职责复核",
+    "acceptance": "能力包开关与热更新",
+    "status": "待审",
+    "lines": 649
+  },
+  "src/components/sync/SyncPreviewModal.tsx": {
+    "originalPath": "src/components/sync/SyncPreviewModal.tsx",
+    "originalLines": 841,
+    "owner": "同步",
+    "responsibility": "同步计划预览",
+    "task": "阶段 3 · 同步职责复核",
+    "acceptance": "计划方向与执行确认",
+    "status": "待审",
+    "lines": 841
+  },
+  "src/lib/agent/compact.ts": {
+    "originalPath": "src/lib/agent/compact.ts",
+    "originalLines": 671,
+    "owner": "Agent",
+    "responsibility": "历史压缩",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "首条消息、种子与摘要边界",
+    "status": "待审",
+    "lines": 671
+  },
+  "src/lib/agent/events.ts": {
+    "originalPath": "src/lib/agent/events.ts",
+    "originalLines": 706,
+    "owner": "Agent",
+    "responsibility": "事件定义与转换",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "事件序列和序列化",
+    "status": "待审",
+    "lines": 706
+  },
+  "src/lib/agent/googleSlidesTools.ts": {
+    "originalPath": "src/lib/agent/googleSlidesTools.ts",
+    "originalLines": 534,
+    "owner": "演示",
+    "responsibility": "在线幻灯片工具",
+    "task": "阶段 3 · 演示职责复核",
+    "acceptance": "权限、载荷和错误传播",
+    "status": "待审",
+    "lines": 534
+  },
+  "src/lib/agent/handoff.ts": {
+    "originalPath": "src/lib/agent/handoff.ts",
+    "originalLines": 554,
+    "owner": "Agent",
+    "responsibility": "写手交接",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "拒绝、完成与恢复",
+    "status": "待审",
+    "lines": 554
+  },
+  "src/lib/agent/imageTools.ts": {
+    "originalPath": "src/lib/agent/imageTools.ts",
+    "originalLines": 591,
+    "owner": "图像",
+    "responsibility": "图像工具",
+    "task": "阶段 3 · 图像职责复核",
+    "acceptance": "模型路由与失败处理",
+    "status": "待审",
+    "lines": 591
+  },
+  "src/lib/agent/proposalApply.ts": {
+    "originalPath": "src/lib/agent/proposalApply.ts",
+    "originalLines": 687,
+    "owner": "Agent",
+    "responsibility": "审批后执行",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "批准仅执行一次及失败恢复",
+    "status": "待审",
+    "lines": 687
+  },
+  "src/lib/agent/runtime.ts": {
+    "originalPath": "src/lib/agent/runtime.ts",
+    "originalLines": 1998,
+    "owner": "Agent",
+    "responsibility": "历史裁剪与执行循环",
+    "task": "阶段 2 · B2 → 阶段 3",
+    "acceptance": "agentRuntime、runtimeClipFps、tokenEstimate",
+    "status": "待审",
+    "lines": 1998
+  },
+  "src/lib/agent/taskWorkspace.ts": {
+    "originalPath": "src/lib/agent/taskWorkspace.ts",
+    "originalLines": 875,
+    "owner": "Agent",
+    "responsibility": "任务工作区持久化",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "暂停和恢复",
+    "status": "待审",
+    "lines": 875
+  },
+  "src/lib/agent/toolTable/lore.ts": {
+    "originalPath": "src/lib/agent/toolTable/lore.ts",
+    "originalLines": 810,
+    "owner": "Agent",
+    "responsibility": "知识库工具声明",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "工具预算与在场性",
+    "status": "待审",
+    "lines": 810
+  },
+  "src/lib/agent/toolTypes.ts": {
+    "originalPath": "src/lib/agent/toolTypes.ts",
+    "originalLines": 1204,
+    "owner": "Agent",
+    "responsibility": "工具参数与上下文类型",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "严格类型检查及工具预算",
+    "status": "待审",
+    "lines": 1204
+  },
+  "src/lib/agent/tools.ts": {
+    "originalPath": "src/lib/agent/tools.ts",
+    "originalLines": 1901,
+    "owner": "Agent",
+    "responsibility": "工具注册和调度",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "工具在场性与错误分发",
+    "status": "待审",
+    "lines": 1901
+  },
+  "src/lib/agent/write/loreAssets.ts": {
+    "originalPath": "src/lib/agent/write/loreAssets.ts",
+    "originalLines": 770,
+    "owner": "知识库",
+    "responsibility": "条目媒体写入",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "资产引用与回滚",
+    "status": "待审",
+    "lines": 770
+  },
+  "src/lib/agent/write/loreFiles.ts": {
+    "originalPath": "src/lib/agent/write/loreFiles.ts",
+    "originalLines": 1456,
+    "owner": "知识库",
+    "responsibility": "条目文件写入",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "计划批准、备份和索引刷新",
+    "status": "待审",
+    "lines": 1456
+  },
+  "src/lib/agent/write/manuscript.ts": {
+    "originalPath": "src/lib/agent/write/manuscript.ts",
+    "originalLines": 1336,
+    "owner": "Agent",
+    "responsibility": "正文提案写入",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "拒绝与原文冲突",
+    "status": "待审",
+    "lines": 1336
+  },
+  "src/lib/ai/anthropic.ts": {
+    "originalPath": "src/lib/ai/anthropic.ts",
+    "originalLines": 1057,
+    "owner": "模型",
+    "responsibility": "Anthropic 协议",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "模拟流式消息和工具结果",
+    "status": "待审",
+    "lines": 1057
+  },
+  "src/lib/ai/capability/cells/platform.ts": {
+    "originalPath": "src/lib/ai/capability/cells/platform.ts",
+    "originalLines": 629,
+    "owner": "模型",
+    "responsibility": "平台能力映射",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "平台默认值与覆盖",
+    "status": "待审",
+    "lines": 629
+  },
+  "src/lib/ai/configDb.ts": {
+    "originalPath": "src/lib/ai/configDb.ts",
+    "originalLines": 1525,
+    "owner": "模型",
+    "responsibility": "模型配置数据库",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "迁移和配置重读",
+    "status": "待审",
+    "lines": 1525
+  },
+  "src/lib/ai/configTransfer.ts": {
+    "originalPath": "src/lib/ai/configTransfer.ts",
+    "originalLines": 598,
+    "owner": "模型",
+    "responsibility": "配置导入导出",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "往返与密钥处理",
+    "status": "待审",
+    "lines": 598
+  },
+  "src/lib/ai/endpointProbe.ts": {
+    "originalPath": "src/lib/ai/endpointProbe.ts",
+    "originalLines": 1017,
+    "owner": "模型",
+    "responsibility": "端点探测",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "模拟探测与取消",
+    "status": "待审",
+    "lines": 1017
+  },
+  "src/lib/ai/feeGroup.ts": {
+    "originalPath": "src/lib/ai/feeGroup.ts",
+    "originalLines": 512,
+    "owner": "计费",
+    "responsibility": "计费组与价格计算",
+    "task": "阶段 3 · 计费职责复核",
+    "acceptance": "空值、零价与历史价格",
+    "status": "待审",
+    "lines": 512
+  },
+  "src/lib/ai/gemini.ts": {
+    "originalPath": "src/lib/ai/gemini.ts",
+    "originalLines": 535,
+    "owner": "模型",
+    "responsibility": "Gemini 协议",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "模拟流式消息与工具调用",
+    "status": "待审",
+    "lines": 535
+  },
+  "src/lib/ai/geminiInteractions.ts": {
+    "originalPath": "src/lib/ai/geminiInteractions.ts",
+    "originalLines": 718,
+    "owner": "模型",
+    "responsibility": "Gemini Interactions 协议",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "模拟多轮与媒体请求",
+    "status": "待审",
+    "lines": 718
+  },
+  "src/lib/ai/image.ts": {
+    "originalPath": "src/lib/ai/image.ts",
+    "originalLines": 2162,
+    "owner": "图像",
+    "responsibility": "图像协议适配和分派",
+    "task": "阶段 3 · 图像职责复核",
+    "acceptance": "imageClient、imageDialects、imageRouteOwner",
+    "status": "待审",
+    "lines": 2162
+  },
+  "src/lib/ai/imageDialects.ts": {
+    "originalPath": "src/lib/ai/imageDialects.ts",
+    "originalLines": 615,
+    "owner": "图像",
+    "responsibility": "图像协议差异",
+    "task": "阶段 3 · 图像职责复核",
+    "acceptance": "imageDialects",
+    "status": "待审",
+    "lines": 615
+  },
+  "src/lib/ai/modelCatalog/compile.ts": {
+    "originalPath": "src/lib/ai/modelCatalog/compile.ts",
+    "originalLines": 591,
+    "owner": "模型",
+    "responsibility": "模型目录编译",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "编译结果和覆盖顺序",
+    "status": "待审",
+    "lines": 591
+  },
+  "src/lib/ai/modelCatalog/remoteCatalog.ts": {
+    "originalPath": "src/lib/ai/modelCatalog/remoteCatalog.ts",
+    "originalLines": 502,
+    "owner": "模型",
+    "responsibility": "远程目录读取",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "缓存与下载失败",
+    "status": "待审",
+    "lines": 502
+  },
+  "src/lib/ai/modelCatalog/validate.ts": {
+    "originalPath": "src/lib/ai/modelCatalog/validate.ts",
+    "originalLines": 633,
+    "owner": "模型",
+    "responsibility": "目录校验",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "非法字段和边界输入",
+    "status": "待审",
+    "lines": 633
+  },
+  "src/lib/ai/platforms.ts": {
+    "originalPath": "src/lib/ai/platforms.ts",
+    "originalLines": 577,
+    "owner": "模型",
+    "responsibility": "平台定义",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "平台标识及默认路由",
+    "status": "待审",
+    "lines": 577
+  },
+  "src/lib/ai/probeAnalysis.ts": {
+    "originalPath": "src/lib/ai/probeAnalysis.ts",
+    "originalLines": 514,
+    "owner": "模型",
+    "responsibility": "端点探测分析",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "失败分类与回退",
+    "status": "待审",
+    "lines": 514
+  },
+  "src/lib/ai/reasoning.ts": {
+    "originalPath": "src/lib/ai/reasoning.ts",
+    "originalLines": 1027,
+    "owner": "模型",
+    "responsibility": "推理参数适配",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "能力限制与覆盖",
+    "status": "待审",
+    "lines": 1027
+  },
+  "src/lib/ai/responses.ts": {
+    "originalPath": "src/lib/ai/responses.ts",
+    "originalLines": 577,
+    "owner": "模型",
+    "responsibility": "Responses 协议",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "模拟流式输出与工具调用",
+    "status": "待审",
+    "lines": 577
+  },
+  "src/lib/ai/serverTools.ts": {
+    "originalPath": "src/lib/ai/serverTools.ts",
+    "originalLines": 805,
+    "owner": "模型",
+    "responsibility": "服务端工具配置",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "协议适配和禁用",
+    "status": "待审",
+    "lines": 805
+  },
+  "src/lib/ai/types.ts": {
+    "originalPath": "src/lib/ai/types.ts",
+    "originalLines": 810,
+    "owner": "模型",
+    "responsibility": "请求与模型类型",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "严格类型检查与协议样本",
+    "status": "待审",
+    "lines": 810
+  },
+  "src/lib/asr/run.ts": {
+    "originalPath": "src/lib/asr/run.ts",
+    "originalLines": 622,
+    "owner": "转写",
+    "responsibility": "转写请求执行",
+    "task": "阶段 3 · 转写职责复核",
+    "acceptance": "审批、取消与用量记录",
+    "status": "待审",
+    "lines": 622
+  },
+  "src/lib/cli/command.ts": {
+    "originalPath": "src/lib/cli/command.ts",
+    "originalLines": 806,
+    "owner": "命令",
+    "responsibility": "命令审批分类",
+    "task": "阶段 3 · 命令职责复核",
+    "acceptance": "复合命令、只读边界",
+    "status": "待审",
+    "lines": 806
+  },
+  "src/lib/context/loreSelect.ts": {
+    "originalPath": "src/lib/context/loreSelect.ts",
+    "originalLines": 910,
+    "owner": "上下文",
+    "responsibility": "知识库条目筛选",
+    "task": "阶段 3 · 上下文职责复核",
+    "acceptance": "取材范围与召回排序",
+    "status": "待审",
+    "lines": 910
+  },
+  "src/lib/context/rag.ts": {
+    "originalPath": "src/lib/context/rag.ts",
+    "originalLines": 806,
+    "owner": "上下文",
+    "responsibility": "上下文装配",
+    "task": "阶段 3 · 上下文职责复核",
+    "acceptance": "预算、截断、时钟",
+    "status": "待审",
+    "lines": 806
+  },
+  "src/lib/docx/format.ts": {
+    "originalPath": "src/lib/docx/format.ts",
+    "originalLines": 775,
+    "owner": "文档格式",
+    "responsibility": "文档格式数据",
+    "task": "阶段 3 · 文档格式职责复核",
+    "acceptance": "三来源解析与缺省值",
+    "status": "待审",
+    "lines": 775
+  },
+  "src/lib/extagent/drivers/agy/driver.ts": {
+    "originalPath": "src/lib/extagent/drivers/agy/driver.ts",
+    "originalLines": 596,
+    "owner": "外部代理",
+    "responsibility": "agy 驱动",
+    "task": "阶段 3 · 外部代理职责复核",
+    "acceptance": "流式协议和中断",
+    "status": "待审",
+    "lines": 596
+  },
+  "src/lib/extagent/drivers/codex/driver.ts": {
+    "originalPath": "src/lib/extagent/drivers/codex/driver.ts",
+    "originalLines": 715,
+    "owner": "外部代理",
+    "responsibility": "Codex 驱动",
+    "task": "阶段 3 · 外部代理职责复核",
+    "acceptance": "流式协议和中断",
+    "status": "待审",
+    "lines": 715
+  },
+  "src/lib/googleSlides/slides.ts": {
+    "originalPath": "src/lib/googleSlides/slides.ts",
+    "originalLines": 1555,
+    "owner": "演示",
+    "responsibility": "在线幻灯片转换",
+    "task": "阶段 3 · 演示职责复核",
+    "acceptance": "页面顺序和格式往返",
+    "status": "待审",
+    "lines": 1555
+  },
+  "src/lib/lore/entity.ts": {
+    "originalPath": "src/lib/lore/entity.ts",
+    "originalLines": 905,
+    "owner": "知识库",
+    "responsibility": "条目模型与读写",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "分面、分类与回读",
+    "status": "待审",
+    "lines": 905
+  },
+  "src/lib/lore/gallery.ts": {
+    "originalPath": "src/lib/lore/gallery.ts",
+    "originalLines": 558,
+    "owner": "知识库",
+    "responsibility": "图库管理",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "资产定位与删除",
+    "status": "待审",
+    "lines": 558
+  },
+  "src/lib/lore/galleryGeneration.ts": {
+    "originalPath": "src/lib/lore/galleryGeneration.ts",
+    "originalLines": 507,
+    "owner": "知识库",
+    "responsibility": "图库生成",
+    "task": "阶段 3 · 知识库职责复核",
+    "acceptance": "生成失败与资产记录",
+    "status": "待审",
+    "lines": 507
+  },
+  "src/lib/mcp/config.ts": {
+    "originalPath": "src/lib/mcp/config.ts",
+    "originalLines": 600,
+    "owner": "工具接入",
+    "responsibility": "MCP 配置解析",
+    "task": "阶段 3 · 工具接入职责复核",
+    "acceptance": "非法参数与默认值",
+    "status": "待审",
+    "lines": 600
+  },
+  "src/lib/mcp/oauth.ts": {
+    "originalPath": "src/lib/mcp/oauth.ts",
+    "originalLines": 637,
+    "owner": "工具接入",
+    "responsibility": "MCP OAuth 流程",
+    "task": "阶段 3 · 工具接入职责复核",
+    "acceptance": "取消与授权失败",
+    "status": "待审",
+    "lines": 637
+  },
+  "src/lib/pptx/deck.ts": {
+    "originalPath": "src/lib/pptx/deck.ts",
+    "originalLines": 512,
+    "owner": "演示",
+    "responsibility": "幻灯片数据结构",
+    "task": "阶段 3 · 演示职责复核",
+    "acceptance": "结构校验和往返",
+    "status": "待审",
+    "lines": 512
+  },
+  "src/lib/pptx/harvester.js": {
+    "originalPath": "src/lib/pptx/harvester.js",
+    "originalLines": 1369,
+    "owner": "演示",
+    "responsibility": "沙箱幻灯片提取",
+    "task": "阶段 3 · 演示职责复核",
+    "acceptance": "pptxHarvesterCsp 与渲染样本",
+    "status": "待审",
+    "lines": 1369
+  },
+  "src/lib/pptx/htmlSlides.ts": {
+    "originalPath": "src/lib/pptx/htmlSlides.ts",
+    "originalLines": 634,
+    "owner": "演示",
+    "responsibility": "HTML 幻灯片转换",
+    "task": "阶段 3 · 演示职责复核",
+    "acceptance": "选择器一致与安全边界",
+    "status": "待审",
+    "lines": 634
+  },
+  "src/lib/prefs.ts": {
+    "originalPath": "src/lib/prefs.ts",
+    "originalLines": 702,
+    "owner": "偏好",
+    "responsibility": "偏好键和持久化",
+    "task": "阶段 3 · 偏好职责复核",
+    "acceptance": "读写与缺省恢复",
+    "status": "待审",
+    "lines": 702
+  },
+  "src/lib/profile/model.ts": {
+    "originalPath": "src/lib/profile/model.ts",
+    "originalLines": 2055,
+    "owner": "能力包",
+    "responsibility": "能力包模型与内置声明",
+    "task": "阶段 3 · 能力包职责复核",
+    "acceptance": "包合并、词汇与任务解析",
+    "status": "待审",
+    "lines": 2055
+  },
+  "src/lib/roleplay/context.ts": {
+    "originalPath": "src/lib/roleplay/context.ts",
+    "originalLines": 803,
+    "owner": "角色扮演",
+    "responsibility": "上下文装配",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "角色绑定和记忆隔离",
+    "status": "待审",
+    "lines": 803
+  },
+  "src/lib/roleplay/memory.ts": {
+    "originalPath": "src/lib/roleplay/memory.ts",
+    "originalLines": 502,
+    "owner": "角色扮演",
+    "responsibility": "记忆区读写",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "更新和回退",
+    "status": "待审",
+    "lines": 502
+  },
+  "src/lib/roleplay/run.ts": {
+    "originalPath": "src/lib/roleplay/run.ts",
+    "originalLines": 567,
+    "owner": "角色扮演",
+    "responsibility": "单轮执行",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "取消、重试和恢复",
+    "status": "待审",
+    "lines": 567
+  },
+  "src/lib/roleplay/store.ts": {
+    "originalPath": "src/lib/roleplay/store.ts",
+    "originalLines": 600,
+    "owner": "角色扮演",
+    "responsibility": "会话持久化",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "保存和重开",
+    "status": "待审",
+    "lines": 600
+  },
+  "src/lib/roleplay/story/context.ts": {
+    "originalPath": "src/lib/roleplay/story/context.ts",
+    "originalLines": 516,
+    "owner": "角色扮演",
+    "responsibility": "故事上下文",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "角色隔离和预算",
+    "status": "待审",
+    "lines": 516
+  },
+  "src/lib/roleplay/story/run.ts": {
+    "originalPath": "src/lib/roleplay/story/run.ts",
+    "originalLines": 674,
+    "owner": "角色扮演",
+    "responsibility": "故事轮次执行",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "暂停与取消",
+    "status": "待审",
+    "lines": 674
+  },
+  "src/lib/roleplay/story/settlement.ts": {
+    "originalPath": "src/lib/roleplay/story/settlement.ts",
+    "originalLines": 622,
+    "owner": "角色扮演",
+    "responsibility": "故事结算",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "重试与重复结算",
+    "status": "待审",
+    "lines": 622
+  },
+  "src/lib/roleplay/story/store.ts": {
+    "originalPath": "src/lib/roleplay/story/store.ts",
+    "originalLines": 735,
+    "owner": "角色扮演",
+    "responsibility": "故事持久化",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "切换场次和恢复",
+    "status": "待审",
+    "lines": 735
+  },
+  "src/lib/theme/validate.ts": {
+    "originalPath": "src/lib/theme/validate.ts",
+    "originalLines": 529,
+    "owner": "主题",
+    "responsibility": "主题规则校验",
+    "task": "阶段 3 · 主题职责复核",
+    "acceptance": "拒绝码与非法样式",
+    "status": "待审",
+    "lines": 529
+  },
+  "src/stores/agent/chatJob.ts": {
+    "originalPath": "src/stores/agent/chatJob.ts",
+    "originalLines": 1199,
+    "owner": "Agent",
+    "responsibility": "聊天队列执行",
+    "task": "阶段 1 · A2 → 阶段 3",
+    "acceptance": "中止、恢复与项目切换",
+    "status": "待审",
+    "lines": 1199
+  },
+  "src/stores/agent/types.ts": {
+    "originalPath": "src/stores/agent/types.ts",
+    "originalLines": 601,
+    "owner": "Agent",
+    "responsibility": "聊天状态类型",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "严格类型检查和快照恢复",
+    "status": "待审",
+    "lines": 601
+  },
+  "src/stores/agentStore.ts": {
+    "originalPath": "src/stores/agentStore.ts",
+    "originalLines": 1778,
+    "owner": "Agent",
+    "responsibility": "会话状态与审批队列",
+    "task": "阶段 3 · Agent职责复核",
+    "acceptance": "并行、审批作用域与取消",
+    "status": "待审",
+    "lines": 1778
+  },
+  "src/stores/aiStore.ts": {
+    "originalPath": "src/stores/aiStore.ts",
+    "originalLines": 673,
+    "owner": "模型",
+    "responsibility": "渠道与模型状态",
+    "task": "阶段 3 · 模型职责复核",
+    "acceptance": "切换、重载与失效引用",
+    "status": "待审",
+    "lines": 673
+  },
+  "src/stores/aiTaskStore.ts": {
+    "originalPath": "src/stores/aiTaskStore.ts",
+    "originalLines": 1384,
+    "owner": "AI 任务",
+    "responsibility": "任务运行、审批、多稿与预算",
+    "task": "阶段 1 · A1/A2 → 阶段 3",
+    "acceptance": "aiTaskDrafts、预估一致和跨项目隔离",
+    "status": "待审",
+    "lines": 1384
+  },
+  "src/stores/appStore.ts": {
+    "originalPath": "src/stores/appStore.ts",
+    "originalLines": 1178,
+    "owner": "应用状态",
+    "responsibility": "应用偏好与布局",
+    "task": "阶段 3 · 应用状态职责复核",
+    "acceptance": "偏好重载与面板切换",
+    "status": "待审",
+    "lines": 1178
+  },
+  "src/stores/consistencyStore.ts": {
+    "originalPath": "src/stores/consistencyStore.ts",
+    "originalLines": 567,
+    "owner": "一致性检查",
+    "responsibility": "检查运行状态",
+    "task": "阶段 3 · 一致性检查职责复核",
+    "acceptance": "中断和重复启动",
+    "status": "待审",
+    "lines": 567
+  },
+  "src/stores/loreStore.ts": {
+    "originalPath": "src/stores/loreStore.ts",
+    "originalLines": 537,
+    "owner": "知识库",
+    "responsibility": "索引刷新与条目编辑",
+    "task": "阶段 1 · A2 → 阶段 3",
+    "acceptance": "loreStoreScan、loreStoreRefresh 与迟到结果",
+    "status": "待审",
+    "lines": 537
+  },
+  "src/stores/projectStore.ts": {
+    "originalPath": "src/stores/projectStore.ts",
+    "originalLines": 1009,
+    "owner": "项目状态",
+    "responsibility": "项目切换与文件树",
+    "task": "阶段 1 · A2/A2b → 阶段 3",
+    "acceptance": "A→B→A、关闭及旧刷新隔离",
+    "status": "待审",
+    "lines": 1009
+  },
+  "src/stores/roleplayStore.ts": {
+    "originalPath": "src/stores/roleplayStore.ts",
+    "originalLines": 716,
+    "owner": "角色扮演",
+    "responsibility": "会话控制与状态装配",
+    "task": "阶段 3 · 角色扮演职责复核",
+    "acceptance": "会话切换与取消",
+    "status": "待审",
+    "lines": 716
+  },
+  "src/stores/syncStore.ts": {
+    "originalPath": "src/stores/syncStore.ts",
+    "originalLines": 767,
+    "owner": "同步",
+    "responsibility": "同步计划与执行状态",
+    "task": "阶段 3 · 同步职责复核",
+    "acceptance": "三方比对、取消与恢复",
+    "status": "待审",
+    "lines": 767
+  }
+}

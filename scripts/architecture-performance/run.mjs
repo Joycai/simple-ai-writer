@@ -1,0 +1,74 @@
+// Windows probe. Run from the repository root after pnpm install and cargo build.
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus, release } from "node:os";
+import { join, resolve } from "node:path";
+import { build } from "vite";
+
+if (process.platform !== "win32") throw new Error("This probe targets Windows WebView2.");
+const smoke = process.argv.includes("--smoke");
+const home = resolve("architecture-performance.local");
+mkdirSync(home, { recursive: true });
+const dir = mkdtempSync(join(home, "run-"));
+console.log(dir);
+const read = path => readFileSync(path, "utf8");
+const write = (name, text) => writeFileSync(join(dir, name), text);
+const command = (exe, args) => execFileSync(exe, args, { encoding: "utf8" }).trim();
+const env = {
+  commit: command("git", ["rev-parse", "HEAD"]), cpu: cpus()[0].model.trim(), os: release(),
+  node: process.version, rust: command("rustc", ["-V"]), smoke,
+};
+write("environment.json", JSON.stringify(env, null, 2));
+for (const folder of ["src", "icons", "data", "profile"]) mkdirSync(join(dir, folder));
+for (const file of ["icons/icon.ico", "icons/icon.png", "build.rs", "Cargo.lock"])
+  copyFileSync("src-tauri/" + file, join(dir, file));
+// Keep the locked dependency graph and compiler profile. Never link the application entry point.
+write("Cargo.toml", read("src-tauri/Cargo.toml").replace(/\[lib\][\s\S]*?\[build-dependencies\]/,
+  '[[bin]]\nname = "architecture-probe"\npath = "src/main.rs"\n\n[build-dependencies]'));
+for (const module of ["scope", "blocking", "lorehash", "transfer", "xlsx", "xlsx_write", "pptx"])
+  copyFileSync("src-tauri/src/" + module + ".rs", join(dir, "src", module + ".rs"));
+copyFileSync("scripts/architecture-performance/main.rs", join(dir, "src/main.rs"));
+write("tauri.conf.json", JSON.stringify({
+  identifier: "local.architecture.probe", productName: "Architecture Probe",
+  build: { frontendDist: "dist" }, app: { windows: [] },
+}));
+write("index.html", '<!doctype html><meta charset="utf-8"><main></main><script type="module" src="./probe.js"></script>');
+const wall = read("src/components/lore/LoreWall.tsx");
+const filter = wall.match(/const filtered = useMemo\(\(\) => \{([\s\S]*?return list;)/);
+if (!filter) throw new Error("Review the LoreWall search path before measuring.");
+write("probe.js", "const smoke = " + smoke + ";\nfunction searchWall(collectionFilteredEntities, search, filter='all') {" +
+  filter[1] + "}\n" + read("scripts/architecture-performance/probe.js"));
+await build({ root: dir, configFile: false, envDir: false, base: "./", logLevel: "warn" });
+const target = resolve("src-tauri/target");
+execFileSync("cargo", ["build", "--offline", "--locked", "--target-dir", target, "--bin", "architecture-probe"],
+  { cwd: dir, stdio: "inherit", windowsHide: true });
+const lore = join(dir, "data", "lore", "fixture");
+for (let i = 0; i < (smoke ? 2 : 100); i++) {
+  const entry = join(lore, String(i));
+  mkdirSync(entry, { recursive: true });
+  for (let j = 0; j < 100; j++) writeFileSync(join(entry, j + ".md"), (i + ":" + j).padEnd(1024, "a"));
+}
+execFileSync(join(target, "debug", "architecture-probe.exe"), [], {
+  cwd: dir, stdio: "inherit", windowsHide: true, timeout: 300000,
+  env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(dir, "profile") },
+});
+const result = JSON.parse(read(join(dir, "result.json")));
+if (result.error) throw new Error(result.error);
+console.log(env, result.version, result.agent);
+// Export numeric samples only. Do not publish a WebView profile or an absolute file path.
+const samples = result.rounds.filter(r => r.round).map(({ name, round, metrics, start, end }) => ({
+  name, round, metrics, events: result.events
+    .filter(e => e.startTime >= start && e.startTime < end)
+    .map(e => [e.entryType, e.startTime - start, e.duration]),
+}));
+const roundNumber = (_, value) => typeof value === "number" ? +value.toFixed(4) : value;
+write("samples.json", JSON.stringify({ ...env, version: result.version, samples },
+  roundNumber, 2).replace(/\[\s+([\d.,\s]+?)\s+\]/g, (_, values) => "[" + values.replace(/\s/g, "") + "]") + "\n");
+for (const { name, round, metrics, start, end } of result.rounds) {
+  if (!round) continue;
+  const long = result.events.filter(e => e.entryType === "longtask" && e.startTime >= start && e.startTime < end);
+  console.log(name, round, "long tasks:", long.length, Object.fromEntries(Object.entries(metrics).map(([key, values]) => {
+    const sorted = values.toSorted((a, b) => a - b);
+    return [key, [sorted.length, sorted[Math.ceil(sorted.length * .95) - 1], sorted.at(-1)]];
+  })));
+}
