@@ -294,6 +294,7 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 - `RoleplayPanel.tsx` 是外壳（花名册 + 对话区），空态是作者第一次看见这个功能的地方，所以它不是一句「暂无内容」——标题说清这是什么，中间给一段真的对话长什么样，底下直接列出知识库里现成的人物。
 - `RoleplayRoster.tsx` 的两类角色**靠形状和分组区分，不靠颜色**：角色是圆头像（取人物条目的配图，无图时用名字最后一个字），旁白是直角方框套小方块并单独成组置顶；花名册里永远只有一个赭石，它属于「选中」而不属于分类（悬停是中性灰、无左规——把悬停也染成赭石会读成一个并不存在的选中，`docs/reference/design-system.md` 的硬规矩）。
 - `RoleplayChat.tsx` 是**稿面而不是聊天**：一栏 640px 居中、与编辑器正文同宽，作者的回合只用一条 2px 赭石左规加一个小号名标区分，角色的回合直接落在纸上——没有气泡、没有左右分栏，因为气泡把每条消息切成独立单元而剧本要的是连续的稿面。它的输入框实时着色**只改颜色，不改字号字重字形**：那是一个 textarea 上盖一层镜像 div，任何度量差异都会让光标和字错位，而「边打边变」要传达的只是「标记生效了」。**它是 `AgentChat` 的第二份撰写区**——改一边就得把另一边的 band 顺序和嵌套一起改。
+- `RoleplayChat` 随角色重挂，负责组装稿面与抽屉。`RoleplayTranscript` 展示会话，`RoleplayChatComposer` 处理输入事件和工具栏，`RoleplayPersonaChip` 切换作者身份。`useRoleplayDraft` 按角色读取草稿与引用，同时维护选区和着色镜像。`useRoleplayNavigation` 让折叠补偿、跳转和自动跟随共用同一滚动容器。`useRoleplayChatContext` 计算上下文用量与压缩阈值，并处理知识绑定的增删。父层调用这些 hook，输入和稿面共用同一份状态，避免切换角色后把选区或未完成的引用交给其他会话。
 - `ScriptText.tsx` 是稿面这套混合文本的排版（`*动作*` / `「台词」` / 裸文本＝场景 / `[元指令]`）。
 
 #### Agent 编辑与记忆区
@@ -313,7 +314,8 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 
 - `RoleplayPanel.tsx` 顶栏通过 `app:roleplayMode` 在「自由扮演」（现有 1:1）与「故事」（`StoryTheaterPanel.tsx`）间切换，两套 store 与磁盘目录完全隔离。
 - `components/roleplay/story/` 包含 `StorySidebar.tsx`（故事切换、故事级公共背景入口、非线性 `StoryTimelineRail.tsx` 与本场参演开关）、`StorySharedKnowledgeModal.tsx`、`StoryCastEditor.tsx`（AI / 玩家自建角色，复用 `ModelSelector` 与知识范围配置）、`StoryStage.tsx`（640px 稿面、上游变更横幅、按轮回退、实时生成与取材入口）、`StoryComposer.tsx`（导演 / 玩家角色 / 接管三姿态 + 互动中可调的自主互动开关与 `1..10` 轮次上限）、`StoryDirectorPane.tsx`（导演与进度抽屉：要求插话、拉入本场、兜底路由与场景收束）、`StorySettlementModal.tsx`（多角色第一人称记忆沉降与预览）与 `StoryNarratorPane.tsx`（故事旁白，复用 `ApprovalCard` / `RoundLimitCard` / `TruncationCard`）。
-- 记事本通过 `MemoryPanel.tsx` 的 `MemoryNotebookAdapter` 与 `AreaBrowser.tsx` 的可选 `rootDir` / `onAreaMutated` 直接复用 1:1 界面，不维护第二份记事本组件；未来节点记事标为 `下游节点 · 本场未生效`。
+- `StoryTheaterPanel.tsx` 组装舞台、边栏和抽屉。`useStoryStageActions` 统一回退、作废等操作的忙态与错误反馈，防止切换项目或场景后看到上一场操作的错误。舞台、输入、导演与记事本共用 `isSceneEditable` 判断能否修改本场，已结算场景保留回看和使用已有转场建议的入口。
+- `StoryNotebook.tsx` 的 `useStoryNotebook` 在面板层协调选角和离开确认，切换场景前仍能检查抽屉内的未保存修改。记事本通过 `MemoryPanel.tsx` 的 `MemoryNotebookAdapter` 与 `AreaBrowser.tsx` 的可选 `rootDir` / `onAreaMutated` 直接复用 1:1 界面，未来节点记事标为 `下游节点 · 本场未生效`。
 
 ### `src/components/sync/`
 
@@ -692,10 +694,14 @@ markdown → .docx（Settings → AI 配置 → 实验室 的 Beta 开关，`fla
 剧场「故事」模式域逻辑（设计与实施计划在 `docs/feature/roleplay/14-story-mode-hld.md` / `15-story-mode-lld.md` / `16-story-mode-plan.md`）：零改动 `lib/agent/*` 与 `roleplay/presets.ts` 工具表，与单人扮演通过 `scheduler.ts` 共享 3 并发信号量、`staleRefs.ts`（`sweepStories` 仅作原样 JSON 局部清理）和 `area.ts`（可选 `rootDir` 指向故事隔离区）协作。
 
 - `model.ts` / `store.ts`：`.ai-writer/roleplay/stories/<storyId>/` 原子写盘（`story.json`、`timeline.json`、角色卡片 `cast/<id>/agent.md`、私有 `memory.md`、故事内 `areas/`、场景 `transcript.md` 与 `sessions/<castId>.json`），损坏 `stories.json` 时 `rebuildStoriesIndex` 从目录重建。
+- `writeQueue.ts` 按文件路径一次登记需要的全部写入位置，避免不同场景各自保存旧的整份时间线。`staleRefs.ts` 清理失效引用时同样排队。嵌套写入先锁故事、时间线和原稿，再锁记忆，最后锁导演计划。
 - `timeline.ts` / `knowledge.ts`：非线性 `TimelineNode` 任意插入、平行场景与游标推进；`filterCausalRecords` / `filterCausalAreaEntities` / `markDownstreamStale` 强制隐藏下游或并行节点信息；`mergeStoryKnowledge` 合并全员可读公共知识，且私有 `hidden` 覆写优先于公共常驻。
 - `transcript.ts` / `projection.ts` / `context.ts` / `run.ts`：多角色记录与 `derivePresenceSpans` 在场区间；`projectDeltaForActor` 只投影角色在场且可见的发言，并在接管与多角连发间强制合并同极性消息；`buildStorySystemPrompt` 不含现实壁钟（`currentTime.test.ts` 白名单）且不含玩家姿态（切换零缓存失效）。
 - `router.ts` / `orchestrator.ts`：句尾 `[@角色名]` / `[@停顿]` 协议与 `StreamTailGuard` 流式抑制；`runSceneOrchestration` 按「导演插话 > 作者 `@` > AI 点名 > 兜底路由」运行，命中玩家或接管角色即暂停（`awaiting-player`），每轮重读实时轮数上限（硬上限 `MAX_AUTO_TURNS = 10`）并防同角连发超两轮。
-- `settlement.ts` / `readers.ts`：零发言角色自动跳过、其余角色各自第一人称前情沉降入故事隔离记忆区并标记下游受影响已结算场景 `staleUpstream`；作废与按轮回退先走 `backupFile`；`storyConversationReader` 与 `storySceneReader` 分别实现现有 `ConversationReader` 与 `SceneReader`，零新增工具 schema 即支持故事旁白成章。
+- `director.ts` 保持导演对外接口，处理旁白流和转场建议。`directorContext.ts` 组装本场全局视野，`directorDossier.ts` 读取在场人物完整档案与场外摘要，`directorBudget.ts` 按权重分配篇幅。这些读取器能看见角色本人不知道的资料，不能用于角色发言。`directorPlan.ts` 请求并校验推进计划，区分仅供导演查看的 `detail` 和发给角色的 `directorCue`。
+- `memory.ts` 记录角色在各场、各轮的修订，回退、作废和删除节点共用清理逻辑。`../memoryHistory.ts` 从原文和可见修订生成投影，去掉历史再交给角色，避免早场通过旧约定的正文得知后续剧情。
+- `settlement.ts` 跳过零发言角色，将第一人称前情沉降到故事隔离记忆区，给受影响的下游已结算场景标记 `staleUpstream`。作废前调用 `backupFile`。`rewind.ts` 先读取原稿、记忆、摘要与导演计划，用同一份原文备份和计算变更，失败时逆序恢复。
+- `readers.ts` 保留角色和旁白各自的阅读权限。`storyConversationReader` 按在场区间和私密范围重新编号场次与轮次，记忆工具复用此编号。搜索和读取分别在单次调用内复用快照，下一次重新读盘。`storySceneReader` 给故事旁白查看所有有效场景及角色主观记忆。
 
 ### `src/lib/translate/`
 
@@ -1001,8 +1007,8 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 - **`syncStore`** — 知识库同步：连接、绑定、plan→run 的生命周期。决策形状的东西已经在 `lib/sync` 里（三路比对、客户端、执行器），这里只管时序。**任何一个方向都不会在作者没看过计划的情况下执行**——刻意没有「立即同步」这个按钮。
 - **`configSyncStore`** — 应用配置备份：槽位列表、一次推送、一次带预览的恢复。**与 `syncStore` 分开而不是做成它的一节，只因一件事决定了整个形状：这件事不需要打开任何项目。**
 - **`consistencyStore`** — 一致性检查的状态。做成 store 而不是组件状态，是因为抽屉一次只渲染一个标签页：切到对话助手再切回来会把检查卸载掉。
-- **`roleplayStore`** — 互动式角色扮演：花名册 + 每个 agent 的活会话 + 并发闸。为什么是新 store 而不是改造 `agentStore`，见它自己的文件头。
-- **`storyRoleplayStore`** — 剧场「故事」模式：按故事隔离的剧集、非线性时间线、`sceneRuns` 编排器状态、`narratorRuns` 故事旁白与私有角色上下文，和 `roleplayStore` 共用 `lib/roleplay/scheduler.ts` 的 3 并发信号量，互不污染单人自由扮演状态。
+- **`roleplayStore`** — 自由扮演的花名册、绑定与记忆刷新入口。`stores/roleplay/` 私有模块分管类型、会话恢复与文件锁、发送队列、请求准备、执行、转场与回退、旁白读取。组件继续从原入口取 store 和类型，拆分理由见 [09-runjob-refactor-lld.md](../feature/roleplay/09-runjob-refactor-lld.md)。
+- **`storyRoleplayStore`** — 剧场「故事」模式。入口保留 Zustand 接口并组装 `stores/storyRoleplay/` 私有模块。`types` 定义状态和动作，`runtime` 集中管理跨场异步任务的身份、文件队列与角色修订号，和自由扮演共用 3 个并发名额。`catalog`、`cast`、`timeline`、`scene` 维护故事及场次，`loadScene` 恢复上下文。`interaction`、`orchestration`、`actorHistory`、`actorTurn` 依次处理作者操作、接话、角色历史和发言，`memory` 区分作者校订与角色工具，`narrator` 独立提供跨场旁白。`director`、`directorIO`、`executePlan`、`transition` 分担导演操作、模型与计划读写、节拍执行和转场。结算、作废和回退在 `lifecycle` 共用停止下游、按序加锁、复核身份和刷新流程，避免某一入口漏掉切项目或并发修改检查。
 - **`themeStore`** — 设置页看到的主题注册表；是 `lib/theme/install` 的一层薄 React 面孔（经 `subscribeRegistry` 镜像），状态的主人在那边。
 - **`digestStore`** — 集合摘要（`lib/context` 的 collection digests）的运行状态。
 - **`configImportRefresh.ts`** — 不是 store，是「一份配置落地之后（从文件或从同步服务器）必须重读哪些东西」的**那一个**函数。两条路线共用它；**顺序就是全部的重点**：先从 prefs 取选择（恢复刚把它们写进去，而 store 只在启动时读），再 `loadConfig`（它的失效 id 清扫必须拿*那些* id 去比合并后的表，先跑就会把新的扫掉并持久化），最后才是外观偏好和排版格式预设。

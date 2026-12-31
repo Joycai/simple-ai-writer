@@ -61,7 +61,11 @@ export function GeneralPane({ onEscapeInterceptChange }: Props) {
     setSweepStatus(null);
     try {
       const { sweepStaleRefs, sweepTotal } = await import("../../../lib/staleRefs");
-      const swept = await sweepStaleRefs(useProjectStore.getState().projectPath ?? "");
+      const { useStoryRoleplayStore } = await import("../../../stores/storyRoleplayStore");
+      const swept = await sweepStaleRefs(
+        useProjectStore.getState().projectPath ?? "",
+        useStoryRoleplayStore.getState().applyPrunedBindings,
+      );
       const total = sweepTotal(swept);
       setSweepStatus({
         ok: true,

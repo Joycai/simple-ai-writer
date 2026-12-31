@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, BookMarked, Clapperboard, Compass, Eye, Feather, RefreshCw, RotateCcw, Sliders, Sparkles } from "lucide-react";
 import { avatarGlyph } from "../../../lib/roleplay/model";
-import type { StoryCastMember, StoryDirectorPlan, StoryScene, StoryTurn, TimelineNode } from "../../../lib/roleplay/story/model";
+import { isSceneEditable, type StoryCastMember, type StoryDirectorPlan, type StoryScene, type StoryTurn, type TimelineNode } from "../../../lib/roleplay/story/model";
 import { currentPresentCastIds } from "../../../lib/roleplay/story/transcript";
 import type { TurnContextTrace } from "../../../lib/roleplay/trace";
 import { ScriptText } from "../ScriptText";
@@ -81,7 +81,7 @@ export function StoryStage({
   const directorNarrating = directorBusy === "narrating" || directorBusy === "transitioning";
   const directorActive = directorBusy !== "idle" || directorPlan?.status === "running";
   const anyGenerating = Boolean(runningActorId) || directorActive;
-  const isDiscarded = scene.status === "discarded";
+  const readOnly = !isSceneEditable(scene.status);
 
   useEffect(() => {
     if (highlightTurn === null) return;
@@ -159,13 +159,13 @@ export function StoryStage({
         </div>
       </header>
 
-      {isDiscarded && (
+      {readOnly && (
         <div className={styles.upstreamBanner} role="status">
           <span className={styles.upstreamText}>
             <AlertTriangle size={13} />
-            {t("roleplay.story.stage.discardedReadonly", {
-              defaultValue: "本场已作废，仅供只读回看。",
-            })}
+            {scene.status === "settled"
+              ? t("roleplay.story.stage.settledReadonly", { defaultValue: "本场已结算，可回看记录。要继续故事，请进入下一场。" })
+              : t("roleplay.story.stage.discardedReadonly", { defaultValue: "本场已作废，仅供只读回看。" })}
           </span>
         </div>
       )}
@@ -191,7 +191,7 @@ export function StoryStage({
         </div>
       )}
 
-      {!drawerOpen && !isDiscarded && directorPlan && directorPlan.status !== "completed" && (() => {
+      {!drawerOpen && !readOnly && directorPlan && directorPlan.status !== "completed" && (() => {
         const countable = directorPlan.beats.filter((b) => b.status !== "skipped");
         const doneCount = countable.filter((b) => b.status === "done").length;
         const activeBeat = directorPlan.beats.find((b) => b.status === "active" || b.status === "blocked-player");
@@ -246,7 +246,7 @@ export function StoryStage({
                 key={id}
                 type="button"
                 className={styles.staleBtn}
-                disabled={anyGenerating || isDiscarded || busy}
+                disabled={anyGenerating || readOnly || busy}
                 onClick={() => onRefreshActorContext(id)}
               >
                 <RefreshCw size={11} />
@@ -373,7 +373,7 @@ export function StoryStage({
                     </span>
                   )}
                   <span className={styles.spacer} />
-                  {onRewindTurn && !anyGenerating && !isDiscarded && scene.status !== "settled" && !busy && (
+                  {onRewindTurn && !anyGenerating && !readOnly && !busy && (
                     <button
                       type="button"
                       className={styles.rewindBtn}

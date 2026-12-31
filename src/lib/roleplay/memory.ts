@@ -27,7 +27,8 @@
 import i18n from "../../i18n";
 import { baseName, dirName } from "../paths";
 import { fileExists, makeDir, readDir, readFile, writeFile } from "../fs/fileio";
-import type { MemoryKind, MemoryRecord, MemoryStatus } from "./model";
+import type { MemoryKind, MemoryRecord, MemoryStatus, StoryMemoryEdit } from "./model";
+import { memoryBase, withMemoryEdits } from "./memoryHistory";
 
 /** 注入块的字符上限。超出的部分被点名为「还有 N 条」，由 `recall` 去读。 */
 export const MEMORY_BLOCK_CHAR_CAP = 4000;
@@ -97,13 +98,15 @@ export function parseMemory(md: string): MemoryDoc {
   let next = 1;
   let section: MemoryKind = "note";
   let current: MemoryRecord | null = null;
+  let edits: StoryMemoryEdit[] = [];
   let buf: string[] = [];
   let maxSeen = 0;
 
   const flush = () => {
     if (!current) return;
     current.body = buf.join("\n").trim();
-    records.push(current);
+    records.push(withMemoryEdits(current, edits));
+    edits = [];
     current = null;
     buf = [];
   };
@@ -130,17 +133,22 @@ export function parseMemory(md: string): MemoryDoc {
       const [title = "", ...fields] = rec[2].split("·").map(f => f.trim());
       const status = fields.find((f) => isStatus(f));
       const turnField = fields.find((f) => TURN_FIELD_RE.test(f));
+      const pendingTurn = Number(fields.find((f) => PENDING_TURN_RE.test(f))?.split("=")[1]);
       const sceneField = fields.find((f) => SCENE_FIELD_RE.test(f));
       const storySceneField = fields.find((f) => f.startsWith(STORY_SCENE_PREFIX));
       const resolvedInField = fields.find((f) => f.startsWith(RESOLVED_SCENE_PREFIX));
+      const editsField = fields.find((f) => f.startsWith(STORY_EDITS_PREFIX));
+      if (editsField) edits = parseStoryEdits(editsField.slice(STORY_EDITS_PREFIX.length));
       // `keys=…`, `storyScene=…`, `resolvedIn=…` 必须先于 subject 排除掉，否则会被当成主语。
       // `scene N` 同理——subject 是「剩下那个字段」，每加一个具名字段就要同时加进这份排除表。
       const keysField = fields.find((f) => f.startsWith(KEYS_PREFIX));
       const subject = fields.find(
         (f) => Boolean(f) && !isStatus(f) && !TURN_FIELD_RE.test(f)
           && !SCENE_FIELD_RE.test(f)
+          && !PENDING_TURN_RE.test(f)
           && !f.startsWith(STORY_SCENE_PREFIX)
           && !f.startsWith(RESOLVED_SCENE_PREFIX)
+          && !f.startsWith(STORY_EDITS_PREFIX)
           && !f.startsWith(KEYS_PREFIX),
       );
       const storySceneId = storySceneField ? storySceneField.slice(STORY_SCENE_PREFIX.length).trim() : "";
@@ -152,6 +160,7 @@ export function parseMemory(md: string): MemoryDoc {
         body: "",
         status: status && isStatus(status) ? status : "open",
         turn: turnField ? Number(turnField.split(/\s+/)[1]) : 0,
+        ...(pendingTurn > 0 ? { pendingTurn } : {}),
         // 字段缺席 = 不详（0）。旧文件因此原样读回，不需要迁移也不会被重写。
         scene: sceneField ? Number(sceneField.split(/\s+/)[1]) : 0,
         subject: subject ?? null,
@@ -173,8 +182,25 @@ export function parseMemory(md: string): MemoryDoc {
 const KEYS_PREFIX = "keys=";
 const STORY_SCENE_PREFIX = "storyScene=";
 const RESOLVED_SCENE_PREFIX = "resolvedIn=";
+const STORY_EDITS_PREFIX = "storyEdits=";
 const TURN_FIELD_RE = /^turn\s+\d+$/;
+const PENDING_TURN_RE = /^pendingTurn=\d+$/;
 const SCENE_FIELD_RE = /^scene\s+\d+$/;
+
+// The readable Markdown carries the original, never a potentially private future body.
+// Encoding prevents multiline patches or literal field separators creating extra records.
+function parseStoryEdits(field: string): StoryMemoryEdit[] {
+  try {
+    const edits: unknown = JSON.parse(decodeURIComponent(field));
+    if (!Array.isArray(edits)) return [];
+    return edits.filter((e) => e && typeof e.sceneId === "string" && e.sceneId
+      && Number.isSafeInteger(e.turn) && e.turn > 0
+      && (e.body === undefined || typeof e.body === "string")
+      && (e.status === undefined || isStatus(e.status)));
+  } catch {
+    return [];
+  }
+}
 
 /** 关键字里不能出现字段分隔符和自己的分隔符，否则这一行读不回来。 */
 function sanitizeKey(k: string): string {
@@ -201,7 +227,9 @@ function escapeBodyLine(line: string): string {
     : line;
 }
 
-function renderRecord(r: MemoryRecord): string {
+function renderRecord(record: MemoryRecord): string {
+  const r = memoryBase(record);
+  const edits = record.storyHistory?.edits;
   const keys = r.keys.map(sanitizeKey).filter(Boolean);
   const storyScene = r.storySceneId ? sanitizeField(r.storySceneId) : "";
   const resolvedIn = r.resolvedInSceneId ? sanitizeField(r.resolvedInSceneId) : "";
@@ -214,7 +242,9 @@ function renderRecord(r: MemoryRecord): string {
     ...(r.scene > 0 ? [`scene ${r.scene}`] : []),
     ...(storyScene ? [`${STORY_SCENE_PREFIX}${storyScene}`] : []),
     ...(resolvedIn ? [`${RESOLVED_SCENE_PREFIX}${resolvedIn}`] : []),
+    ...(edits?.length ? [`${STORY_EDITS_PREFIX}${encodeURIComponent(JSON.stringify(edits))}`] : []),
     `turn ${r.turn}`,
+    ...(r.pendingTurn ? [`pendingTurn=${r.pendingTurn}`] : []),
     ...(keys.length ? [`${KEYS_PREFIX}${keys.join(",")}`] : []),
   ];
   const body = r.body.trim().split(/\r?\n/).map(escapeBodyLine).join("\n");
@@ -239,7 +269,7 @@ export function renderMemory(agentId: string, doc: MemoryDoc): string {
 
 type NewRecord =
   Pick<MemoryRecord, "kind" | "title" | "body" | "turn" | "subject">
-  & { keys?: string[]; scene?: number; storySceneId?: string | null };
+  & { keys?: string[]; scene?: number; storySceneId?: string | null; pendingTurn?: number };
 
 /** 追加一条，分配一个**永不复用**的 id。返回新文档和那条记录。 */
 export function addRecord(doc: MemoryDoc, rec: NewRecord, now: number): {
@@ -355,20 +385,29 @@ export function reviseRecord(
 ): { doc: MemoryDoc; record: MemoryRecord } | null {
   const i = doc.records.findIndex((r) => r.id === id);
   if (i < 0) return null;
+  const previous = doc.records[i];
+  const base = memoryBase(previous);
   const resolvedInSceneId = patch.resolvedInSceneId !== undefined
     ? patch.resolvedInSceneId
     : patch.status === "open"
       ? null
-      : doc.records[i].resolvedInSceneId;
-  const record: MemoryRecord = {
-    ...doc.records[i],
+      : base.resolvedInSceneId;
+  // A notebook correction replaces that field globally. Do not promote an unrelated
+  // future status/body into the base when the author edits a different field.
+  const edits = (previous.storyHistory?.edits ?? []).map((edit) => ({
+    ...edit,
+    ...(patch.body !== undefined ? { body: undefined } : {}),
+    ...(patch.status !== undefined ? { status: undefined } : {}),
+  })).filter((e) => e.body !== undefined || e.status !== undefined);
+  const record = withMemoryEdits({
+    ...base,
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
     ...(patch.body !== undefined ? { body: patch.body } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     ...(resolvedInSceneId !== undefined ? { resolvedInSceneId } : {}),
     updatedAt: now,
-  };
+  }, edits);
   if (record.status === "done" && !hasDoneState(record.kind)) return null;
   const records = [...doc.records];
   records[i] = record;

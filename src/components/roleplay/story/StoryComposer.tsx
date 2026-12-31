@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Eye, Minus, Play, Plus, Send, Square, Undo2 } from "lucide-react";
 import { useImeGuard } from "../../../lib/ime";
 import {
+  isSceneEditable,
   clampAutoTurnLimit,
   MAX_AUTO_TURNS,
   type DirectorPlanStatus,
@@ -66,7 +67,7 @@ export function StoryComposer({
   const [privateActorId, setPrivateActorId] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const isDiscarded = sceneStatus === "discarded" || Boolean(disabled);
+  const locked = !isSceneEditable(sceneStatus ?? "draft") || disabled;
   const anyRunning = running || Boolean(directorRunning);
 
   const presentCast = useMemo(
@@ -124,7 +125,7 @@ export function StoryComposer({
 
   const handleSend = async () => {
     const trimmed = text.trim();
-    if (!trimmed || sending || isDiscarded) return;
+    if (!trimmed || sending || locked) return;
     setSending(true);
     setSendError(null);
     const prevText = text;
@@ -157,7 +158,7 @@ export function StoryComposer({
           </span>
           <button
             type="button"
-            disabled={isDiscarded || sending}
+            disabled={locked || sending}
             className={styles.handbackBtn}
             onClick={() => onChangeStance({ mode: "director", targetCastId: null })}
           >
@@ -170,7 +171,7 @@ export function StoryComposer({
       <div className={styles.stanceRow}>
         <button
           type="button"
-          disabled={isDiscarded}
+          disabled={locked}
           aria-pressed={stance.mode === "director"}
           className={`${styles.stanceBtn} ${stance.mode === "director" ? styles.stanceBtnOn : ""}`}
           onClick={() => onChangeStance({ mode: "director", targetCastId: null })}
@@ -181,7 +182,7 @@ export function StoryComposer({
           <button
             key={pc.id}
             type="button"
-            disabled={isDiscarded}
+            disabled={locked}
             aria-pressed={stance.mode === "player-role" && stance.playerCastId === pc.id}
             className={`${styles.stanceBtn} ${stance.mode === "player-role" && stance.playerCastId === pc.id ? styles.stanceBtnOn : ""}`}
             onClick={() => onChangeStance({ mode: "player-role", playerCastId: pc.id })}
@@ -193,7 +194,7 @@ export function StoryComposer({
           <button
             key={ai.id}
             type="button"
-            disabled={isDiscarded}
+            disabled={locked}
             aria-pressed={stance.mode === "takeover" && stance.castId === ai.id}
             className={`${styles.stanceBtn} ${stance.mode === "takeover" && stance.castId === ai.id ? styles.stanceBtnOn : ""}`}
             onClick={() => onChangeStance({ mode: "takeover", castId: ai.id })}
@@ -208,7 +209,7 @@ export function StoryComposer({
           className={styles.textarea}
           rows={2}
           value={text}
-          disabled={isDiscarded}
+          disabled={locked}
           aria-label={placeholder}
           onChange={(e) => setText(e.target.value)}
           placeholder={placeholder}
@@ -245,7 +246,7 @@ export function StoryComposer({
         </div>
       )}
 
-      {!isDiscarded && directorPlanStatus === "paused" && !anyRunning && pauseReason !== "awaiting-player" && onResumeDirectorPlan && (
+      {!locked && directorPlanStatus === "paused" && !anyRunning && pauseReason !== "awaiting-player" && onResumeDirectorPlan && (
         <div className={styles.statusBanner}>
           <span>
             {t("roleplay.story.composer.directorPausedBanner", {
@@ -254,7 +255,7 @@ export function StoryComposer({
           </span>
           <button
             type="button"
-            disabled={isDiscarded || sending}
+            disabled={locked || sending}
             className={styles.handbackBtn}
             onClick={() => runAsyncControl(onResumeDirectorPlan)}
           >
@@ -275,7 +276,7 @@ export function StoryComposer({
           </span>
           <button
             type="button"
-            disabled={isDiscarded || sending}
+            disabled={locked || sending}
             className={styles.handbackBtn}
             onClick={() => runAsyncControl(onContinueBurst)}
           >
@@ -290,7 +291,7 @@ export function StoryComposer({
           <Select
             value={effectiveTargetId}
             onChange={setTargetId}
-            disabled={isDiscarded || Boolean(effectivePrivateActorId)}
+            disabled={locked || Boolean(effectivePrivateActorId)}
             className={styles.compactSelect}
             ariaLabel={t("roleplay.story.composer.targetActor", { defaultValue: "指定回应角色" })}
             options={[
@@ -304,7 +305,7 @@ export function StoryComposer({
               <Select
                 value={effectivePrivateActorId}
                 onChange={setPrivateActorId}
-                disabled={isDiscarded}
+                disabled={locked}
                 className={styles.compactSelect}
                 ariaLabel={t("roleplay.story.composer.visibilityLabel", { defaultValue: "可见范围" })}
                 options={[
@@ -323,7 +324,7 @@ export function StoryComposer({
               type="button"
               role="switch"
               aria-checked={interaction.autoInteract}
-              disabled={isDiscarded}
+              disabled={locked}
               className={`${styles.autoToggle} ${interaction.autoInteract ? styles.autoToggleOn : ""}`}
               onClick={() => runAsyncControl(() => onUpdateInteraction({ autoInteract: !interaction.autoInteract }))}
               title={t("roleplay.story.composer.autoInteractHint", {
@@ -336,7 +337,7 @@ export function StoryComposer({
               <button
                 type="button"
                 className={styles.stepBtn}
-                disabled={isDiscarded || interaction.autoTurnLimit <= 1}
+                disabled={locked || interaction.autoTurnLimit <= 1}
                 onClick={() =>
                   runAsyncControl(() =>
                     onUpdateInteraction({
@@ -356,7 +357,7 @@ export function StoryComposer({
               <button
                 type="button"
                 className={styles.stepBtn}
-                disabled={isDiscarded || interaction.autoTurnLimit >= MAX_AUTO_TURNS}
+                disabled={locked || interaction.autoTurnLimit >= MAX_AUTO_TURNS}
                 onClick={() =>
                   runAsyncControl(() =>
                     onUpdateInteraction({
@@ -384,7 +385,7 @@ export function StoryComposer({
           <button
             type="button"
             className={styles.sendBtn}
-            disabled={isDiscarded || !text.trim() || sending}
+            disabled={locked || !text.trim() || sending}
             onClick={() => void handleSend()}
           >
             <Send size={12} />

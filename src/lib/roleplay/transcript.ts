@@ -9,12 +9,12 @@
  *
  *   <!-- roleplay-transcript v1 agent=rp-… -->
  *
- *   ## [1] 我 · 林 · 2026-08-20 14:03
+ *   ## [1] 我 · 林 · 2026-08-20 14:03 <!-- roleplay-turn=author -->
  *
  *   *推开门，屋里没有点灯。*
  *   「你还在等？」
  *
- *   ## [2] 沈砚 · 2026-08-20 14:03
+ *   ## [2] 沈砚 · 2026-08-20 14:03 <!-- roleplay-turn=agent -->
  *
  *   「等谁不重要。」
  *
@@ -26,10 +26,12 @@
 import { appendFile, fileExists, readFile, writeFile } from "../fs/fileio";
 import type { FacetStateChange, SceneTurn } from "./model";
 
-/** 作者回合在标题里的固定标记。角色名来自知识库条目，撞上它的概率不值得设计。 */
+/** 作者回合在标题里的固定标记。新记录优先按轮内标记判定身份。 */
 const AUTHOR_TOKEN = "我";
 
 const HEADING_RE = /^##\s*\[(\d+)\]\s*(.+?)\s*$/;
+const STORED_TURN_RE = / <!-- roleplay-turn=(agent|author) -->$/;
+const BODY_HEADING_RE = /^\\*##\s*\[\d+\]/;
 const FACET_STATES_RE = / <!-- roleplay-facets=(\S+) -->$/;
 const REPLY_TO_RE = / <!-- reply-to=(\d+) -->$/;
 const INITIAL_FACETS_RE = /^<!-- roleplay-transcript v1 agent=\S+ initial-facets=(\S+) -->/;
@@ -74,7 +76,14 @@ function renderTranscriptTurn(turn: SceneTurn, includeMetadata: boolean): string
     ? ` <!-- roleplay-facets=${encodeURIComponent(JSON.stringify(turn.facetStates))} -->` : "";
   const reply = includeMetadata && turn.speaker === "agent" && turn.replyTo !== undefined
     ? ` <!-- reply-to=${turn.replyTo} -->` : "";
-  return `\n## [${turn.index}] ${fields.join(" · ")}${reply}${states}\n\n${turn.text.trim()}\n`;
+  // Existing v1 files may have literal backslashes in old turns and escaped
+  // headings in appended turns. The marker travels with each new turn.
+  const marker = includeMetadata ? ` <!-- roleplay-turn=${turn.speaker} -->` : "";
+  const text = turn.text.trim();
+  const body = includeMetadata
+    ? text.split(/\r?\n/).map((line) => BODY_HEADING_RE.test(line) ? `\\${line}` : line).join("\n")
+    : text;
+  return `\n## [${turn.index}] ${fields.join(" · ")}${marker}${reply}${states}\n\n${body}\n`;
 }
 
 function parseFacetStates(encoded: string | undefined): FacetStateChange[] {
@@ -115,7 +124,16 @@ export function parseTranscript(md: string): ParsedTranscript {
   const lines = body.split(/\r?\n/);
 
   const turns: SceneTurn[] = [];
-  let current: { headIndex: number; replyTo?: number; speaker: "author" | "agent"; name: string; at: number; buf: string[]; facetStates: ReturnType<typeof parseFacetStates> } | null = null;
+  let current: {
+    escaped: boolean;
+    headIndex: number;
+    replyTo?: number;
+    speaker: "author" | "agent";
+    name: string;
+    at: number;
+    buf: string[];
+    facetStates: FacetStateChange[];
+  } | null = null;
   let sawHeading = false;
   let renumbered = false;
 
@@ -138,7 +156,10 @@ export function parseTranscript(md: string): ParsedTranscript {
   for (const line of lines) {
     const m = line.match(HEADING_RE);
     if (!m) {
-      if (current) current.buf.push(line);
+      if (current) {
+        const unescape = current.escaped && line.startsWith("\\") && BODY_HEADING_RE.test(line);
+        current.buf.push(unescape ? line.slice(1) : line);
+      }
       // 标题之前的散文没有归属：并进第一轮之前是不可能的，所以丢弃。
       // 这只会发生在作者在文件开头写了备注，而那不是一轮对话。
       continue;
@@ -148,15 +169,21 @@ export function parseTranscript(md: string): ParsedTranscript {
     const encoded = m[2].match(FACET_STATES_RE)?.[1];
     const heading = m[2].replace(FACET_STATES_RE, "");
     const replyTo = Number(heading.match(REPLY_TO_RE)?.[1]);
-    const fields = heading.replace(REPLY_TO_RE, "").split("·").map((f) => f.trim()).filter(Boolean);
-    const stamp = fields.length ? parseStamp(fields[fields.length - 1]) : null;
-    const names = stamp === null ? fields : fields.slice(0, -1);
-    const isAuthor = names[0] === AUTHOR_TOKEN;
+    const marked = heading.replace(REPLY_TO_RE, "");
+    const speaker = marked.match(STORED_TURN_RE)?.[1];
+    const label = marked.replace(STORED_TURN_RE, "");
+    // Only the final timestamp and the explicit author prefix are structural.
+    const lastDot = label.lastIndexOf("·");
+    const stamp = parseStamp(label.slice(lastDot + 1).trim());
+    const names = stamp === null ? label : lastDot < 0 ? "" : label.slice(0, lastDot).trimEnd();
+    const authorPrefix = /^我(?:\s*·\s*|$)/;
+    const isAuthor = speaker ? speaker === "author" : authorPrefix.test(names);
     current = {
+      escaped: !!speaker,
       headIndex: Number(m[1]),
       ...(!isAuthor && turns[replyTo - 1]?.speaker === "author" ? { replyTo } : {}),
       speaker: isAuthor ? "author" : "agent",
-      name: isAuthor ? (names[1] ?? "") : (names[0] ?? ""),
+      name: isAuthor ? names.replace(authorPrefix, "") : names,
       at: stamp ?? 0,
       buf: [],
       facetStates: isAuthor ? [] : parseFacetStates(encoded),

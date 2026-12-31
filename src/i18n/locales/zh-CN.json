@@ -6307,6 +6307,7 @@
       "stage": {
         "pickScene": "从左侧时间线选择或创建一个场景。",
         "noPresent": "暂无在场角色",
+        "settledReadonly": "本场已结算，可回看记录。要继续故事，请进入下一场。",
         "discardedReadonly": "本场已作废，仅供只读回看。",
         "contextStale": "背景或角色资料已改动：{{names}}",
         "refreshActor": "刷新 {{name}}",

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, CheckSquare, Clapperboard, FastForward, Feather, MessageSquarePlus, Play, Sparkles, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { avatarGlyph } from "../../../lib/roleplay/model";
 import {
+  isSceneEditable,
   type SceneInteractionConfig,
   type StoryCastMember,
   type StoryDirectorPlan,
@@ -121,9 +122,9 @@ export function StoryDirectorPane({
   );
 
   const dirtyMeta = premise !== scene.premise || goal !== scene.goal;
-  const isDiscarded = scene.status === "discarded";
+  const readOnly = !isSceneEditable(scene.status);
   const directorActive = directorBusy !== "idle" || directorPlan?.status === "running";
-  const locked = isDiscarded || Boolean(busy) || directorActive;
+  const locked = readOnly || Boolean(busy) || directorActive;
   const isRunning = Boolean(runningActorId) || Boolean(busy) || directorActive;
 
   return (
@@ -247,7 +248,7 @@ export function StoryDirectorPane({
         {directorPlan && directorPlan.status !== "draft" && (
           <StoryDirectorProgressList
             plan={directorPlan}
-            busy={isDiscarded || Boolean(busy) || Boolean(runningActorId) || directorBusy !== "idle"}
+            busy={readOnly || Boolean(busy) || Boolean(runningActorId) || directorBusy !== "idle"}
             onPause={() => runOpAsync(onPauseDirectorPlan())}
             onResume={(opts) => runOpAsync(onResumeDirectorPlan(opts))}
             onSkipCurrent={() => runOpAsync(onSkipCurrentDirectorBeat())}
@@ -262,7 +263,7 @@ export function StoryDirectorPane({
             suggestion={directorPlan.transitionSuggestion}
             cast={cast}
             sceneStatus={scene.status}
-            busy={locked || Boolean(runningActorId)}
+            busy={scene.status === "discarded" || isRunning}
             onSettleAndTransition={onSettleAndTransition}
             onTransitionDirect={(edited) => runOpAsync(onApplyTransitionDirect(edited))}
             onDismiss={() => runOpAsync(onDismissTransition())}
@@ -473,7 +474,7 @@ export function StoryDirectorPane({
           </div>
         </section>
       )}
-      {!isDiscarded && scene.status !== "settled" && (onOpenSettlement || onDiscardScene) && (
+      {!readOnly && (onOpenSettlement || onDiscardScene) && (
         <section className={styles.section}>
           <header className={styles.sectionHead}>
             <span className={styles.sectionTitle}>

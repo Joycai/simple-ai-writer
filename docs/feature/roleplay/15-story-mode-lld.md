@@ -153,7 +153,9 @@ export const DEFAULT_AUTO_TURNS = 3;
    - `record.storySceneId` 为空（无场次归属的手写初始记录）→ **保留**；
    - `record.storySceneId === currentSceneId` → **保留**；
    - `sceneOrder(record.storySceneId) < currentOrder` → **保留**；
-   - 对全部保留记录，若 `record.resolvedInSceneId` 属于未来节点、同节点平行场景、已作废或已删除场景（`resolvedOrder === undefined || resolvedOrder > currentOrder || (resolvedOrder === currentOrder && resolvedInSceneId !== currentSceneId) || discarded.has(resolvedInSceneId)`），在当前上下文投影中将 `status` 还原为 `"open"`、`resolvedInSceneId` 置 `null`；
+   - 对无修订历史的旧记录，若 `resolvedInSceneId` 所在场不可见，投影为 `open`。已在旧存档中被覆盖的正文无法推断还原。
+   - 角色调用 `revise_memory` 时保留原文，用 `storyEdits=` 逐次记下来源场景、原始轮号及发生变化的字段。字段用 URI 编码的 JSON 保存，防止换行和分隔符误拆条目。重读时作者看到完整记事本的最新内容。角色从原文开始，按时间线只应用可见场次的修订，再去掉修订历史。后补早场、平行场、仅改状态或重新生效时都不能带入另一场的正文。旁白可见所有有效场景，仍须排除作废和已删除场景。
+   - 作者在记事本改正文属于全局校订，替换该字段的原文和历史，其他字段独立保留。作者手动兑现仍标记所在场。回退只移除起始轮及之后的角色修订，作废或删除清除整场修订。涉及后续、平行或尚未结算场次修订的记录留在记事本，避免提前沉降。带修订的记录沉降时归入结算场，防止未来正文经记忆区回流。
    - 其余（同节点平行场景、或 `order >= currentOrder` 的未来节点、或所属场景为 `discarded` / 已删除节点）→ **过滤屏蔽**。
 4. **`filterCausalAreaEntities(entities, sceneIdByEntryDir, currentSceneId, timeline)`**：基于 `run.ts` 预读的条目 frontmatter `storySceneId` 映射 `sceneIdByEntryDir`，仅保留满足 `sceneOrder(storySceneId) < currentOrder` 或无 `storySceneId` 且非作废场景的条目（读取失败的条目 fail-closed 过滤）。
 5. **`markDownstreamStale(scenes, nodes, settledSceneId, affectedCastIds, downstreamParticipants?)`**：当节点 `order = k` 上的场景完成结算并产生记忆变更时，对 `order > k` 且 `status === "settled"` 且与 `affectedCastIds` 共享参演角色（含通过 `downstreamParticipants` 识别的中途入场角色）的下游场景置 `staleUpstream = true`。
@@ -252,6 +254,10 @@ export interface OrchestratorRequest {
 
 ### 3.7 结算、作废与按轮回退（`story/settlement.ts`）
 
+仅 `draft` 和 `active` 可改变场内事实。结算后继续发言会让摘要、记忆和原稿相互矛盾，且无法再按轮回退。输入框、导演面板和记事本共用 `isSceneEditable`。状态层从提交结算或作废起就暂停新请求，持久化失败后释放限制，避免界面尚未切换时又发起付费生成。已结算场景仍可浏览记录、取材追溯、确认上游提示，以及使用或关闭先前生成的转场建议。故事旁白独立于场内发言，可继续查阅故事。
+
+转场建议可以由作者修改后应用。应用和关闭建议都在写队列中执行，避免回退前排队的操作沿用旧稿。若计划里只有建议，应用或关闭后直接移除计划文件，删除成功后才清空内存中的计划。有节拍的计划继续保留。
+
 - **`previewStorySettlement`**：
   - 筛选本场 `transcript.md` 中发言轮数 `>= 1` 的 AI 角色（0 轮角色自动标注跳过）；
   - 按时间线顺序为每位发言角色单独过滤出其可见的 `transcript` 片段（受 `RECAP_INPUT_CHAR_CAP` 尾取截断），调用 `recap.ts` 生成第一人称 `{ title, body, keys }`；同时汇总场景 `summaryDraft`。
@@ -262,8 +268,11 @@ export interface OrchestratorRequest {
   4. 更新 `timeline.json` 与 `scene.json` 中该场景 `status = "settled"`（同节点全部非作废场景都结算时节点置 `settled`），清理当前场及所有下游场景的 `sessions/<castId>.json` 缓存以强制按最新因果重播，并执行 `markDownstreamStale` 提示受影响下游场景。
 - **`discardStoryScene`**：
   - 对所有相关角色的 `memory.md` 执行 `backupFile` → 剔除 `r.storySceneId === sceneId` 的记录（并将 `resolvedInSceneId === sceneId` 还原为 `open`）→ `scene.status = "discarded"`（不沉降记忆区，保留 `transcript.md` 资产）。
-- **`rewindStoryScene`**：
-  - `backupFile` 场景 `transcript.md` 与所有角色 `memory.md` → `truncateStoryTurns(turns, keepBefore)` 重写 `transcript.md` → 移除 `r.storySceneId === sceneId && r.turn > 0 && r.turn >= keepBefore` 的记忆（保留 `turn: 0` 手写记录），清理会话缓存并修剪 `contextTraceByTurn`。
+- **`rewindStoryScene`**（`story/rewind.ts`，原入口仍由 `settlement.ts` 导出）
+  1. 持有场景、记事本与导演计划的写队列，严格读取本场原稿，并通过 `statPath` 区分可选文件缺失和访问失败。截断和 `backupText` 共用同一份原文，避免展示用的容错读取把 I/O 错误转成空场。所有受影响文件先读完再备份，备份全部成功才改原件。
+  2. 只移除本场从指定轮起的记忆及修订，保留 `turn: 0` 的手写记录。已有场景摘要可能含撤销的内容，备份后移除。导演计划同步撤销对应节拍的产出，重算互动次数。单独起草的转场建议可能只挂在已有计划上，没有节拍记录衔接段的轮号，因此每次截断原稿都清除本场转场建议。若计划只有建议，备份后移除计划文件。旧版应用或关闭建议后留下的空计划同样处理，但必须核对原始文件的完整 v1 字段、本场 ID、空的 `beats` 数组和显式的 `transitionSuggestion: null`，避免误删因解析失败而看起来为空的计划。
+  3. 写入或会话缓存清理报错时，按尝试写入的逆序恢复原文，包括出错时可能只写了一半的文件。恢复失败会提示检查项目备份。已删除的会话缓存可从原稿重建。排队中的导演修改可能先在界面生效，遇到这种冲突也放弃本次回退，保留作者的修改。
+  4. 只有完成上述操作后，才在内存里替换对话和计划、修剪取材记录、刷新角色上下文。此机制可恢复运行时的读写失败，跨文件写入中途退出仍可能需要从备份恢复。
 
 ### 3.8 1:1 记事本适配器（`MemoryPanel.tsx`）
 
@@ -295,7 +304,11 @@ export interface MemoryNotebookAdapter {
 
 ### 3.9 故事读取器（`story/readers.ts`）
 
-- **`storyConversationReader(projectPath, storyId, currentSceneId, castId, timeline, castMap)`**：实现 `ConversationReader`。列出该角色参演过且 `nodeOrder <= currentOrder`、非 `discarded` 的所有场景，`search_conversation` 与 `read_conversation` 只返回经 `visibility` 与在场区间过滤后的台词（并隐藏没有任何己方可见轮次的纯私密过去场次）。
+- **`storyConversationReader(projectPath, storyId, currentSceneId, castId, timeline, castMap)`** 实现 `ConversationReader`。角色仅可查阅本场及参演过的有效上游场，排除同节点平行场。先按在场区间和可见范围过滤，再为场次和轮次分别连续编号。没有任何可见轮次的过去场次不占号。
+  - 磁盘保留 `storySceneId` 和原始轮号，供回退、作废和重排时间线使用。`remember`、`recall` 和 `revise_memory` 的返回值根据同一套映射展示角色可读的场号和轮号。手写记录、尚未落盘的回复或不可见的轮次省略相应坐标，避免角色读到另一行。
+  - 角色先记事再发言时，先写 `turn: 0`，用 `pendingTurn` 记下回退所需的临时轮号。仅当台词追加成功，才将这次运行实际新增的记录绑定到真实轮号。停顿、取消或生成失败时不显示跳转，后来者占用同一轮号也不会指错人。
+  - 角色修订记忆时，原记录的来源场景和轮号保持不变。每次修订先记下预计轮号和本次生成的 `pendingRunId`。台词追加成功后，只将本场、本次生成的所有修订改为真实发言轮号，并移除标识。这样即使中途有人出入场，回退台词也能一并撤销对应的正文和状态修改。上次停顿时留下的修订即使预计轮号相同，也保留原来的回退位置。
+  - 每次搜索或读取都独立创建一份可见场景快照，列出场次、核对场号和读取各场共用它。这样一次无命中搜索对每个候选场只读一次，下一次调用仍能看见刚落盘的新对话。
 - **`storySceneReader(projectPath, storyId, getStory, getTimeline)`（P5）**：实现 `SceneReader`，挂载给 `NARRATOR_PRESET` 使用的 5 个既有只读 tool；`list_scenes` 按时间线节点依次列出活跃与已结算场景，`read_scene_memory` 与 `area` 在时间线就绪前 fail-closed 返回空列表，就绪后自动过滤已作废或已删除时间线节点的记录并附加「角色主观以为，未必等于客观事实」声明。
 
 ---

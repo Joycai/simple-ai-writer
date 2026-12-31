@@ -11,6 +11,7 @@
 
 import type { LoreEntity } from "../../lore/model";
 import type { MemoryRecord } from "../model";
+import { projectMemoryRecord } from "../memoryHistory";
 import type { StoryMeta, StoryScene, TimelineFile, TimelineNode } from "./model";
 
 export function nodeOrderMap(nodes: readonly TimelineNode[]): Map<string, number> {
@@ -119,40 +120,14 @@ export function filterCausalRecords(
 ): MemoryRecord[] {
   const { sceneOrder, discarded } = sceneOrderMap(timeline);
   const currentOrder = sceneOrder.get(currentSceneId);
-  if (currentOrder === undefined) {
-    return records
-      .filter((r) => !r.storySceneId)
-      .map((r) => (r.resolvedInSceneId && r.status !== "open" ? { ...r, status: "open" as const, resolvedInSceneId: null } : r));
-  }
-
-  const out: MemoryRecord[] = [];
-  for (const r of records) {
-    const origin = r.storySceneId;
-    if (origin) {
-      if (discarded.has(origin)) continue;
-      if (origin !== currentSceneId) {
-        const originOrder = sceneOrder.get(origin);
-        if (originOrder === undefined || originOrder >= currentOrder) continue;
-      }
-    }
-
-    // If this record was marked done/void in a downstream scene, parallel branch,
-    // or discarded scene relative to currentSceneId, project it as `open`.
-    if (r.resolvedInSceneId && r.status !== "open") {
-      const resolvedOrder = sceneOrder.get(r.resolvedInSceneId);
-      if (
-        resolvedOrder === undefined
-        || resolvedOrder > currentOrder
-        || (resolvedOrder === currentOrder && r.resolvedInSceneId !== currentSceneId)
-        || discarded.has(r.resolvedInSceneId)
-      ) {
-        out.push({ ...r, status: "open", resolvedInSceneId: null });
-        continue;
-      }
-    }
-    out.push(r);
-  }
-  return out;
+  const visible = (sceneId: string): boolean => {
+    if (currentOrder === undefined || discarded.has(sceneId)) return false;
+    const order = sceneOrder.get(sceneId);
+    return order !== undefined && (order < currentOrder || sceneId === currentSceneId);
+  };
+  return records
+    .filter((r) => !r.storySceneId || visible(r.storySceneId))
+    .map((r) => projectMemoryRecord(r, visible));
 }
 
 export function filterCausalAreaEntities(

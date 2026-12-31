@@ -4,7 +4,7 @@ import { BookOpen, Clapperboard, CopyPlus, Pencil, Plus, RotateCcw, Trash2, User
 import { useImeGuard } from "../../../lib/ime";
 import { avatarGlyph, type RoleplayAgent } from "../../../lib/roleplay/model";
 import { loadPersonaCard } from "../../../lib/roleplay/store";
-import type { StoryCastMember, StoryFile, StorySummary, TimelineFile } from "../../../lib/roleplay/story/model";
+import { isSceneEditable, type StoryCastMember, type StoryFile, type StorySummary, type TimelineFile } from "../../../lib/roleplay/story/model";
 import { useProjectStore } from "../../../stores/projectStore";
 import { useRoleplayStore } from "../../../stores/roleplayStore";
 import { useStoryRoleplayStore } from "../../../stores/storyRoleplayStore";
@@ -390,7 +390,7 @@ export function StorySidebar({
                   className={`${styles.sceneToggleBtn} ${inScene ? styles.sceneToggleBtnOn : ""}`}
                   aria-pressed={inScene}
                   aria-label={toggleTitle}
-                  disabled={activeScene.status === "discarded" || locked}
+                  disabled={!isSceneEditable(activeScene.status) || locked}
                   onClick={() => {
                     setBusy(true);
                     setActionError(null);

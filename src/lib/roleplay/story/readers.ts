@@ -10,6 +10,7 @@ import { parseFrontmatter } from "../../fs/markdown";
 import { areaEntities, scanArea } from "../area";
 import type { ConversationReader } from "../conversationTools";
 import { loadMemoryDoc } from "../memory";
+import { projectMemoryRecord } from "../memoryHistory";
 import type { MemoryRecord, SceneTurn } from "../model";
 import type { AreaNote, SceneInfo, SceneReader, SceneSlice } from "../sceneTools";
 import type { StoryCastMember, StoryFile, StoryScene, TimelineFile } from "./model";
@@ -22,6 +23,17 @@ import {
 import { sceneOrderMap } from "./timeline";
 import { derivePresenceSpans, isTurnVisibleToActor, loadStoryTranscript } from "./transcript";
 
+interface VisibleScene {
+  scene: StoryScene;
+  visibleTurns: SceneTurn[];
+  turnNumbers: Map<number, number>;
+  renumbered: boolean;
+}
+
+interface StoryConversationReader extends ConversationReader {
+  memoryReferences(records: MemoryRecord[]): Promise<MemoryRecord[]>;
+}
+
 /**
  * Create a `ConversationReader` scoped to one AI cast member's causally valid
  * and participated scenes within a story.
@@ -33,16 +45,13 @@ export function storyConversationReader(
   castId: string,
   timeline: TimelineFile | (() => TimelineFile),
   castMap: ReadonlyMap<string, Pick<StoryCastMember, "id" | "name">>,
-): ConversationReader {
-  const resolveScenes = async (): Promise<{
-    ordered: { no: number; scene: StoryScene; visibleTurns: SceneTurn[]; renumbered: boolean }[];
-    currentNo: number;
-  }> => {
+): StoryConversationReader {
+  const resolveScenes = async (): Promise<VisibleScene[]> => {
     const tl = typeof timeline === "function" ? timeline() : timeline;
     const { sceneOrder, discarded } = sceneOrderMap(tl);
     const currentOrder = sceneOrder.get(currentSceneId);
     if (currentOrder === undefined || discarded.has(currentSceneId)) {
-      return { ordered: [], currentNo: 1 };
+      return [];
     }
 
     // Collect non-discarded scenes at order <= currentOrder in causal order.
@@ -55,7 +64,7 @@ export function storyConversationReader(
       })
       .sort((a, b) => (sceneOrder.get(a.id) ?? 0) - (sceneOrder.get(b.id) ?? 0) || a.createdAt - b.createdAt);
 
-    const participated: { scene: StoryScene; visibleTurns: SceneTurn[]; renumbered: boolean }[] = [];
+    const participated: VisibleScene[] = [];
     for (const scene of candidates) {
       const { turns, renumbered } = await loadStoryTranscript(
         sceneTranscriptPath(projectPath, storyId, scene.id),
@@ -64,9 +73,11 @@ export function storyConversationReader(
       const actorEverPresent = (spans.get(castId)?.length ?? 0) > 0;
       if (scene.id !== currentSceneId && !actorEverPresent) continue;
 
+      const turnNumbers = new Map<number, number>();
       const visible = turns
         .filter((t) => isTurnVisibleToActor(t, castId, spans))
         .map((t, idx): SceneTurn => {
+          turnNumbers.set(t.index, idx + 1);
           const isSelf = t.kind === "dialogue" && t.actorId === castId;
           const label = t.kind === "director"
             ? (t.visibility === "public" ? "导演" : "导演（私密）")
@@ -82,31 +93,48 @@ export function storyConversationReader(
           };
         });
       if (scene.id !== currentSceneId && !visible.length) continue;
-      participated.push({ scene, visibleTurns: visible, renumbered });
+      participated.push({ scene, visibleTurns: visible, turnNumbers, renumbered });
     }
+    return participated;
+  };
 
-    const ordered = participated.map((item, idx) => ({ ...item, no: idx + 1 }));
-    const currentEntry = ordered.find((x) => x.scene.id === currentSceneId);
+  // Both tools use one projection per invocation. The current scene is last
+  // because all other candidates must be strictly upstream.
+  const snapshot = async (): Promise<ConversationReader> => {
+    const ordered = await resolveScenes();
     return {
-      ordered,
-      currentNo: currentEntry?.no ?? Math.max(1, ordered.length),
+      scenes: async () => ({
+        current: Math.max(1, ordered.length),
+        past: ordered.slice(0, -1).map((_, i) => i + 1),
+      }),
+      read: async (sceneNo) => {
+        const hit = ordered[sceneNo - 1];
+        return hit
+          ? { turns: hit.visibleTurns, renumbered: hit.renumbered }
+          : { turns: [], renumbered: false };
+      },
     };
   };
 
   return {
-    scenes: async () => {
-      const { ordered, currentNo } = await resolveScenes();
-      return {
-        current: currentNo,
-        past: ordered.filter((x) => x.no !== currentNo).map((x) => x.no),
-      };
-    },
-    read: async (sceneNo) => {
-      const { ordered } = await resolveScenes();
-      const hit = ordered.find((x) => x.no === sceneNo);
-      return hit
-        ? { turns: hit.visibleTurns, renumbered: hit.renumbered }
-        : { turns: [], renumbered: false };
+    snapshot,
+    scenes: async () => (await snapshot()).scenes(),
+    read: async (no) => (await snapshot()).read(no),
+    memoryReferences: async (records) => {
+      if (!records.length) return [];
+      const ordered = await resolveScenes();
+      const addresses = new Map(ordered.map(({ scene, turnNumbers }, i) =>
+        [scene.id, { no: i + 1, turnNumbers }] as const));
+      return records.map((record) => {
+        const address = record.storySceneId ? addresses.get(record.storySceneId) : undefined;
+        // A handwritten note, a hidden line, or the reply currently being
+        // generated has no readable turn. Never guess from the raw index.
+        return {
+          ...record,
+          scene: address?.no ?? 0,
+          turn: address?.turnNumbers.get(record.turn) ?? 0,
+        };
+      });
     },
   };
 }
@@ -145,14 +173,7 @@ function projectNarratorRecord(
   sceneOrder: ReadonlyMap<string, number>,
   discarded: ReadonlySet<string>,
 ): MemoryRecord {
-  if (
-    r.resolvedInSceneId
-    && r.status !== "open"
-    && (discarded.has(r.resolvedInSceneId) || !sceneOrder.has(r.resolvedInSceneId))
-  ) {
-    return { ...r, status: "open", resolvedInSceneId: null };
-  }
-  return r;
+  return projectMemoryRecord(r, (id) => sceneOrder.has(id) && !discarded.has(id));
 }
 
 /**

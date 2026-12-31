@@ -158,6 +158,12 @@ export interface StoryScene {
   updatedAt: number;
 }
 
+/** Only open scenes can change what happened. Reading a closed scene,
+ * acknowledging stale upstream context and using an existing transition remain available. */
+export function isSceneEditable(status: StoryScene["status"] | undefined): boolean {
+  return status === "draft" || status === "active";
+}
+
 export interface StoriesIndex {
   activeStoryId: string | null;
   order: string[];

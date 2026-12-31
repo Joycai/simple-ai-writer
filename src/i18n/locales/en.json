@@ -6332,6 +6332,7 @@
       "stage": {
         "pickScene": "Select or create a scene from the timeline.",
         "noPresent": "No characters in scene",
+        "settledReadonly": "This scene is settled and read-only. Enter the next scene to continue the story.",
         "discardedReadonly": "This scene was discarded and is read-only.",
         "contextStale": "Background or profile changed: {{names}}",
         "refreshActor": "Refresh {{name}}",

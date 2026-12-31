@@ -143,6 +143,15 @@ export type MemoryKind = "pact" | "todo" | "scene" | "event" | "bond" | "note";
 /** `void` 是作废，不是删除：正文保留（见 lib/roleplay/memory 的三条写入规则）。 */
 export type MemoryStatus = "open" | "done" | "void";
 
+export interface StoryMemoryEdit {
+  sceneId: string;
+  turn: number;
+  /** Until this reply lands, turn is only a rewind cutoff. Silent runs can share it. */
+  pendingRunId?: string;
+  body?: string;
+  status?: MemoryStatus;
+}
+
 export interface MemoryRecord {
   /** `m3`。agent 内唯一，**永不复用**。 */
   id: string;
@@ -178,6 +187,14 @@ export interface MemoryRecord {
   storySceneId?: string | null;
   /** Story mode: scene id where a pact/todo was resolved or voided. */
   resolvedInSceneId?: string | null;
+  /** Rewind cutoff for a story note written before its actor reply was committed.
+   * Until that reply lands, turn remains zero and there is no line to jump to. */
+  pendingTurn?: number;
+  /** Only present in a story's raw notebook. Never send the history to an actor. */
+  storyHistory?: {
+    base: Pick<MemoryRecord, "body" | "status" | "resolvedInSceneId">;
+    edits: StoryMemoryEdit[];
+  };
 }
 
 /**
