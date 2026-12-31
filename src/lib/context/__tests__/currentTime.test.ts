@@ -65,7 +65,7 @@ describe("currentTimeLine / withCurrentTime", () => {
 const REQUIRED = [
   "src/stores/outputRecoveryStore.ts", // recovered prose is a new dated request
   "src/stores/agent/chatJob.ts", // chat (runChatJob) — stamps the turn, not history[0]
-  "src/stores/aiTaskStore.ts", // AiPanel tasks and, through runTask, batch runs
+  "src/stores/aiTask/context.ts", // AiPanel tasks and, through runTask, batch runs
   "src/lib/agent/subagent.ts", // delegates: web search is the one that needs the date most
   "src/lib/agent/packs.ts", // pack sub-runs write the same documents chat does
   "src/lib/agent/handoff.ts", // the writer's text *is* the turn's answer

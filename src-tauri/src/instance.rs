@@ -90,6 +90,9 @@ pub enum LockStatus {
 #[derive(Default)]
 pub struct HeldLocks(Mutex<HashSet<PathBuf>>);
 
+/// The focus protocol is a single local connection, bounded in both callers.
+pub(crate) const FOCUS_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// This instance's focus-channel port, written into every lock it takes.
 /// `None` when the listener could not bind — the handoff then degrades to
 /// the dialog in *other* instances, and this one loses nothing.
@@ -307,7 +310,7 @@ pub fn project_focus_existing(
     // this sits on the open-project path: a wedged holder must cost half a
     // second and a dialog, not a hang.
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    Ok(std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)).is_ok())
+    Ok(std::net::TcpStream::connect_timeout(&addr, FOCUS_TIMEOUT).is_ok())
 }
 
 /// Release this window's claim on `path` (project switch or close).

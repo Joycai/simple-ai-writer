@@ -1,37 +1,19 @@
 import { usePresentationExport } from "./usePresentationExport";
 import { useState, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowLeft, ArrowUpRight, BookOpen, Bookmark, Sparkles, FolderOpen, ExternalLink, FileText,
-  ListTree, Plus, Pencil, RotateCcw, Star, Trash2, Check, X, Camera, ChevronLeft, ChevronRight,
-  Layers, MoreHorizontal, ImageOff, EyeOff, PanelRightClose, PanelRightOpen,
-} from "lucide-react";
+import { Sparkles, FolderOpen, ExternalLink, Trash2, X, Camera, Layers, ImageOff } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   type CategoryId,
-  type FacetBlock,
   type LoreEntity,
-  type LoreFacet,
-  type LoreImage,
-  addLoreImage,
-  buildFacetBlocks,
-  setEntityCover,
-  assignableCategories,
   collectionViews,
   entityCollections,
-  inScope,
   categoryTypeName,
   facetSections,
   imageSections,
   indexCategories,
   slotCoverage,
-  updateLoreImageDesc,
-  updateLoreImageSlot,
-  removeLoreImage,
   saveEntityMetaAndBody,
-  clearEntityAvatar,
-  setEntityAvatar,
 } from "../../lib/lore";
 import {
   BUILTIN_PROFILES,
@@ -39,29 +21,18 @@ import {
   categoryLabel,
   findCategory,
   packsDeclaringCategory,
-  slotLabel,
 } from "../../lib/profile";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
 import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
-import { connOptions } from "../../lib/ai/conn";
-import { chatModels } from "../../lib/ai/configDb";
-import { resolveModelSelection } from "../../lib/ai/modelGroups";
 import { useAppStore } from "../../stores/appStore";
 import { replaceLocation } from "../../stores/navStore";
-import { useAiStore } from "../../stores/aiStore";
-import { loadApiKey } from "../../lib/keyStore";
-import { chainCanSeeImages, resolveVisionConn } from "../../lib/agent/subagentModel";
-import { describeLoreImage } from "../../lib/lore/vision";
-import { publishLoreChanges } from "../../lib/lore/stateGroups";
 import { readFile } from "../../lib/fs/fileio";
-import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
-import { imageForModel } from "../../lib/image/normalize";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { useImageDataUrl, useImageThumbnails } from "./useImageDataUrl";
 import { useImeGuard, imeOwnsKey, type CompositionState } from "../../lib/ime";
 import { isTranslateEnabled } from "../../lib/translate/flag";
-import { ModalShell, hasOpenModal } from "../common/ModalShell";
+import { hasOpenModal } from "../common/ModalShell";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { showToast } from "../common/Toast";
 import { useNarrow } from "../common/useNarrow";
@@ -69,23 +40,19 @@ import { resolveCitation } from "../../lib/lore/citations";
 import { MarkdownTextarea } from "../common/MarkdownTextarea";
 import { MarkdownPreview } from "../common/MarkdownPreview";
 import { CollectionAssignMenu } from "./collections/CollectionAssignMenu";
-import cs from "./collections/collections.module.css";
-import { LoreImproveModal } from "./LoreImproveModal";
-import { LoreMetaImproveModal } from "./LoreMetaImproveModal";
-import { LoreDictNormalizeModal } from "./LoreDictNormalizeModal";
-import { parseDictBody } from "../../lib/translate/glossary";
-import { StateGroupModal } from "./StateGroupModal";
-import { FacetEditModal } from "./FacetEditModal";
-import { FacetImageThumbnails, GalleryFacetLinks, galleryFacetIndex } from "./FacetImageLinks";
-import { LoreSplitModal } from "./LoreSplitModal";
-import { EntityAiHubModal } from "./ai/EntityAiHubModal";
+import { galleryFacetIndex } from "./FacetImageLinks";
 import { LoreReadView, readViewAnchorCount } from "./LoreReadView";
-import { LoreImageGenerationModal } from "./ai/LoreAvatarModal";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
 import { categoryColor } from "./catColor";
-import { Select } from "../common/Select";
 import styles from "./LoreDetail.module.css";
-import { baseName, toPosixPath } from "../../lib/paths";
+import { toPosixPath } from "../../lib/paths";
+import { entryAvatar } from "./entryAvatar";
+import { useGalleryActions } from "./useGalleryActions";
+import { EntryDialogs } from "./EntryDialogs";
+import { EntryLightbox } from "./EntryLightbox";
+import { EntryActions } from "./EntryActions";
+import { EntryGallery } from "./EntryGallery";
+import { EntryInspector } from "./EntryInspector";
 
 interface Props {
   entity: LoreEntity;
@@ -198,25 +165,8 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     body: string;
   } | null>(null);
 
-  // Gallery edit state
-  const [editingFile, setEditingFile] = useState<string | null>(null);
-  const [editingDraft, setEditingDraft] = useState("");
-  /** Image slot picked in the open edit area (屏 22); null = 未归类. */
-  const [editingSlot, setEditingSlot] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // AI image description: which gallery file is being generated for (null =
-  // idle). The output streams into the open edit area so the user reviews and
-  // commits it through the normal save flow — nothing touches disk until then.
-  const [aiDescFile, setAiDescFile] = useState<string | null>(null);
-  const aiDescAbort = useRef<AbortController | null>(null);
-  const models = useAiStore((s) => s.models);
-  const modelGroups = useAiStore((s) => s.modelGroups);
-  const providers = useAiStore((s) => s.providers);
-  const activeModelId = useAiStore((s) => s.activeModelId);
-  const subAgents = useAiStore((s) => s.subAgents);
-  const visionReady = resolveModelSelection(activeModelId, chatModels(models), modelGroups)
-    .some((model) => chainCanSeeImages(model, subAgents, models, modelGroups)) || chainCanSeeImages(undefined, subAgents, models, modelGroups);
   const [imagePurpose, setImagePurpose] = useState<"avatar" | "gallery" | null>(null);
 
   // Lightbox state: which gallery image to show at full size (index into
@@ -511,43 +461,9 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     }
   };
 
-  // Same flow as the wall cards: pick a local image, replace avatar.<ext>,
-  // re-scan, then bump the version so the unchanged path still re-reads.
-  const handleAvatarPick = async () => {
-    if (!projectPath || busy) return;
-    const picked = await openDialog({
-      multiple: false,
-      // `IMAGE_EXTENSIONS` rather than a list written out here: four pickers
-      // each kept their own, no two the same, and adding a format meant
-      // finding all four — the one that got missed would not error, it would
-      // just quietly fail to offer the file.
-      filters: [{ name: "Images", extensions: [...IMAGE_EXTENSIONS] }],
-    });
-    if (typeof picked !== "string") return;
-    setBusy(true);
-    try {
-      const { bytes, ext } = await readImageBytes(picked);
-      await setEntityAvatar(entity.dirPath, bytes, ext);
-      await refreshEntity(projectPath, entity);
-      setAvatarVersion((v) => v + 1);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // 在它之前头像只能换不能摘：作者设错一次就再也回不到「这条没有头像」，而卡片会
-  // 一直挂着那张错的图。
-  const handleAvatarRemove = async () => {
-    if (!projectPath || busy) return;
-    setBusy(true);
-    try {
-      await clearEntityAvatar(entity.dirPath);
-      await refreshEntity(projectPath, entity);
-      setAvatarVersion((v) => v + 1);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { handleAvatarPick, handleAvatarRemove } = entryAvatar({
+    projectPath, busy, setBusy, entity, refreshEntity, setAvatarVersion,
+  });
 
   const enterEditWorkbench = () => {
     if (contentLoadFailed) return;
@@ -636,555 +552,38 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
     if (projectPath) await refreshEntity(projectPath, entity);
   };
 
-  // 设为 / 取消档案头图（设计稿 03c 屏 1z/1f 的建议入口，落在 lightbox——
-  // 两种看法都从这里放大图片，一个入口两处可达）。同一张再点一次即取消。
-  const handleSetCover = async (file: string) => {
-    if (!projectPath || busy) return;
-    setBusy(true);
-    try {
-      await setEntityCover(entity, entity.cover === file ? null : file);
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAddImages = async (slot: string | null = null) => {
-    if (busy) return;
-    const picked = await openDialog({
-      multiple: true,
-      filters: [{ name: "Images", extensions: [...IMAGE_EXTENSIONS] }],
-    });
-    if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    if (!paths.length) return;
-    setBusy(true);
-    try {
-      for (const srcPath of paths) {
-        const { bytes } = await readImageBytes(srcPath);
-        const basename = baseName(srcPath) || "image";
-        await addLoreImage(entity.dirPath, basename, bytes, "", slot);
-      }
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const startEdit = (file: string, desc: string) => {
-    setEditingFile(file);
-    setEditingDraft(desc);
-    // The slot rides along in the same edit: 屏 22 gives a section a ＋ for new
-    // pictures, but a gallery that predates the schema needs a way to classify
-    // the images it already has, and this is the affordance that already exists.
-    setEditingSlot(entity.images.find((i) => i.file === file)?.slot ?? null);
-  };
-  const cancelEdit = () => {
-    aiDescAbort.current?.abort(); // also stops an in-flight AI description
-    setEditingFile(null);
-    setEditingDraft("");
-    setEditingSlot(null);
-  };
-  const commitEdit = async () => {
-    if (!editingFile || busy || aiDescFile) return;
-    setBusy(true);
-    try {
-      await updateLoreImageDesc(entity.dirPath, editingFile, editingDraft);
-      const before = entity.images.find((i) => i.file === editingFile)?.slot ?? null;
-      if ((editingSlot ?? null) !== before) {
-        await updateLoreImageSlot(entity.dirPath, editingFile, editingSlot);
-      }
-      await refresh();
-      cancelEdit();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Generate a textual description of one gallery image with the active
-  // multimodal model or configured vision subagent. Streams into the edit area;
-  // the user commits via the regular ✓ button, so a bad generation is just an X away.
-  const handleAiDesc = async (img: LoreImage) => {
-    if (busy || aiDescFile) return;
-    const conn = await resolveVisionConn(models, providers, activeModelId, subAgents, loadApiKey, modelGroups);
-    // Say why rather than doing nothing: the author just pressed a button that
-    // the chain-level check said was available, so silence reads as a bug.
-    if ("error" in conn) { window.alert(conn.error); return; }
-
-    const ctrl = new AbortController();
-    aiDescAbort.current = ctrl;
-    setAiDescFile(img.file);
-    startEdit(img.file, img.desc);
-    try {
-      // Always a fresh read of the file rather than the gallery map, which
-      // now holds ~320px thumbnails: a vision model describing one of those
-      // would miss exactly the details the description exists to capture.
-      // `imageForModel` is not that — it leaves anything within the author's
-      // ceiling untouched, and a gallery image past it could not have been
-      // sent at all.
-      const dataUrl = (await imageForModel(img.absPath)).dataUrl;
-      const text = await describeLoreImage({
-        dataUrl,
-        entityName: entity.name,
-        entitySummary: entity.summary,
-        existingDesc: img.desc,
-        language: i18n.language,
-        ...connOptions(conn),
-        signal: ctrl.signal,
-        onProgress: (acc) => setEditingDraft(acc),
-      });
-      setEditingDraft(text);
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") {
-        window.alert(e instanceof Error ? e.message : String(e));
-      }
-    } finally {
-      aiDescAbort.current = null;
-      setAiDescFile(null);
-    }
-  };
-
-  const handleRemove = async (file: string) => {
-    if (busy) return;
-    const image = entity.images.find((item) => item.file === file);
-    if (!image) return;
-    const facets = linkedFacets.get(file) ?? [];
-    const question = t("lore.detail.removeConfirm", { file, defaultValue: `删除「${file}」？` });
-    const impact = facets.length > 0 ? `\n\n${t("lore.facetImages.deleteImpact", { facets: facets.map((facet) => facet.title).join(isZh ? "、" : ", ") })}` : "";
-    if (!window.confirm(question + impact)) return;
-    setBusy(true);
-    try {
-      await removeLoreImage(entity.dirPath, file, image.id ?? null);
-      if (editingFile === file) cancelEdit();
-      await refresh();
-    } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDeleteFacet = async (file: string, title: string) => {
-    if (busy) return;
-    if (!window.confirm(t("lore.facet.deleteConfirm", { title, defaultValue: `删除特征「${title}」？文件将从磁盘移除。` }))) return;
-    setBusy(true);
-    try {
-      const expected = await readFile(`${entity.dirPath}/${file}`);
-      await publishLoreChanges(entity.dirPath, [{ file, expected, content: null, remove: true }]);
-      await refresh();
-    } catch (e) {
-      // Surface instead of leaving an unhandled rejection — the card staying
-      // put after a confirmed delete needs an explanation.
-      window.alert(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Facet cards + leftover plain attachments (non-facet, non-reserved mds).
-  const facetFileSet = new Set(entity.facets.map((f) => f.file));
-  const attachments = entity.mdFiles
-    .filter((f) => f !== "index.md" && f !== "images.md" && !facetFileSet.has(f))
-    .sort((a, b) => a.localeCompare(b));
-
-  // 屏 15 lays the 特征 column out as loose rows with the mutual-exclusion
-  // groups boxed together, so the flat facet list is folded into blocks: a
-  // group takes the position of its first member and collects the rest,
-  // highest priority first (only one of them ever injects).
-  const facetBlocks = useMemo(() => buildFacetBlocks(entity.facets), [entity.facets]);
-
-  const modeLabel = (mode: LoreFacet["mode"]) =>
-    mode === "auto"
-      ? t("lore.facet.modeAutoShort", { defaultValue: "自动" })
-      : mode === "always"
-        ? t("lore.facet.modeAlwaysShort", { defaultValue: "常驻" })
-        : t("lore.facet.modeManualShort", { defaultValue: "手动" });
-  const modeTitle = (mode: LoreFacet["mode"]) =>
-    mode === "auto"
-      ? t("lore.facet.modeAutoHint", { defaultValue: "主条目命中 + 出现任一触发词" })
-      : mode === "always"
-        ? t("lore.facet.modeAlwaysHint", { defaultValue: "主条目命中即注入" })
-        : t("lore.facet.modeManualHint", { defaultValue: "仅在对话中手动引用时注入" });
-  const MODE_CLASS: Record<LoreFacet["mode"], string> = {
-    auto: styles.facetModeAuto,
-    always: styles.facetModeAlways,
-    manual: styles.facetModeManual,
-  };
-
-  /**
-   * One gallery card. Extracted so the flat column and each image-slot section
-   * (屏 22) render the identical card — the sections only decide the order and
-   * the headings.
-   */
-  const renderImageCard = (img: LoreImage) => {
-                const isEditing = editingFile === img.file;
-                return (
-                  <figure key={img.file} className={styles.galleryItem}>
-                    <img
-                      src={imageDataUrls[img.absPath] ?? ""}
-                      alt={img.desc || img.file}
-                      className={styles.galleryImg}
-                      style={!imageDataUrls[img.absPath] ? { background: "var(--color-bg-surface)" } : undefined}
-                      onClick={() => setPreviewIndex(entity.images.indexOf(img))}
-                      title={t("lore.detail.previewImage", { defaultValue: "点击放大预览" })}
-                    />
-                    <figcaption className={styles.galleryCaption}>
-                      <div className={styles.galleryFileRow}>
-                        <span className={styles.galleryFile}>{img.file}</span>
-                        <div className={styles.galleryActions}>
-                          <button
-                            className={`${styles.iconBtn} ${entity.cover === img.file ? styles.iconBtnAccent : ""}`}
-                            onClick={() => void handleSetCover(img.file)}
-                            disabled={busy}
-                            title={entity.cover === img.file
-                              ? t("lore.read.unsetCover", { defaultValue: "取消档案头图" })
-                              : t("lore.read.setCover", { defaultValue: "设为档案头图" })}
-                          >
-                            <Star size={11} strokeWidth={1.8} fill={entity.cover === img.file ? "currentColor" : "none"} />
-                          </button>
-                          <button
-                            className={styles.iconBtn}
-                            onClick={() => handleAiDesc(img)}
-                            disabled={busy || !visionReady || aiDescFile !== null}
-                            title={visionReady
-                              ? t("lore.detail.aiDesc", { defaultValue: "AI 生成描述" })
-                              : t("lore.detail.aiDescNeedMultimodal", { defaultValue: "需要多模态模型 — 请在设置中选择支持图片输入的模型" })}
-                          >
-                            <Sparkles size={11} strokeWidth={1.8} />
-                          </button>
-                          {!isEditing && (
-                            <button
-                              className={styles.iconBtn}
-                              onClick={() => startEdit(img.file, img.desc)}
-                              disabled={busy}
-                              title={t("lore.detail.editDesc", { defaultValue: "编辑描述" })}
-                            >
-                              <Pencil size={11} strokeWidth={1.8} />
-                            </button>
-                          )}
-                          <button
-                            className={styles.iconBtn}
-                            onClick={() => handleRemove(img.file)}
-                            disabled={busy}
-                            title={t("lore.detail.removeImage", { defaultValue: "删除图片" })}
-                          >
-                            <Trash2 size={11} strokeWidth={1.8} />
-                          </button>
-                        </div>
-                      </div>
-                      {isEditing ? (
-                        <div className={styles.editArea}>
-                          <MarkdownTextarea
-                            format={false}
-                            className={styles.editTextarea}
-                            value={editingDraft}
-                            onChange={(e) => setEditingDraft(e.target.value)}
-                            placeholder={t("lore.detail.descPlaceholder", { defaultValue: "一句话描述这张图片…" })}
-                            autoFocus
-                            rows={3}
-                          />
-                          {imageSlots.length > 0 && (
-                            <div className={styles.imgSlotPick}>
-                              <button
-                                className={`${styles.imgSlotChip} ${editingSlot === null ? styles.imgSlotChipActive : ""}`}
-                                onClick={() => setEditingSlot(null)}
-                              >
-                                {t("lore.slot.none", { defaultValue: "不归类" })}
-                              </button>
-                              {imageSlots.map((sl) => (
-                                <button
-                                  key={sl.id}
-                                  className={`${styles.imgSlotChip} ${editingSlot === sl.id ? styles.imgSlotChipActive : ""}`}
-                                  onClick={() => setEditingSlot(sl.id)}
-                                  title={(isZh ? sl.hintZh : sl.hintEn) ?? undefined}
-                                >
-                                  {slotLabel(sl, isZh)}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          <div className={styles.editButtons}>
-                            <button className={styles.iconBtnCommit} onClick={commitEdit} disabled={busy || aiDescFile !== null} title="保存">
-                              <Check size={12} strokeWidth={2} />
-                            </button>
-                            <button className={styles.iconBtn} onClick={cancelEdit} disabled={busy} title="取消">
-                              <X size={12} strokeWidth={2} />
-                            </button>
-                          </div>
-                        </div>
-                      ) : img.desc ? (
-                        <span className={styles.galleryDesc}>{img.desc}</span>
-                      ) : (
-                        <span
-                          className={styles.galleryDescEmpty}
-                          onClick={() => startEdit(img.file, "")}
-                        >
-                          {t("lore.detail.noDesc", { defaultValue: "（无描述 — 点击添加）" })}
-                        </span>
-                      )}
-                      <GalleryFacetLinks facets={linkedFacets.get(img.file) ?? []} onNavigate={navigateToFacet} />
-                    </figcaption>
-                  </figure>
-                );
-              };
-
-  /** Rows for one block list — plain facets and dashed exclusion boxes (屏 15). */
-  const renderBlocks = (blocks: FacetBlock[]) =>
-    blocks.map((block) =>
-      block.kind === "facet"
-        ? renderFacetRow(block.facet, false)
-        : (
-          <div key={`g:${block.group}`} className={styles.groupBox}>
-            <div className={styles.groupHead}>
-              <span className={styles.groupName}>
-                {t("lore.facet.groupBoxHead", { group: entity.stateGroups?.find((g) => g.id === block.group)?.name ?? block.group, defaultValue: `状态组 · ${block.group}` })}
-              </span>
-              <span className={styles.groupHint}>
-                {entity.stateGroups?.find((g) => g.id === block.group)?.description || t("lore.facet.groupBoxHint")}
-              </span>
-            </div>
-            <div className={styles.groupRows}>
-              {block.facets.map((f) => renderFacetRow(f, true))}
-            </div>
-          </div>
-        ),
-    );
-
-  /** One facet row (屏 15). `inGroup` swaps the metric for 优先级 N · 字数. */
-  const renderFacetRow = (f: LoreFacet, inGroup: boolean) => (
-    <div
-      key={f.file}
-      className={`${styles.facetRow} ${f.mode === "always" ? styles.facetRowAlways : ""} ${f.mode === "manual" ? styles.facetRowManual : ""}`}
-      ref={(row) => {
-        if (row) facetRows.current.set(f.file, row);
-        else facetRows.current.delete(f.file);
-      }}
-      tabIndex={-1}
-      onClick={() => setFacetModal({ file: f.file })}
-      title={t("lore.facet.editTitle", { defaultValue: "编辑特征" })}
-    >
-      <div className={styles.facetRowHead}>
-        <span className={styles.facetTitle}>{f.title}</span>
-        {f.hidden && (
-          <span className={styles.facetHiddenBadge} title={t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}>
-            <EyeOff size={10} strokeWidth={2} />
-            {t("lore.facet.hiddenBadge", { defaultValue: "隐藏信息" })}
-          </span>
-        )}
-        <span className={`${styles.facetMode} ${MODE_CLASS[f.mode]}`} title={modeTitle(f.mode)}>
-          {modeLabel(f.mode)}
-        </span>
-        {f.mode === "manual" && (
-          <span className={styles.facetNote}>
-            {t("lore.facet.manualNote", { defaultValue: "仅在手动引用时注入" })}
-          </span>
-        )}
-        <span className={styles.spacer} />
-        <span className={styles.facetChars}>
-          {inGroup
-            ? t("lore.facet.priorityChars", {
-                priority: f.priority,
-                chars: f.charCount.toLocaleString("en-US"),
-                defaultValue: `优先级 ${f.priority} · ${f.charCount} 字`,
-              })
-            : t("lore.facet.chars", {
-                chars: f.charCount.toLocaleString("en-US"),
-                defaultValue: `${f.charCount} 字`,
-              })}
-        </span>
-        <div className={styles.facetActions} onClick={(ev) => ev.stopPropagation()}>
-          <button
-            className={styles.iconBtn}
-            onClick={() => openFileInEditor(f.file)}
-            disabled={busy}
-            title={t("lore.detail.openInEditor", { defaultValue: "在编辑器中打开" })}
-          >
-            <ExternalLink size={11} strokeWidth={1.8} />
-          </button>
-          <button
-            className={styles.iconBtn}
-            onClick={() => handleDeleteFacet(f.file, f.title)}
-            disabled={busy}
-            title={t("lore.facet.delete", { defaultValue: "删除特征" })}
-          >
-            <Trash2 size={11} strokeWidth={1.8} />
-          </button>
-        </div>
-      </div>
-      {f.hidden && f.hiddenNote && (
-        <div className={styles.facetHiddenNote}>
-          {t("lore.read.hiddenNotePrefix", { defaultValue: "保密条件：" })} {f.hiddenNote}
-        </div>
-      )}
-      {f.keys.length > 0 ? (
-        <div className={styles.facetKeys}>
-          <span className={styles.facetKeysLabel}>
-            {t("lore.facet.fieldKeys", { defaultValue: "触发词" })}
-          </span>
-          {f.keys.map((k) => (
-            <span key={k} className={styles.facetKey}>{k}</span>
-          ))}
-        </div>
-      ) : f.mode === "auto" && !f.group ? (
-        <div className={styles.facetWarn}>
-          {t("lore.facet.keysEmptyWarn", { defaultValue: "自动模式下没有关键词，此特征永远不会被自动注入" })}
-        </div>
-      ) : null}
-      <FacetImageThumbnails
-        entity={entity}
-        facet={f}
-        thumbnails={imageDataUrls}
-        onPreview={(image) => setPreviewIndex(entity.images.indexOf(image))}
-      />
-    </div>
-  );
+  const { editingFile, handleSetCover, handleAiDesc, visionReady, aiDescFile, startEdit,
+    handleRemove, editingDraft, setEditingDraft, editingSlot, setEditingSlot, commitEdit,
+    cancelEdit, handleAddImages } = useGalleryActions({
+    projectPath, busy, setBusy, entity, refresh, i18n, linkedFacets, t, isZh,
+  });
 
   const previewImg = previewIndex !== null ? entity.images[previewIndex] : null;
 
   return (
     <div className={styles.detail}>
-      {showAiHub && (
-        <EntityAiHubModal
-          entityName={entity.name}
-          imageGenAvailable={Boolean(projectPath) && !busy}
-          dictEntry={entity.dict === true}
-          dictStats={entity.dict === true
-            ? { parsed: parseDictBody(content).length, lines: content.split("\n").filter((l) => l.trim()).length }
-            : undefined}
-          onClose={() => setShowAiHub(false)}
-          onPick={(task) => {
-            setShowAiHub(false);
-            if (task === "meta") setShowMetaImprove(true);
-            else if (task === "improve") setShowImprove(true);
-            else if (task === "image") setImagePurpose("gallery");
-            else if (task === "dict") setShowDictNormalize(true);
-            else setShowSplit(true);
-          }}
-        />
-      )}
-      {showImprove && (
-        <LoreImproveModal
-          entity={entity}
-          // Re-read on close: the modal may have rewritten index.md (Apply);
-          // re-reading on cancel is a harmless no-op.
-          onClose={() => { setShowImprove(false); setContentVersion((v) => v + 1); }}
-        />
-      )}
-      {showMetaImprove && (
-        <LoreMetaImproveModal entity={entity} onClose={() => setShowMetaImprove(false)} />
-      )}
-      {showDictNormalize && (
-        <LoreDictNormalizeModal
-          entity={entity}
-          // 应用会重写 index.md 的正文，关掉时重读一次；取消时重读无害。
-          onClose={() => { setShowDictNormalize(false); setContentVersion((v) => v + 1); }}
-        />
-      )}
-      {showGroups && <StateGroupModal entity={entity} refresh={refresh} onClose={() => setShowGroups(false)} />}
-      {facetModal && (
-        <FacetEditModal
-          entity={entity}
-          imageDataUrls={imageDataUrls}
-          file={facetModal.file}
-          initialSlot={facetModal.slot ?? null}
-          onClose={() => setFacetModal(null)}
-          onSaved={(file) => triggerFlash(`facet-${file}`)}
-        />
-      )}
-      {showSplit && (
-        <LoreSplitModal
-          entity={entity}
-          onClose={() => setShowSplit(false)}
-          onApplied={() => setContentVersion((v) => v + 1)}
-        />
-      )}
-
-      {imagePurpose && projectPath && (
-        <LoreImageGenerationModal
-          key={`${projectPath}:${entity.dirPath}:${imagePurpose}`}
-          mode={imagePurpose}
-          projectPath={projectPath}
-          entity={entity}
-          onClose={() => setImagePurpose(null)}
-          onSaved={({ avatarChanged }) => {
-            if (useProjectStore.getState().projectPath !== projectPath) return;
-            void refresh().then(() => {
-              if (avatarChanged) setAvatarVersion((version) => version + 1);
-            }).catch((cause) => console.warn("[LoreDetail] image refresh failed", cause));
-          }}
-        />
-      )}
-
-      {previewImg && (
-        <ModalShell
-          overlayClassName={styles.lightbox}
-          onClose={() => setPreviewIndex(null)}
-          focusScopeLabel={previewImg.desc || previewImg.file}
-          closeRef={lightboxCloseRef}
-        >
-          <div
-            className={styles.lightboxDialog}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-              event.preventDefault();
-              moveLightbox(event.key === "ArrowLeft" ? -1 : 1);
-            }}
-          >
-            {entity.images.length > 1 && (
-              <button
-                className={`${styles.lightboxNav} ${styles.lightboxPrev}`}
-                onClick={() => moveLightbox(-1)}
-                title={t("lore.detail.previewPrev", { defaultValue: "上一张" })}
-              >
-                <ChevronLeft size={28} strokeWidth={1.5} />
-              </button>
-            )}
-            <button
-              className={styles.lightboxClose}
-              onClick={closeLightbox}
-              title={t("common.close", { defaultValue: "关闭" })}
-            >
-              <X size={20} strokeWidth={1.8} />
-            </button>
-            <figure className={styles.lightboxStage}>
-              <img
-                src={lightboxUrl ?? imageDataUrls[previewImg.absPath] ?? ""}
-                alt={previewImg.desc || previewImg.file}
-                className={styles.lightboxImg}
-              />
-              <figcaption className={styles.lightboxCaption}>
-                <div className={styles.lightboxFile}>
-                  {previewImg.file}
-                  {entity.images.length > 1 && (
-                    <span className={styles.lightboxCounter}>
-                      {(previewIndex ?? 0) + 1} / {entity.images.length}
-                    </span>
-                  )}
-                  <button
-                    className={styles.lightboxCoverBtn}
-                    onClick={() => void handleSetCover(previewImg.file)}
-                    disabled={busy}
-                  >
-                    {entity.cover === previewImg.file
-                      ? t("lore.read.unsetCover", { defaultValue: "取消档案头图" })
-                      : t("lore.read.setCover", { defaultValue: "设为档案头图" })}
-                  </button>
-                </div>
-                {previewImg.desc && <div className={styles.lightboxDesc}>{previewImg.desc}</div>}
-              </figcaption>
-            </figure>
-            {entity.images.length > 1 && (
-              <button
-                className={`${styles.lightboxNav} ${styles.lightboxNext}`}
-                onClick={() => moveLightbox(1)}
-                title={t("lore.detail.previewNext", { defaultValue: "下一张" })}
-              >
-                <ChevronRight size={28} strokeWidth={1.5} />
-              </button>
-            )}
-          </div>
-        </ModalShell>
-      )}
+      <EntryDialogs
+        entry={{ entity, projectPath, busy, content, refresh, setContentVersion, setAvatarVersion }}
+        ai={{ showAiHub, setShowAiHub, showMetaImprove, setShowMetaImprove, showImprove,
+          setShowImprove, showDictNormalize, setShowDictNormalize }}
+        media={{ imagePurpose, setImagePurpose, imageDataUrls }}
+        organize={{ showGroups, setShowGroups, facetModal, setFacetModal, triggerFlash, showSplit,
+          setShowSplit }}
+      />
+      <EntryLightbox
+        previewImg={previewImg}
+        setPreviewIndex={setPreviewIndex}
+        lightboxCloseRef={lightboxCloseRef}
+        moveLightbox={moveLightbox}
+        entity={entity}
+        t={t}
+        closeLightbox={closeLightbox}
+        lightboxUrl={lightboxUrl}
+        imageDataUrls={imageDataUrls}
+        previewIndex={previewIndex}
+        handleSetCover={handleSetCover}
+        busy={busy}
+      />
 
       {(() => {
         const readHasToc = contentLoaded
@@ -1208,147 +607,13 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
 
         return (
           <>
-            <header className={styles.subbar}>
-              <div className={styles.subbarLeft}>
-                <button type="button" className={styles.backBtn} onClick={() => requestDiscard(onBack)} title={t("common.back", { defaultValue: "返回" })}>
-                  <ArrowLeft size={14} strokeWidth={1.8} />
-                  <span>{terms.kb}</span>
-                </button>
-                <span className={styles.crumbCat}>
-                  <span className={styles.crumbDot} style={{ background: categoryColor(entity.category) }} />
-                  {cat ? categoryLabel(cat, isZh) : entity.category}
-                </span>
-                {neighbors.total > 1 && (
-                  <div className={styles.pager}>
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      disabled={!neighbors.prev}
-                      onClick={() => neighbors.prev && requestDiscard(() => openDetail(neighbors.prev!.dirPath))}
-                      aria-label={t("lore.detail.prevEntry", { defaultValue: "上一条" })}
-                      title={neighbors.prev?.name}
-                    >
-                      <ChevronLeft size={14} strokeWidth={1.8} />
-                    </button>
-                    <span className={styles.pagerCount}>{neighbors.index} / {neighbors.total}</span>
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      disabled={!neighbors.next}
-                      onClick={() => neighbors.next && requestDiscard(() => openDetail(neighbors.next!.dirPath))}
-                      aria-label={t("lore.detail.nextEntry", { defaultValue: "下一条" })}
-                      title={neighbors.next?.name}
-                    >
-                      <ChevronRight size={14} strokeWidth={1.8} />
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className={styles.subbarActions}>
-                <div
-                  className={styles.modeSwitch}
-                  role="group"
-                  aria-label={t("lore.read.modeSwitch", { defaultValue: "查看模式" })}
-                >
-                  <button
-                    type="button"
-                    aria-pressed={!isEditMode}
-                    className={`${styles.modeBtn} ${!isEditMode ? styles.modeBtnActive : ""}`}
-                    onClick={switchToRead}
-                    title={t("lore.read.modeSwitchKey", { defaultValue: "R 切换" })}
-                  >
-                    <BookOpen size={13} strokeWidth={1.8} />
-                    <span>{t("lore.read.modeRead", { defaultValue: "阅读预览" })}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isEditMode}
-                    className={`${styles.modeBtn} ${isEditMode ? styles.modeBtnActive : ""}`}
-                    onClick={switchToEdit}
-                    title={t("lore.read.modeSwitchKey", { defaultValue: "R 切换" })}
-                  >
-                    <Pencil size={13} strokeWidth={1.8} />
-                    <span>{t("lore.read.modeEdit", { defaultValue: "编辑工作台" })}</span>
-                  </button>
-                </div>
-
-                {isEditMode && draftDirty && (
-                  <div className={styles.saveGroup}>
-                    <button type="button" className={styles.actionBtn} onClick={resetDraft} disabled={busy}>
-                      <RotateCcw size={12} strokeWidth={1.8} />
-                      <span>{t("lore.detail.resetEdit", { defaultValue: "还原" })}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
-                      onClick={() => void handleSaveEdit()}
-                      disabled={busy || !dName.trim() || !contentLoaded || contentLoadFailed}
-                    >
-                      <Check size={12} strokeWidth={2} />
-                      <span>
-                        {busy
-                          ? t("lore.detail.saving", { defaultValue: "保存中…" })
-                          : t("lore.detail.saveEdit", { defaultValue: "保存" })}
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className={styles.actionBtn}
-                  onClick={() => setShowAiHub(true)}
-                  title={t("lore.aiHub.title", { defaultValue: "AI 编辑助手" })}
-                >
-                  <Sparkles size={13} strokeWidth={1.8} className={styles.accentIcon} />
-                  <span className={styles.hideBelowMd}>{t("lore.aiHub.title", { defaultValue: "AI 编辑助手" })}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`${styles.actionBtn} ${pinnedBookmarks.includes(entity.dirPath) ? styles.actionBtnAccent : ""}`}
-                  onClick={() => { if (projectPath) toggleBookmark(projectPath, entity.dirPath); }}
-                  aria-pressed={pinnedBookmarks.includes(entity.dirPath)}
-                  title={pinnedBookmarks.includes(entity.dirPath) ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
-                >
-                  <Bookmark size={13} strokeWidth={1.8} fill={pinnedBookmarks.includes(entity.dirPath) ? "currentColor" : "none"} />
-                  <span className={styles.hideBelowLg}>
-                    {pinnedBookmarks.includes(entity.dirPath) ? t("writeBookmarks.pinned") : t("writeBookmarks.pinToWrite")}
-                  </span>
-                </button>
-
-                {showSideControl && (
-                  <button
-                    type="button"
-                    className={`${styles.iconBtn} ${sideOpen ? styles.iconBtnActive : ""}`}
-                    onClick={toggleSide}
-                    aria-pressed={sideOpen}
-                    aria-label={sideLabel}
-                    title={sideLabel}
-                  >
-                    {!isEditMode
-                      ? <ListTree size={15} strokeWidth={1.8} />
-                      : sideOpen
-                        ? <PanelRightClose size={15} strokeWidth={1.8} />
-                        : <PanelRightOpen size={15} strokeWidth={1.8} />}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  onClick={(ev) => {
-                    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-                    setMoreMenu({ x: r.left, y: r.bottom + 4 });
-                  }}
-                  title={t("lore.detail.moreActions", { defaultValue: "更多操作" })}
-                  aria-label={t("lore.detail.moreActions", { defaultValue: "更多操作" })}
-                >
-                  <MoreHorizontal size={15} strokeWidth={1.8} />
-                </button>
-              </div>
-            </header>
+            <EntryActions
+              entry={{ terms, entity, cat, neighbors, projectPath, pinnedBookmarks, toggleBookmark }}
+              links={{ requestDiscard, onBack, openDetail }}
+              edit={{ isEditMode, switchToRead, switchToEdit, draftDirty, resetDraft, busy, handleSaveEdit,
+                dName, contentLoaded, contentLoadFailed }}
+              display={{ setShowAiHub, showSideControl, sideOpen, toggleSide, sideLabel, setMoreMenu }}
+            />
 
             <div ref={detailMainRef} className={styles.detailMain}>
               {compactOverlayOpen && (
@@ -1579,319 +844,26 @@ export function LoreDetail({ entity: initialEntity, onBack, initialEditing = fal
                         )}
                       </div>
 
-                      <section className={styles.gallerySection} aria-label={t("lore.detail.colImages", { defaultValue: "配图" })}>
-                        <div className={styles.fieldHeadRow}>
-                          <span className={styles.fieldLabel}>
-                            {t("lore.detail.colImages", { defaultValue: "配图图库" })} · {entity.images.length}
-                          </span>
-                          <span className={styles.spacer} />
-                          <button
-                            type="button"
-                            className={styles.actionBtn}
-                            onClick={() => setImagePurpose("gallery")}
-                            disabled={busy || !projectPath}
-                          >
-                            <Sparkles size={12} strokeWidth={1.8} className={styles.accentIcon} />
-                            <span>{t("lore.detail.aiGenImage")}</span>
-                          </button>
-                          <button type="button" className={styles.actionBtn} onClick={() => void handleAddImages()} disabled={busy}>
-                            <Plus size={12} strokeWidth={2} />
-                            <span>{t("lore.detail.addImageShort", { defaultValue: "添加" })}</span>
-                          </button>
-                        </div>
-
-                        {entity.images.length === 0 && imgSections.length === 0 ? (
-                          <div className={styles.galleryEmpty}>
-                            {t("lore.detail.galleryEmpty", { defaultValue: "暂无图片 — 点击「添加」选择本地图片，或使用 AI 生成配图" })}
-                          </div>
-                        ) : imgSections.length === 0 ? (
-                          <div className={styles.galleryGrid}>
-                            {entity.images.map(renderImageCard)}
-                          </div>
-                        ) : (
-                          imgSections.map((section) => {
-                            const slotId = section.slot?.id ?? null;
-                            const label = section.slot
-                              ? slotLabel(section.slot, isZh)
-                              : t("lore.slot.unclassified", { defaultValue: "未归类" });
-                            if (section.slot && section.images.length === 0 && !section.missing) return null;
-                            return (
-                              <div key={`is:${slotId ?? "none"}`} className={styles.imgSection}>
-                                <div className={`${styles.slotHead} ${section.slot ? "" : styles.slotHeadLoose}`}>
-                                  <span className={styles.slotName}>{label}</span>
-                                  <span className={styles.slotCount}>{section.images.length}</span>
-                                  <span className={styles.slotRule} />
-                                  {section.slot && (
-                                    <button
-                                      type="button"
-                                      className={styles.slotAdd}
-                                      onClick={() => void handleAddImages(slotId)}
-                                      disabled={busy}
-                                      title={t("lore.slot.addToImageSlot", { slot: label, defaultValue: `添加「${label}」配图` })}
-                                    >
-                                      ＋
-                                    </button>
-                                  )}
-                                </div>
-                                {section.images.length === 0 ? (
-                                  <div className={styles.slotGapImages}>
-                                    {section.slot && (isZh ? section.slot.hintZh : section.slot.hintEn) && (
-                                      <span className={styles.slotGapHint}>
-                                        {isZh ? section.slot.hintZh : section.slot.hintEn}
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      className={styles.slotGapAdd}
-                                      onClick={() => void handleAddImages(slotId)}
-                                      disabled={busy}
-                                    >
-                                      + {t("lore.slot.fillImages", { defaultValue: "补上这组图" })}
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className={styles.galleryGrid}>
-                                    {section.images.map(renderImageCard)}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })
-                        )}
-                      </section>
+                      <EntryGallery
+                        gallery={{ entity, projectPath, imageDataUrls, setPreviewIndex, imageSlots, imgSections }}
+                        edit={{ editingFile, editingDraft, setEditingDraft, editingSlot, setEditingSlot, startEdit,
+                          commitEdit, cancelEdit }}
+                        actions={{ handleSetCover, handleAiDesc, handleRemove, handleAddImages, setImagePurpose }}
+                        state={{ busy, visionReady, aiDescFile }}
+                        facets={{ linkedFacets, navigateToFacet }}
+                      />
                     </div>
                   </div>
 
                   {sideOpen && (
-                    <aside
-                      className={`${styles.inspector} ${compact ? styles.inspectorFloating : ""} with-scrollbar`}
-                      aria-label={t("lore.detail.inspector", { defaultValue: "条目分类、集合与特征" })}
-                    >
-                      <div className={styles.inspectorBlock}>
-                        <span className={styles.inspectorLabel}>
-                          {t("lore.detail.fieldCategory", { defaultValue: isZh ? "所属分类" : "Category" })}
-                        </span>
-                        <Select
-                          className={styles.eSelect}
-                          value={dCategory}
-                          disabled={!contentLoaded || contentLoadFailed}
-                          onChange={(v) => setDCategory(v as CategoryId)}
-                          options={assignableCategories(entity.category).map((c) => ({
-                            value: c.id,
-                            label: categoryLabel(c, isZh),
-                          }))}
-                        />
-                        {coverage.missing.length > 0 && (
-                          <div className={styles.coverageNote}>
-                            {t("lore.slot.coverage", {
-                              total: coverage.total,
-                              covered: coverage.covered,
-                              defaultValue: `建议 ${coverage.total} 面已有 ${coverage.covered}`,
-                            })} · {t("lore.slot.coverageMissing", {
-                              names: coverage.missing.map((sl) => slotLabel(sl, isZh)).join(" · "),
-                              defaultValue: `缺：${coverage.missing.map((sl) => slotLabel(sl, isZh)).join(" · ")}`,
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className={styles.inspectorBlock}>
-                        <div className={styles.inspectorHead}>
-                          <span className={styles.inspectorLabel}>
-                            {cols.length > 0
-                              ? t("lore.collections.detail.label", { n: cols.length })
-                              : t("lore.collections.detail.labelEmpty")}
-                          </span>
-                          <button
-                            type="button"
-                            className={cs.detailChange}
-                            onClick={(ev) => {
-                              const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-                              setAssignAnchor({ x: r.left - 180, y: r.bottom + 4 });
-                            }}
-                          >
-                            {t("lore.collections.detail.change")}
-                          </button>
-                        </div>
-                        {collections.length > 0 ? (
-                          <div className={styles.togglePillWrap}>
-                            {collections.map((name) => {
-                              const active = cols.includes(name);
-                              const count = collectionCounts.get(name) ?? 0;
-                              return (
-                                <button
-                                  key={name}
-                                  type="button"
-                                  aria-pressed={active}
-                                  className={`${styles.togglePill} ${active ? styles.togglePillActive : ""}`}
-                                  onClick={() => void fileIntoCollections([entity], active ? [] : [name], active ? [name] : [])}
-                                  title={`${name} (${count})`}
-                                >
-                                  {active && <Check size={11} strokeWidth={2.2} />}
-                                  <span>{name}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <span className={cs.detailNone}>{t("lore.collections.detail.none")}</span>
-                        )}
-                        {scope !== null && !inScope(entity, scope) && (
-                          <div className={cs.detailFence}>
-                            <span className={cs.detailFenceZh}>{t("lore.collections.scope.detailNote")}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className={styles.inspectorBlock}>
-                        <div className={styles.inspectorHead}>
-                          <span className={styles.inspectorLabel}>
-                            {t("lore.facet.section", { defaultValue: "结构化特征" })} · {entity.facets.length}
-                          </span>
-                          <div className={styles.inspectorMiniActions}>
-                            <button
-                              type="button"
-                              className={styles.linkAction}
-                              disabled={busy}
-                              onClick={() => setShowGroups(true)}
-                            >
-                              {t("lore.stateGroups.manage")}
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.linkActionAccent}
-                              onClick={() => setFacetModal({ file: null })}
-                              disabled={busy}
-                            >
-                              + {t("lore.facet.new", { defaultValue: "新建" })}
-                            </button>
-                          </div>
-                        </div>
-
-                        {entity.facets.length === 0 && !sections.some((x) => x.missing) ? (
-                          <div className={styles.facetsEmpty}>
-                            {t("lore.facet.empty", { defaultValue: "暂无特征 — 拆成独立特征，写作时按需注入" })}
-                          </div>
-                        ) : sections.length === 0 ? (
-                          <div className={styles.facetList}>{renderBlocks(facetBlocks)}</div>
-                        ) : (
-                          <div className={styles.facetList}>
-                            {sections.map((section) => {
-                              const slotId = section.slot?.id ?? null;
-                              const label = section.slot
-                                ? slotLabel(section.slot, isZh)
-                                : t("lore.slot.unclassified", { defaultValue: "未归类" });
-                              if (section.slot && section.facets.length === 0 && section.missing) {
-                                return (
-                                  <div key={`s:${slotId}`} className={styles.slotGap}>
-                                    <span className={styles.slotGapName}>{label}</span>
-                                    <span className={styles.spacer} />
-                                    <button
-                                      type="button"
-                                      className={styles.slotGapAdd}
-                                      onClick={() => setFacetModal({ file: null, slot: slotId })}
-                                      disabled={busy}
-                                    >
-                                      + {t("lore.slot.fillFacet", { defaultValue: "补上" })}
-                                    </button>
-                                  </div>
-                                );
-                              }
-                              if (section.slot && section.facets.length === 0) return null;
-                              return (
-                                <div key={`s:${slotId ?? "none"}`} className={styles.slotSection}>
-                                  <div className={`${styles.slotHead} ${section.slot ? "" : styles.slotHeadLoose}`}>
-                                    <span className={styles.slotName}>{label}</span>
-                                    <span className={styles.slotCount}>{section.facets.length}</span>
-                                    <span className={styles.slotRule} />
-                                    {section.slot && (
-                                      <button
-                                        type="button"
-                                        className={styles.slotAdd}
-                                        onClick={() => setFacetModal({ file: null, slot: slotId })}
-                                        disabled={busy}
-                                        title={t("lore.slot.addToSlot", { slot: label, defaultValue: `新增「${label}」特征` })}
-                                      >
-                                        ＋
-                                      </button>
-                                    )}
-                                  </div>
-                                  {renderBlocks(buildFacetBlocks(section.facets))}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {attachments.length > 0 && (
-                          <div className={styles.attachmentsBlock}>
-                            <div className={styles.filesHead}>
-                              {t("lore.facet.attachments", { defaultValue: "附件（不参与注入）" })}
-                            </div>
-                            <div className={styles.fileList}>
-                              {attachments.map((f) => (
-                                <div key={f} className={styles.attachmentRow}>
-                                  <button
-                                    type="button"
-                                    className={styles.fileItem}
-                                    onClick={() => openFileInEditor(f)}
-                                    title={t("lore.detail.openInEditor", { defaultValue: "在编辑器中打开" })}
-                                  >
-                                    <FileText size={11} strokeWidth={1.8} />
-                                    <span className={styles.fileName}>{f}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={styles.convertBtn}
-                                    onClick={() => setFacetModal({ file: f })}
-                                    disabled={busy}
-                                  >
-                                    <Layers size={10} strokeWidth={1.8} />
-                                    {t("lore.facet.convert", { defaultValue: "转为特征" })}
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {resolvedCitations.length > 0 && (
-                        <div className={styles.inspectorBlock}>
-                          <span className={styles.inspectorLabel}>
-                            {t("lore.detail.citations", { defaultValue: "引用条目" })} · {resolvedCitations.length}
-                          </span>
-                          <div className={styles.citationList}>
-                            {resolvedCitations.map(({ target, resolved }) => (
-                              <button
-                                key={target}
-                                type="button"
-                                className={styles.citationBtn}
-                                onClick={() => resolved && requestDiscard(() => openDetail(resolved.dirPath))}
-                              >
-                                <span>{resolved?.name ?? target}</span>
-                                <ArrowUpRight size={12} strokeWidth={1.8} />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className={styles.inspectorBlock}>
-                        <div className={styles.inspectorActionRow}>
-                          <button type="button" className={styles.actionBtn} onClick={() => setShowSplit(true)}>
-                            <span>{t("lore.detail.splitEntry", { defaultValue: "拆分条目" })}</span>
-                          </button>
-                          <button type="button" className={styles.actionBtn} onClick={openInEditor}>
-                            <ExternalLink size={12} strokeWidth={1.8} />
-                            <span>{t("lore.detail.openInEditor", { defaultValue: "源码" })}</span>
-                          </button>
-                          <button type="button" className={styles.actionBtn} onClick={() => void reveal()}>
-                            <FolderOpen size={12} strokeWidth={1.8} />
-                          </button>
-                        </div>
-                      </div>
-                    </aside>
+                    <EntryInspector
+                      entry={{ entity, refresh, contentLoaded, contentLoadFailed, dCategory, setDCategory, coverage }}
+                      actions={{ busy, setBusy, openInEditor, reveal, requestDiscard, openDetail, setShowSplit }}
+                      facets={{ facetRows, setFacetModal, openFileInEditor, imageDataUrls, setPreviewIndex, sections }}
+                      groups={{ cols, setAssignAnchor, collections, collectionCounts, fileIntoCollections, scope,
+                        setShowGroups }}
+                      view={{ compact, resolvedCitations }}
+                    />
                   )}
                 </>
               )}

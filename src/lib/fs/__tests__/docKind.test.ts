@@ -20,7 +20,7 @@ declare const process: { cwd(): string };
  * not retyped here, so this test breaks when that string is reworded.
  */
 function rustNotTextRefusal(): string {
-  const src = require("node:fs").readFileSync(`${process.cwd()}/src-tauri/src/commands.rs`, "utf8");
+  const src = require("node:fs").readFileSync(`${process.cwd()}/src-tauri/src/commands/text.rs`, "utf8");
   const body = src.slice(src.indexOf("fn decode_text("));
   const m = /if bytes\.contains\(&0\) \{\s*return Err\("([^"]+)"\.into\(\)\);/.exec(body);
   if (!m) throw new Error("decode_text's NUL-byte refusal moved — update this test's anchor");

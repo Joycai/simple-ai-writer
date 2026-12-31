@@ -162,7 +162,7 @@ Run the same checks before pushing. Changes to `src-tauri/` and `server/` trigge
 
 ```bash
 pnpm install --frozen-lockfile
-node --test scripts/__tests__/architecture-size.test.mjs
+node --test scripts/__tests__/architecture-size.test.mjs scripts/__tests__/admin-console.test.mjs
 node scripts/architecture-size.mjs --base origin/main
 pnpm exec tsc --noEmit
 pnpm test

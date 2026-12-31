@@ -49,7 +49,7 @@ vi.mock("../../asr", () => ({
   isAsrUnavailable: () => false,
   formatBytes: () => "1 MB",
   formatClock: () => "01:01",
-  transcribeFile: (...a: unknown[]) => transcribeFile(...(a as [])),
+  transcribeModelGroup: async () => ({ conn: asrConn, outcome: await transcribeFile() }),
   isAsrTimestampsEnabled: () => false,
   writeTranscript: vi.fn(async () => "/p/talk.md"),
   recordTranscriptionUsage: vi.fn(async () => {}),
@@ -241,10 +241,25 @@ describe("applyProposal — kinds whose approval is the work", () => {
     expect(out.report).toBe("exit 0");
   });
 
+  it("does not upload or bill if the approved transport has changed", async () => {
+    const { deps } = makeDeps();
+    await expect(apply({
+      kind: "transcribe", sourcePath: "/p/talk.mp3", bytes: 1, diarization: false, sync: true,
+    }, deps)).rejects.toThrow();
+    const asr = await import("../../asr");
+    expect(transcribeFile).not.toHaveBeenCalled();
+    expect(asr.recordTranscriptionUsage).not.toHaveBeenCalled();
+    expect(asr.writeTranscript).not.toHaveBeenCalled();
+  });
+
   it("transcribe resolves the ASR connection from the handed-in settings", async () => {
     const { deps } = makeDeps();
     const out = await apply({ kind: "transcribe", sourcePath: "/p/talk.mp3", bytes: 1, diarization: false }, deps);
-    expect(transcribeFile).toHaveBeenCalled();
+    const asr = await import("../../asr");
+    expect(transcribeFile).toHaveBeenCalledTimes(1);
+    expect(asr.recordTranscriptionUsage).toHaveBeenCalledExactlyOnceWith("/p", asrConn.model,
+      expect.objectContaining({ billedSeconds: 61 }));
+    expect(asr.writeTranscript).toHaveBeenCalledTimes(1);
     expect(out.resultPath).toBe("/p/talk.md");
     expect(out.report).toContain("Billed 61 seconds");
   });

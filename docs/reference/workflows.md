@@ -7,7 +7,7 @@
 
 Tasks are pack data (`docs/reference/architecture.md` → Tasks), so this is an edit to one pack — not to a union, the panel, or the run loop. A pack's `tasks` list carries only its *own* tasks (and any overrides of a base-menu id); the base 续写/润色/… menu is app-level (`DEFAULT_TASKS`) and needs no declaring.
 
-1. Add a `TaskDef` to the pack's `tasks` in `src/lib/profile/model.ts`:
+1. Add a `TaskDef` to the pack's `tasks` in the module registered by `src/lib/profile/model.ts` (`novelPack.ts`, `ttrpgPack.ts`, `writingPacks.ts` or `publicationPacks.ts`).
    - `instructionKey` — an `ai.instructions.*` key holding the prompt (or `freeform: true` to let the author type it)
    - `tools` — `none` for a plain completion, `read` to let it consult lore/chapters first, `write` when the task's product is a **document** (read + create/append/edit/verify + the deliverable exports, but nothing that changes the knowledge base), `full` for the whole toolset. Anything but `none` runs the agent loop and produces a single draft. **Reach for `write` before `full`**: the schemas ride on every round, and `full` (the assistant preset) is capped at ~17k against `write`'s ~5k — the live caps are `AGENT_ASSIST_CAP` / `WRITE_CAP` in `agentToolBudget.test.ts`; on a small local model that difference is the knowledge base getting a budget or getting nothing (`agentToolBudget.test.ts`, `contextForecast.test.ts`)
    - `target` — `append` / `replace` / `detached`, i.e. where an accepted result goes
@@ -17,7 +17,7 @@ Tasks are pack data (`docs/reference/architecture.md` → Tasks), so this is an 
 
 Task ids are used as prompt `scene` keys and as the `token_usage.task` value, so pick one and keep it.
 
-**Worked example** — the ttrpg profile's 遭遇 and 随机表 (`src/lib/profile/model.ts`). Both are `freeform` so the author supplies the situation and the built-in text is the briefing; they differ only in `tools`, and that one field decides whether the task can consult the module's lore (`read`) or can instead produce several results at once (`none`). Pick `read` when being consistent with existing entities matters more than having options to compare.
+**Worked example** — the ttrpg profile's 遭遇 and 随机表 (`src/lib/profile/ttrpgPack.ts`). Both are `freeform` so the author supplies the situation and the built-in text is the briefing; they differ only in `tools`, and that one field decides whether the task can consult the module's lore (`read`) or can instead produce several results at once (`none`). Pick `read` when being consistent with existing entities matters more than having options to compare.
 
 **Still app-global:** the built-in prompt list in Settings → Prompt (`BUILTIN_PROMPTS_CONFIG` in `settings/panes/PromptsPane.tsx`) is a static set of scenes. A profile-specific task can still be overridden by a template whose `scene` matches its id, but it won't be pre-listed there yet.
 
@@ -25,7 +25,7 @@ Task ids are used as prompt `scene` keys and as the `token_usage.task` value, so
 
 A pack is data — reach for this instead of adding branches for a new kind of writing (文案 / 周报 / 报告 …). See [`codemap.md` → 能力包](codemap.md#能力包workspace-packs). A pack is **purely additive**: it contributes tasks and knowledge-base categories, and may reword the 【…】 labels *for its own tasks*. It does not set the UI vocabulary, the document model, or the AI's persona — those are app-level; domain rules belong in the pack tasks' instruction texts (see how `bidRespond` carries the deviation discipline).
 
-1. Add a `WorkspaceProfile` const in `src/lib/profile/model.ts` and append it to `BUILTIN_PROFILES`:
+1. Define and export a `WorkspaceProfile` in a pack module under `src/lib/profile/`. Re-export it from `model.ts` and append it to `BUILTIN_PROFILES` there.
    - `categories` — knowledge-base folders. Ids must match `[A-Za-z0-9][A-Za-z0-9_-]*` and be ≤40 chars (they become directory names, and `scaffold_project` re-checks the same rule in Rust); order matters, the first is the "new entity" default. Don't declare `custom` — the misc bucket is app-level and always present
    - `sections` — only the 【…】 block labels that differ from the neutral defaults, applied to this pack's own tasks; anything omitted inherits `DEFAULT_SECTION_LABELS`. Don't override `knowledge` — the knowledge base is called 知识库 everywhere
    - `tasks` — the pack's own tasks, plus a base-id entry only to *override* a base task's instruction (the way novel re-points 续写 at `continueNovel`)

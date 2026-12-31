@@ -7,11 +7,10 @@
  * 文件树右键的入口不走这里——它有自己的横幅回执，只共用 `convertJobs` 的占位。
  */
 
-import { ownsProject, revealProjectResult } from "../../stores/projectSession";
+import { convertAndReveal } from "../../stores/projectDocuments";
 import { useProjectStore } from "../../stores/projectStore";
-import { convertProjectFile } from "../../lib/import";
 import { isSamePath } from "../../lib/paths";
-import { beginConvert, convertBlocker, endConvert, useConvertJobs } from "./convertJobs";
+import { convertBlocker, useConvertJobs } from "./convertJobs";
 
 export function useConvertDoc(path: string) {
   const projectPath = useProjectStore(s => s.projectPath);
@@ -25,17 +24,7 @@ export function useConvertDoc(path: string) {
   /** Resolves to the failure's reason, or `null` when it converted (or was already running). */
   const run = async (): Promise<string | null> => {
     const session = { projectPath, projectSession };
-    if (!ownsProject(session, useProjectStore.getState()) || !beginConvert(path)) return null;
-    let failure: string | undefined;
-    try {
-      const target = await convertProjectFile(path);
-      await revealProjectResult(session, useProjectStore.getState, target);
-    } catch (e) {
-      if (ownsProject(session, useProjectStore.getState())) failure = e instanceof Error ? e.message : String(e);
-    } finally {
-      endConvert(path, failure);
-    }
-    return failure ?? null;
+    return (await convertAndReveal(session, path, "toolbar"))?.failure ?? null;
   };
 
   return { run, busy: blocker !== null, waitingOn, failed };

@@ -182,7 +182,8 @@ const NEIGHBOUR_CEILING: Readonly<Record<string, Partial<Record<keyof typeof NEI
   "lib/ai/types.ts": { standard: 3 },
   // ComfyUI 的保存分支与预览（2）：选的是界面形态，不是能力。`pickPlatform` 的 newapi / custom 已在 P1 改问
   // `platformHasHosts`。
-  "components/settings/panes/ProviderDrawer.tsx": { platform: 2 },
+  "components/settings/panes/ProviderDrawer.tsx": { platform: 1 },
+  "components/settings/panes/providerSections.tsx": { platform: 1 },
   // `reportsCostFor` 的未报价 id 表——计费的信任边界，不在本方案范围。
   "lib/ai/reportedCost.ts": { modelId: 1 },
 };

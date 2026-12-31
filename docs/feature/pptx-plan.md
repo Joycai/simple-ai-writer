@@ -165,12 +165,12 @@ docx/xlsx/pdf 的转换器都在 `lib/import/`，因为它们只有导入这一�
 
 ```jsonc
 // src-tauri/tauri.conf.json
-"script-src": "'self' 'sha256-<harvester.js 的摘要>'"
+"script-src": "'self' 'sha256-<HARVESTER_SOURCE 的摘要>'"
 ```
 
 - **只放行那一个脚本。** 页面自带的内联脚本（模型写的）照样全部拦住——实测验证过一次"我们的跑了 / 它的没跑"。比 `'unsafe-inline'` 严格得多，威胁模型不但没松反而说得更死：这个 frame 里能执行的代码，只有我们自己那份。
 - **不给 `allow-same-origin`。** 曾考虑过：给了就能让 app 直接读 frame 的 DOM，采集代码变成普通 TypeScript（可测！）、不用注入、不用 postMessage。否掉的理由是它把"AI 脚本进不了 app 上下文"这条保证从 sandbox 转嫁给 CSP——今天成立，但哪天有人为了别的需求给 `script-src` 加上 `'unsafe-inline'`，这就是一个静默的洞。
-- **两条施工纪律**，都由 `pptxHarvesterCsp.test.ts` 钉住：hash 覆盖 `harvester.js` 的**字节**，改文件就得改 conf（漂了的症状还是那个 20 秒静默超时，日志里什么都没有）；每轮变化的数据（nonce）只能放**属性**，塞进脚本正文会让每次的 hash 都不一样。
+- **两条施工纪律**，都由 `pptxHarvesterCsp.test.ts` 钉住：hash 覆盖拼装后 `HARVESTER_SOURCE` 的**字节**，改任一片段就得改 conf（漂了的症状还是那个 20 秒静默超时，日志里什么都没有）；每轮变化的数据（nonce）只能放**属性**，塞进脚本正文会让每次的 hash 都不一样。
 - **换行归一化**后再算 hash，否则 Windows 上 CRLF 检出的 clone 摘要不同，只在那台机器上坏。
 
 ### D14 分层：能不碰 DOM 决定的，都不在 DOM 里决定
@@ -264,7 +264,7 @@ currentColor  rgb(0,0,0)   ❌   rgb(34,197,94)     ✅
 ### 4.4 验证
 
 - **单测**：`pptxDeck.test.ts`（17）单位/尺寸/颜色/剪枝/余量/圆角，`pptxWrite.test.ts`（2）产出真 zip 且分片数对，`routing.test.ts` 两条钉住 Beta 开关两个方向。
-- **真浏览器**：把 `harvester.js` 注进真的 `blob:` + `sandbox="allow-scripts"` iframe（与生产完全同一条路径），对一份三页测试 deck 采集，逐块核对坐标、字号、粗斜体、富文本 run 拆分、`data-pptx-skip`、渐变平均色、SVG 栅格化、列表符号。
+- **真浏览器**：把 `HARVESTER_SOURCE` 注进真的 `blob:` + `sandbox="allow-scripts"` iframe（与生产完全同一条路径），对一份三页测试 deck 采集，逐块核对坐标、字号、粗斜体、富文本 run 拆分、`data-pptx-skip`、渐变平均色、SVG 栅格化、列表符号。
 - **真 pptx 回读**：生成的文件用 python-pptx 读回来，核对幻灯片尺寸、每个形状的英寸坐标、字号磅值、颜色、`prstGeom`、`adj`。
 
 这一步抓到三个真 bug，全都不在单测能覆盖的层：
@@ -949,3 +949,11 @@ macOS 27.0.1 / PowerPoint 16.113.3 / Arial + Arial Unicode MS 下打开无修复
 **验证与发布限制。** 类型检查、应用/原型 build、399 文件/6238 离线测试及 Rust fmt/clippy/160 tests/locked build 通过。默认测试命令也触发本机配置的 live provider 测试，受 DNS 限制失败；离线套件单独通过，本次没有真实模型验收。`scripts/pptx/preview-smoke.mjs` 用真实 Chrome/React/字体/布局/writer，模拟文件系统 IPC，验证六布局、中英明暗宽窄视图、无效 JSON 禁止导出、编辑撤销待写方案、导出前显式确认与原字节备份。证据见 [`2026-10-01-native-p5/`](pptx-baseline/2026-10-01-native-p5/)。
 
 本次 UI 生成的 PPTX 已在 macOS PowerPoint 16.113.3 打开，无修复提示，编辑视图逐页检查六布局通过。没有 Windows 主机，Windows PowerPoint、其他候选字体、完整 Tauri 窗口集成与真实模型生成仍未验收。**不把本次 PR 宣称为跨平台首版发布通过，也不开启默认 Beta。** 发布前应在 Windows 用 Microsoft YaHei 与另一候选字体复跑六布局/容量源，检查无缺字、裁切、非预期重叠及原生表格可编辑，并把环境、源、PPTX 和真实渲染证据补入本节。
+
+## 阶段 3 · 沙箱脚本拆分与文档编码
+
+`harvest.ts` 读取三个固定原文片段。`harvester.js` 负责布局与消息协议，`harvesterPaint.js` 负责渐变与裁剪，`harvesterImages.js` 负责图片和 SVG 栅格化。后两段在固定位置填入主脚本的闭包，统一换行后才得到真正执行的 `HARVESTER_SOURCE`。修改任一段都要同步 `tauri.conf.json` 的 SHA-256，并与 `htmlSlides.ts` 的分层选择器核对。运行时的 nonce 仅放在标签属性上。
+
+PPTX 导出和 `inspect_html` 均调用 `harvestDeck`。WebView2 对没有编码声明的 HTML 曾连续两次等待 20 秒后超时，同一内容补上 UTF-8 声明后即成功。Blob 中的脚本含非 ASCII 字符，解码不同会改变 CSP 校验的文本。现在给临时文档写入 UTF-8 BOM 并显式标注 MIME 字符集，避免依赖页面声明。作者文件不变。
+
+在 Windows 运行 `node scripts/architecture-performance/run.mjs --harvester-only`。使用生产 CSP、隔离 WebView2 和两份有无编码声明的页面。159.0.4402.78 实测均返回两页 800 × 450 的画布、对应标题和每页一幅栅格图（渐变与内联 SVG）。帧权限为 `allow-scripts`，消息来源为不透明的 `null`，样本中单独插入的脚本未执行。保留来源窗口、消息类型及 nonce 校验。

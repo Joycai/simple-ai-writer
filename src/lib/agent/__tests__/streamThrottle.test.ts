@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createStreamThrottle } from "../streamThrottle";
+import { createAgentOutputBuffer, createStreamThrottle } from "../streamThrottle";
 
 describe("createStreamThrottle", () => {
   beforeEach(() => {
@@ -7,6 +7,25 @@ describe("createStreamThrottle", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("flushes parent and round snapshots before a new stream or a final event", () => {
+    const order: string[] = [];
+    const buffer = createAgentOutputBuffer((text, reasoning) => {
+      order.push([text, reasoning?.text].filter(Boolean).join("/"));
+    });
+    const emit = (round: number, text: string, parentStep?: string) =>
+      buffer.event({ kind: "reasoning", round, text, parentStep, done: false, at: 1 }, vi.fn(), vi.fn());
+    buffer.output("first");
+    buffer.output("full");
+    emit(1, "a");
+    emit(1, "ab");
+    emit(1, "child", "tool");
+    emit(2, "next", "tool");
+    buffer.event({ kind: "run-done", inputTokens: 0, outputTokens: 0, at: 2 }, vi.fn(),
+      event => order.push(event.kind));
+    vi.runAllTimers();
+    expect(order).toEqual(["full/ab", "child", "next", "run-done"]);
   });
 
   it("applies the first schedule on the leading edge", () => {

@@ -42,7 +42,13 @@ import type { SlideRange } from "../fs/pptx";
  * so `htmlSlides.test.ts` can hold the two lists to each other rather than
  * leaving the invariant to a comment nobody reads at the moment it matters.
  */
-export const SLIDE_TIERS = ["[data-slide]", "section.slide", ".slide", "section", "article"] as const;
+export const SLIDE_TIERS = [
+  "[data-slide]",
+  "section.slide",
+  ".slide",
+  "section",
+  "article",
+] as const;
 
 /** Elements whose contents are raw text: tags inside them are not markup. */
 const RAW_TEXT_TAGS = ["script", "style", "textarea"];

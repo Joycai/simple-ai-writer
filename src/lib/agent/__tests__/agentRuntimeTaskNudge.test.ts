@@ -112,6 +112,27 @@ beforeEach(() => {
 });
 
 describe("agentRuntime task checklist nudge", () => {
+  it("does not start another request if the author stops while the checklist is loading", async () => {
+    const controller = new AbortController();
+    const opts = { ...makeOptions(), signal: controller.signal };
+    mockLoad.mockImplementationOnce(async () => {
+      controller.abort();
+      return taskDoc(OPEN_PLAN);
+    });
+    for (let i = 1; i <= 3; i++) toolRound(`c${i}`);
+
+    await expect(runAgent(opts)).rejects.toMatchObject({ name: "AbortError" });
+    expect(mockLoad).toHaveBeenCalledOnce();
+    expect(mockStream).toHaveBeenCalledTimes(3);
+    expect(hasNudge(opts.messages)).toBe(false);
+    expect(opts.messages.slice(2)).toMatchObject(
+      ["c1", "c2", "c3"].flatMap((id) => [
+        { role: "assistant", tool_calls: [{ id }] },
+        { role: "tool", tool_call_id: id },
+      ]),
+    );
+  });
+
   it("injects the nudge with a checklist snapshot after 3 silent tool rounds, and retracts it after the request", async () => {
     mockLoad.mockResolvedValue(taskDoc(OPEN_PLAN));
     for (let i = 1; i <= 4; i++) toolRound(`c${i}`);

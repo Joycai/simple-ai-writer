@@ -1,35 +1,36 @@
-import { terminalAvailable } from "../../lib/distribution";
 import type { RetrievalProgress } from "../../lib/context/semanticLore";
-/**
- * One chat turn's run, and the multi-conversation plumbing around it: opening
- * and restoring conversations, the job queue and its pump, and the resume seed
- * for a paused task. Split out of `agentStore.ts` (docs/feature/code-structure-plan.md
- * P5); the store calls these with its own `set` / `get`, so nothing here imports
- * the store.
- */
-
 import i18n from "../../i18n";
-import { trackOutput, recoveryRequest } from "../outputRecoveryStore";
-import { coreDoneFor, createSessionMeta, injectedFacetsFor, noteTurnStart, recordInjectionsFromReport, compactTriggerFor } from "../../lib/agent/compact";
+import {
+  coreDoneFor,
+  createSessionMeta,
+  injectedFacetsFor,
+  noteTurnStart,
+  recordInjectionsFromReport,
+  compactTriggerFor,
+} from "../../lib/agent/compact";
 import { compactChatHistory, summarizeForCompaction } from "../../lib/agent/compactRun";
 import { requestStateUpdate, updateSkillState } from "../../lib/agent/skillStateRun";
 import { isSkillStateEnabled } from "../../lib/agent/stateFlag";
-import { listChatSessions, listChatStashIds } from "../../lib/agent/sessionDb";
-import { sweepChatStash } from "../../lib/agent/chatStash";
-import type { ChatSnapshot } from "../../lib/agent/chatSession";
 import { MAX_CONCURRENT_RUNS, nextRunnableJobIndex } from "../../lib/agent/scheduler";
 import { appendAgentEventTo, type AgentEvent } from "../../lib/agent/events";
-import { createStreamThrottle } from "../../lib/agent/streamThrottle";
 import { chatAutoApproveKey } from "../../lib/agent/autoApprove";
 import { createPlanGate } from "../../lib/agent/plan";
-import { createTaskWorkspace, existingWorkspace, listTaskNotes, loadTaskDoc, markTaskPaused, recordSourceRef, type TaskWorkspaceHandle } from "../../lib/agent/taskWorkspace";
+import {
+  createTaskWorkspace,
+  markTaskPaused,
+  recordSourceRef,
+  type TaskWorkspaceHandle,
+} from "../../lib/agent/taskWorkspace";
 import { chatAgentPreset, ORCHESTRATOR_PRESET } from "../../lib/agent/packs";
 import { isWorkspaceInitRequest } from "../../lib/agent/slashCommands";
-import { isWorkspaceInstructionsWrite, workspaceInitDirective, WORKSPACE_INIT_PRESET } from "../../lib/agent/workspaceInit";
+import {
+  isWorkspaceInstructionsWrite,
+  workspaceInitDirective,
+  WORKSPACE_INIT_PRESET,
+} from "../../lib/agent/workspaceInit";
 import { routeTools } from "../../lib/agent/routing";
 import type { LoreOrganizer } from "../../lib/agent/registry";
 import { resolveSubAgentConn } from "../../lib/agent/subagentModel";
-import { newChatStateMemory } from "../../lib/agent/stateFlag";
 import { repairToolCallPairing, runAgent } from "../../lib/agent/runtime";
 import { elideExpiredTurnImages } from "../../lib/agent/imageLease";
 import { measureCharsPerToken, RECENT_WINDOW_MIN_CHARS } from "../../lib/context/budget";
@@ -41,21 +42,26 @@ import { useAiStore } from "../aiStore";
 import { toolAppState } from "../toolAppState";
 import { runLoreRefresh, useLoreStore } from "../loreStore";
 import { ownsProject } from "../projectSession";
-import {
-  hashText, loadMemory, MEMORY_BUDGET_CHARS, projectRelativePath,
-} from "../../lib/context/memory";
+import { hashText, loadMemory, MEMORY_BUDGET_CHARS, projectRelativePath } from "../../lib/context/memory";
 import { contributingEntities, type LoreActivationReport } from "../../lib/context/loreSelect";
 import { prepareTurnFacetImages } from "../../lib/context/prepareTurnFacetImages";
-import { facetImageCandidates, projectedFacetImageReport, type FacetImageCandidate, type FacetImageReport } from "../../lib/context/facetImages";
 import {
-  assembleContext, assembleTurnInjection, bundleToChatMessages, profileSystemPrompt,
+  facetImageCandidates,
+  projectedFacetImageReport,
+  type FacetImageCandidate,
+  type FacetImageReport,
+} from "../../lib/context/facetImages";
+import {
+  assembleContext,
+  assembleTurnInjection,
+  bundleToChatMessages,
+  profileSystemPrompt,
 } from "../../lib/context/rag";
 import { currentTimeLine } from "../../lib/context/clock";
 import { loadWorkspaceInstructions, workspaceInstructionsForBudget } from "../../lib/context/workspaceInstructions";
 import { estimateTextTokens } from "../../lib/ai/tokenEstimate";
 import { docModel, promptParams } from "../../lib/profile/active";
 import type { ContentPart, StreamMessage } from "../../lib/ai/types";
-import { fileExists, readFile } from "../../lib/fs/fileio";
 import type { LoreIndex } from "../../lib/lore/model";
 import { loadApiKey } from "../../lib/keyStore";
 import { expandAuthorIntent } from "../../lib/context/expand";
@@ -65,8 +71,34 @@ import { connOptions, plannedLimits } from "../../lib/ai/conn";
 import { notify } from "../../lib/notify";
 import { isSamePath } from "../../lib/paths";
 import { executeExternalJob } from "./externalJob";
-import type { ChatTurn, LiveChat, ChatJob, ModelChatJob, AgentState } from "./types";
+import type { ChatJob, ModelChatJob } from "./types";
+import { loadProjectModule, loadAppModule, loadMemoryModule } from "./lazyStores";
+import { type Set, type Get, patchChat, noteCardFor, chatSurface } from "./sessionState";
+import { chatOutput } from "./chatOutput";
+export {
+  newChatKey,
+  emptyChat,
+  freshChat,
+  chatFromSnapshot,
+  type Set,
+  type Get,
+  patchChat,
+  openSessionIds,
+  refreshSessionList,
+  sweepStashFor,
+  noteCardFor,
+  endGrantFor,
+  chatSurface,
+} from "./sessionState";
+export { workspaceForSnapshot, buildResumeSeed } from "./resumeTask";
 
+/**
+ * One chat turn's run, and the multi-conversation plumbing around it: opening
+ * and restoring conversations, the job queue and its pump, and the resume seed
+ * for a paused task. Split out of `agentStore.ts` (docs/feature/code-structure-plan.md
+ * P5); the store calls these with its own `set` / `get`, so nothing here imports
+ * the store.
+ */
 
 /**
  * The chat session's system layer: writing prompt + tier briefing + the
@@ -97,135 +129,6 @@ async function chatSystemPrompt(projectPath: string, orchestrating: boolean): Pr
     (docxSection && !orchestrating ? `\n\n${docxSection}` : "")
   );
 }
-// ─── Multi-session plumbing ──────────────────────────────────────────────────
-
-let chatKeyCounter = 0;
-/** A tab's local identity. Never reused within a process, never persisted. */
-export function newChatKey(): string {
-  return `c${++chatKeyCounter}`;
-}
-
-/** A fresh, empty conversation: no row, no history, every switch at default. */
-export function emptyChat(key: string): LiveChat {
-  return {
-    key, sessionId: null, title: "", turns: [], history: null, meta: null, usage: null,
-    contextVersion: 0, taskWorkspace: null, stashId: null, error: null,
-    disabledSubAgents: [], planMode: false, externalAgent: null,
-    externalConfig: null, externalUsage: null, externalModelId: null, externalThoughtLevel: null, externalModeId: null,
-    externalWarmSessionId: null, externalWarmGeneration: null, externalConfigLoading: false, externalConfigError: null,
-    codeDevelopment: null, stateMemory: false, unread: false,
-  };
-}
-
-/**
- * A conversation the author is about to start. Same as `emptyChat` except for
- * the one switch whose starting point is a preference: 状态记忆 under its
- * 「新会话默认打开」 sub-option. Read at creation, not at module scope's leisure —
- * the Lab pane can flip it while the app runs (`applyStateMemoryDefault`).
- */
-export function freshChat(key: string): LiveChat {
-  return { ...emptyChat(key), stateMemory: newChatStateMemory() };
-}
-
-/**
- * A saved conversation as an open one. The chips say "this conversation", so
- * they start at default — a temporary switch is not worth a format change.
- * 状态记忆 IS stored in the blob (the restored history's shape was made by it),
- * so the chip must show what it is. Auto-approve is deliberately not
- * persisted either: standing authorisation to rewrite prose is the last thing
- * that should follow the author into another manuscript.
- */
-export function chatFromSnapshot(
-  snap: ChatSnapshot,
-  sessionId: number,
-  title: string,
-  taskWorkspace: TaskWorkspaceHandle | null,
-): Omit<LiveChat, "key"> {
-  return {
-    sessionId, title,
-    turns: snap.turns, history: snap.history, meta: snap.meta, usage: snap.usage,
-    contextVersion: 0, taskWorkspace, stashId: snap.stashId ?? null, error: null,
-    disabledSubAgents: [], planMode: false, externalAgent: snap.meta.externalAgent?.kind ?? null,
-    externalConfig: null, externalUsage: null,
-    externalModelId: snap.meta.externalAgent?.modelId ?? null,
-    externalThoughtLevel: snap.meta.externalAgent?.thoughtLevel ?? null,
-    externalModeId: null,
-    externalWarmSessionId: null, externalWarmGeneration: null, externalConfigLoading: false, externalConfigError: null,
-    codeDevelopment: null, stateMemory: snap.meta.stateMode, unread: false,
-  };
-}
-
-export type Set = (fn: Partial<AgentState> | ((s: AgentState) => Partial<AgentState>)) => void;
-export type Get = () => AgentState;
-
-/**
- * The one way a conversation's fields are written. A missing key is a closed
- * tab whose run is still unwinding — nothing to update, and nothing to crash.
- */
-export function patchChat(
-  set: Set,
-  key: string,
-  patch: Partial<LiveChat> | ((c: LiveChat) => Partial<LiveChat>),
-): void {
-  set((s) => {
-    const chat = s.chats[key];
-    if (!chat) return {};
-    const p = typeof patch === "function" ? patch(chat) : patch;
-    return { chats: { ...s.chats, [key]: { ...chat, ...p } } };
-  });
-}
-
-/** Row ids of every open tab — the prune's `keep` list. */
-export function openSessionIds(s: AgentState): number[] {
-  return s.chatOrder
-    .map((k) => s.chats[k]?.sessionId)
-    .filter((id): id is number => typeof id === "number");
-}
-
-export async function refreshSessionList(set: Set, get: Get): Promise<void> {
-  const { useProjectStore } = await import("../projectStore");
-  const { projectPath } = useProjectStore.getState();
-  if (!projectPath) return;
-  const chatSessions = await listChatSessions(projectPath, openSessionIds(get()));
-  if (isSamePath(projectPath, useProjectStore.getState().projectPath)) set({ chatSessions });
-}
-
-/**
- * Reconcile `.ai-writer/tmp/chat/` against the sessions this project has: every
- * id a row claims, plus every open tab's (a tab that pasted but never sent has
- * no row yet). Once per project per launch — chatStash keeps the tally.
- * Best-effort from end to end: a failed sweep is stray pictures in tmp.
- */
-export async function sweepStashFor(projectPath: string, s: AgentState): Promise<void> {
-  try {
-    const live = new Set(await listChatStashIds(projectPath));
-    for (const k of s.chatOrder) {
-      const id = s.chats[k]?.stashId;
-      if (id) live.add(id);
-    }
-    await sweepChatStash(projectPath, live);
-  } catch {
-    // Not reading the live ids means not knowing what is orphaned: skip.
-  }
-}
-
-/**
- * A card just landed for `surface`. If that is a chat conversation other than
- * the one on screen, the tab has to say so — a run blocked on a card the
- * author cannot see is a run that never finishes. (Roleplay's roster marks
- * only completions; this is the gap the plan's §4.4 closes for chat.)
- */
-export function noteCardFor(set: Set, get: Get, surface: string | undefined): void {
-  if (!surface || !surface.startsWith("chat:")) return;
-  const key = surface.slice("chat:".length);
-  if (get().activeChatKey !== key) patchChat(set, key, { unread: true });
-}
-
-/** A conversation's standing grant ends with the conversation (close / reset). */
-export function endGrantFor(set: Set, get: Get, key: string): void {
-  if (get().autoApprove?.key === chatAutoApproveKey(key)) set({ autoApprove: null });
-}
-
 /**
  * The semaphore: while a slot is free, start the first queued job whose
  * conversation is not already generating or folding. Called from every path
@@ -272,7 +175,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get, controller: AbortCon
   const ownsSlot = () => get().chatAborts[key] === controller;
   let current = () => ownsSlot() && !controller.signal.aborted;
   try {
-    const { useProjectStore, loreOrganizer } = await import("../projectStore");
+    const { useProjectStore, loreOrganizer } = await loadProjectModule();
     const inProject = () => ownsProject(job, useProjectStore.getState());
     current = () => ownsSlot() && !controller.signal.aborted && inProject();
     if (job.kind === "external") {
@@ -335,7 +238,7 @@ async function executeChatJob(
     if (!current()) throw new DOMException("Aborted", "AbortError");
   };
   requireCurrent();
-  const { useAppStore } = await import("../appStore");
+  const { useAppStore } = await loadAppModule();
   const activeFilePath = focus.filePath;
   const workspaceInit = isWorkspaceInitRequest(message);
 
@@ -420,53 +323,8 @@ async function executeChatJob(
     } };
   patchChat(set, key, { error: null, retrievalProgress: null });
 
-  const patchAssistant = (patch: (turn: ChatTurn) => ChatTurn) =>
-    patchChat(set, key, (c) => ({
-      turns: c.turns.map((tn) => (tn.id === assistantTurnId ? patch(tn) : tn)),
-    }));
-
-  patchAssistant((tn) => ({
-    ...tn,
-    log: appendAgentEventTo(tn.log, {
-      kind: "run-start",
-      task: "chat",
-      modelName: model.name || model.modelId,
-      agentic: true,
-      at: Date.now(),
-    }),
-  }));
-
-  // Streaming arrives per network chunk — far above reading speed — and each
-  // store write re-renders the transcript. Output text and the live round's
-  // reasoning are both latest-wins, so they buffer here and land at most
-  // once per interval (see streamThrottle). Everything else (tool steps,
-  // run-done) still writes immediately, behind a flush() ordering barrier.
-  const recovery = trackOutput(projectPath, {
-    source: "chat", modelId: model.id,
-    request: get().chats[key]?.turns.filter((t) => t.role === "user")
-      .map((t) => [t.quote, t.text].filter(Boolean).join("\n")).join("\n\n") ?? "",
-  });
-  let recoveryStatus: "complete" | "interrupted" | "truncated" = "interrupted";
-  let recoveryContext: string | undefined;
-  let pendingText: string | null = null;
-  let pendingReasoning: (AgentEvent & { kind: "reasoning" }) | null = null;
-  const stream = createStreamThrottle(() => {
-    const text = pendingText;
-    const reasoning = pendingReasoning;
-    pendingText = null;
-    pendingReasoning = null;
-    if (text === null && reasoning === null) return;
-    if (text !== null) recovery.update(text, recoveryContext);
-    patchAssistant((tn) => ({
-      ...tn,
-      ...(reasoning ? { log: appendAgentEventTo(tn.log, reasoning) } : {}),
-      ...(text !== null ? { text } : {}),
-    }));
-  });
-
-  /** Tell the context bar the history changed under it (see chatContextVersion). */
-  const bumpContext = () =>
-    patchChat(set, key, (c) => ({ contextVersion: c.contextVersion + 1 }));
+  const output = chatOutput(job, set, get, controller, current, inProject);
+  const { patchAssistant, bumpContext } = output;
 
   /**
    * This session's disk workspace, created on first use and reused by every
@@ -482,15 +340,6 @@ async function executeChatJob(
     return handle;
   };
 
-  const flushOnStop = () => {
-    stream.flush();
-    if (recoveryContext === undefined || !inProject()) return;
-    // The runtime owns the live history array while it runs. Detach it before
-    // a replacement turn can inherit that array and race the aborted runtime.
-    patchChat(set, key, ({ history, meta }) => structuredClone({ history, meta }));
-    void get().persistChat(key, projectPath);
-  };
-  controller.signal.addEventListener("abort", flushOnStop, { once: true });
   try {
     const apiKey = (await loadApiKey(provider.id)) ?? "";
     requireCurrent();
@@ -901,7 +750,7 @@ async function executeChatJob(
     })();
 
     requireCurrent();
-    recoveryContext = recoveryRequest(history);
+    output.setContext(history);
     const { inputTokens, outputTokens, cachedTokens, reportedCost, modelGroupCost, outcome } = await runAgent({
       accounting: { projectPath, model, task: "chat" },
       ...conn,
@@ -940,7 +789,7 @@ async function executeChatJob(
         searchReadsPages: routed.searchReadsPages,
         onLoreChanged: runLoreRefresh(projectPath, current),
         onMemoryChanged: () => {
-          void import("../memoryStore").then((m) => {
+          void loadMemoryModule().then((m) => {
             if (current()) return m.useMemoryStore.getState().loadForActiveFile();
           });
         },
@@ -1008,52 +857,10 @@ async function executeChatJob(
           chatSurface(key),
         );
       },
-      // Every runtime event marks a point where the history just grew (a
-      // round's messages, a tool reply) or shrank (trimHistory) — which is
-      // exactly the cadence the context bar wants to redraw at. Except
-      // reasoning: it is re-emitted per streamed *fragment*, and the history
-      // only takes the round's messages when the round ends — bumping here
-      // made the context bar re-walk the entire wire history (a CJK regex
-      // over every message) dozens of times per second while a model thought.
-      onEvent: (event) => {
-        if (!current()) return;
-        if (event.kind === "model-group-attempt" && !event.parentStep && event.attempt.state === "trying" && event.attempt.modelId) {
-          recovery.setModel(event.attempt.modelId);
-        }
-        if (event.kind === "reasoning") {
-          // Latest-wins per (parentStep, round) — a fragment for a *new*
-          // stream must not overwrite a buffered one from the previous, so
-          // flush across the boundary (in practice a round-start or
-          // tool-step always sits between, but this doesn't rely on it).
-          if (
-            pendingReasoning &&
-            (pendingReasoning.parentStep !== event.parentStep ||
-              pendingReasoning.round !== event.round)
-          ) {
-            stream.flush();
-          }
-          pendingReasoning = event;
-          stream.schedule();
-          return;
-        }
-        // Ordering barrier: buffered text/reasoning land before this event.
-        stream.flush();
-        patchAssistant((tn) => ({ ...tn, log: appendAgentEventTo(tn.log, event) }));
-        bumpContext();
-      },
-      // Assign, not append — the runtime hands over the whole output each
-      // time so it can retract a tool round's narration.
-      onOutputText: (text) => {
-        if (!current()) return;
-        pendingText = text;
-        stream.schedule();
-      },
+      ...output.callbacks,
     });
     requireCurrent();
-    recoveryStatus = outcome === "truncated" ? "truncated"
-      : outcome === "paused" || controller.signal.aborted ? "interrupted" : "complete";
-    // The turn is over; whatever the throttle still holds is the final text.
-    stream.flush();
+    output.completed(outcome);
 
     if (outcome === "paused") {
       const pausedId = get().chats[key]?.taskWorkspace?.taskId;
@@ -1096,90 +903,6 @@ async function executeChatJob(
     bumpContext();
     if (!modelGroup) recordRunOutcome(model.id, null);
   } finally {
-    controller.signal.removeEventListener("abort", flushOnStop);
-    stream.flush();
-    void recovery.finish(recoveryStatus);
+    output.finish();
   }
-}
-
-/**
- * Rebind a restored session to its own task workspace — or to nothing.
- *
- * The workspace may have been GC'd since the session was saved (20-task cap);
- * a handle to a pruned task would quietly resurrect an empty directory on the
- * next note, so only a taskId whose task.md still parses gets a handle back.
- */
-export async function workspaceForSnapshot(
-  projectPath: string,
-  taskId: string | null,
-): Promise<TaskWorkspaceHandle | null> {
-  if (!taskId) return null;
-  try {
-    return (await loadTaskDoc(projectPath, taskId)) ? existingWorkspace(projectPath, taskId) : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Build the seed for resuming a paused task with a fresh, clean context.
- *
- * Reads task.md for goals/steps, lists notes, and validates the freshness
- * of sourceRefs using FNV-1a hashes. The returned userContent is an
- * instruction to continue without replaying any old conversation history.
- */
-export async function buildResumeSeed(
-  projectPath: string,
-  taskId: string,
-): Promise<{ userContent: string; title: string; taskWorkspace: TaskWorkspaceHandle }> {
-  const doc = await loadTaskDoc(projectPath, taskId);
-  if (!doc) throw new Error(i18n.t("ai.errors.taskWorkspaceNotFound", { defaultValue: "未找到任务工作区" }));
-
-  // 1. Check reference freshness with memory.ts's hashText
-  const stale: string[] = [];
-  for (const ref of doc.meta.sourceRefs ?? []) {
-    const abs = `${projectPath}/${ref.path}`;
-    const mark = (reasonKey: string) =>
-      stale.push(`- ${ref.path}（${i18n.t(`ai.instructions.${reasonKey}`)}）`);
-    if (!(await fileExists(abs))) {
-      mark("taskResumeDeleted");
-      continue;
-    }
-    try {
-      if (hashText(await readFile(abs)) !== ref.hash) mark("taskResumeModified");
-    } catch {
-      mark("taskResumeUnreadable");
-    }
-  }
-
-  // 2. notes index: paths and titles only, not whole bodies
-  const notes = await listTaskNotes(projectPath, taskId);
-
-  // 3. Clean user turn without any stale conversation history
-  const staleBlock = stale.length
-    ? i18n.t("ai.instructions.taskResumeStale", { list: stale.join("\n") })
-    : "";
-
-  const notesBlock = notes.length
-    ? notes.map((n) => `- ${n.path} — ${n.title}（${n.chars} 字符）`).join("\n")
-    : i18n.t("ai.instructions.taskResumeNoNotes", { defaultValue: "（暂无保存的笔记）" });
-
-  const userContent = i18n.t("ai.instructions.taskResume", {
-    defaultValue:
-      "【恢复任务】\n以下是此前已暂停的任务进度与相关笔记索引：\n\n## 任务状态与规划\n{{body}}\n\n## 已有笔记索引\n{{notes}}{{stale}}\n\n请直接根据当前规划和笔记，继续推进未完成的步骤。如果需要查阅笔记详情，使用 `read_note` 读取对应路径。",
-    body: doc.body,
-    notes: notesBlock,
-    stale: staleBlock,
-  });
-
-  return {
-    userContent: terminalAvailable() ? userContent : `${userContent}\n\n${i18n.t("ai.approval.commandUnavailable")}`,
-    title: doc.body.match(/^#\s+(.+)$/m)?.[1].trim() || taskId,
-    taskWorkspace: existingWorkspace(projectPath, taskId),
-  };
-}
-
-/** The routing tag for one conversation's cards (lib/agent/approvalRouting). */
-export function chatSurface(key: string): string {
-  return `chat:${key}`;
 }

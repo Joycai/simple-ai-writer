@@ -60,7 +60,7 @@ pub fn run() {
                 fs_scope.allow(&dir);
             }
             app.manage(fs_scope);
-            app.manage(commands::ProjectFileLocks::default());
+            app.manage(commands::locks::ProjectFileLocks::default());
             #[cfg(all(target_os = "macos", feature = "app-store"))]
             app.manage(bookmarks::Bookmarks::default());
 
@@ -109,24 +109,24 @@ pub fn run() {
             ai_task_badge::set_ai_task_badge,
             distribution::distribution_channel,
             commands::scaffold_project,
-            commands::read_dir_recursive,
+            commands::tree::read_dir_recursive,
             commands::fs_write_binary_file,
             commands::fs_write_text_file,
-            commands::fs_publish_lore_text,
-            commands::fs_publish_lore_batch,
+            commands::lore::fs_publish_lore_text,
+            commands::lore::fs_publish_lore_batch,
             commands::fs_read_text_file,
             commands::fs_read_local_binary_file,
-            commands::fs_project_file_lock,
+            commands::locks::fs_project_file_lock,
             commands::fs_read_head,
-            commands::fs_read_workspace_instructions,
-            commands::fs_write_workspace_instructions,
+            commands::instructions::fs_read_workspace_instructions,
+            commands::instructions::fs_write_workspace_instructions,
             commands::fs_read_range,
             commands::fs_append_text_file,
-            commands::fs_copy,
+            commands::tree::fs_copy,
             commands::fs_create_dir,
             commands::fs_exists,
             commands::fs_stat,
-            commands::fs_read_dir,
+            commands::tree::fs_read_dir,
             commands::fs_remove_dir,
             commands::fs_remove_file,
             commands::fs_rename,

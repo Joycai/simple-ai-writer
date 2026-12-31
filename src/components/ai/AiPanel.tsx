@@ -1,18 +1,11 @@
 import { useActiveChatModel } from "./useActiveChatModel";
-import { ModelGroupResponse } from "./ModelGroupResponse";
-import { ForecastRing } from "./ForecastRing";
 import { generateTaskExtras } from "./generateTaskExtras";
 import { GenerateDialog } from "./GenerateDialog";
 import { ParallelWritingPicker } from "./ParallelWritingPicker";
-import { ParallelWritingDetails } from "./ParallelWritingDetails";
-import { useParallelDraftScroll } from "./useParallelDraftScroll";
 import { resolveParallelWritingTarget } from "./parallelWritingTarget";
-import { RetrievalProgressText } from "./RetrievalProgressText";
 import { documentWindowLimit } from "../../lib/context/documentRetrievalPolicy";
 import { semanticPrefs, subscribeSemanticPrefs } from "../../lib/context/semanticPrefs";
 import { OutputRecoveryPanel } from "./OutputRecoveryPanel";
-import { SemanticReport } from "./SemanticReport";
-import { FacetImageTrace } from "./FacetImageTrace";
 /**
  * 生成面板 — the task-driven half of the AI assistant (续写 / 重写 / 润色 /
  * 总结 / 自定义).
@@ -27,35 +20,16 @@ import { FacetImageTrace } from "./FacetImageTrace";
  * Task selection and reference management open bounded dialogs. Task options
  * stay in their own section; the footer ring opens the live input forecast.
  */
-
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import {
-  ChevronDown, ChevronRight, Copy, Crosshair, FileSearch, Layers, Library, ListChecks, Pin, Play,
-  Repeat, RotateCw, Square, X,
-} from "lucide-react";
-import { PromptViewer } from "./PromptViewer";
 import { usePlannedLimits } from "./usePlannedLimits";
-import type { StreamMessage } from "../../lib/ai/types";
 import { BatchRunModal } from "./BatchRunModal";
-import { SnippetPicker } from "./SnippetPicker";
 import { useSnippetSave } from "./SnippetSaveMenu";
 import { useBatchStore } from "../../stores/batchStore";
 import { draftCountFor, totalUsage, useAiTaskStore, type TaskKind } from "../../stores/aiTaskStore";
-import { useAgentStore } from "../../stores/agentStore";
-import { cardsForSurface } from "../../lib/agent/approvalRouting";
-import { panelDocumentOf, useComposerStore, type ContinueMode } from "../../stores/composerStore";
-import { AgentLog } from "./AgentLog";
-import { TaskPanel } from "./TaskPanel";
-import { sumTokens, taskDocRevision } from "../../lib/agent/logModel";
+import { useComposerStore } from "../../stores/composerStore";
 import { ReasoningControls } from "./ReasoningControls";
-import { ApprovalCard } from "./ApprovalCard";
-import { PlanCard } from "./PlanCard";
-import { RoundLimitCard } from "./RoundLimitCard";
-import { TruncationCard } from "./TruncationCard";
-import { QuestionCard } from "./QuestionCard";
-import { AutoApproveChip } from "./AutoApproveChip";
 import { useAiStore } from "../../stores/aiStore";
 import { useDocFormatStore } from "../../stores/docFormatStore";
 import { resolveTaskInstruction } from "../../lib/context/taskInstruction";
@@ -63,850 +37,51 @@ import { useWorkflowRoster } from "./useTaskForecast";
 import { presetForTools } from "../../lib/agent/presets";
 import { withCurrentTime } from "../../lib/context/clock";
 import { docxBriefingSection } from "../../lib/docx/briefing";
-import {
-  useAppStore, LORE_BUDGET_MIN, LORE_BUDGET_MAX, LORE_BUDGET_OPTIONS,
-} from "../../stores/appStore";
-import { MAX_DRAFTS, supportsParallelWriting, type Draft } from "../../lib/ai/drafts";
+import { useAppStore, LORE_BUDGET_MAX, LORE_BUDGET_OPTIONS } from "../../stores/appStore";
+import { MAX_DRAFTS, supportsParallelWriting } from "../../lib/ai/drafts";
 import { chatModels } from "../../lib/ai/configDb";
 import { resolveConn } from "../../lib/ai/conn";
-import { useEditorStore } from "../../stores/editorStore";
-import { getWritingFocus, useFocusBlock, useWritingFocus } from "../../stores/openDocument";
+import { useFocusBlock, useWritingFocus } from "../../stores/openDocument";
 import { useLoreStore } from "../../stores/loreStore";
 import { ScopeBand, ScopeMenu, type ScopeMenuAnchor } from "../lore/collections/ScopePicker";
 import { useMemoryStore } from "../../stores/memoryStore";
-import { useDocModel, useProjectStore, useSectionLabel, useTerms } from "../../stores/projectStore";
+import { useDocModel, useProjectStore, useTerms } from "../../stores/projectStore";
 import {
   locateAppendAnchor,
   profileSystemPrompt,
   resolveEditRange,
   resolveWritingComparisonRange,
-  spliceContinuation,
 } from "../../lib/context/rag";
-import { clearTarget } from "../../lib/editor/aiTarget";
-import { flashInserted } from "../../lib/editor/insertFlash";
+import { indexCategories, loadPinnedLore, savePinnedLore } from "../../lib/lore";
 import {
-  MAX_AUTO_LORE_ENTITIES, MAX_REFS_PER_ENTITY, MAX_REF_ENTITIES,
-  type LoreActivationReport,
-} from "../../lib/context/loreSelect";
-import {
-  indexCategories,
-  loadPinnedLore,
-  savePinnedLore,
-  type LoreEntity,
-} from "../../lib/lore";
-import {
-  MEMORY_MIN_DOC_CHARS,
-  MEMORY_SUGGEST_THRESHOLD_CHARS,
-  projectRelativePath,
-} from "../../lib/context/memory";
-import {
-  categoryLabel, defaultTask, findTask, profileLabel, taskDesc, taskLabel,
+  categoryLabel,
+  defaultTask,
+  findTask,
+  profileLabel,
+  taskDesc,
+  taskLabel,
   visibleTaskGroups,
 } from "../../lib/profile";
-import { BOOK_PREV_TAIL_NEAR_START_CHARS } from "../../lib/context/bookContext";
-import {
-  RECENT_WINDOW_MIN_CHARS, STATIC_LORE_BUDGET_MAX_TOKENS,
-} from "../../lib/context/budget";
-import {
-  planForecast, type ContextForecast, type ForecastSegmentKey,
-} from "../../lib/context/forecast";
-import { chapterTitle, groupVolumes, loadSpine, resolveVolumes, updateMembersOnDisk } from "../../lib/context/outline";
-import { addDoc, emptyMembers, isDocMember, parentRel, setFolder } from "../../lib/context/library";
-import { contextLabel } from "../../lib/ai/modelLabel";
-import { MOD_KEY } from "../../lib/platform";
+import { RECENT_WINDOW_MIN_CHARS } from "../../lib/context/budget";
+import { planForecast } from "../../lib/context/forecast";
 import { panelFade, springPanel, useMotionPreset } from "../../lib/motion";
 import { Select } from "../common/Select";
 import styles from "./AiPanel.module.css";
 import { resolveLorePins } from "../../lib/lore/resolvePins";
-import { baseName, isSamePath } from "../../lib/paths";
+import { isSamePath } from "../../lib/paths";
 import { providerFor } from "../../lib/ai/routes";
+import { useTaskOpening } from "./useTaskOpening";
+import { writingIsBusy, taskEdits } from "./taskEdits";
+import { defaultContinueMode, basename } from "./taskLabels";
+import { SectionHead, MemorySection, LoreSection, ExtraSection } from "./taskSections";
+import { TaskTarget } from "./TaskTarget";
+import { TaskInstructions } from "./TaskInstructions";
+import { TaskFooter } from "./TaskFooter";
+import { TaskResults } from "./TaskResults";
 
-const CONTINUE_LENGTH_OPTIONS = [200, 500, 1000, 2000];
-const CONTEXT_CHARS_OPTIONS = [0, 500, 1000, 2000];
-const DRAFT_COUNT_OPTIONS = Array.from({ length: MAX_DRAFTS }, (_, i) => i + 1);
 /** Verbatim window size used by tasks without a contextChars picker
  *  (continue/custom). Owned by lib/context/budget so it can't drift. */
 const DEFAULT_DETAIL_SPAN = RECENT_WINDOW_MIN_CHARS;
-const readyWritingDraft = (draft: Draft | null | undefined) =>
-  !!draft?.parallelModel && draft.done && !draft.error && !draft.stopped && !!draft.text.trim();
-
-function writingIsBusy() {
-  const { isSettingUp, isRunning } = useAiTaskStore.getState();
-  return isSettingUp || isRunning || useBatchStore.getState().running;
-}
-
-/**
- * Lore injection token-budget presets (see loreSelect / appStore). Presets cover
- * the common tiers; the adjacent number field takes any value in
- * [LORE_BUDGET_MIN, LORE_BUDGET_MAX] for large-context models.
- */
-
-/** Compact token count: 1000000 → "1M", 32000 → "32k", 600 → "600".
- *  Shares contextLabel's scale so a window reads the same here and in the
- *  model picker's badge. */
-function formatBudget(n: number): string {
-  return contextLabel(n) ?? String(n);
-}
-
-/** File name without its directory or `.md` extension. */
-function basename(path: string): string {
-  return (baseName(path) || path).replace(/\.md$/i, "");
-}
-
-/** Which paragraph (1-based, blank-line separated) an offset falls in. */
-function paragraphIndexAt(text: string, offset: number): number {
-  if (offset <= 0) return 1;
-  return text.slice(0, offset).split(/\n{2,}/).length;
-}
-
-/**
- * The mode to start from, when the author has not said.
- *
- * An empty chapter can only be opened; a marked passage is almost always
- * marked *in order to* write from it; anything else is the traditional append.
- */
-function defaultContinueMode(content: string, hasTarget: boolean): ContinueMode {
-  if (content.trim() === "") return "opening";
-  return hasTarget ? "expand" : "end";
-}
-
-/** Small uppercase section heading with an optional right-aligned meta slot. */
-function SectionHead({
-  label, meta, action,
-}: { label: string; meta?: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <div className={styles.sectionHead}>
-      <span className={styles.sectionLabel}>{label}</span>
-      {(meta || action) && (
-        <span className={styles.sectionRight}>
-          {meta && <span className={styles.sectionMeta}>{meta}</span>}
-          {action}
-        </span>
-      )}
-    </div>
-  );
-}
-
-// ─── Context allocation forecast ──────────────────────────────────────────────
-//
-// The forecast itself lives in lib/context/forecast.ts — a pure function that
-// takes **one** task object (the one that will actually run) and derives every
-// task-shaped branch from it. It used to be a useMemo right here, in a scope
-// that also held the *selected* task, and the tool-schema line read the wrong
-// one. See that file's header for what that cost.
-
-/**
- * Stacked bar + legend + a readout of the 窗口占用 the bar is a share of.
- *
- * The chip row that used to set it moved to 设置 → 上下文与记忆 on 2026-09-05
- * (one slider, 50–90%, instead of four chips duplicated across two surfaces).
- * The number stays here because the bar is meaningless without it — this is
- * the ceiling every segment is competing for — but changing it is one hop away.
- */
-function ContextAllocation({ forecast, contextSize, modelName }: {
-  forecast: ContextForecast | null; contextSize: number; modelName?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const { t } = useTranslation();
-  const terms = useTerms();
-  const contextUtilization = useAppStore((s) => s.contextUtilization);
-  const openSettings = useAppStore((s) => s.openSettings);
-  const title = modelName
-    ? t("ai.panel.parallel.modelForecast", { model: modelName })
-    : t("ai.panel.contextAllocation");
-
-  const LEGEND: Record<ForecastSegmentKey, { labelKey: string; fallback: string }> = {
-    // 与助手那条同名同色——它折进的东西也一样（工具 schema + 系统层）。
-    system: { labelKey: "ai.panel.allocSystem", fallback: "系统+工具" },
-    input:  { labelKey: "ai.panel.allocInput",  fallback: "选区/附加" },
-    recent: { labelKey: "ai.panel.allocRecent", fallback: "近期" },
-    lore:   { labelKey: "ai.panel.allocLore",   fallback: "{{entry}}" },
-    memory: { labelKey: "ai.panel.allocMemory", fallback: "前情" },
-    free:   { labelKey: "ai.panel.allocFree",   fallback: "余量" },
-  };
-
-  const total = forecast ? forecast.segments.reduce((n, s) => n + s.chars, 0) : 0;
-
-  return (
-    <>
-    <ForecastRing segments={forecast?.segments ?? null} open={open} onClick={() => setOpen(true)}
-      label={forecast ? `${title} · ${formatBudget(forecast.usedTokens)} / ${formatBudget(forecast.ceilingTokens)} tk` : title} />
-    {open && <GenerateDialog title={title} onClose={() => setOpen(false)}>
-    <div className={styles.section}>
-      <SectionHead
-        label={t("ai.panel.contextAllocation", { defaultValue: "上下文分配" })}
-        meta={
-          forecast
-            ? `${formatBudget(forecast.ceilingTokens)} / ${formatBudget(contextSize)} tk`
-            : undefined
-        }
-      />
-
-      {forecast && total > 0 ? (
-        <>
-          {/* 超上限时框变色。`free` 被 clamp 到 0，所以条本身永远画得满满当当
-              ——不点出来，一次会被预检门直接挡下的请求看上去和一次刚好装满的
-              一模一样。助手那条在同样的处境是红框加红数字。 */}
-          <div className={`${styles.allocBar} ${forecast.over ? styles.allocBarOver : ""}`}>
-            {forecast.segments.map((seg) => (
-              seg.chars > 0 && (
-                <span
-                  key={seg.key}
-                  className={`${styles.allocSeg} ${styles[`allocSeg_${seg.key}`]}`}
-                  style={{ flexGrow: seg.chars }}
-                  title={`${t(LEGEND[seg.key].labelKey, { defaultValue: LEGEND[seg.key].fallback, entry: terms.entry })} ≈ ${formatBudget(Math.round(seg.chars / forecast.charsPerToken))} tk`}
-                />
-              )
-            ))}
-          </div>
-          <div className={styles.allocLegend}>
-            {forecast.segments.map((seg) => (
-              <span key={seg.key} className={styles.allocLegendItem}>
-                <span className={`${styles.allocSwatch} ${styles[`allocSeg_${seg.key}`]}`} />
-                {t(LEGEND[seg.key].labelKey, { defaultValue: LEGEND[seg.key].fallback, entry: terms.entry })}
-                <span className={styles.allocLegendValue}>
-                  {formatBudget(Math.round(seg.chars / forecast.charsPerToken))}
-                </span>
-              </span>
-            ))}
-          </div>
-        </>
-      ) : (
-        <div className={styles.hintLine}>
-          {t("ai.panel.contextUtilizationUnset")}
-        </div>
-      )}
-
-      {/* 超上限的那句话，就在条底下。段里已经画出**是什么**占满了窗口（多半是
-          选区），这里说的是能拿它怎么办。 */}
-      {forecast?.over && (
-        <div className={styles.allocOverNote}>
-          {t("ai.panel.forecastOver", {
-            used: formatBudget(forecast.usedTokens),
-            ceiling: formatBudget(forecast.ceilingTokens),
-          })}
-        </div>
-      )}
-
-      <div className={styles.controlRow}>
-        <span className={styles.controlLabel}>
-          {t("ai.panel.contextUtilization", { defaultValue: "窗口占用" })}
-        </span>
-        <button
-          className={styles.linkBtn}
-          onClick={() => { setOpen(false); openSettings("context-memory"); }}
-          title={t("ai.panel.contextUtilizationGoHint", {
-            defaultValue: "在「设置 · 上下文与记忆」里调",
-          })}
-        >
-          {t("ai.panel.contextUtilizationGo", { defaultValue: "设置里调" })} →
-        </button>
-        <span className={styles.controlUnit}>
-          {contextSize > 0
-            ? `${Math.round(contextUtilization * 100)}%`
-            : t("ai.panel.contextUtilizationNoWindow", { defaultValue: "未声明窗口" })}
-        </span>
-      </div>
-
-    </div>
-    </GenerateDialog>}
-    </>
-  );
-}
-
-// ─── Story memory ─────────────────────────────────────────────────────────────
-
-/**
- * 前情提要 strip: coverage as a progress bar, plus the checkpoint warning when
- * the request is about to skip a large uncovered stretch of the document.
- */
-function MemorySection({ detailSpan, appendMode }: { detailSpan: number; appendMode: boolean }) {
-  const { t } = useTranslation();
-  const { memory, freshness, isGenerating, progress, error, notice, generate, abort } =
-    useMemoryStore();
-  const content = useEditorStore((s) => s.content);
-  const selectionRange = useAiTaskStore((s) => s.selectionRange);
-
-  // Text that will NOT be sent verbatim: everything before the detail window.
-  // Its anchor differs by task — edit tasks reference text before the selection
-  // (its start); continue writes after the selection (its end) or the doc end.
-  const anchor = appendMode
-    ? (selectionRange?.to ?? content.length)
-    : (selectionRange?.from ?? content.length);
-  const preDetail = Math.max(0, anchor - detailSpan);
-
-  const staleCount =
-    memory && freshness && freshness.firstStaleIndex >= 0
-      ? memory.segments.length - freshness.firstStaleIndex
-      : 0;
-  const freshCovered = memory
-    ? staleCount > 0
-      ? freshness!.firstStaleIndex > 0
-        ? memory.segments[freshness!.firstStaleIndex - 1].to
-        : 0
-      : memory.coveredChars
-    : 0;
-  const gap = Math.max(0, preDetail - freshCovered);
-
-  const needsCreate = !memory && preDetail > MEMORY_SUGGEST_THRESHOLD_CHARS;
-  const needsUpdate = !!memory && (gap > MEMORY_SUGGEST_THRESHOLD_CHARS || staleCount > 0);
-
-  // Short docs without a memory need no strip at all.
-  if (!memory && content.length < MEMORY_MIN_DOC_CHARS) return null;
-
-  const pct = content.length > 0 ? Math.min(100, Math.round((freshCovered / content.length) * 100)) : 0;
-  const tail = Math.max(0, content.length - freshCovered);
-
-  return (
-    <div className={styles.section}>
-      <SectionHead
-        label={t("ai.memory.title")}
-        meta={
-          isGenerating && progress
-            ? t("ai.memory.generating", { done: progress.done, total: progress.total })
-            : memory
-              ? t("ai.memory.coverage", {
-                  defaultValue: "{{covered}} / {{total}} 字已摘要 {{pct}}%",
-                  covered: freshCovered.toLocaleString(),
-                  total: content.length.toLocaleString(),
-                  pct,
-                })
-              : t("ai.memory.statusNone")
-        }
-        action={
-          isGenerating ? (
-            <button className={styles.linkBtn} onClick={abort}>{t("ai.panel.stop")}</button>
-          ) : (
-            <button className={styles.linkBtn} onClick={() => void generate()}>
-              {memory ? t("ai.memory.btnUpdate") : t("ai.memory.btnCreate")}
-            </button>
-          )
-        }
-      />
-
-      <div className={styles.progressTrack}>
-        <span
-          className={`${styles.progressFill} ${staleCount > 0 ? styles.progressFillStale : ""}`}
-          style={{ transform: `scaleX(${pct / 100})` }}
-        />
-      </div>
-
-      {memory && tail > 0 && (
-        <div className={styles.hintLine}>
-          {t("ai.memory.tailNote", {
-            defaultValue: "剩余 {{chars}} 字为最近段落，将以原文进入提示。",
-            chars: tail.toLocaleString(),
-          })}
-        </div>
-      )}
-      {staleCount > 0 && (
-        <div className={styles.hintLine}>
-          {t("ai.memory.statusStale", { count: staleCount }).replace(/^[，,]\s*/, "")}
-        </div>
-      )}
-      {(needsCreate || needsUpdate) && !isGenerating && (
-        <div className={styles.warnLine}>
-          {needsCreate
-            ? t("ai.memory.hintCreate", { chars: preDetail.toLocaleString() })
-            : t("ai.memory.hintUpdate", { chars: gap.toLocaleString() })}
-        </div>
-      )}
-      {notice && !isGenerating && <div className={styles.hintLine}>{notice}</div>}
-      {error && <div className={styles.errorLine}>{error}</div>}
-    </div>
-  );
-}
-
-// ─── Lore picker ──────────────────────────────────────────────────────────────
-
-/** Collapsible extra-options section (outline / additional knowledge). */
-function ExtraSection({
-  label, badge, children,
-}: { label: string; badge?: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={styles.extraSection}>
-      <button className={styles.extraSectionToggle} onClick={() => setOpen((v) => !v)}>
-        <span className={styles.extraSectionChevron}>
-          {open ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-        </span>
-        <span className={styles.extraSectionLabel}>{label}</span>
-        {badge && <span className={styles.extraSectionBadge}>{badge}</span>}
-      </button>
-      {open && <div className={styles.extraSectionContent}>{children}</div>}
-    </div>
-  );
-}
-
-/**
- * 指定设定 — two-level tree: pin whole entities, or expand one and pin
- * individual facets ("dirPath#file"). Facet pins imply the entity core, and
- * pinning two same-group facets overrides their exclusion.
- */
-function LoreSection({
-  entities, search, setSearch, selectedPaths, toggle, charsPerToken,
-}: {
-  entities: (Pick<LoreEntity, "dirPath" | "name" | "aliases" | "facets" | "stateGroups"> & { categoryLabel: string })[];
-  search: string;
-  setSearch: (v: string) => void;
-  selectedPaths: string[];
-  toggle: (path: string) => void;
-  charsPerToken: number;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const terms = useTerms();
-  const knowledgeLabel = useSectionLabel("knowledge");
-  const loreBudgetTokens = useAppStore((s) => s.loreBudgetTokens);
-  const setLoreBudgetTokens = useAppStore((s) => s.setLoreBudgetTokens);
-  const activeModel = useActiveChatModel();
-  const contextSize = usePlannedLimits(activeModel).contextSize ?? 0;
-  // Without a declared window there is no dynamic plan *and* no pre-flight
-  // check, so the planner hard-caps lore. Say so rather than silently ignoring
-  // a bigger setting the author just typed in.
-  const loreCapped = contextSize <= 0 && loreBudgetTokens > STATIC_LORE_BUDGET_MAX_TOKENS;
-  const [selectedOnly, setSelectedOnly] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // Uncommitted text in the budget field. Held separately so typing "12000"
-  // isn't clamped digit-by-digit; committed (and clamped by the store) on
-  // blur/Enter, and dropped whenever a preset chip takes over.
-  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
-
-  const commitBudgetDraft = () => {
-    if (budgetDraft === null) return;
-    const parsed = parseInt(budgetDraft, 10);
-    if (Number.isFinite(parsed)) setLoreBudgetTokens(parsed);
-    setBudgetDraft(null); // revert to the stored (clamped) value either way
-  };
-
-  const toggleExpanded = (dirPath: string) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(dirPath)) next.delete(dirPath); else next.add(dirPath);
-      return next;
-    });
-
-  const selectedEntities = entities.filter((e) =>
-    selectedPaths.includes(e.dirPath) || e.facets.some((f) =>
-      selectedPaths.includes(`${e.dirPath}#${f.file}`)));
-  const query = search.trim().toLowerCase();
-  const visibleEntities = (selectedOnly ? selectedEntities : entities).filter((e) =>
-    !query || [e.name, ...e.aliases, e.categoryLabel].some((text) =>
-      text.toLowerCase().includes(query)));
-
-  const estTk = (chars: number) => Math.ceil(chars / charsPerToken);
-
-  return (
-    <div className={styles.section}>
-      <SectionHead label={t("ai.panel.referenceMaterials")} action={
-        <button type="button" className={styles.linkBtn} aria-haspopup="dialog" onClick={() => setOpen(true)}>{t("ai.panel.managePins")}</button>
-      } />
-      <div className={styles.hintLine}>{t("ai.panel.pinsSummary", { count: selectedEntities.length, kb: terms.kb })}</div>
-      <div className={styles.chipGroup}>
-        {selectedEntities.slice(0, 2).map(entity => <span key={entity.dirPath} className={styles.pinnedChip}>
-          <button type="button" className={styles.linkBtn} onClick={() => setOpen(true)}>{entity.name}</button>
-          <button type="button" className={styles.linkBtn} aria-label={t("ai.panel.removePin", { name: entity.name })}
-            onClick={() => {
-              if (selectedPaths.includes(entity.dirPath)) toggle(entity.dirPath);
-              entity.facets.forEach(facet => {
-                const path = `${entity.dirPath}#${facet.file}`;
-                if (selectedPaths.includes(path)) toggle(path);
-              });
-            }}><X size={12} /></button>
-        </span>)}
-        {selectedEntities.length > 2 && <button type="button" className={styles.linkBtn} onClick={() => setOpen(true)}>
-          {t("ai.panel.morePins", { count: selectedEntities.length - 2 })}</button>}
-      </div>
-      {open && <GenerateDialog title={t("ai.panel.managePins")} onClose={() => setOpen(false)}>
-      <p className={styles.hintLine}>{t("ai.panel.pinsExplanation", { kb: terms.kb })}</p>
-      <details><summary>{t("ai.panel.loreBudget", { entry: terms.entry })} · {formatBudget(loreBudgetTokens)} tk</summary>
-      <SectionHead
-        label={t("ai.panel.loreBudget", { entry: terms.entry })}
-        action={
-          <div className={styles.chipGroup}>
-            {LORE_BUDGET_OPTIONS.map((n) => (
-              <button
-                key={n}
-                className={`${styles.chip} ${loreBudgetTokens === n ? styles.chipActive : ""}`}
-                onClick={() => { setBudgetDraft(null); setLoreBudgetTokens(n); }}
-                title={t("ai.panel.loreBudgetHint", {
-                  min: LORE_BUDGET_MIN,
-                  max: LORE_BUDGET_MAX.toLocaleString(),
-                  knowledge: knowledgeLabel,
-                })}
-              >
-                {formatBudget(n)}
-              </button>
-            ))}
-            <input
-              className={styles.budgetInput}
-              type="number"
-              min={LORE_BUDGET_MIN}
-              max={LORE_BUDGET_MAX}
-              step={100}
-              value={budgetDraft ?? String(loreBudgetTokens)}
-              onChange={(e) => setBudgetDraft(e.target.value)}
-              onBlur={commitBudgetDraft}
-              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-              title={t("ai.panel.loreBudgetHint", {
-                min: LORE_BUDGET_MIN,
-                max: LORE_BUDGET_MAX.toLocaleString(),
-                knowledge: knowledgeLabel,
-              })}
-              aria-label={t("ai.panel.loreBudget", { entry: terms.entry })}
-            />
-          </div>
-        }
-      />
-
-      </details>
-      <div className={styles.chipGroup}>
-        <button
-          type="button"
-          className={`${styles.chip} ${!selectedOnly ? styles.chipActive : ""}`}
-          aria-pressed={!selectedOnly}
-          onClick={() => setSelectedOnly(false)}
-        >
-          {t("ai.panel.loreShowAll")}
-        </button>
-        <button
-          type="button"
-          className={`${styles.chip} ${selectedOnly ? styles.chipActive : ""}`}
-          aria-pressed={selectedOnly}
-          onClick={() => { setSelectedOnly(true); setSearch(""); }}
-        >
-          {t("ai.panel.loreShowSelected", { count: selectedEntities.length })}
-        </button>
-      </div>
-
-      <input
-        className={styles.searchInput}
-        aria-label={t("ai.panel.continueLoreSearch", { entry: terms.entry })}
-        placeholder={t("ai.panel.continueLoreSearch", { entry: terms.entry })}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
-
-      <div className={styles.loreList}>
-        {visibleEntities.length === 0 ? (
-          <span className={styles.loreEmpty}>{query
-            ? t("ai.panel.loreSearchEmpty")
-            : selectedOnly ? t("ai.panel.loreSelectedEmpty")
-            : t("ai.panel.continueLoreEmpty", { entry: terms.entry })}</span>
-        ) : (
-          visibleEntities.map((entity) => {
-            const facets = entity.facets ?? [];
-            const isExpanded = selectedOnly || expanded.has(entity.dirPath);
-            const isPinned = selectedPaths.includes(entity.dirPath);
-            const pinnedFacetCount = facets.filter((f) =>
-              selectedPaths.includes(`${entity.dirPath}#${f.file}`)
-            ).length;
-            const entityChars = facets.reduce((n, f) => n + f.charCount, 0);
-            return (
-              <div key={entity.dirPath}>
-                <label className={`${styles.loreItem} ${isPinned ? styles.loreItemPinned : ""}`}>
-                  <input
-                    type="checkbox"
-                    checked={isPinned}
-                    onChange={() => toggle(entity.dirPath)}
-                  />
-                  <span className={styles.loreName}>{entity.name}</span>
-                  <span className={styles.loreCat}>{entity.categoryLabel}</span>
-                  {facets.length > 0 && (
-                    <>
-                      <span className={styles.loreCount}>
-                        {t("ai.panel.loreFacetCount", {
-                          defaultValue: "{{n}} 条",
-                          n: facets.length,
-                        })}
-                      </span>
-                      {(isPinned || pinnedFacetCount > 0) && entityChars > 0 && (
-                        <span className={styles.loreTk}>· {estTk(entityChars)}tk</span>
-                      )}
-                      {!selectedOnly && <button
-                        className={styles.loreExpand}
-                        onClick={(ev) => { ev.preventDefault(); toggleExpanded(entity.dirPath); }}
-                        title={t("ai.panel.loreFacets")}
-                      >
-                        <Layers size={10} strokeWidth={1.8} />
-                        {pinnedFacetCount > 0 ? `${pinnedFacetCount}/${facets.length}` : ""}
-                        {isExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-                      </button>}
-                    </>
-                  )}
-                </label>
-                {isExpanded && facets.filter((f) => !selectedOnly ||
-                  selectedPaths.includes(`${entity.dirPath}#${f.file}`)).map((f) => {
-                  const pinPath = `${entity.dirPath}#${f.file}`;
-                  return (
-                    <label key={pinPath} className={`${styles.loreItem} ${styles.loreItemFacet}`}>
-                      <input
-                        type="checkbox"
-                        checked={selectedPaths.includes(pinPath)}
-                        onChange={() => toggle(pinPath)}
-                      />
-                      <span className={styles.loreName}>{f.title}</span>
-                      {f.group && <span className={styles.loreGroup}>{entity.stateGroups?.find((g) => g.id === f.group)?.name ?? f.group}</span>}
-                      <span className={styles.loreTk}>~{estTk(f.charCount)} tk</span>
-                    </label>
-                  );
-                })}
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {loreCapped && (
-        <div className={styles.warnLine}>
-          {t("ai.panel.loreBudgetStaticCap", {
-            cap: STATIC_LORE_BUDGET_MAX_TOKENS.toLocaleString(),
-            entry: terms.entry,
-          })}
-        </div>
-      )}
-      </GenerateDialog>}
-    </div>
-  );
-}
-
-// ─── Results column ───────────────────────────────────────────────────────────
-
-/** Post-assembly transparency: what got injected, what was dropped and why. */
-function LoreReportSection({
-  report, charsPerToken, onRaiseBudget, collapseDropped = false,
-}: { report: LoreActivationReport; charsPerToken: number; onRaiseBudget: () => void; collapseDropped?: boolean }) {
-  const { t } = useTranslation();
-  const terms = useTerms();
-  const estTk = (chars: number) => Math.ceil(chars / charsPerToken);
-
-  const dropReason = (reason: string) =>
-    reason === "no-key" ? t("ai.panel.loreDropNoKey")
-    : reason === "budget" ? t("ai.panel.loreDropBudget")
-    : reason === "resident" ? t("ai.panel.loreDropResident")
-    : reason === "hidden" ? t("ai.panel.loreDropHidden")
-    : t("ai.panel.loreDropManual");
-
-  const overBudget = report.entities.some((e) =>
-    e.droppedFacets.some((d) => d.reason === "budget"));
-
-  const droppedRows = (entity: LoreActivationReport["entities"][number]) =>
-    (["no-key", "manual-only", "resident", "budget", "hidden"] as const).map((reason) => {
-      const facets = entity.droppedFacets.filter((d) => d.reason === reason);
-      const images = reason === "budget" ? entity.droppedImages : 0;
-      if (facets.length === 0 && !images) return null;
-      return (
-        <div key={reason} className={styles.chipRow}>
-          <span className={styles.droppedLabel}>{dropReason(reason)}</span>
-          {facets.map((d) => (
-            <span key={`drop-${d.file}`} className={styles.droppedChip} title={dropReason(d.reason)}>
-              {d.title}
-            </span>
-          ))}
-          {images ? (
-            <span className={styles.droppedChip} title={dropReason("budget")}>
-              {`${t("ai.panel.loreGallery")} ×${images}`}
-            </span>
-          ) : null}
-        </div>
-      );
-    });
-
-  return (
-    <div className={styles.resultSection}>
-      <SectionHead
-        label={t("ai.panel.loreReportTitle", { entry: terms.entry })}
-        meta={`${estTk(report.usedChars)} / ${estTk(report.budgetChars)} tk`}
-      />
-      <div className={styles.hintLine}><SemanticReport report={report} /></div>
-      <FacetImageTrace images={report.facetImages} className={styles.hintLine} />
-      {report.stateGroups && <div className={styles.hintLine} role="status">
-        {report.stateGroups.text.split("\n").filter(Boolean).map((line, i) => <div key={i}>{line}</div>)}
-        {report.stateGroups.degraded && <div>{t("ai.panel.stateGroupsDegraded")}</div>}
-        {report.stateGroups.omitted && <div>{t("ai.panel.stateGroupsOmitted")}</div>}
-      </div>}
-      {report.documentRetrieval && <div className={styles.hintLine} role="status">
-        {t(`semantic.documentStatus.${report.documentRetrieval.status}`, {
-          n: report.documentRetrieval.matches.length, total: report.documentRetrieval.considered,
-        })}
-        {report.documentRetrieval.matches.map((match) => <div key={match.from}>
-          {t("semantic.documentExcerpt", { from: match.from + 1, to: match.to })} · {match.score.toFixed(2)}
-        </div>)}
-      </div>}
-      {report.entities.length === 0 ? (
-        <div className={styles.hintLine}>{t("ai.panel.loreReportEmpty")}</div>
-      ) : (
-        report.entities.map((e) => (
-          <div key={e.dirPath} className={styles.injectedEntity}>
-            <div className={styles.injectedName}>
-              {e.reason === "pinned" && <Pin size={10} strokeWidth={1.8} />}
-              {e.name}
-              {e.aliases && <span className={styles.injectedAlias}>{e.aliases}</span>}
-              {/* Naming who cited it, not just that something did — the author's
-                  next move is to open that entry and edit the citation, and
-                  「被引用带入」 alone does not tell them which one. */}
-              {e.reason === "ref" && e.refFrom && (
-                <span className={styles.injectedAlias}>
-                  {t("ai.panel.loreRefFrom", {
-                    name: e.refFrom,
-                    defaultValue: "← 由〈{{name}}〉引用带入（仅摘要）",
-                  })}
-                </span>
-              )}
-            </div>
-            <div className={styles.chipRow}>
-              {e.layers.filter((l) => l.kind !== "summary").map((l, i) => (
-                <span
-                  key={`${l.kind}-${l.file ?? i}`}
-                  className={styles.injectedChip}
-                  title={l.matchedKeys?.length
-                    ? t("ai.panel.loreMatchedKeys", { keys: l.matchedKeys.join(", ") })
-                    : undefined}
-                >
-                  {l.pinned && <Pin size={8} strokeWidth={1.8} />}
-                  {l.kind === "core"
-                    ? t("ai.panel.loreCore") + (l.truncated ? "✂" : "")
-                    : l.kind === "gallery"
-                      ? `${t("ai.panel.loreGallery")} ×${l.count ?? 0}`
-                      : l.title}
-                  <span className={styles.injectedTk}>{estTk(l.chars)}</span>
-                </span>
-              ))}
-            </div>
-            {collapseDropped && (e.droppedFacets.length > 0 || !!e.droppedImages) ? (
-              <details>
-                <summary>{t("ai.panel.parallel.excluded")}</summary>
-                <div className={styles.section}>{droppedRows(e)}</div>
-              </details>
-            ) : droppedRows(e)}
-          </div>
-        ))
-      )}
-      {/* No silent caps: an auto-match the entity cap cut never appears above,
-          so without this line a shortened list reads as "this is everything
-          that matched" — and the author goes off tuning an entry that was
-          never in the running. Raising the budget does not buy these back
-          (the cap counts entities, not chars), so no action link. */}
-      {report.refCapped ? (
-        <div className={styles.hintLine}>
-          {t("ai.panel.loreRefCapped", {
-            n: report.refCapped,
-            per: MAX_REFS_PER_ENTITY,
-            total: MAX_REF_ENTITIES,
-            defaultValue: "另有 {{n}} 条被引用的条目未列入（每条最多带 {{per}} 条、全局最多 {{total}} 条）",
-          })}
-        </div>
-      ) : null}
-      {report.refOutOfScope ? (
-        <div className={styles.hintLine}>
-          {t("ai.panel.loreRefOutOfScope", {
-            n: report.refOutOfScope,
-            defaultValue: "另有 {{n}} 条被引用的条目在取材范围之外，未带入",
-          })}
-        </div>
-      ) : null}
-      {report.autoCapped ? (
-        <div className={styles.hintLine}>
-          {t("ai.panel.loreAutoCapped", {
-            n: report.autoCapped,
-            cap: MAX_AUTO_LORE_ENTITIES,
-            defaultValue: "另有 {{n}} 条匹配未列入（每次最多取 {{cap}} 条，按命中词长度排序）",
-          })}
-        </div>
-      ) : null}
-      {overBudget && (
-        <button className={styles.linkBtn} onClick={onRaiseBudget}>
-          {t("ai.panel.loreRaiseBudget", { defaultValue: "提高预算" })} →
-        </button>
-      )}
-    </div>
-  );
-}
-
-/**
- * Error block with the recoveries that are actually actionable here.
- *
- * The order is the order they get reached for. A failure the author can fix by
- * re-running is already fixed by 重试; the ones that aren't — a safety filter, a
- * context overflow, a provider that rejects a tool schema — are answered either
- * by a different model or by reading what was really sent. Copying the message
- * is last because it is for asking someone else.
- */
-function ErrorBlock({
-  message, onRetry, onSwitchModel, messages,
-}: {
-  message: string;
-  onRetry: (() => void) | null;
-  /** Opens the header's model picker; the retry fires once a model is chosen. */
-  onSwitchModel?: () => void;
-  /** What this run sent — enables 查看完整提示 when the run got that far. */
-  messages?: StreamMessage[] | null;
-}) {
-  const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const [showPrompt, setShowPrompt] = useState(false);
-
-  const copy = () => {
-    void navigator.clipboard.writeText(message).then(
-      () => { setCopied(true); setTimeout(() => setCopied(false), 1600); },
-      () => { /* clipboard may be blocked — the text is on screen either way */ },
-    );
-  };
-
-  return (
-    <div className={styles.errorBlock}>
-      <div className={styles.errorBody}>{message}</div>
-      <div className={styles.errorActions}>
-        {onRetry && (
-          <button className={styles.btnSecondary} onClick={onRetry}>
-            <RotateCw size={10} strokeWidth={1.8} /> {t("ai.panel.retry", { defaultValue: "重试" })}
-          </button>
-        )}
-        {onRetry && onSwitchModel && (
-          <button
-            className={styles.btnSecondary}
-            onClick={onSwitchModel}
-            title={t("ai.panel.switchModelRetryHint", {
-              defaultValue: "打开模型选择器；选定后自动重跑本次请求",
-            })}
-          >
-            <Repeat size={10} strokeWidth={1.8} />
-            {t("ai.panel.switchModelRetry", { defaultValue: "换模型重试" })}
-          </button>
-        )}
-        {messages && messages.length > 0 && (
-          <button className={styles.btnSecondary} onClick={() => setShowPrompt(true)}>
-            <FileSearch size={10} strokeWidth={1.8} />
-            {t("ai.panel.viewPrompt", { defaultValue: "查看完整提示词" })}
-          </button>
-        )}
-        <button className={styles.btnSecondary} onClick={copy}>
-          <Copy size={10} strokeWidth={1.8} />
-          {copied
-            ? t("ai.panel.copied", { defaultValue: "已复制" })
-            : t("ai.panel.copyError", { defaultValue: "复制错误" })}
-        </button>
-      </div>
-      {showPrompt && messages && (
-        <PromptViewer messages={messages} onClose={() => setShowPrompt(false)} />
-      )}
-    </div>
-  );
-}
-
-function ErrorPromptAction({ messages }: { messages: StreamMessage[] }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className={styles.btnSecondary} onClick={() => setOpen(true)}>
-        <FileSearch size={10} strokeWidth={1.8} />
-        {t("ai.panel.viewPrompt", { defaultValue: "查看完整提示词" })}
-      </button>
-      {open && <PromptViewer messages={messages} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
 
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
@@ -916,9 +91,9 @@ export function AiPanel() {
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
   const [taskSearch, setTaskSearch] = useState("");
   const {
-    isSettingUp, isRunning, retrievalProgress, drafts, activeDraftId, error, agentLog, taskWorkspace,
-    loreReport, sourceFilePath, outputSourceText, outputEditTarget, outputContinueTarget, adoptedDraftId, lastMessages,
-    runTask, abort, clearOutput, setActiveDraft, selection, selectionRange, selectionSource, selectionSourceText,
+    isSettingUp, isRunning, drafts, activeDraftId, error, agentLog,
+    sourceFilePath, outputSourceText, outputEditTarget, outputContinueTarget,
+    runTask, abort, clearOutput, selection, selectionRange, selectionSource, selectionSourceText,
     clearSelectionFrom, requestedTask, requestedInstruction, setRequestedTask,
   } = useAiTaskStore();
   // The draft the pane shows and the insert actions target. A run always seeds
@@ -930,7 +105,7 @@ export function AiPanel() {
   const writingBatchId = parallelResult ? drafts[0]?.id : undefined;
   const [configBatchId, setConfigBatchId] = useState<string>();
   const showWritingConfig = parallelResult && configBatchId === writingBatchId;
-  const adoptedModel = drafts.find(d => d.id === adoptedDraftId)?.parallelModel?.name;
+
   const usage = totalUsage(drafts);
   const {
     models, modelGroups, providers, prompts, activeModelId, activePromptId, setActivePrompt, subAgents,
@@ -953,10 +128,7 @@ export function AiPanel() {
   const memory = useMemoryStore((s) => s.memory);
   const docs = useDocModel();
   const terms = useTerms();
-  const priorAllLabel = useSectionLabel("priorAll");
-  const priorRecapLabel = useSectionLabel("priorRecap");
-  const draftCount = useAppStore((s) => s.draftCount);
-  const setDraftCount = useAppStore((s) => s.setDraftCount);
+
   const loreBudgetTokens = useAppStore((s) => s.loreBudgetTokens);
   const setLoreBudgetTokens = useAppStore((s) => s.setLoreBudgetTokens);
   const contextUtilization = useAppStore((s) => s.contextUtilization);
@@ -999,109 +171,17 @@ export function AiPanel() {
     if (task.id !== selectedTask) setSelectedTask(task.id);
   }, [task.id, selectedTask, setSelectedTask]);
   const { continueLength, contextChars, agentMode } = useComposerStore((s) => s.panelSettings);
-  const setPanelSettings = useComposerStore((s) => s.setPanelSettings);
+
   // Batch clause run (tasks declaring `batch`) — modal state only; the run
   // itself lives in batchStore and survives the modal being closed.
   const [showBatch, setShowBatch] = useState(false);
   const batchRunning = useBatchStore((s) => s.running);
   const writingBusy = isSettingUp || isRunning || batchRunning;
 
-  // ── Opening mode ──────────────────────────────────────────────────────────
-  // A chapter with nothing in it has no 【近期内容】, so whatever bridge gets
-  // injected is the only prose in the prompt and "continue from the end" means
-  // "continue the previous chapter". Below the threshold the author decides
-  // explicitly instead of discovering it in the output.
-  const { openingMode, bridgePath: savedBridgePath, pickedMode } = useComposerStore(
-    (s) => panelDocumentOf(s, activeFilePath),
-  );
-  const setPanelDocument = useComposerStore((s) => s.setPanelDocument);
-  const [volumes, setVolumes] = useState<
-    { name: string; chapters: { path: string; title: string }[] }[]
-  >([]);
-
-  // Whether to bridge is a question about the chapter's *age*, not about where
-  // this particular continuation goes — a chapter with barely anything in it
-  // has no continuity of its own yet, whichever spot you write at.
-  //
-  // Gated on the profile too: with no prior-document context there is nothing to
-  // bridge *from*, so the control would offer a choice that changes nothing. This
-  // also suppresses the spine read below, which would be a disk hit for an
-  // ordering the project doesn't have.
-  const wantsOpeningChoice =
-    docs.priorContext &&
-    // `task.continuation` rather than the `isContinue` alias declared further
-    // down — this block runs before it, and duplicating the read is cheaper than
-    // hoisting the whole task-derived section above the state hooks.
-    !!task.continuation && content.trim().length < BOOK_PREV_TAIL_NEAR_START_CHARS;
-
-  // The book's chapter spine, for the bridge picker. Loaded only when the
-  // control can actually appear — resolveVolumes reads the outline off disk.
-  useEffect(() => {
-    if (!wantsOpeningChoice || !projectPath) { setVolumes([]); return; }
-    let cancelled = false;
-    void (async () => {
-      const resolved = await resolveVolumes(projectPath, fileTree);
-      if (cancelled) return;
-      setVolumes(resolved.map((v) => ({
-        name: v.name,
-        chapters: v.chapters.map((c) => ({ path: c.path, title: chapterTitle(c) })),
-      })));
-    })();
-    return () => { cancelled = true; };
-  }, [wantsOpeningChoice, projectPath, fileTree, spineRev]);
-
-  // 续写 finds the previous document and the 前情 only inside the library
-  // (docs/feature/library-plan.md → 第四期). A chapter outside it gets neither,
-  // silently — so say so where the continuation is set up, with the one-click
-  // way back in. Only for a file the library could hold at all (a chapter of
-  // some workspace folder — not a lore facet or an assets/ note). "excluded"
-  // = its folder is in the library but this doc was taken out of it.
-  const activeRel = projectPath && activeFilePath ? projectRelativePath(projectPath, activeFilePath) : null;
-  const workspaceChapters = useMemo(
-    () => new Set(projectPath ? groupVolumes(fileTree, projectPath).flatMap((v) => v.chapters.map((c) => c.relPath)) : []),
-    [fileTree, projectPath],
-  );
-  const [outsideLibrary, setOutsideLibrary] = useState<null | "outside" | "excluded">(null);
-  useEffect(() => {
-    const applicable = !!task.continuation && docs.priorContext && !!projectPath && !!activeRel
-      && workspaceChapters.has(activeRel);
-    if (!applicable) { setOutsideLibrary(null); return; }
-    let cancelled = false;
-    void loadSpine(projectPath).then((spine) => {
-      if (cancelled) return;
-      const members = spine?.members ?? emptyMembers();
-      if (isDocMember(members, activeRel)) setOutsideLibrary(null);
-      else setOutsideLibrary(members.folders.includes(parentRel(activeRel)) ? "excluded" : "outside");
-    });
-    return () => { cancelled = true; };
-  }, [task.continuation, docs.priorContext, projectPath, activeRel, workspaceChapters, spineRev]);
-  const addActiveToLibrary = async () => {
-    if (!projectPath || !activeRel) return;
-    try {
-      // Excluded from a folder that is in → just this doc back (the author's
-      // other exclusions stand). Otherwise the folder whole — the doc's
-      // neighbours are what 续写 needs to see.
-      await updateMembersOnDisk(projectPath, (m) =>
-        outsideLibrary === "excluded" ? addDoc(m, activeRel) : setFolder(m, parentRel(activeRel), true));
-      spineChanged();
-    } catch (e) {
-      console.error("[ai-panel] adding the document to the library failed:", e);
-    }
-  };
-
-  // Everything before this chapter in book order — bridging forward would be
-  // narratively backwards, so the picker only offers what precedes it. Spans
-  // volumes, which the automatic pick (same-volume only) cannot.
-  const bridgeCandidates = (() => {
-    const flat = volumes.flatMap((v) => v.chapters.map((c) => ({ ...c, volume: v.name })));
-    const idx = flat.findIndex((c) => isSamePath(c.path, activeFilePath));
-    return idx < 0 ? [] : flat.slice(0, idx);
-  })();
-
-  // Preserve a manual bridge through remounts and asynchronous spine loading.
-  // If it no longer precedes this document, use the nearest valid predecessor.
-  const bridgePath = bridgeCandidates.find((c) => isSamePath(c.path, savedBridgePath))?.path
-    ?? bridgeCandidates[bridgeCandidates.length - 1]?.path ?? null;
+  const { pickedMode, openingMode, savedBridgePath, wantsOpeningChoice, bridgePath, activeRel,
+    setPanelDocument, outsideLibrary, addActiveToLibrary, bridgeCandidates, volumes } = useTaskOpening({
+    activeFilePath, docs, task, content, projectPath, fileTree, spineRev, spineChanged,
+  });
 
   // Lore picker state — initialized from persisted pins, reloaded on project switch.
   const [selectedLorePaths, setSelectedLorePaths] = useState<string[]>(() =>
@@ -1119,7 +199,7 @@ export function AiPanel() {
   //
   // Outline + extra knowledge state (continue)
   const outline = useComposerStore((s) => s.panelOutline);
-  const setOutline = useComposerStore((s) => s.setPanelOutline);
+
   const additionalKnowledge = useComposerStore((s) => s.panelKnowledge);
   const setAdditionalKnowledge = useComposerStore((s) => s.setPanelKnowledge);
 
@@ -1129,25 +209,9 @@ export function AiPanel() {
 
   const customInstr = useComposerStore((s) => s.panelInstruction);
   const setCustomInstr = useComposerStore((s) => s.setPanelInstruction);
-  const instrRef = useRef<HTMLTextAreaElement>(null);
+
   // Right-click → 存为片段 on the custom-instruction box.
   const snippetSave = useSnippetSave();
-  // 同 AgentChat：只渲染没有 surface 标记的卡片（lib/agent/approvalRouting）。
-  const pendingApprovals = cardsForSurface(useAgentStore((s) => s.pending), null);
-  const pendingPlans = cardsForSurface(useAgentStore((s) => s.pendingPlans), null);
-  const pendingRoundLimits = cardsForSurface(useAgentStore((s) => s.pendingRoundLimits), null);
-  const pendingTruncations = cardsForSurface(useAgentStore((s) => s.pendingTruncations), null);
-  const pendingQuestions = cardsForSurface(useAgentStore((s) => s.pendingQuestions), null);
-  const taskAbortController = useAiTaskStore((s) => s.abortController);
-  const outputRef = useRef<HTMLDivElement>(null);
-  const { ref: parallelOutputRef, onScroll: onParallelOutputScroll } =
-    useParallelDraftScroll(parallelResult ? activeDraft.id : null, output, resultRunning, writingBatchId ?? null);
-
-  useEffect(() => {
-    if (!parallelResult && outputRef.current) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight;
-    }
-  }, [activeDraft?.id, output, parallelResult]);
 
   // The floating toolbar opens the panel pre-selecting a task; consume + clear
   // it. Held while a run is in flight rather than consumed immediately: the
@@ -1247,99 +311,11 @@ export function AiPanel() {
     ? resolveParallelWritingTarget(focus, sourceFilePath, outputSourceText, outputEditTarget, outputContinueTarget)
     : null;
 
-  /**
-   * Flash the just-landed span once CodeMirror actually shows it.
-   *
-   * `setContent` lands in the store synchronously, but the doc only reaches
-   * the editor once React re-renders `CodeEditor` with the new `value` prop
-   * and its (passive, not layout) sync effect dispatches the change — a tick
-   * this call stack hasn't reached yet. Flashing before then would paint a
-   * range on the *old* document. rAF runs after that effect has committed.
-   */
-  const scheduleFlash = (from: number, to: number, filePath?: string | null) => {
-    requestAnimationFrame(() => {
-      const editor = useEditorStore.getState();
-      if (editor.editorView && (!filePath || isSamePath(filePath, editor.filePath))) {
-        flashInserted(editor.editorView, from, to);
-      }
-    });
-  };
-
-  const handleApply = () => {
-    if (useAiTaskStore.getState().isSettingUp || useBatchStore.getState().running) return;
-    if (parallelResult) {
-      const state = useAiTaskStore.getState();
-      const candidate = state.drafts.find(d => d.id === activeDraft?.id && state.activeDraftId === d.id);
-      const current = getWritingFocus();
-      const target = resolveParallelWritingTarget(
-        current, state.sourceFilePath, state.outputSourceText, state.outputEditTarget, state.outputContinueTarget,
-      );
-      if (state.adoptedDraftId || !candidate || !readyWritingDraft(candidate) || !target) return;
-      const { from, to, replace } = target;
-      state.markDraftAdopted(candidate.id);
-      if (useAiTaskStore.getState().adoptedDraftId !== candidate.id) return;
-      const before = current.text.slice(0, from);
-      const next = replace
-        ? before + candidate.text + current.text.slice(to)
-        : spliceContinuation(current.text, from, candidate.text);
-      useEditorStore.getState().setContent(next);
-      const lead = replace || !before || before.endsWith("\n\n") ? 0 : before.endsWith("\n") ? 1 : 2;
-      scheduleFlash(from + lead, from + lead + candidate.text.length, current.filePath);
-      return;
-    }
-    if (outputMismatched) return;
-    const { setContent } = useEditorStore.getState();
-    if (replaceRange) {
-      setContent(content.slice(0, replaceRange.from) + output + content.slice(replaceRange.to));
-      scheduleFlash(replaceRange.from, replaceRange.from + output.length);
-      clearOutput();
-      return;
-    }
-    const at = continueAnchor ?? content.length;
-    setContent(spliceContinuation(content, at, output));
-    // spliceContinuation may insert a 0/1/2-newline separator before the
-    // passage itself (see rag.ts); the flashed span is the passage, not the
-    // separator, so mirror its lead calculation to land on the real offset.
-    const before = content.slice(0, at);
-    const lead = !before || before.endsWith("\n\n") ? 0 : before.endsWith("\n") ? 1 : 2;
-    const from = at + lead;
-    scheduleFlash(from, from + output.length);
-    clearOutput();
-  };
-
-  /** Put the caret where the continuation will be inserted. */
-  const locateAnchor = () => {
-    const view = useEditorStore.getState().editorView;
-    if (!view || continueAnchor === null) return;
-    const pos = Math.min(continueAnchor, view.state.doc.length);
-    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
-    view.focus();
-  };
-
-  /**
-   * Drop the current edit target.
-   *
-   * A committed selection previously had no way out except switching files: it
-   * kept the task armed against a passage the author may have moved on from.
-   * Marked ranges clear through the editor (which also unpaints them); dragged
-   * ones clear in the store.
-   */
-  const dismissTarget = () => {
-    const view = useEditorStore.getState().editorView;
-    if (selectionSource === "marker" && view) clearTarget(view);
-    else clearSelectionFrom("commit");
-  };
-
-  /** Put the caret back on the passage this task will edit. */
-  const locateSelection = () => {
-    const view = useEditorStore.getState().editorView;
-    if (!view || !targetSelectionRange) return;
-    const to = Math.min(targetSelectionRange.to, view.state.doc.length);
-    const from = Math.min(targetSelectionRange.from, to);
-    view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
-    view.focus();
-  };
-
+  const { locateAnchor, locateSelection, dismissTarget, handleApply } = taskEdits({
+    parallelResult, activeDraft, outputMismatched, replaceRange, content, output,
+    clearOutput, continueAnchor, selectionSource, clearSelectionFrom,
+    targetSelectionRange,
+  });
   const handleRun = () => {
     if (writingIsBusy()) return;
     clearOutput();
@@ -1669,325 +645,20 @@ export function AiPanel() {
                   animate="animate"
                   transition={springPanel}
                 >
-                    <SectionHead label={t("ai.panel.taskConfiguration")} />
-                    {/* Continue has a target too — it just isn't a selection. Name
-                        the file and the spot the passage will be written from and
-                        inserted at, so "where does this land?" is never a guess. */}
-                    {isContinue && focus.filePath && (
-                      <div className={styles.targetCard}>
-                        <span className={styles.targetLabel}>
-                          {continueMode === "opening"
-                            ? t("ai.panel.continueTargetOpening", {
-                                defaultValue: "续写目标 · 从开头写起 · {{file}}",
-                                file: basename(focus.filePath),
-                              })
-                            : continueMode === "end"
-                            ? t("ai.panel.continueTargetEnd", {
-                                defaultValue: "续写目标 · 文末 · {{file}}",
-                                file: basename(focus.filePath),
-                              })
-                            : continueAnchor === null
-                            ? t("ai.panel.continueTargetLost", {
-                                defaultValue: "续写目标 · 选区已失效，请重新标记",
-                              })
-                            : t("ai.panel.continueTargetPara", {
-                                defaultValue: "续写目标 · 第 {{para}} 段之后 · {{file}}",
-                                para: paragraphIndexAt(content, continueAnchor),
-                                file: basename(focus.filePath),
-                              })}
-                        </span>
-                        <button className={styles.linkBtn} onClick={locateAnchor}>
-                          <Crosshair size={10} strokeWidth={1.8} />
-                          {t("ai.panel.locateAnchor", { defaultValue: "定位插入点" })}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Selected text — the edit target, shown explicitly. Hidden for
-                        continue, which has its own target card above. */}
-                    {!isContinue && selection && (
-                      <div className={styles.targetCard}>
-                        <span className={styles.targetLabel}>
-                          {/* Naming the source ties the card to the band painted
-                              in the document, so a highlight is never unexplained. */}
-                          {t(selectionSource === "marker"
-                            ? "ai.panel.targetSummaryMarked"
-                            : "ai.panel.targetSummary", {
-                            defaultValue: "{{task}}选区 · 第 {{para}} 段, {{chars}} 字",
-                            task: currentTaskLabel,
-                            para: paragraphIndexAt(content, targetSelectionRange?.from ?? 0),
-                            chars: selection.length,
-                          })}
-                        </span>
-                        {targetSelectionRange && (
-                          <button className={styles.linkBtn} onClick={locateSelection}>
-                            <Crosshair size={10} strokeWidth={1.8} />
-                            {t("ai.panel.locateSelection", { defaultValue: "在正文中定位" })}
-                          </button>
-                        )}
-                        <button className={styles.linkBtn} onClick={dismissTarget}>
-                          <X size={10} strokeWidth={1.8} />
-                          {t("ai.panel.clearTarget", { defaultValue: "取消目标" })}
-                        </button>
-                      </div>
-                    )}
-                    {needsAnchor && (
-                      <div className={styles.warnLine}>
-                        {t("ai.panel.expandNeedsTarget", {
-                          defaultValue: "「扩写选区」需要一段可定位的选区 —— 请标记，或改用文末续写",
-                        })}
-                      </div>
-                    )}
-                    {needsSelection && (
-                      <div className={styles.warnLine}>{t("ai.panel.selectFirstHint")}</div>
-                    )}
-                    {task.batch && (
-                      <button
-                        className={styles.batchBtn}
-                        disabled={!hasConfig || writingBusy}
-                        onClick={() => { if (!writingIsBusy()) setShowBatch(true); }}
-                      >
-                        <ListChecks size={12} strokeWidth={1.8} />
-                        {batchRunning
-                          ? t("ai.batch.runningShort")
-                          : t("ai.batch.open", { task: currentTaskLabel })}
-                      </button>
-                    )}
-
-                    {/* Custom instruction (+ Agent 模式) */}
-                    {task.freeform ? (
-                      <>
-                        <textarea
-                          ref={instrRef}
-                          className={styles.textarea}
-                          rows={4}
-                          placeholder={t(
-                            agentMode ? "ai.panel.agentInstruction" : "ai.panel.customInstruction",
-                            { doc: terms.doc, kb: terms.kb },
-                          )}
-                          value={customInstr}
-                          onChange={(e) => setCustomInstr(e.target.value)}
-                          onContextMenu={snippetSave.onTextareaContextMenu}
-                        />
-                        {/* Insert (not send): a snippet is a starting point the
-                            author completes before running. */}
-                        <SnippetPicker
-                          value={customInstr}
-                          onInsert={setCustomInstr}
-                          onAfterInsert={() => requestAnimationFrame(() => {
-                            const el = instrRef.current;
-                            if (!el) return;
-                            el.focus();
-                            el.setSelectionRange(el.value.length, el.value.length);
-                            el.scrollTop = el.scrollHeight;
-                          })}
-                        />
-                        {/* Only where the task names one to switch to — a profile
-                            can offer a freeform task with no agent counterpart. */}
-                        {agentTask && (
-                          <label className={styles.toggleRow}>
-                            <input
-                              type="checkbox"
-                              checked={agentMode}
-                              onChange={(e) => setPanelSettings({ agentMode: e.target.checked })}
-                            />
-                            <span>{t("ai.panel.agentModeLabel", { kb: terms.kb })}</span>
-                          </label>
-                        )}
-                        {agentMode && agentTask && (
-                          <div className={styles.hintLine}>
-                            {t("ai.panel.agentModeHint", { kb: terms.kb, docs: terms.docs })}
-                          </div>
-                        )}
-                      </>
-                    ) : isContinue ? (
-                      <>
-                        <div className={styles.controlRow}>
-                          <span className={styles.controlLabel}>{t("ai.panel.continueLength")}</span>
-                          <div className={styles.chipGroup}>
-                            {CONTINUE_LENGTH_OPTIONS.map((len) => (
-                              <button
-                                key={len}
-                                className={`${styles.chip} ${continueLength === len ? styles.chipActive : ""}`}
-                                onClick={() => setPanelSettings({ continueLength: len })}
-                              >
-                                {len >= 1000 ? `${len / 1000}k` : len}
-                              </button>
-                            ))}
-                          </div>
-                          <span className={styles.controlUnit}>
-                            {t("ai.panel.unitChars", { defaultValue: "字" })}
-                          </span>
-                        </div>
-
-                        {/* Where the continuation attaches. Explicit, because the
-                            three answers are not inferable from document state —
-                            and because the panel promises this spot on the card
-                            above and then writes there. */}
-                        <div className={styles.controlRow}>
-                          <span className={styles.controlLabel}>
-                            {t("ai.panel.continuePosition", { defaultValue: "续写位置" })}
-                          </span>
-                          <div className={styles.chipGroup}>
-                            {([
-                              ["opening", "modeOpening", "开篇", "从本{{doc}}开头写起，插在现有正文之前"],
-                              ["end", "modeEnd", "文末", "接在本{{doc}}结尾，传统续写"],
-                              ["expand", "modeExpand", "扩写选区", "从选区末尾往下写，插在该段之后"],
-                            ] as const).map(([mode, key, label, hint]) => (
-                              <button
-                                key={mode}
-                                className={`${styles.chip} ${continueMode === mode ? styles.chipActive : ""}`}
-                                onClick={() => setPanelDocument(activeFilePath, { pickedMode: mode })}
-                                title={t(`ai.panel.${key}Hint`, { defaultValue: hint, doc: terms.doc })}
-                              >
-                                {t(`ai.panel.${key}`, { defaultValue: label })}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {outsideLibrary && (
-                          <div className={styles.libraryNote}>
-                            <Library size={13} strokeWidth={1.8} className={styles.libraryNoteIcon} />
-                            <div>
-                              {t("ai.panel.outsideLibrary", {
-                                name: (activeRel?.split("/").pop() ?? "").replace(/\.(md|markdown|txt)$/i, ""),
-                                doc: terms.doc,
-                              })}
-                              <button type="button" className={styles.libraryNoteAction} onClick={() => void addActiveToLibrary()}>
-                                {outsideLibrary === "excluded"
-                                  ? t("ai.panel.addBackToLibrary")
-                                  : t("ai.panel.addToLibrary", { group: terms.group })}
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* How this chapter opens — only a question while it is
-                            still (nearly) empty, and only when something precedes
-                            it in the book. Independent of the position above: a
-                            chapter with nothing in it lacks continuity of its own
-                            wherever you write. */}
-                        {wantsOpeningChoice && bridgeCandidates.length > 0 && (
-                          <div className={styles.controlRow}>
-                            <span className={styles.controlLabel}>
-                              {t("ai.panel.openingMode", { defaultValue: "开篇方式" })}
-                            </span>
-                            <div className={styles.chipGroup}>
-                              <button
-                                className={`${styles.chip} ${openingMode === "standalone" ? styles.chipActive : ""}`}
-                                onClick={() => setPanelDocument(activeFilePath, { openingMode: "standalone" })}
-                                title={t("ai.panel.openingStandaloneHint", {
-                                  defaultValue: "不注入上一{{doc}}原文，本{{doc}}独立开头（{{priorAll}}与{{priorRecap}}照常提供）",
-                                  doc: terms.doc,
-                                  priorAll: priorAllLabel,
-                                  priorRecap: priorRecapLabel,
-                                })}
-                              >
-                                {t("ai.panel.openingStandalone", { defaultValue: "独立开篇" })}
-                              </button>
-                              <button
-                                className={`${styles.chip} ${openingMode === "bridge" ? styles.chipActive : ""}`}
-                                onClick={() => setPanelDocument(activeFilePath, { openingMode: "bridge" })}
-                                title={t("ai.panel.openingBridgeHint", {
-                                  defaultValue: "注入所选{{doc}}的结尾原文，用来衔接文风与内容",
-                                  doc: terms.doc,
-                                })}
-                              >
-                                {t("ai.panel.openingBridge", { defaultValue: "承接前一{{doc}}", doc: terms.doc })}
-                              </button>
-                            </div>
-                            {openingMode === "bridge" && (
-                              <Select
-                                className={styles.select}
-                                value={bridgePath ?? ""}
-                                onChange={(v) => setPanelDocument(activeFilePath, { bridgePath: v || null })}
-                                ariaLabel={t("ai.panel.openingBridge", { defaultValue: "承接前一{{doc}}", doc: terms.doc })}
-                                options={volumes.flatMap((v) =>
-                                  v.chapters
-                                    .filter((c) => bridgeCandidates.some((b) => b.path === c.path))
-                                    .map((c) => ({ value: c.path, label: c.title, group: v.name })),
-                                )}
-                              />
-                            )}
-                          </div>
-                        )}
-
-                        <ExtraSection
-                          label={t("ai.panel.continueOutline")}
-                          badge={outline.trim() ? "✓" : undefined}
-                        >
-                          <textarea
-                            className={styles.extraTextarea}
-                            rows={4}
-                            placeholder={t("ai.panel.continueOutlinePlaceholder", { doc: terms.doc })}
-                            value={outline}
-                            onChange={(e) => setOutline(e.target.value)}
-                          />
-                        </ExtraSection>
-
-                      </>
-                    ) : (
-                      <textarea
-                        className={styles.textarea}
-                        rows={3}
-                        aria-label={t("ai.panel.taskRequirement")}
-                        placeholder={t("ai.panel.taskRequirementPlaceholder")}
-                        value={requirement}
-                        onChange={(e) => setRequirement(e.target.value)}
-                      />
-                    )}
-                {/* ── Draft count ──
-                    Hidden for the tasks that can't fan out (agent writes to disk;
-                    continue shares one execution log) rather than shown disabled —
-                    a control that never applies is just noise. See draftCountFor. */}
-                {maxDrafts > 1 && !parallelModelIds && (
-                  <div className={styles.controlRow}>
-                    <span className={styles.controlLabel}>
-                      {t("ai.panel.draftCount", { defaultValue: "生成版本" })}
-                    </span>
-                    <div className={styles.chipGroup}>
-                      {DRAFT_COUNT_OPTIONS.map((n) => (
-                        <button
-                          key={n}
-                          className={`${styles.chip} ${draftCount === n ? styles.chipActive : ""}`}
-                          onClick={() => setDraftCount(n)}
-                          title={t("ai.panel.draftCountHint", {
-                            defaultValue: "并行生成多个版本，每个都是一次独立请求（费用相应增加）",
-                          })}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                    <span className={styles.controlUnit}>
-                      {t("ai.panel.unitDrafts", { defaultValue: "版" })}
-                    </span>
-                  </div>
-                )}
-
-                {/* ── Reference window (edit tasks only — continue has no picker) ── */}
-                {supportsExtras && (
-                  <div className={styles.controlRow}>
-                    <span className={styles.controlLabel}>{t("ai.panel.contextRange")}</span>
-                    <div className={styles.chipGroup}>
-                      {CONTEXT_CHARS_OPTIONS.map((n) => (
-                        <button
-                          key={n}
-                          className={`${styles.chip} ${contextChars === n ? styles.chipActive : ""}`}
-                          onClick={() => setPanelSettings({ contextChars: n })}
-                          title={t("ai.panel.contextRangeHint")}
-                        >
-                          {n === 0 ? t("ai.panel.contextRangeNone") : n >= 1000 ? `${n / 1000}k` : n}
-                        </button>
-                      ))}
-                    </div>
-                    <span className={styles.controlUnit}>
-                      {t("ai.panel.unitChars", { defaultValue: "字" })}
-                    </span>
-                  </div>
-                )}
-
+                    <TaskTarget
+                      target={{ task, isContinue, focus, continueMode, continueAnchor, content, locateAnchor }}
+                      selectionState={{ selection, selectionSource, currentTaskLabel, targetSelectionRange, locateSelection,
+                        dismissTarget, needsAnchor, needsSelection }}
+                      batch={{ hasConfig, writingBusy, setShowBatch, batchRunning }}
+                    />
+                    <TaskInstructions
+                      request={{ task, agentMode, terms, customInstr, setCustomInstr, snippetSave, agentTask }}
+                      opening={{ isContinue, continueLength, continueMode, setPanelDocument, activeFilePath,
+                        outsideLibrary, activeRel, addActiveToLibrary, wantsOpeningChoice, bridgeCandidates,
+                        openingMode, bridgePath, volumes }}
+                      draft={{ outline, requirement, setRequirement, maxDrafts, parallelModelIds, supportsExtras,
+                        contextChars }}
+                    />
                 </motion.div>
 
                 {/* ── Story memory (only where the profile's documents use it) ── */}
@@ -2057,352 +728,21 @@ export function AiPanel() {
             )}
           </div>
 
-          {/* Focus not settled: the editor still holds the previous document, so
-              say what is being waited on rather than silently disabling Run. */}
-          {hasConfig && !focus.settled && (
-            <div className={styles.focusNotice}>
-              {focusBlock === "image"
-                ? t("ai.panel.focusImage", { defaultValue: "当前打开的是图片，请先打开一个文档" })
-                : focusBlock === "notDocument"
-                  ? t("ai.panel.focusNotDocument")
-                  : focus.pendingPath
-                    ? t("ai.panel.focusLoading", {
-                        defaultValue: "正在载入 {{name}}…",
-                        name: basename(focus.pendingPath),
-                      })
-                    : t("ai.panel.focusNone", { defaultValue: "未打开文档" })}
-            </div>
-          )}
-
-          {invalidParallelSelection && <div className={styles.focusNotice} role="status">{t("ai.panel.parallelTargetUnavailable")}</div>}
-          {forecast?.over && <div className={styles.focusNotice} role="alert">
-            {forecastModelName && <strong>{forecastModelName} · </strong>}
-            {t("ai.panel.forecastOver", {
-              used: formatBudget(forecast.usedTokens), ceiling: formatBudget(forecast.ceilingTokens),
-            })}
-          </div>}
-          {/* Sticky action footer — cost forecast + Run/Stop, always reachable */}
-          {(hasConfig || isRunning || isSettingUp) && (
-            <div className={styles.configFooter}>
-              {workflow != null && <ContextAllocation forecast={forecast} contextSize={limits.contextSize ?? 0} modelName={forecastModelName} />}
-              <div className={styles.estimate}>
-                {forecastModelName && <span className={styles.estimateModel} title={forecastModelName}>{forecastModelName}</span>}
-                <span>
-                  {t("ai.panel.estInput", { defaultValue: "预计输入" })}{" "}
-                  <strong>{forecast ? `${formatBudget(forecast.usedTokens)} tk` : workflow === undefined ? t("common.loading") : "—"}</strong>
-                </span>
-                <span>
-                  {t("ai.panel.estOutput", { defaultValue: "输出上限" })}{" "}
-                  <strong>
-                    {forecast ? forecast.reservedOutputTokens.toLocaleString() : "—"}
-                    {forecast ? " tk" : ""}
-                  </strong>
-                </span>
-              </div>
-              {isRunning ? (
-                <button className={styles.abortBtn} onClick={abort}>
-                  <Square size={11} fill="currentColor" />
-                  {t("ai.panel.stop")}
-                </button>
-              ) : isSettingUp ? (
-                <button className={styles.runBtn} disabled>
-                  <span role="status">{t("ai.panel.settingUp")}</span>
-                </button>
-              ) : (
-                <button className={styles.runBtn} disabled={!canRun} onClick={handleRun}>
-                  <Play size={12} fill="currentColor" />
-                  {parallelModelIds && parallelModelIds.length > 1
-                    ? t("ai.panel.parallel.run", { task: currentTaskLabel })
-                    : t("ai.panel.runTask", { defaultValue: "执行{{task}}", task: currentTaskLabel })}
-                  <kbd className={styles.runKbd}>{MOD_KEY === "⌘" ? "⌘↵" : "Ctrl ↵"}</kbd>
-                </button>
-              )}
-            </div>
-          )}
+            <TaskFooter
+              notice={{ hasConfig, focus, focusBlock, invalidParallelSelection }}
+              budget={{ forecast, forecastModelName, workflow, limits }}
+              controls={{ isRunning, isSettingUp, abort, canRun, handleRun, parallelModelIds, currentTaskLabel }}
+            />
         </div>
 
         {/* ══════════ Results column ══════════ */}
         <div className={styles.resultCol}>
-          {parallelResult ? (
-            <div className={styles.writingResult}>
-              <SectionHead
-                label={t("ai.panel.resultSection")}
-                meta={<span role="status">
-                  {t("ai.panel.parallel.completedCount", { done: drafts.filter(readyWritingDraft).length, total: drafts.length })}
-                </span>}
-                action={<ParallelWritingDetails
-                  report={loreReport ? <LoreReportSection report={loreReport} charsPerToken={charsPerToken}
-                    onRaiseBudget={raiseLoreBudget} collapseDropped /> : undefined}
-                  log={agentLog.length > 0 ? <AgentLog log={agentLog} isRunning={resultRunning} liveOutputText={resultRunning ? output : undefined} onRetry={canRun ? handleRun : undefined} /> : undefined}
-                  usage={usage && hasResults ? (
-                    <div className={styles.usageBar}>
-                      <span>{t("ai.panel.inputTokens", { tokens: usage.inputTokens.toLocaleString() })}</span>
-                      <span>{t("ai.panel.outputTokens", { tokens: usage.outputTokens.toLocaleString() })}</span>
-                      <span>≈ ${usage.cost.toFixed(5)}</span>
-                    </div>
-                  ) : undefined}
-                  onClear={clearIdleOutput}
-                  clearDisabled={writingBusy}
-                />}
-              />
-              <div className={`${styles.writingDraftTabs} with-scrollbar`} role="group" aria-label={t("ai.panel.parallel.versions")}>
-                {drafts.map(d => {
-                  const status = adoptedDraftId === d.id ? "adopted"
-                    : d.stopped ? "stopped"
-                    : d.error ? "failed"
-                    : !d.done ? "generating"
-                    : readyWritingDraft(d) ? "completed" : "empty";
-                  return (
-                    <button type="button" key={d.id}
-                      className={styles.writingDraftTab}
-                      aria-pressed={d.id === activeDraft.id}
-                      onClick={() => setActiveDraft(d.id)}
-                      title={d.parallelModel?.name}
-                    >
-                      <strong>{d.parallelModel?.name}</strong>
-                      <span className={status === "failed" ? styles.draftTabFailed : styles.hintLine}>
-                        {t(`ai.panel.parallel.status.${status}`)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {output && activeDraft.error && (
-                <details className={styles.writingErrorDetails} key={`error-${activeDraft.id}`}>
-                  <summary>{t("ai.panel.parallel.errorDetails")}</summary>
-                  <div className={`${styles.writingErrorBody} with-scrollbar`}>
-                    <ErrorBlock message={activeDraft.error} onRetry={null} messages={lastMessages} />
-                  </div>
-                </details>
-              )}
-              <div className={`${styles.writingReadingPane} with-scrollbar`} ref={parallelOutputRef} onScroll={onParallelOutputScroll}
-                key={activeDraft.id} tabIndex={0} role="region" aria-label={activeDraft.parallelModel?.name}>
-                {!output && activeDraft.error && <ErrorBlock
-                  message={activeDraft.error}
-                  onRetry={null}
-                  messages={lastMessages}
-                />}
-                {output ? (
-                  <div className={styles.writingProse}>
-                    {output}
-                    {resultRunning && <span className={styles.cursor}>▌</span>}
-                  </div>
-                ) : !activeDraft.error && (
-                  <div className={styles.writingEmpty} role="status">
-                    {resultRunning && <span className={styles.spinner} />}
-                    {resultRunning
-                      ? (retrievalProgress ? <RetrievalProgressText progress={retrievalProgress} /> : t("ai.panel.thinking"))
-                      : t(activeDraft.stopped ? "ai.panel.parallel.status.stopped" : "ai.panel.parallel.status.empty")}
-                  </div>
-                )}
-                {activeDraft.truncated && !activeDraft.error && (
-                  <div className={styles.truncatedNotice}>{t("ai.panel.truncatedNotice")}</div>
-                )}
-              </div>
-              <div className={styles.writingResultActions}>
-                <div className={styles.writingDestination}>
-                  {sourceFilePath && <span className={styles.destination}>
-                    {t("ai.panel.parallel.destination", { file: basename(sourceFilePath), target: destination })}
-                  </span>}
-                  {!!adoptedModel && <span className={styles.hintLine} role="status">
-                    {t("ai.panel.parallel.adoptedModel", { model: adoptedModel })}
-                  </span>}
-                  {!adoptedModel && (outputMismatched && sourceFilePath ? (
-                    <span className={styles.truncatedNotice}>
-                      {t("ai.panel.outputMismatched", { file: basename(sourceFilePath) })}
-                    </span>
-                  ) : !parallelTarget && (
-                    <span className={styles.truncatedNotice}>{t("ai.panel.parallelTargetUnavailable")}</span>
-                  ))}
-                </div>
-                {!adoptedModel && <button type="button" className={styles.btnPrimary} onClick={handleApply}
-                  disabled={!parallelTarget || !readyWritingDraft(activeDraft) || isSettingUp || batchRunning}>
-                  {t("ai.panel.parallel.adopt")}
-                </button>}
-              </div>
-            </div>
-          ) : <div className={styles.resultScroll}>
-            {/* Injection transparency: what lore went into this run and why */}
-            {loreReport && (
-              <LoreReportSection
-                report={loreReport}
-                charsPerToken={charsPerToken}
-                onRaiseBudget={raiseLoreBudget}
-              />
-            )}
-
-            {/* Only while 本次任务都批准 is live. Keyed to the running task's own
-                controller, which is exactly what aiTaskStore passed as the grant
-                key — so the chip goes out by itself when the run ends. */}
-            <AutoApproveChip owner={taskAbortController} />
-
-            {/* Pending lore plans + manuscript edits + round-cap questions — the
-                loop is blocked on these */}
-            {(pendingPlans.length > 0 || pendingApprovals.length > 0
-              || pendingTruncations.length > 0 || pendingRoundLimits.length > 0
-              || pendingQuestions.length > 0) && (
-              <div className={styles.approvals}>
-                {pendingPlans.map((p) => (
-                  <PlanCard key={p.plan.id} item={p} />
-                ))}
-                {pendingApprovals.map((p) => (
-                  <ApprovalCard key={p.proposal.id} item={p} />
-                ))}
-                {pendingQuestions.map((p) => (
-                  <QuestionCard key={p.id} item={p} />
-                ))}
-                {pendingTruncations.map((p) => (
-                  <TruncationCard key={p.id} item={p} />
-                ))}
-                {pendingRoundLimits.map((p) => (
-                  <RoundLimitCard key={p.id} item={p} />
-                ))}
-              </div>
-            )}
-
-            {/* Execution log: run lifecycle, rounds, tool calls */}
-            {(agentLog.length > 0 || error) && (
-              <div className={styles.resultSection}>
-                {agentLog.length > 0 && (
-                  <AgentLog
-                    log={agentLog}
-                    isRunning={resultRunning}
-                    liveOutputText={resultRunning ? output : undefined}
-                    onRetry={canRun ? handleRun : undefined}
-                    onSwitchModelRetry={canRun && !parallelModelIds ? switchModelAndRetry : undefined}
-                    errorExtra={lastMessages && lastMessages.length > 0 ? <ErrorPromptAction messages={lastMessages} /> : undefined}
-                  />
-                )}
-                {/* Band ④ — the plan, when the agent split the work. Read off
-                    disk (see TaskPanel.tsx), so it also shows a task resumed
-                    from an earlier session. */}
-                <TaskPanel
-                  projectPath={projectPath}
-                  taskId={taskWorkspace?.taskId}
-                  revision={taskDocRevision([agentLog])}
-                  tokens={sumTokens([agentLog])}
-                />
-                {error && !agentLog.some((e) => e.kind === "run-error") && (
-                  <ErrorBlock
-                    message={error}
-                    onRetry={canRun ? handleRun : null}
-                    onSwitchModel={parallelModelIds ? undefined : switchModelAndRetry}
-                    messages={lastMessages}
-                  />
-                )}
-              </div>
-            )}
-
-            {/* Waiting for the first token */}
-            {resultRunning && !output && (Boolean(retrievalProgress) || agentLog.length === 0) && (
-              <div className={styles.thinking}>
-                <span className={styles.spinner} />
-                {retrievalProgress ? <RetrievalProgressText progress={retrievalProgress} /> : t("ai.panel.thinking")}
-              </div>
-            )}
-
-            {/* Result */}
-            <div className={`${styles.resultSection} ${styles.resultSectionGrow}`}>
-              <SectionHead
-                label={t("ai.panel.resultSection", { defaultValue: "结果" })}
-                action={output ? (
-                  <span className={styles.resultActions}>
-                    <button className={styles.btnSecondary} disabled={writingBusy} onClick={clearIdleOutput}>
-                      {t("ai.panel.clear")}
-                    </button>
-                    <button
-                      className={styles.btnPrimary}
-                      onClick={handleApply}
-                      disabled={outputMismatched || isSettingUp || batchRunning}
-                      title={outputMismatched ? t("ai.panel.outputMismatchedTitle") : undefined}
-                    >
-                      {replaceRange ? t("ai.panel.replaceSelection") : t("ai.panel.insertToDoc")}
-                    </button>
-                  </span>
-                ) : undefined}
-              />
-              {drafts.length === 1 && <ModelGroupResponse log={agentLog} running={isRunning} />}
-              {/* Draft tabs — only when there is a choice to make. A single-draft
-                  run keeps the pane exactly as it was. */}
-              {drafts.length > 1 && (
-                <div className={styles.draftTabs} role="tablist">
-                  {drafts.map((d) => (
-                    <button
-                      key={d.id}
-                      role="tab"
-                      aria-selected={d.id === activeDraft?.id}
-                      className={`${styles.draftTab} ${d.id === activeDraft?.id ? styles.draftTabActive : ""} ${d.error ? styles.draftTabFailed : ""}`}
-                      onClick={() => setActiveDraft(d.id)}
-                      title={d.error ?? undefined}
-                    >
-                      {t("ai.panel.draftLabel", { n: d.index, defaultValue: `版本 ${d.index}` })}
-                      {/* Per-draft state, because they finish at different times and
-                          an empty tab is otherwise indistinguishable from a failed one. */}
-                      {d.error ? (
-                        <span className={styles.draftTabMark}>!</span>
-                      ) : !d.done ? (
-                        <span className={styles.draftSpinner} />
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {(() => {
-                const singleDraftErrorInLog = drafts.length === 1 && agentLog.some((e) => e.kind === "run-error");
-                return (
-                  <>
-                    {activeDraft?.error && !singleDraftErrorInLog && (
-                      <ErrorBlock
-                        key={activeDraft.id}
-                        message={activeDraft.error}
-                        onRetry={canRun ? handleRun : null}
-                        onSwitchModel={parallelModelIds ? undefined : switchModelAndRetry}
-                        messages={lastMessages}
-                      />
-                    )}
-                    {(!activeDraft?.error || singleDraftErrorInLog) && (output ? (
-                      <div className={styles.output} ref={outputRef} key={activeDraft?.id}>
-                        {output}
-                        {resultRunning && !activeDraft?.done && <span className={styles.cursor}>▌</span>}
-                      </div>
-                    ) : (
-                      <div className={styles.resultEmpty}>
-                        <span>{t("ai.panel.resultsPlaceholder")}</span>
-                        <span className={styles.resultEmptySub}>
-                          {t("ai.panel.resultsPlaceholderSub", {
-                            defaultValue: "可对比、替换或插入到文档",
-                          })}
-                        </span>
-                      </div>
-                    ))}
-                  </>
-                );
-              })()}
-            </div>
-
-            {/* The model hit its max-output length rather than finishing on its
-                own — the text above is real, but may stop mid-thought. */}
-            {activeDraft?.truncated && !activeDraft.error && (
-              <div className={styles.truncatedNotice}>{t("ai.panel.truncatedNotice")}</div>
-            )}
-
-            {/* This result was generated against a different document than the
-                one now open — applying it here would splice one chapter's
-                output into another. Switch back to insert it. */}
-            {outputMismatched && sourceFilePath && !adoptedModel && (
-              <div className={styles.truncatedNotice}>
-                {t("ai.panel.outputMismatched", { file: basename(sourceFilePath) })}
-              </div>
-            )}
-            {/* Token usage for the finished run */}
-            {usage && hasResults && (
-              <div className={styles.usageBar}>
-                <span>{t("ai.panel.inputTokens", { tokens: usage.inputTokens.toLocaleString() })}</span>
-                <span>{t("ai.panel.outputTokens", { tokens: usage.outputTokens.toLocaleString() })}</span>
-                <span>≈ ${usage.cost.toFixed(5)}</span>
-              </div>
-            )}
-          </div>}
+          <TaskResults
+            draft={{ parallelResult, activeDraft, output, resultRunning, writingBatchId, usage, hasResults }}
+            actions={{ raiseLoreBudget, handleRun, clearIdleOutput, switchModelAndRetry, handleApply }}
+            progress={{ charsPerToken, canRun, writingBusy, batchRunning, parallelModelIds }}
+            target={{ destination, outputMismatched, parallelTarget, projectPath, replaceRange }}
+          />
 
           {/* Status bar — names the focused document, so which file the assistant
               is working on is never something you have to infer. */}

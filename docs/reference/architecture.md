@@ -832,7 +832,7 @@ Two maintenance caveats:
 
 ### Content Security Policy
 - Production CSP is set in `tauri.conf.json` (`app.security.csp`); `devCsp` is `null` so Vite HMR keeps working in dev
-- `connect-src` allows `https:`/`http:` because users configure arbitrary AI endpoints (incl. local LLMs like Ollama); `script-src` is `'self'` plus one `'sha256-…'` hash — the pptx harvester's inline script (`src/lib/pptx/harvester.js`; `pptxHarvesterCsp.test.ts` keeps the hash, the file and `htmlSlides.ts` in step)
+- `connect-src` allows `https:`/`http:` because users configure arbitrary AI endpoints (incl. local LLMs like Ollama); `script-src` is `'self'` plus one `'sha256-…'` hash — the pptx harvester's inline script (`HARVESTER_SOURCE` assembled in `src/lib/pptx/harvest.ts`; `pptxHarvesterCsp.test.ts` keeps the hash, the assembled script and `htmlSlides.ts` in step)
 - `img-src` includes the `ai-writer-asset:` custom scheme (and its `http://ai-writer-asset.localhost` Windows form) — only for legacy `ai-writer-asset://` links in old documents; current images are `data:` / `blob:` URLs
 - `font-src` is `'self' data: ai-writer-font: http://ai-writer-font.localhost` — the `ai-writer-font:` scheme (`src-tauri/src/fontproto.rs`) serves downloaded font packs
 - If a new subsystem breaks under CSP (e.g. a library injecting inline `<script>`), extend the directive minimally — don't set `csp` back to `null`

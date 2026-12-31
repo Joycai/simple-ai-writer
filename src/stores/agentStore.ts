@@ -1,3 +1,64 @@
+import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
+import i18n from "../i18n";
+import { isCliEnabled } from "../lib/cli/flag";
+import { getExternalAgent, shutdownAllExternalAgents } from "../lib/extagent/registry";
+import { createSessionMeta } from "../lib/agent/compact";
+import { buildExternalPrompt, cancelExternalPermissionsFor } from "./agent/externalJob";
+import { deserializeChatSession, maxTurnId, serializeChatSession, sessionPreview } from "../lib/agent/chatSession";
+import { applyRewindCut, planRewind } from "../lib/agent/rewind";
+import { isPasting, removeChatStash, newStashId } from "../lib/agent/chatStash";
+import {
+  deleteChatSession as deleteChatSessionRow,
+  listChatSessions,
+  loadChatSession,
+  normalizeSessionTitle,
+  setChatSessionPinned,
+  setChatSessionTitle,
+  upsertChatSession,
+  sessionLabel,
+} from "../lib/agent/sessionDb";
+import { ownerBusy } from "../lib/agent/scheduler";
+import { appendAgentEventTo } from "../lib/agent/events";
+import { undoWrites } from "../lib/agent/undo";
+import { turnWrites } from "../lib/agent/planLedger";
+import { isChatAutoApproveKey } from "../lib/agent/autoApprove";
+import { isWorkspaceInitRequest } from "../lib/agent/slashCommands";
+import { markTaskAborted, markTaskPaused, markTaskResumed } from "../lib/agent/taskWorkspace";
+import { visionSubAgentModel, withSessionOverrides, subAgentModel } from "../lib/agent/subagentModel";
+import { isAsrEnabled } from "../lib/asr/flag";
+import { newChatStateMemory } from "../lib/agent/stateFlag";
+import { useAiStore } from "./aiStore";
+import type { ChatTurn, LiveChat, AgentState } from "./agent/types";
+import {
+  newChatKey,
+  freshChat,
+  chatFromSnapshot,
+  patchChat,
+  openSessionIds,
+  refreshSessionList,
+  sweepStashFor,
+  endGrantFor,
+  pump,
+  workspaceForSnapshot,
+  buildResumeSeed,
+} from "./agent/chatJob";
+import { canRetryChat, activeChat, type ChatStateInputs, pickChatStateInputs, chatStateOf } from "./agent/selectors";
+import { flushEditor } from "../lib/agent/proposalApply";
+import { useEditorStore } from "./editorStore";
+import { useLoreStore } from "./loreStore";
+import { chatComposerOf, useComposerStore } from "./composerStore";
+import { isChatStashPath } from "../lib/agent/pasteImages";
+import { fileExists } from "../lib/fs/fileio";
+import { canAutoSelectAsChat, canSeeImages } from "../lib/ai/configDb";
+import { canReadVideo, sentVideoFps } from "../lib/ai/videoInput";
+import { resolveConn } from "../lib/ai/conn";
+import { isSamePath, joinPath } from "../lib/paths";
+import { approvalActions } from "./agent/approvals";
+import { externalSettings } from "./agent/externalSettings";
+import { compactAborts, manualCompact } from "./agent/manualCompact";
+import { loadProjectModule, loadDocumentModule, loadProjectPath } from "./agent/lazyStores";
+
 /**
  * The unified assistant's home: the L2 approval queue AND the conversational
  * agent session (对话助手).
@@ -53,203 +114,7 @@
  * tests. Every other store is imported normally above. See
  * docs/reference/architecture.md → Circular Dependencies.
  */
-
-import type { CompactResult } from "./agent/compactResult";
-import { create } from "zustand";
-import { useShallow } from "zustand/react/shallow";
-import i18n from "../i18n";
-import { terminalAvailable } from "../lib/distribution";
-import { isCliEnabled } from "../lib/cli/flag";
-import { patchControlSetValue, pickAutoAllowOptionId } from "../lib/extagent/format";
-import { getExternalAgent, shutdownAllExternalAgents } from "../lib/extagent/registry";
-import { createSessionMeta } from "../lib/agent/compact";
-import { buildExternalPrompt, cancelExternalPermissionsFor } from "./agent/externalJob";
-import { CodeDevelopmentRevokedError } from "../lib/cli/codeDevelopment";
-import { grantsCodeDevelopment } from "../lib/agent/codeDevelopmentGrant";
-import { planFold } from "../lib/agent/compact";
-import { compactChatHistory, summarizeForCompaction } from "../lib/agent/compactRun";
-import { requestStateUpdate, updateSkillState } from "../lib/agent/skillStateRun";
-import { isSkillStateEnabled } from "../lib/agent/stateFlag";
-import { STATE_KEEP_TURNS } from "../lib/agent/skillState";
-import {
-  deserializeChatSession, maxTurnId, serializeChatSession, sessionPreview,
-} from "../lib/agent/chatSession";
-import { applyRewindCut, planRewind } from "../lib/agent/rewind";
-import { isPasting, removeChatStash, newStashId } from "../lib/agent/chatStash";
-import { deleteChatSession as deleteChatSessionRow, listChatSessions, loadChatSession, normalizeSessionTitle, setChatSessionPinned, setChatSessionTitle, upsertChatSession } from "../lib/agent/sessionDb";
-import { ownerBusy } from "../lib/agent/scheduler";
-import { sessionLabel } from "../lib/agent/sessionDb";
-import { appendAgentEventTo } from "../lib/agent/events";
-import { undoWrites } from "../lib/agent/undo";
-import { turnWrites } from "../lib/agent/planLedger";
-import { COMMAND_GRANT_MAX, ILLUSTRATE_GRANT_MAX, chatAutoApproveKey, grants, grantsAppend, grantsCommand, grantsIllustrate, grantsMcp, isAutoApprovable, isChatAutoApproveKey } from "../lib/agent/autoApprove";
-import { isWorkspaceInitRequest } from "../lib/agent/slashCommands";
-import { isWorkspaceInstructionsWrite } from "../lib/agent/workspaceInit";
-import type { PlanDecision } from "../lib/agent/plan";
-import { markTaskAborted, markTaskPaused, markTaskResumed } from "../lib/agent/taskWorkspace";
-import { chatAgentPreset } from "../lib/agent/packs";
-import { visionSubAgentModel, withSessionOverrides } from "../lib/agent/subagentModel";
-import { subAgentModel } from "../lib/agent/subagentModel";
-import { isAsrEnabled } from "../lib/asr/flag";
-import { newChatStateMemory } from "../lib/agent/stateFlag";
-import { repairToolCallPairing, type RoundLimitDecision, type TruncationDecision } from "../lib/agent/runtime";
-import { estimateMessagesTokens } from "../lib/ai/tokenEstimate";
-import { plannedToolTokens, messageCeilingFor } from "../lib/agent/toolCost";
-import { useAiStore } from "./aiStore";
-import type { PendingApproval, ChatTurn, LiveChat, AgentState } from "./agent/types";
-import { newChatKey, freshChat, chatFromSnapshot, patchChat, openSessionIds, refreshSessionList, sweepStashFor, noteCardFor, endGrantFor, pump, workspaceForSnapshot, buildResumeSeed } from "./agent/chatJob";
-import { canRetryChat, activeChat, type ChatStateInputs, pickChatStateInputs, chatStateOf } from "./agent/selectors";
-import { applyProposal, flushEditor, type ProposalApplyDeps } from "../lib/agent/proposalApply";
-import { useEditorStore } from "./editorStore";
-import { useLoreStore } from "./loreStore";
-import { chatComposerOf, useComposerStore } from "./composerStore";
-import { isChatStashPath } from "../lib/agent/pasteImages";
-import type { ApprovalDecision, AskAnswer } from "../lib/agent/registry";
-import { fileExists } from "../lib/fs/fileio";
-import { loadApiKey } from "../lib/keyStore";
-import { canAutoSelectAsChat, canSeeImages } from "../lib/ai/configDb";
-import { canReadVideo, sentVideoFps } from "../lib/ai/videoInput";
-import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
-import { notify } from "../lib/notify";
-import { baseName, isSamePath, joinPath } from "../lib/paths";
-
-
-let compactRequestCounter = 0;
 let turnCounter = 0;
-let roundLimitCounter = 0;
-let truncationCounter = 0;
-let questionCounter = 0;
-/**
- * The in-flight manual compactions' abort handles (compactChatNow), by chat
- * key. Module-level rather than state: nothing renders from them — stopChat
- * just needs a way to cancel a summarize request that would otherwise hold the
- * compacting slot.
- */
-const compactAborts: Record<string, AbortController> = {};
-
-
-/**
- * What `applyProposal` reads from the app (lib/agent/proposalApply). projectStore
- * stays a lazy import here for the reason the module doc gives.
- */
-async function loadProjectPath(): Promise<string | null> {
-  const { useProjectStore } = await import("./projectStore");
-  return useProjectStore.getState().projectPath;
-}
-
-async function proposalApplyDeps(): Promise<ProposalApplyDeps> {
-  const { useProjectStore } = await import("./projectStore");
-  return {
-    projectPath: () => useProjectStore.getState().projectPath,
-    activeFilePath: () => useProjectStore.getState().activeFilePath,
-    editor: () => useEditorStore.getState(),
-    entries: () => useProjectStore.getState(),
-    refreshFileTree: () => useProjectStore.getState().refreshFileTree(),
-    aiSettings: () => useAiStore.getState(),
-    lore: () => useLoreStore.getState(),
-  };
-}
-
-/**
- * Carry out an approved proposal and unblock the tool call waiting on it.
- *
- * Shared by the card's 批准 button and by the auto-approve path, so that the
- * two cannot drift: an auto-approved edit is applied, backed up and reported
- * exactly like one the author clicked through. The item must already be out of
- * `pending` (or never have entered it) — this function only applies.
- */
-async function settleApproval(
-  item: PendingApproval,
-  set: (fn: (s: AgentState) => Partial<AgentState>) => void,
-  auto: boolean,
-  authorization?: { check: (projectPath: string | null) => boolean; revoked: () => void },
-): Promise<void> {
-  try {
-    const deps = await proposalApplyDeps();
-    if (item.projectPath && isWorkspaceInstructionsWrite(item.projectPath, item.proposal) && !isSamePath(item.projectPath, deps.projectPath())) {
-      throw new Error("The workspace changed before applying AGENTS.md.");
-    }
-    if (authorization) deps.checkCommandAuthorization = () => {
-      if (!authorization.check(deps.projectPath())) throw new CodeDevelopmentRevokedError();
-    };
-    const { report, imagePath, resultPath, exportSummary } = await applyProposal(
-      item.proposal, deps, item.signal, item.onApplyProgress,
-    );
-    // A picture goes into the transcript as well as onto disk — into the turn
-    // the request came from, named at request time. The task panel shares
-    // this queue and binds no turn, so its images stay out of the chat.
-    if (imagePath && item.turnId) {
-      set((s) => {
-        // Whichever open conversation holds the turn — the run may be on a
-        // background tab by the time the picture is drawn.
-        const key = Object.keys(s.chats).find((k) =>
-          s.chats[k].turns.some((tn) => tn.id === item.turnId));
-        if (!key) return {};
-        const chat = s.chats[key];
-        return {
-          chats: {
-            ...s.chats,
-            [key]: {
-              ...chat,
-              turns: chat.turns.map((tn) =>
-                tn.id === item.turnId ? { ...tn, images: [...(tn.images ?? []), imagePath] } : tn),
-            },
-          },
-        };
-      });
-    }
-    // An export lands in the transcript on the same terms a picture does: the
-    // turn that asked for it keeps the receipt, and a run that binds no turn
-    // (the task panel) keeps none — there the model's own sentence is all there
-    // is, and inventing a card with nowhere to live would be worse.
-    if (exportSummary && item.turnId) {
-      set((s) => {
-        const key = Object.keys(s.chats).find((k) =>
-          s.chats[k].turns.some((tn) => tn.id === item.turnId));
-        if (!key) return {};
-        const chat = s.chats[key];
-        return {
-          chats: {
-            ...s.chats,
-            [key]: {
-              ...chat,
-              turns: chat.turns.map((tn) =>
-                tn.id === item.turnId
-                  ? { ...tn, exports: [...(tn.exports ?? []), exportSummary] }
-                  : tn),
-            },
-          },
-        };
-      });
-    }
-    item.resolve({ approved: true, backupPath: report, resultPath, auto: auto || undefined });
-  } catch (e) {
-    if (e instanceof CodeDevelopmentRevokedError && authorization) {
-      authorization.revoked();
-      return;
-    }
-    // Approval failed to apply — report as a rejection so the model knows
-    // the manuscript is untouched.
-    item.resolve({ approved: false, reason: `apply failed: ${String(e)}` });
-  }
-}
-
-/**
- * The OS ping for "the run has stopped and is waiting for you". Every queueing
- * point calls this right after the card lands in state, never before: a card
- * that turned out to be covered by a standing grant is not a wait.
- *
- * `notify` decides whether anything is actually sent (switch off / window
- * focused / another approval already announced seconds ago) — see lib/notify.
- */
-function notifyApproval(bodyKey: string, params?: Record<string, string>): void {
-  notify("approval", i18n.t("notify.approvalTitle"), i18n.t(bodyKey, params ?? {}));
-}
-
-/** Basename, for a notification that must fit on one line. */
-function fileLabel(path: string): string {
-  return baseName(path) || path;
-}
 
 /**
  * Pasted pictures waiting on this conversation's composer — files in its
@@ -282,379 +147,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   projectSwitchGuard: null,
   chatSessions: [],
 
-  enableAutoApprove: (key, what) =>
-    set((s) => {
-      const held = s.autoApprove?.key === key ? s.autoApprove : null;
-      return {
-        autoApprove: {
-          key,
-          proposals: what === "proposals" || !!held?.proposals,
-          plans: what === "plans" || !!held?.plans,
-          appendPaths: held?.appendPaths ?? [],
-          illustrateLeft: held?.illustrateLeft ?? 0,
-          illustrateRun: held?.illustrateRun,
-          commandLeft: held?.commandLeft ?? 0,
-          commandRun: held?.commandRun,
-          mcpServers: held?.mcpServers,
-          externalPermissions: held?.externalPermissions,
-        },
-      };
-    }),
 
-  grantAppendPath: (key, path) =>
-    set((s) => {
-      // Same displacement rule as enableAutoApprove: a grant from another
-      // surface is replaced, not merged, so only one surface ever holds one.
-      const held = s.autoApprove?.key === key ? s.autoApprove : null;
-      return {
-        autoApprove: {
-          key,
-          proposals: !!held?.proposals,
-          plans: !!held?.plans,
-          appendPaths: held?.appendPaths.includes(path)
-            ? held.appendPaths
-            : [...(held?.appendPaths ?? []), path],
-          illustrateLeft: held?.illustrateLeft ?? 0,
-          illustrateRun: held?.illustrateRun,
-          commandLeft: held?.commandLeft ?? 0,
-          commandRun: held?.commandRun,
-          mcpServers: held?.mcpServers,
-          externalPermissions: held?.externalPermissions,
-        },
-      };
-    }),
-
-  grantCommands: (key, runId, count) =>
-    set((s) => {
-      const held = s.autoApprove?.key === key ? s.autoApprove : null;
-      return {
-        autoApprove: {
-          key,
-          proposals: !!held?.proposals,
-          plans: !!held?.plans,
-          appendPaths: held?.appendPaths ?? [],
-          illustrateLeft: held?.illustrateLeft ?? 0,
-          illustrateRun: held?.illustrateRun,
-          // Replaces rather than adds, exactly like the image batch: the
-          // number picked on this card is the whole remaining authorisation.
-          commandLeft: Math.max(1, Math.min(COMMAND_GRANT_MAX, Math.floor(count))),
-          commandRun: runId,
-          mcpServers: held?.mcpServers,
-          externalPermissions: held?.externalPermissions,
-        },
-      };
-    }),
-
-  grantIllustrations: (key, runId, count) =>
-    set((s) => {
-      const held = s.autoApprove?.key === key ? s.autoApprove : null;
-      return {
-        autoApprove: {
-          key,
-          proposals: !!held?.proposals,
-          plans: !!held?.plans,
-          appendPaths: held?.appendPaths ?? [],
-          // Replaces rather than adds: the author picked a number off the
-          // card just now, and that number is the whole authorisation.
-          illustrateLeft: Math.max(1, Math.min(ILLUSTRATE_GRANT_MAX, Math.floor(count))),
-          illustrateRun: runId,
-          commandLeft: held?.commandLeft ?? 0,
-          commandRun: held?.commandRun,
-          mcpServers: held?.mcpServers,
-          externalPermissions: held?.externalPermissions,
-        },
-      };
-    }),
-
-  grantMcpServer: (key, proposal) => set((s) => {
-    if (key === undefined || !proposal.serverTools) return {};
-    const held = s.autoApprove?.key === key ? s.autoApprove : null;
-    return { autoApprove: {
-      key, proposals: !!held?.proposals, plans: !!held?.plans,
-      appendPaths: held?.appendPaths ?? [], illustrateLeft: held?.illustrateLeft ?? 0,
-      illustrateRun: held?.illustrateRun, commandLeft: held?.commandLeft ?? 0,
-      commandRun: held?.commandRun,
-      mcpServers: [...(held?.mcpServers ?? []).filter((g) => g.serverId !== proposal.serverId), {
-        serverId: proposal.serverId, serverName: proposal.serverName, serverUrl: proposal.serverUrl,
-        revision: proposal.revision, tools: { ...proposal.serverTools },
-      }],
-      externalPermissions: held?.externalPermissions,
-    } };
-  }),
-
-  clearAutoApprove: () => set({ autoApprove: null }),
-
-  requestApproval: (proposal, runId, binding) =>
-    new Promise<ApprovalDecision>((resolve) => {
-      if (binding?.signal?.aborted) {
-        resolve({ approved: false, reason: "Stopped before approval" });
-        return;
-      }
-      if (proposal.kind === "command" && !terminalAvailable()) {
-        resolve({ approved: false, reason: i18n.t("ai.approval.commandUnavailable") });
-        return;
-      }
-      const item: PendingApproval = { proposal, resolve, runId, at: Date.now(), ...binding };
-      const codeAuthorized = (projectPath: string | null | undefined) => {
-        if (proposal.kind !== "command" || !isCliEnabled() || !isChatAutoApproveKey(item.autoApproveKey)) return false;
-        const key = item.autoApproveKey.slice("chat:".length);
-        const state = get();
-        const controller = state.chatAborts[key];
-        return !!controller && controller === runId && item.signal === controller.signal
-          && !controller.signal.aborted && item.surface === item.autoApproveKey
-          && isSamePath(item.projectPath, projectPath)
-          && grantsCodeDevelopment(state.chats[key]?.codeDevelopment, projectPath, proposal);
-      };
-      if (proposal.kind === "command" && codeAuthorized(item.projectPath)) {
-        // Does not consume the unrelated 1–5 command batch. Re-read the live
-        // grant after async imports, so revocation cannot leave an armed apply.
-        void settleApproval(item, set, true, {
-          check: codeAuthorized,
-          revoked: () => {
-            // A revoked grant must not enter another automatic path (or retry
-            // against the captured old project forever after a project change).
-            void get().requestApproval({ ...proposal, requiresIndividualApproval: true }, runId, binding).then(resolve);
-          },
-        });
-        return;
-      }
-      // Covered by a standing grant: apply now and never queue. Queuing first
-      // and approving synchronously would flash the card for a frame.
-      const covered =
-        (grants(get().autoApprove, item.autoApproveKey, "proposals")
-          && isAutoApprovable(proposal.kind))
-        // The narrow grant: this one file, appends only.
-        || (proposal.kind === "append"
-          && grantsAppend(get().autoApprove, item.autoApproveKey, proposal.path))
-        // Counted command batch. Read commands never enter this queue;
-        // dangerous-looking writes are re-judged and always get a card.
-        || (proposal.kind === "command"
-          && grantsCommand(get().autoApprove, item.autoApproveKey, runId, proposal))
-        || (proposal.kind === "mcp" && grantsMcp(get().autoApprove, item.autoApproveKey, proposal));
-      if (covered) {
-        if (proposal.kind === "command") {
-          // Spend before starting: two proposals can arrive close together.
-          set((s) => s.autoApprove
-            ? { autoApprove: { ...s.autoApprove, commandLeft: s.autoApprove.commandLeft - 1 } }
-            : {});
-        }
-        void settleApproval(item, set, true);
-        return;
-      }
-      // The counted illustrate budget — spent *before* the apply starts, so a
-      // second proposal arriving while the first still renders cannot ride
-      // the same remaining count twice.
-      if (proposal.kind === "illustrate"
-        && grantsIllustrate(get().autoApprove, item.autoApproveKey)) {
-        set((s) => s.autoApprove
-          ? { autoApprove: { ...s.autoApprove, illustrateLeft: s.autoApprove.illustrateLeft - 1 } }
-          : {});
-        void settleApproval(item, set, true);
-        return;
-      }
-      set((s) => ({ pending: [...s.pending, item] }));
-      noteCardFor(set, get, item.surface);
-      // Deliberately kind-neutral: a notification is a summons, and the card
-      // itself is where "改动 / 删除 / 导出" is spelled out.
-      notifyApproval("notify.approvalWork", { file: fileLabel(proposal.path) });
-    }),
-
-  approve: async (id) => {
-    const item = get().pending.find((p) => p.proposal.id === id);
-    if (!item) return;
-    set((s) => ({ pending: s.pending.filter((p) => p.proposal.id !== id) }));
-    await settleApproval(item, set, false);
-  },
-
-  reject: (id, reason) => {
-    const item = get().pending.find((p) => p.proposal.id === id);
-    if (!item) return;
-    set((s) => ({ pending: s.pending.filter((p) => p.proposal.id !== id) }));
-    item.resolve({ approved: false, reason });
-  },
-
-  requestRoundExtension: (roundsUsed, extension, runId, canPause, surface) =>
-    new Promise<RoundLimitDecision>((resolve) => {
-      const id = `round-limit-${++roundLimitCounter}`;
-      set((s) => ({
-        pendingRoundLimits: [
-          ...s.pendingRoundLimits,
-          { id, roundsUsed, extension, canPause, resolve, runId, surface, at: Date.now() },
-        ],
-      }));
-      noteCardFor(set, get, surface);
-      notifyApproval("notify.approvalRound");
-    }),
-  requestTruncationDecision: (recoveries, runId, surface) =>
-    new Promise<TruncationDecision>((resolve) => {
-      const id = `truncation-${++truncationCounter}`;
-      set((s) => ({
-        pendingTruncations: [
-          ...s.pendingTruncations, { id, recoveries, resolve, runId, surface, at: Date.now() },
-        ],
-      }));
-      noteCardFor(set, get, surface);
-      notifyApproval("notify.approvalTruncation");
-    }),
-  resolveTruncation: (runId, decision) => {
-    const item = get().pendingTruncations.find((p) => p.runId === runId);
-    if (!item) return;
-    set((s) => ({ pendingTruncations: s.pendingTruncations.filter((p) => p !== item) }));
-    item.resolve(decision);
-  },
-
-  resolveRoundLimit: (runId, decision) => {
-    const item = get().pendingRoundLimits.find((p) => p.runId === runId);
-    if (!item) return;
-    set((s) => ({ pendingRoundLimits: s.pendingRoundLimits.filter((p) => p.runId !== runId) }));
-    item.resolve(decision);
-  },
-
-  requestQuestion: (q, runId, surface) =>
-    new Promise<AskAnswer>((resolve) => {
-      const id = `question-${++questionCounter}`;
-      set((s) => ({
-        pendingQuestions: [
-          ...s.pendingQuestions,
-          { id, question: q.question, options: q.options, resolve, runId, surface, at: Date.now() },
-        ],
-      }));
-      noteCardFor(set, get, surface);
-      notifyApproval("notify.approvalQuestion");
-    }),
-  resolveQuestion: (id, answer) => {
-    const item = get().pendingQuestions.find((p) => p.id === id);
-    if (!item) return;
-    set((s) => ({ pendingQuestions: s.pendingQuestions.filter((p) => p.id !== id) }));
-    item.resolve(answer);
-  },
-
-  answerExternalPermission: (id, optionId) => {
-    const item = get().externalPermissions.find((p) => p.id === id);
-    if (!item) return;
-    set((s) => ({
-      externalPermissions: s.externalPermissions.filter((p) => p.id !== id),
-    }));
-    item.resolve(optionId);
-  },
-
-  allowAllExternalPermissions: (chatKey) => {
-    const key = chatAutoApproveKey(chatKey);
-    const toResolve: Array<{ item: (ReturnType<typeof get>["externalPermissions"])[number]; optionId: string }> = [];
-    for (const item of get().externalPermissions) {
-      if (item.chatKey !== chatKey) continue;
-      const optionId = pickAutoAllowOptionId(item.options);
-      if (optionId !== null) toResolve.push({ item, optionId });
-    }
-    const resolvedIds = new Set(toResolve.map((entry) => entry.item.id));
-    set((s) => {
-      const held = s.autoApprove?.key === key ? s.autoApprove : null;
-      return {
-        autoApprove: {
-          key,
-          proposals: !!held?.proposals,
-          plans: !!held?.plans,
-          appendPaths: held?.appendPaths ?? [],
-          illustrateLeft: held?.illustrateLeft ?? 0,
-          illustrateRun: held?.illustrateRun,
-          commandLeft: held?.commandLeft ?? 0,
-          commandRun: held?.commandRun,
-          mcpServers: held?.mcpServers,
-          externalPermissions: true,
-        },
-        externalPermissions: resolvedIds.size > 0
-          ? s.externalPermissions.filter((p) => !resolvedIds.has(p.id))
-          : s.externalPermissions,
-      };
-    });
-    for (const entry of toResolve) entry.item.resolve(entry.optionId);
-  },
-
-  rejectAll: (reason, runId) => {
-    // A panel task's grant is scoped to its run, and this is the one place
-    // every finish/abort path already goes through. A chat conversation's
-    // grant is keyed `chat:<key>`, never a controller, so it is untouched here
-    // — closing or resetting that conversation is what ends it (endGrantFor).
-    if (get().autoApprove?.key === runId) set({ autoApprove: null });
-    // Counted image/command budgets die with the run that granted them, even
-    // in chat where boolean grants live on. A remainder must not sit armed
-    // across turns the author has not read yet.
-    else if (get().autoApprove?.illustrateRun === runId
-      || get().autoApprove?.commandRun === runId) {
-      set((s) => s.autoApprove
-        ? {
-            autoApprove: {
-              ...s.autoApprove,
-              illustrateLeft: s.autoApprove.illustrateRun === runId ? 0 : s.autoApprove.illustrateLeft,
-              illustrateRun: s.autoApprove.illustrateRun === runId ? undefined : s.autoApprove.illustrateRun,
-              commandLeft: s.autoApprove.commandRun === runId ? 0 : s.autoApprove.commandLeft,
-              commandRun: s.autoApprove.commandRun === runId ? undefined : s.autoApprove.commandRun,
-            },
-          }
-        : {});
-    }
-
-    const {
-      pending, pendingPlans, pendingRoundLimits, pendingTruncations, pendingQuestions,
-    } = get();
-    const drainP = pending.filter((p) => p.runId === runId);
-    const drainL = pendingPlans.filter((p) => p.runId === runId);
-    const drainR = pendingRoundLimits.filter((p) => p.runId === runId);
-    const drainT = pendingTruncations.filter((p) => p.runId === runId);
-    const drainQ = pendingQuestions.filter((p) => p.runId === runId);
-    if (
-      drainP.length === 0 && drainL.length === 0
-      && drainR.length === 0 && drainT.length === 0 && drainQ.length === 0
-    ) return;
-    set({
-      pending: pending.filter((p) => p.runId !== runId),
-      pendingPlans: pendingPlans.filter((p) => p.runId !== runId),
-      pendingRoundLimits: pendingRoundLimits.filter((p) => p.runId !== runId),
-      pendingTruncations: pendingTruncations.filter((p) => p.runId !== runId),
-      pendingQuestions: pendingQuestions.filter((p) => p.runId !== runId),
-    });
-    for (const item of drainP) item.resolve({ approved: false, reason });
-    for (const item of drainL) item.resolve({ approved: false, reason });
-    // Finish = wrap up; the aborted signal is re-checked right after.
-    for (const item of drainR) item.resolve({ action: "finish" });
-    // Stop, for the same reason: the run is over, and answering 继续 into a
-    // dead run would leave the loop trying to recover from nothing.
-    for (const item of drainT) item.resolve({ action: "stop" });
-    // Dismissed, not answered: a dangling Promise here would leave the tool
-    // call awaiting forever behind a card that no longer exists.
-    for (const item of drainQ) item.resolve({ kind: "dismissed" });
-  },
-
-  requestPlanApproval: (plan, runId, autoApproveKey, surface) =>
-    new Promise<PlanDecision>((resolve) => {
-      // A standing grant skips the card, not the gate: the model still had to
-      // declare its steps, and every lore write is still checked against them
-      // (plan.ts → checkPlan). What the author gave up is reading each pass.
-      if (grants(get().autoApprove, autoApproveKey, "plans")) {
-        resolve({ approved: true });
-        return;
-      }
-      set((s) => ({
-        pendingPlans: [...s.pendingPlans, { plan, resolve, runId, autoApproveKey, surface, at: Date.now() }],
-      }));
-      noteCardFor(set, get, surface);
-      notifyApproval("notify.approvalPlan");
-    }),
-
-  approvePlan: (id) => {
-    const item = get().pendingPlans.find((p) => p.plan.id === id);
-    if (!item) return;
-    set((s) => ({ pendingPlans: s.pendingPlans.filter((p) => p.plan.id !== id) }));
-    item.resolve({ approved: true });
-  },
-
-  rejectPlan: (id, reason) => {
-    const item = get().pendingPlans.find((p) => p.plan.id === id);
-    if (!item) return;
-    set((s) => ({ pendingPlans: s.pendingPlans.filter((p) => p.plan.id !== id) }));
-    item.resolve({ approved: false, reason });
-  },
-
+  ...approvalActions(set, get),
   // ── Chat sessions (多个活会话) ────────────────────────────────────────────
 
   toggleSubAgent: (kind, key) => {
@@ -666,236 +160,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }));
   },
   setPlanMode: (on, key) => patchChat(set, key ?? get().activeChatKey, { planMode: on }),
-  setExternalAgent: (agentId, key) => {
-    const s = get();
-    const k = key ?? s.activeChatKey;
-    const chat = s.chats[k];
-    if (!chat) return;
-    if (chat.turns.length > 0 || ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
-    if (agentId && !getExternalAgent(agentId).isReady()) return;
-    if (agentId) {
-      const switched = chat.externalAgent !== agentId;
-      const driver = getExternalAgent(agentId);
-      const cached = switched ? driver.getCachedControls() : (chat.externalConfig ?? driver.getCachedControls());
-      patchChat(set, k, {
-        externalAgent: agentId,
-        externalConfig: cached,
-        externalConfigError: null,
-        ...(switched
-          ? {
-              externalUsage: null,
-              externalModelId: null,
-              externalThoughtLevel: null,
-              externalModeId: null,
-              externalWarmSessionId: null,
-              externalWarmGeneration: null,
-              externalConfigLoading: false,
-            }
-          : {}),
-      });
-      if (!cached) {
-        void get().refreshExternalConfig(k);
-      }
-    } else {
-      patchChat(set, k, {
-        externalAgent: null,
-        externalConfig: null,
-        externalUsage: null,
-        externalModelId: null,
-        externalThoughtLevel: null,
-        externalModeId: null,
-        externalWarmSessionId: null,
-        externalWarmGeneration: null,
-        externalConfigLoading: false,
-        externalConfigError: null,
-      });
-    }
-  },
-  refreshExternalConfig: async (key) => {
-    const s = get();
-    const k = key ?? s.activeChatKey;
-    const chat = s.chats[k];
-    if (!chat || !chat.externalAgent) return;
-    const agentId = chat.externalAgent;
-    const driver = getExternalAgent(agentId);
-    if (!driver.isReady()) return;
-    if (chat.externalConfigLoading) return;
-    if (ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
-
-    patchChat(set, k, { externalConfigLoading: true, externalConfigError: null });
-    const projectPath = await loadProjectPath();
-    if (!projectPath) {
-      patchChat(set, k, { externalConfigLoading: false });
-      return;
-    }
-
-    try {
-      const warmed = await driver.warmSession(projectPath);
-      const latest = get().chats[k];
-      if (!latest || latest.externalAgent !== agentId) return;
-      const hasBoundSession = Boolean(
-        latest.meta?.externalAgent?.sessionId ?? latest.meta?.externalAgent?.acpSessionId,
-      );
-      const canAdoptWarm =
-        latest.turns.length === 0 && !hasBoundSession && Boolean(warmed.sessionId);
-      patchChat(set, k, {
-        externalConfig: warmed.controls ?? latest.externalConfig,
-        externalConfigLoading: false,
-        externalConfigError: null,
-        ...(canAdoptWarm
-          ? {
-              externalWarmSessionId: warmed.sessionId,
-              externalWarmGeneration: warmed.generation,
-            }
-          : {}),
-      });
-    } catch (err) {
-      const latest = get().chats[k];
-      if (!latest || latest.externalAgent !== agentId) return;
-      const msg = driver.isAuthError(err)
-        ? i18n.t("acp.authRequired", { command: driver.meta.loginCommand })
-        : err instanceof Error
-          ? err.message
-          : String(err);
-      patchChat(set, k, {
-        externalConfigLoading: false,
-        externalConfigError: msg,
-      });
-    }
-  },
-  setExternalConfig: async (configId, value, key) => {
-    const s = get();
-    const k = key ?? s.activeChatKey;
-    const chat = s.chats[k];
-    if (!chat || !chat.externalAgent) return;
-    if (ownerBusy(k, s.runningChats, s.compactingChats, s.chatQueue)) return;
-
-    const agentId = chat.externalAgent;
-    const driver = getExternalAgent(agentId);
-    const prevConfig = chat.externalConfig;
-    const prevModelId = chat.externalModelId;
-    const prevThoughtLevel = chat.externalThoughtLevel;
-    const prevModeId = chat.externalModeId;
-    const prevMetaExt = chat.meta?.externalAgent ? { ...chat.meta.externalAgent } : undefined;
-    const nextConfig = prevConfig ? patchControlSetValue(prevConfig, configId, value) : null;
-
-    patchChat(set, k, (c) => {
-      // Execution mode is memory-only so elevated modes never persist across sessions.
-      const nextMeta = configId !== "mode" && c.meta?.externalAgent
-        ? {
-            ...c.meta,
-            externalAgent: {
-              ...c.meta.externalAgent,
-              ...(configId === "model" ? { modelId: value } : { thoughtLevel: value }),
-            },
-          }
-        : c.meta;
-      return {
-        externalConfig: nextConfig,
-        ...(configId === "model"
-          ? { externalModelId: value }
-          : configId === "thought_level"
-            ? { externalThoughtLevel: value }
-            : { externalModeId: value }),
-        meta: nextMeta,
-      };
-    });
-
-    const warmSessionId =
-      chat.externalWarmSessionId &&
-      chat.externalWarmGeneration != null &&
-      driver.isGenerationCurrent(chat.externalWarmGeneration)
-        ? chat.externalWarmSessionId
-        : null;
-    const existingSessionId =
-      chat.meta?.externalAgent?.sessionId ?? chat.meta?.externalAgent?.acpSessionId ?? null;
-    const sessionId = existingSessionId ?? warmSessionId;
-
-    const stillSameAgent = () => {
-      const cur = get().chats[k];
-      return Boolean(cur && cur.externalAgent === agentId);
-    };
-
-    const rollback = () => {
-      if (!stillSameAgent()) return;
-      patchChat(set, k, (c) => ({
-        externalConfig: prevConfig,
-        externalModelId: prevModelId,
-        externalThoughtLevel: prevThoughtLevel,
-        externalModeId: prevModeId,
-        meta: c.meta && prevMetaExt ? { ...c.meta, externalAgent: prevMetaExt } : c.meta,
-      }));
-    };
-
-    const projectPath = await loadProjectPath();
-    if (!projectPath) {
-      rollback();
-      return;
-    }
-
-    try {
-      const updated = await driver.setConfigOption(projectPath, sessionId, configId, value);
-      if (!stillSameAgent()) return;
-      if (updated) {
-        patchChat(set, k, (c) => ({
-          externalConfig: updated,
-          externalModelId: updated.currentModel ?? c.externalModelId,
-          externalThoughtLevel: updated.currentThoughtLevel ?? c.externalThoughtLevel,
-          externalModeId: updated.currentMode ?? c.externalModeId,
-          meta: configId !== "mode" && c.meta?.externalAgent
-            ? {
-                ...c.meta,
-                externalAgent: {
-                  ...c.meta.externalAgent,
-                  ...(updated.currentModel ? { modelId: updated.currentModel } : {}),
-                  ...(updated.currentThoughtLevel ? { thoughtLevel: updated.currentThoughtLevel } : {}),
-                },
-              }
-            : c.meta,
-        }));
-      }
-      if (configId !== "mode" && existingSessionId) {
-        void get().persistChat(k, projectPath);
-      }
-    } catch (err) {
-      console.warn(`[${agentId}] failed to set ${configId}:`, err);
-      rollback();
-    }
-  },
-  syncExternalAgentDefaults: (agentId) => {
-    const driver = getExternalAgent(agentId);
-    const nextMode = driver.getDefaultMode();
-    const sandboxOn = driver.isSandbox();
-    set((s) => {
-      let changed = false;
-      const nextChats = { ...s.chats };
-      for (const [k, chat] of Object.entries(s.chats)) {
-        if (chat.externalAgent !== agentId) continue;
-        const needsWarmClear =
-          chat.externalWarmSessionId !== null || chat.externalWarmGeneration !== null;
-        const clampElevated =
-          !sandboxOn &&
-          chat.externalModeId !== null &&
-          driver.meta.isElevatedMode(chat.externalModeId);
-        const effectiveModeId = clampElevated ? null : chat.externalModeId;
-        const needsModeSync =
-          effectiveModeId === null &&
-          chat.externalConfig !== null &&
-          chat.externalConfig.currentMode !== nextMode;
-        if (!needsWarmClear && !clampElevated && !needsModeSync) continue;
-        changed = true;
-        nextChats[k] = {
-          ...chat,
-          ...(needsWarmClear ? { externalWarmSessionId: null, externalWarmGeneration: null } : {}),
-          ...(clampElevated ? { externalModeId: null } : {}),
-          ...(needsModeSync && chat.externalConfig
-            ? { externalConfig: patchControlSetValue(chat.externalConfig, "mode", nextMode) }
-            : {}),
-        };
-      }
-      return changed ? { chats: nextChats } : {};
-    });
-  },
+  ...externalSettings(set, get),
   setCodeDevelopment: (on, projectPath, key) => {
     if (on && (!projectPath || !isCliEnabled())) return;
     patchChat(set, key ?? get().activeChatKey, { codeDevelopment: on ? { projectPath } : null });
@@ -1027,7 +292,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const s = get();
     const openKey = s.chatOrder.find((k) => s.chats[k]?.sessionId === id);
     if (openKey) return get().renameChat(title, openKey);
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const { projectPath } = useProjectStore.getState();
     if (!projectPath) return;
     try {
@@ -1044,7 +309,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // A running conversation is not deletable — the caller disables the
     // action and says why (plan §3.5). Stop first, then delete.
     if (openKey && ownerBusy(openKey, s.runningChats, s.compactingChats, s.chatQueue)) return false;
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const { projectPath } = useProjectStore.getState();
     if (!projectPath) return false;
     let stashId: string | null = null;
@@ -1126,8 +391,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // Stores are reached lazily throughout this module: aiTaskStore imports
     // *this* one at the top level, so agentStore must stay free of static store
     // imports or the cycle closes. See docs/reference/architecture.md → Circular deps.
-    const { useProjectStore } = await import("./projectStore");
-    const { getWritingFocus } = await import("./openDocument");
+    const { useProjectStore } = await loadProjectModule();
+    const { getWritingFocus } = await loadDocumentModule();
 
     // Resolved at *send* time and carried on the job: a queued question runs on
     // the model that was active when it was asked, not on whatever the header
@@ -1363,111 +628,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     });
   },
 
-  compactChatNow: async (key) => {
-    const k = key ?? get().activeChatKey;
-    const s0 = get();
-    if (ownerBusy(k, s0.runningChats, s0.compactingChats, s0.chatQueue)) {
-      return { status: "skipped", reason: "busy" };
-    }
-    const chat = s0.chats[k];
-    if (!chat) return { status: "skipped", reason: "missing" };
-    const requestId = ++compactRequestCounter;
-    const controller = new AbortController();
-    // Reserve BEFORE async module/key loading: duplicate clicks and queued sends
-    // must see the reservation during setup as well as during the model request.
-    compactAborts[k] = controller;
-    set((s) => ({ compactingChats: [...s.compactingChats, k] }));
-    patchChat(set, k, { compactFeedback: { requestId, contextVersion: chat.contextVersion } });
-    const current = () => !controller.signal.aborted && compactAborts[k] === controller
-      && get().chats[k]?.compactFeedback?.requestId === requestId;
-    const finish = (result: CompactResult): CompactResult => {
-      if (!current()) return { status: "cancelled" };
-      patchChat(set, k, (c) => ({
-        compactFeedback: { requestId, contextVersion: c.contextVersion, result },
-        ...(result.status === "failed" ? { error: result.message } : {}),
-      }));
-      return result;
-    };
-    try {
-      if (!chat.history || !chat.meta) return finish({ status: "skipped", reason: "nothing" });
-      const { useAppStore } = await import("./appStore");
-      if (!current()) return { status: "cancelled" };
-      const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
-      const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
-      if (!resolved.ok) return finish({ status: "failed", message: resolved.error });
-      const { model, provider } = resolved;
-      const effectiveSubs = withSessionOverrides(useAiStore.getState().subAgents, chat.disabledSubAgents);
-      const routing = { handoff: true, packs: true, mcp: true, googleSlides: true, providers };
-      const messageCeiling = messageCeilingFor(
-        plannedLimits({ model, provider }).contextSize,
-        useAppStore.getState().contextUtilization, chatAgentPreset(), effectiveSubs, models, routing,
-      );
-      const toolTokens = plannedToolTokens(chatAgentPreset(), effectiveSubs, models, routing);
-      // The compaction helpers mutate meta. Work on a snapshot so a late model
-      // response after cancellation cannot change a live or newly opened chat.
-      const { history, meta } = structuredClone({ history: chat.history, meta: chat.meta });
-      repairToolCallPairing(history);
-      const stateMode = meta.stateMode && isSkillStateEnabled();
-      if (!planFold(history, meta, messageCeiling, {
-        force: true, keepTurns: stateMode ? STATE_KEEP_TURNS : undefined,
-      })) return finish({ status: "skipped", reason: "nothing" });
-      const fromTokens = estimateMessagesTokens(history) + toolTokens;
-      patchChat(set, k, { error: null });
-      const apiKey = (await loadApiKey(provider.id)) ?? "";
-      if (!current()) return { status: "cancelled" };
-      const compacted = stateMode
-        ? await updateSkillState({
-            history, meta, ceilingTokens: messageCeiling,
-            update: (input) => requestStateUpdate(
-              connOptions({ ...resolved, apiKey }), input, controller.signal,
-            ),
-          })
-        : await compactChatHistory({
-            history, meta, ceilingTokens: messageCeiling, force: true,
-            summarize: (input) => summarizeForCompaction(
-              connOptions({ ...resolved, apiKey }), input, controller.signal,
-            ),
-          });
-      if (!current()) return { status: "cancelled" };
-      if (!compacted) return finish({
-        status: "failed",
-        message: i18n.t(stateMode ? "ai.chat.stateUpdateFailed" : "ai.chat.compactFailed"),
-      });
-      patchChat(set, k, (c) => {
-        const lastAssistant = [...c.turns].reverse().find((tn) => tn.role === "assistant");
-        return {
-          history: compacted.history, meta, contextVersion: c.contextVersion + 1,
-          turns: lastAssistant ? c.turns.map((tn) => tn === lastAssistant
-            ? { ...tn, log: appendAgentEventTo(tn.log, compacted.event) } : tn) : c.turns,
-        };
-      });
-      void get().persistChat(k);
-      return finish({ status: "success", fromTokens,
-        toTokens: estimateMessagesTokens(compacted.history) + toolTokens });
-    } catch (e) {
-      if (controller.signal.aborted || (e as Error).name === "AbortError") {
-        return { status: "cancelled" };
-      }
-      return finish({ status: "failed", message: String(e) });
-    } finally {
-      // Only the operation that owns this reservation may clear it or wake jobs.
-      if (compactAborts[k] === controller) {
-        if (get().chats[k]?.compactFeedback?.requestId === requestId
-          && !get().chats[k]?.compactFeedback?.result) {
-          patchChat(set, k, (c) => ({ compactFeedback: {
-            requestId, contextVersion: c.contextVersion, result: { status: "cancelled" },
-          } }));
-        }
-        delete compactAborts[k];
-        set((s) => ({ compactingChats: s.compactingChats.filter((x) => x !== k) }));
-        pump(set, get);
-      }
-    }
-  },
+  ...manualCompact(set, get),
 
   undoTurnWrites: async (key, turnId, toolCallIds) => {
     const turn = get().chats[key]?.turns.find((tn) => tn.id === turnId);
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const projectPath = useProjectStore.getState().projectPath;
     if (!turn || !projectPath) return;
     // A document open in the editor may hold typing that is not on disk yet.
@@ -1523,7 +688,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         taskId: chat.taskWorkspace?.taskId ?? null,
         stashId: chat.stashId,
       });
-      const { useProjectStore } = await import("./projectStore");
+      const { useProjectStore } = await loadProjectModule();
       const { projectPath } = useProjectStore.getState();
       if (!projectPath || (expectedProjectPath && !isSamePath(projectPath, expectedProjectPath))) return;
       const id = await upsertChatSession(
@@ -1550,7 +715,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // Already open: it has a tab, and the tab is where the author goes.
     const openKey = s0.chatOrder.find((k) => s0.chats[k]?.sessionId === id);
     if (openKey) { get().activateChat(openKey); return; }
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const { projectPath } = useProjectStore.getState();
     if (!projectPath) return;
     await get().persistChat(s0.activeChatKey);
@@ -1591,7 +756,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   toggleChatSessionPin: async (id) => {
     const row = get().chatSessions.find((s) => s.id === id);
     if (!row) return;
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const { projectPath } = useProjectStore.getState();
     if (!projectPath) return;
     try {
@@ -1660,7 +825,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   resumeTask: async (taskId: string) => {
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const { projectPath } = useProjectStore.getState();
     if (!projectPath) return;
 
@@ -1684,7 +849,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   abortTask: async (taskId: string) => {
-    const { useProjectStore } = await import("./projectStore");
+    const { useProjectStore } = await loadProjectModule();
     const { projectPath } = useProjectStore.getState();
     if (!projectPath) return;
 
