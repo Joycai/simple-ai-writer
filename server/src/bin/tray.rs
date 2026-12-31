@@ -12,6 +12,10 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(any(windows, test))]
+#[path = "tray/data_dir.rs"]
+mod data_dir;
+
 #[cfg(not(windows))]
 fn main() {
     // Compiled on every platform so the ubuntu CI job's `clippy --all-targets`
@@ -33,15 +37,26 @@ mod app {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::path::{Path, PathBuf};
 
-    use aiw_kb_server::confedit::{self, Setting};
+    use super::data_dir::Selection;
+    use aiw_kb_server::confedit;
     use aiw_kb_server::config::{self, Config, Source};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
     use tao::event::{Event, StartCause};
     use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
     use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-    #[derive(Debug)]
     enum UserEvent {
+        Pick(Result<Box<Config>, String>),
+        Confirm(Result<Box<Change>, String>),
+        Changed {
+            result: Result<Box<Config>, String>,
+            migrate: bool,
+            restart: bool,
+        },
         Menu(MenuEvent),
         /// Any interaction with the icon itself — used to re-read the Run key
         /// right before the menu shows, so a key deleted elsewhere doesn't
@@ -69,11 +84,14 @@ mod app {
     enum AfterStop {
         Idle,
         Quit,
-        Move {
-            config: Box<Config>,
-            picked: PathBuf,
-            migrate: bool,
-        },
+        Move(Box<Change>),
+    }
+
+    struct Change {
+        config: Box<Config>,
+        picked: PathBuf,
+        selection: Selection,
+        migrate: bool,
     }
 
     struct Running {
@@ -92,6 +110,7 @@ mod app {
         /// stop/start cycle picks up edits made in the admin console.
         config: Option<Config>,
         running: Option<Running>,
+        directory_job: Option<Arc<AtomicBool>>,
         gen: u64,
         ui: Option<Ui>,
         log_guard: Option<tracing_appender::non_blocking::WorkerGuard>,
@@ -140,6 +159,7 @@ mod app {
             proxy: event_loop.create_proxy(),
             config: None,
             running: None,
+            directory_job: None,
             gen: 0,
             ui: None,
             log_guard: None,
@@ -201,37 +221,80 @@ mod app {
             });
         }
 
+        fn handle_menu(&mut self, e: MenuEvent) -> bool {
+            let Some(ui) = &self.ui else { return false };
+            if let Some(cancel) = &self.directory_job {
+                if e.id() == ui.quit.id() {
+                    cancel.store(true, Ordering::Release);
+                    self.apply_state();
+                    return false;
+                }
+                if e.id() == ui.toggle.id() || e.id() == ui.datadir.id() {
+                    return false;
+                }
+            }
+            if e.id() == ui.toggle.id() {
+                if self.running.is_some() {
+                    self.stop(AfterStop::Idle);
+                } else {
+                    self.start();
+                }
+            } else if e.id() == ui.admin.id() {
+                self.open_admin();
+            } else if e.id() == ui.status.id() {
+                self.show_status();
+            } else if e.id() == ui.datadir.id() {
+                self.change_data_dir();
+            } else if e.id() == ui.autostart.id() {
+                // A CheckMenuItem toggles itself before the event
+                // arrives; is_checked() is already the desired state.
+                let want = ui.autostart.is_checked();
+                if let Err(err) = autostart::set(want) {
+                    ui.autostart.set_checked(!want);
+                    error_dialog("开机自启", &format!("写注册表失败：{err}"));
+                }
+            } else if e.id() == ui.quit.id() {
+                if self.running.is_none() {
+                    return true;
+                }
+                self.stop(AfterStop::Quit);
+            }
+            false
+        }
+
         /// Returns true when the app should exit.
         fn handle(&mut self, ev: UserEvent) -> bool {
             match ev {
                 UserEvent::Menu(e) => {
-                    let Some(ui) = &self.ui else { return false };
-                    if e.id() == ui.toggle.id() {
-                        if self.running.is_some() {
-                            self.stop(AfterStop::Idle);
-                        } else {
-                            self.start();
-                        }
-                    } else if e.id() == ui.admin.id() {
-                        self.open_admin();
-                    } else if e.id() == ui.status.id() {
-                        self.show_status();
-                    } else if e.id() == ui.datadir.id() {
-                        self.change_data_dir();
-                    } else if e.id() == ui.autostart.id() {
-                        // A CheckMenuItem toggles itself before the event
-                        // arrives; is_checked() is already the desired state.
-                        let want = ui.autostart.is_checked();
-                        if let Err(err) = autostart::set(want) {
-                            ui.autostart.set_checked(!want);
-                            error_dialog("开机自启", &format!("写注册表失败：{err}"));
-                        }
-                    } else if e.id() == ui.quit.id() {
-                        if self.running.is_none() {
-                            return true;
-                        }
-                        self.stop(AfterStop::Quit);
+                    return self.handle_menu(e);
+                }
+                UserEvent::Pick(result) => {
+                    if self.quit_requested() {
+                        return self.finish_quit();
                     }
+                    match result {
+                        Ok(config) => self.pick_directory(config),
+                        Err(e) => self.directory_error(&e),
+                    }
+                }
+                UserEvent::Confirm(result) => {
+                    if self.quit_requested() {
+                        return self.finish_quit();
+                    }
+                    match result {
+                        Ok(change) => self.confirm_directory(change),
+                        Err(e) => self.directory_error(&e),
+                    }
+                }
+                UserEvent::Changed {
+                    result,
+                    migrate,
+                    restart,
+                } => {
+                    let quit = self.quit_requested();
+                    self.clear_job();
+                    self.finish_move(result, migrate, restart, quit);
+                    return quit;
                 }
                 UserEvent::Tray => {
                     if let Some(ui) = &self.ui {
@@ -245,7 +308,12 @@ mod app {
                     let run = self.running.take().expect("current generation");
                     self.apply_state();
                     if let Some(error) = error {
+                        let quit = self.quit_requested() || matches!(run.then, AfterStop::Quit);
+                        if matches!(run.then, AfterStop::Move(_)) {
+                            self.clear_job();
+                        }
                         error_dialog("服务器已停止", &format!("服务器意外退出：{error}"));
+                        return quit;
                     } else if run.shutdown.is_some() {
                         // Admin restart requested process exit.
                         return true;
@@ -253,11 +321,7 @@ mod app {
                         match run.then {
                             AfterStop::Idle => (),
                             AfterStop::Quit => return true,
-                            AfterStop::Move {
-                                config,
-                                picked,
-                                migrate,
-                            } => self.move_data(*config, picked, migrate, true),
+                            AfterStop::Move(change) => self.move_data(*change, true),
                         }
                     }
                 }
@@ -339,10 +403,19 @@ mod app {
             let Some(ui) = &self.ui else { return };
             let running = self.running.as_ref();
             let stopping = running.is_some_and(|r| r.shutdown.is_none());
-            ui.toggle.set_enabled(!stopping);
-            ui.datadir.set_enabled(!stopping);
-            ui.quit.set_enabled(!stopping);
-            ui.toggle.set_text(if stopping {
+            let busy = self.directory_job.is_some();
+            ui.toggle.set_enabled(!stopping && !busy);
+            ui.datadir.set_enabled(!stopping && !busy);
+            ui.quit.set_enabled(if busy {
+                !self.quit_requested()
+            } else {
+                !stopping
+            });
+            ui.toggle.set_text(if self.quit_requested() {
+                "正在等待目录操作结束后退出…"
+            } else if busy {
+                "正在处理数据目录…"
+            } else if stopping {
                 "正在停止服务器…"
             } else if running.is_some() {
                 "停止服务器"
@@ -367,6 +440,14 @@ mod app {
 
         fn show_status(&self) {
             let mut lines = Vec::new();
+            if self.quit_requested() {
+                lines.push("已请求退出，正在等待当前磁盘操作结束。".to_string());
+            } else if self.directory_job.is_some() {
+                lines.push(
+                    "正在处理数据目录。退出会取消尚未提交的复制，目标目录可能留下部分文件。"
+                        .to_string(),
+                );
+            }
             match &self.running {
                 Some(r) if r.shutdown.is_none() => lines.push("正在等待请求结束和活动日志写入完成。若长时间没有结束，请检查磁盘和网络连接。强制退出可能丢失未写完的内容。".to_string()),
                 Some(r) => {
@@ -402,58 +483,123 @@ mod app {
         /// point leaves a running server running. The copy never deletes the
         /// old directory — a migration that ends with "and then it removed the
         /// only copy" is not a migration anyone asked for.
-        fn change_data_dir(&mut self) {
-            let config = match Config::load(&self.argv) {
-                Ok(c) => c,
-                Err(e) => {
-                    error_dialog("无法读取配置", &e);
-                    return;
-                }
-            };
-            if let Some(err) = &config.file_error {
-                error_dialog(
-                    "数据目录",
-                    &format!(
-                        "配置文件解析失败，先修好它再改数据目录（管理后台或手工编辑）：\n{err}"
-                    ),
-                );
-                return;
-            }
-            if config.source_of("server.data_dir") == Source::Env {
-                // Writing the file would succeed and change nothing — the
-                // provenance model exists precisely to catch this lie early.
-                error_dialog(
-                    "数据目录",
-                    "数据目录当前由环境变量 AIW_KB_DATA_DIR 指定，改配置文件不会生效。\n\
-                     先去掉那个环境变量，或直接改它。",
-                );
-                return;
-            }
+        fn quit_requested(&self) -> bool {
+            self.directory_job
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Acquire))
+        }
 
+        fn clear_job(&mut self) {
+            self.directory_job = None;
+            self.apply_state();
+        }
+
+        fn finish_quit(&mut self) -> bool {
+            self.clear_job();
+            if self.running.is_none() {
+                return true;
+            }
+            self.stop(AfterStop::Quit);
+            false
+        }
+
+        fn directory_error(&mut self, error: &str) {
+            self.clear_job();
+            error_dialog("数据目录", error);
+        }
+
+        fn disk_task<T: Send + 'static>(
+            &self,
+            job: impl FnOnce() -> Result<T, String> + Send + 'static,
+            done: impl FnOnce(Result<T, String>) -> UserEvent + Send + 'static,
+        ) {
+            let proxy = self.proxy.clone();
+            let work = self.rt.spawn_blocking(job);
+            self.rt.spawn(async move {
+                let result = work.await.unwrap_or_else(|_| {
+                    Err("目录操作异常中断，请检查配置文件和目标目录。".to_string())
+                });
+                let _ = proxy.send_event(done(result));
+            });
+        }
+
+        fn change_data_dir(&mut self) {
+            if self.directory_job.is_some()
+                || self
+                    .running
+                    .as_ref()
+                    .is_some_and(|run| run.shutdown.is_none())
+            {
+                return;
+            }
+            self.directory_job = Some(Arc::new(AtomicBool::new(false)));
+            self.apply_state();
+            let argv = self.argv.clone();
+            self.disk_task(
+                move || {
+                    let config = Config::load(&argv)?;
+                    if let Some(err) = &config.file_error {
+                        return Err(format!(
+                            "配置文件解析失败，先修好它再改数据目录（管理后台或手工编辑）：\n{err}"
+                        ));
+                    }
+                    if config.source_of("server.data_dir") == Source::Env {
+                        return Err(
+                            "数据目录由环境变量 AIW_KB_DATA_DIR 指定。请先移除或修改该变量。"
+                                .into(),
+                        );
+                    }
+                    Ok(Box::new(config))
+                },
+                UserEvent::Pick,
+            );
+        }
+
+        fn pick_directory(&mut self, config: Box<Config>) {
+            if self.running.is_some()
+                && self
+                    .config
+                    .as_ref()
+                    .is_some_and(|live| !same_path(&live.server.data_dir, &config.server.data_dir))
+            {
+                self.directory_error(
+                    "配置文件中的数据目录与运行中的目录不同，请先重启服务器再操作。",
+                );
+                return;
+            }
             let current = absolute(&config.server.data_dir);
-            let start_in = if current.exists() {
-                current.clone()
-            } else {
-                std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-            };
             let Some(picked) = rfd::FileDialog::new()
                 .set_title("选择新的数据目录")
-                .set_directory(start_in)
+                .set_directory(&current)
                 .pick_folder()
             else {
+                self.clear_job();
                 return;
             };
             if same_path(&picked, &current) {
-                rfd::MessageDialog::new()
-                    .set_level(rfd::MessageLevel::Info)
-                    .set_title("数据目录")
-                    .set_description(format!("已经是这个目录了：\n{}", current.display()))
-                    .show();
+                self.directory_error("已经是这个目录了。");
                 return;
             }
+            self.disk_task(
+                move || {
+                    let selection =
+                        Selection::inspect(&current, &picked).map_err(|e| e.to_string())?;
+                    Ok(Box::new(Change {
+                        config,
+                        picked,
+                        selection,
+                        migrate: false,
+                    }))
+                },
+                UserEvent::Confirm,
+            );
+        }
 
-            let old_has_data = dir_has_entries(&current);
-            let target_clean = !dir_has_entries(&picked);
+        fn confirm_directory(&mut self, mut change: Box<Change>) {
+            let picked = &change.picked;
+            let current = absolute(&change.config.server.data_dir);
+            let old_has_data = change.selection.old_has_data;
+            let target_clean = change.selection.target_clean;
             let migrate = if old_has_data && target_clean {
                 let result = rfd::MessageDialog::new()
                     .set_level(rfd::MessageLevel::Warning)
@@ -477,7 +623,10 @@ mod app {
                     rfd::MessageDialogResult::Yes => true,
                     rfd::MessageDialogResult::Custom(ref s) if s == "只切换" => false,
                     rfd::MessageDialogResult::No => false,
-                    _ => return,
+                    _ => {
+                        self.clear_job();
+                        return;
+                    }
                 }
             } else {
                 let note = if old_has_data {
@@ -499,64 +648,82 @@ mod app {
                 let ok = matches!(result, rfd::MessageDialogResult::Ok)
                     || matches!(result, rfd::MessageDialogResult::Custom(ref s) if s == "切换");
                 if !ok {
+                    self.clear_job();
                     return;
                 }
                 false
             };
 
+            change.migrate = migrate;
             if self.running.is_some() {
-                self.stop(AfterStop::Move {
-                    config: Box::new(config),
-                    picked,
-                    migrate,
-                });
+                self.stop(AfterStop::Move(change));
             } else {
-                self.move_data(config, picked, migrate, false);
+                self.move_data(*change, false);
             }
         }
 
-        fn move_data(&mut self, config: Config, picked: PathBuf, migrate: bool, was_running: bool) {
-            let current = absolute(&config.server.data_dir);
-            if migrate {
-                if let Err(e) = copy_tree(&current, &picked) {
-                    error_dialog(
-                        "搬运失败",
-                        &format!("复制数据时出错，配置未改动：{e}\n目标目录可能残留半份拷贝。"),
-                    );
-                    if was_running {
-                        self.start();
-                    }
-                    return;
-                }
+        fn move_data(&self, change: Change, restart: bool) {
+            let Change {
+                config,
+                picked,
+                selection,
+                migrate,
+            } = change;
+            let cancel = self
+                .directory_job
+                .as_ref()
+                .expect("directory action")
+                .clone();
+            self.disk_task(
+                move || {
+                    let current = absolute(&config.server.data_dir);
+                    selection
+                        .prepare(&current, &picked, migrate, &cancel)
+                        .map_err(|e| {
+                            format!("未切换目录：{e}\n原目录保留，目标目录可能有部分副本。")
+                        })?;
+                    let path = picked
+                        .to_str()
+                        .ok_or("目录名无法保存到配置文件")?
+                        .replace('\\', "/");
+                    confedit::switch_data_dir(*config, path).map(Box::new)
+                },
+                move |result| UserEvent::Changed {
+                    result,
+                    migrate,
+                    restart,
+                },
+            );
+        }
+
+        fn finish_move(
+            &mut self,
+            result: Result<Box<Config>, String>,
+            migrate: bool,
+            restart: bool,
+            quit: bool,
+        ) {
+            let changed = result.is_ok();
+            match result {
+                Ok(next) => self.config = Some(*next),
+                Err(e) => error_dialog("数据目录", &e),
             }
-            let value = picked.to_string_lossy().replace('\\', "/");
-            let live = std::sync::RwLock::new(config);
-            if let Err(e) = confedit::apply(&live, &[Setting::Str("server.data_dir", value)]) {
-                error_dialog("数据目录", &format!("写配置文件失败，未切换：{e}"));
-                if was_running {
-                    self.start();
-                }
+            if restart && !quit {
+                self.start();
+            }
+            if !changed || quit {
                 return;
             }
-            if was_running {
-                self.start();
-            } else {
-                self.config = Some(live.into_inner().expect("private tray config"));
-            }
-            // The log file follows the data directory, but tracing was pinned
-            // to the old location when this process initialised it — worth one
-            // honest line instead of a mystery.
+            let Some(config) = &self.config else {
+                return;
+            };
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Info)
                 .set_title("数据目录")
                 .set_description(format!(
                     "数据目录已改为：\n{}\n\n{}日志文件（tray.log）在下次启动 aiw-kb-tray 后跟过去。",
-                    picked.display(),
-                    if migrate {
-                        "数据已复制，原目录保留。\n"
-                    } else {
-                        ""
-                    },
+                    config.server.data_dir.display(),
+                    if migrate { "数据已复制，原目录保留。\n" } else { "" },
                 ))
                 .show();
         }
@@ -658,29 +825,6 @@ mod app {
         norm(a) == norm(b)
     }
 
-    fn dir_has_entries(p: &Path) -> bool {
-        std::fs::read_dir(p)
-            .map(|mut it| it.next().is_some())
-            .unwrap_or(false)
-    }
-
-    /// Copy `src` into `dst` recursively. Never deletes anything: the caller's
-    /// migration story is copy-verify-switch, with the old tree left as the
-    /// fallback it is.
-    fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(dst)?;
-        for entry in std::fs::read_dir(src)? {
-            let entry = entry?;
-            let target = dst.join(entry.file_name());
-            if entry.file_type()?.is_dir() {
-                copy_tree(&entry.path(), &target)?;
-            } else {
-                std::fs::copy(entry.path(), &target)?;
-            }
-        }
-        Ok(())
-    }
-
     /// The address a browser should open — an unspecified bind (0.0.0.0)
     /// listens everywhere but is not itself somewhere to navigate to.
     fn admin_url(addr: SocketAddr) -> String {
@@ -768,27 +912,6 @@ mod app {
     #[cfg(test)]
     mod tests {
         use super::*;
-
-        #[test]
-        fn copy_tree_copies_nested_files_and_leaves_the_source() {
-            let src = tempfile::tempdir().unwrap();
-            let dst = tempfile::tempdir().unwrap();
-            let dst_root = dst.path().join("data");
-            std::fs::create_dir_all(src.path().join("kbs/k1/entries")).unwrap();
-            std::fs::write(src.path().join("kbs/k1/meta.json"), b"{}").unwrap();
-            std::fs::write(src.path().join("audit.log"), b"line").unwrap();
-
-            copy_tree(src.path(), &dst_root).unwrap();
-
-            assert_eq!(
-                std::fs::read(dst_root.join("kbs/k1/meta.json")).unwrap(),
-                b"{}"
-            );
-            assert!(dst_root.join("kbs/k1/entries").is_dir());
-            assert_eq!(std::fs::read(dst_root.join("audit.log")).unwrap(), b"line");
-            // The source is untouched — copy, never move.
-            assert!(src.path().join("kbs/k1/meta.json").exists());
-        }
 
         #[test]
         fn same_path_ignores_case_and_separators() {
