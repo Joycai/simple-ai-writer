@@ -1,13 +1,14 @@
+import { resolveLoreModel } from "../../lib/lore/reviewRequest";
+import { connOptions } from "../../lib/ai/conn";
 import { ownsProject } from "../../stores/projectSession";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
-import { canSeeImages, chatModels } from "../../lib/ai/configDb";
+import { canSeeImages } from "../../lib/ai/configDb";
 import { useState, useRef, useEffect, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Sparkles, RotateCw, AlertTriangle } from "lucide-react";
 import { useProjectFiles, useProjectStore, useTerms } from "../../stores/projectStore";
 import { useAiStore } from "../../stores/aiStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { slugifyEntityId, uniqueEntityId, readEntityFile, type CategoryId } from "../../lib/lore";
 import { categoryLabel, defaultCategoryId, loreCategories } from "../../lib/profile";
 import { generateLore } from "../../lib/lore/generator";
@@ -114,13 +115,8 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
 
   // ── Generate ─────────────────────────────────────────────────────────────
   const handleGenerate = async () => {
-    const hasAttachedImages = attached.some((attachment) => attachment.kind === "image");
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0
-      && (hasAttachedImages ? canSeeImages(candidate) : (candidate.type === "text" || canSeeImages(candidate))));
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups, attached);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { model, provider } = resolved;
-
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setError(null);
@@ -128,11 +124,11 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
     setPhase("generating");
 
     try {
-      const apiKey = await loadApiKey(provider.id) ?? "";
+      const apiKey = await loadApiKey(resolved.provider.id) ?? "";
       const loreScenePrompt = prompts.find((p) => p.scene === "lore");
       // Only multimodal models can consume images; sending them to a text model
       // either errors or is silently dropped, so omit them here.
-      const supportsImages = canSeeImages(model);
+      const supportsImages = canSeeImages(resolved.model);
 
       // Referenced lore entities + text files both become reference material.
       const loreRefs = await Promise.all(

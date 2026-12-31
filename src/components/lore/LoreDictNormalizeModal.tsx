@@ -1,5 +1,6 @@
+import { draftDictionary } from "../../lib/lore/reviewDictionary";
+import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
-import { chatModels } from "../../lib/ai/configDb";
 /**
  * 词典标准化 —— 把「翻译词典」条目的自由格式正文（表格、散文、任意分隔符）
  * 整理成 Sakura 词典格式：一行一条 `原文->译文 #备注`。设计稿 03f 屏 1d–1f。
@@ -27,14 +28,10 @@ import { X, Sparkles, RotateCw, AlertTriangle, Check } from "lucide-react";
 import { useAiStore } from "../../stores/aiStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { useLoreStore } from "../../stores/loreStore";
-import { connOptions, resolveConn } from "../../lib/ai/conn";
 import { readEntityFile, saveEntityMetaAndBody, type LoreEntity } from "../../lib/lore";
 import { formatDictBody, parseDictBody, type GlossaryEntry } from "../../lib/translate/glossary";
 import { ModalShell } from "../common/ModalShell";
 import { parseFrontmatter } from "../../lib/fs/markdown";
-import { loadApiKey } from "../../lib/keyStore";
-import { runStructuredTask } from "../../lib/agent/structured";
-import type { ToolDefinition } from "../../lib/ai";
 import {
   LoreRunSteps, RunStatusLine, ThinkingPanel, estimateRunTokens, useRunClock,
   type RunStep,
@@ -177,11 +174,8 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   }, [view, draft]);
 
   const handleGenerate = async () => {
-    const resolved = resolveConn(models, providers, modelId, modelGroups, (candidate) =>
-      chatModels([candidate]).length > 0);
+    const resolved = resolveLoreModel(models, providers, modelId, modelGroups);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const { provider } = resolved;
-
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setError(null);
@@ -191,70 +185,8 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
     setPhase("generating");
 
     try {
-      const apiKey = (await loadApiKey(provider.id)) ?? "";
-
-      const dictTool: ToolDefinition = {
-        type: "function",
-        function: {
-          name: "submit_dict_entries",
-          description:
-            "Submit every translation term pair extracted from the dictionary body, in source order.",
-          parameters: {
-            type: "object",
-            properties: {
-              entries: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    src: { type: "string", description: "Japanese source term, copied VERBATIM" },
-                    dst: { type: "string", description: "Chinese translation, copied VERBATIM" },
-                    note: { type: "string", description: "Optional short note (person / place / skill …)" },
-                  },
-                  required: ["src", "dst"],
-                },
-              },
-            },
-            required: ["entries"],
-          },
-        },
-      };
-
-      const toolArgs = await runStructuredTask({
-        ...connOptions({ ...resolved, apiKey }),
-        systemPrompt: [
-          "You are a data-migration assistant. The user gives you the body of a translation-dictionary",
-          "note in an arbitrary format (a markdown table, prose, lists, any separator). Extract every",
-          "Japanese→Chinese term pair it contains.",
-          "Rules:",
-          "- COPY both sides VERBATIM. You are moving the author's word list, not making one:",
-          "  never invent, translate, merge, or 'improve' a term. A pair you are unsure about is",
-          "  still copied as written.",
-          "- Keep the source order. Do not deduplicate unless two lines are literally identical.",
-          "- Prose or headings that are not term pairs are simply skipped.",
-          "- A note is only what the author attached to that pair (e.g. 人名/地名/技能); do not write new notes.",
-        ].join("\n"),
-        toolInstruction: "Call the submit_dict_entries tool exactly once with every pair.",
-        jsonInstruction:
-          'Respond with ONLY a JSON object — no markdown fences, no prose: {"entries": [{"src": string, "dst": string, "note"?: string}]}.',
-        outputTool: dictTool,
-        userContent: `DICTIONARY BODY:\n${body.trim() || "(empty)"}`,
-        signal: ctrl.signal,
-        onText: setRawOutput,
-        onReasoning: setReasoning,
-      });
-
-      const parsed = JSON.parse(toolArgs) as { entries?: Array<Partial<GlossaryEntry>> };
-      const entries: GlossaryEntry[] = (parsed.entries ?? [])
-        .filter((e): e is GlossaryEntry => typeof e?.src === "string" && typeof e?.dst === "string")
-        .map((e) => ({
-          src: e.src.trim(),
-          dst: e.dst.trim(),
-          note: typeof e.note === "string" && e.note.trim() ? e.note.trim() : undefined,
-        }))
-        .filter((e) => e.src && e.dst && e.src !== e.dst);
-
-      setDraft(formatDictBody(entries));
+      const request = { resolved, projectPath, signal: ctrl.signal, onText: setRawOutput, onReasoning: setReasoning };
+      setDraft(await draftDictionary(request, body));
       setView("table");
       setPhase("result");
     } catch (e) {
