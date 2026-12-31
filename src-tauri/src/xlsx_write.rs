@@ -22,7 +22,10 @@ use std::collections::HashMap;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rust_xlsxwriter::{ExcelDateTime, Format, Formula, Workbook, Worksheet};
 use serde::Deserialize;
-use tauri::command;
+use tauri::{
+    command,
+    ipc::{InvokeBody, Request},
+};
 
 /// One cell, already classified by the frontend.
 ///
@@ -223,8 +226,24 @@ fn build(sheets: &[SheetSpec]) -> Result<Vec<u8>, String> {
 /// Build a workbook and hand it back as base64. Writing it to disk stays with
 /// the frontend's existing binary writer — see `lib/xlsx/write.ts`.
 #[command]
-pub fn xlsx_write_workbook(sheets: Vec<SheetSpec>) -> Result<String, String> {
-    Ok(BASE64.encode(build(&sheets)?))
+pub async fn xlsx_write_workbook(request: Request<'_>) -> Result<String, String> {
+    let body = request.body().clone();
+    crate::blocking::blocking(move || encode_workbook(body)).await
+}
+
+// Raw JSON bytes skip Tauri's eager JSON value tree on the event loop.
+// Both transports still use the same typed cell schema and workbook validation.
+fn encode_workbook(body: InvokeBody) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct WorkbookArgs {
+        sheets: Vec<SheetSpec>,
+    }
+    let args: WorkbookArgs = match crate::xlsx::workbook_body(body)? {
+        InvokeBody::Raw(bytes) => serde_json::from_slice(&bytes),
+        InvokeBody::Json(value) => serde_json::from_value(value),
+    }
+    .map_err(|_| "Invalid workbook data".to_string())?;
+    Ok(BASE64.encode(build(&args.sheets)?))
 }
 
 #[cfg(test)]
@@ -382,28 +401,37 @@ mod tests {
     }
 
     #[test]
+    fn malformed_workbooks_are_rejected_by_both_transports() {
+        let invalid =
+            serde_json::json!({"sheets":[{"name":"one","rows":[[{"t":"n","v":"oops"}]]}]});
+        assert!(encode_workbook(InvokeBody::Raw(vec![0xff])).is_err());
+        assert!(encode_workbook(InvokeBody::Raw(invalid.to_string().into_bytes())).is_err());
+        assert!(encode_workbook(InvokeBody::Json(invalid)).is_err());
+    }
+
+    #[test]
     fn the_grid_survives_a_round_trip_through_the_importer() {
         // The two directions are each other's inverse, and this is where that
         // is pinned: what `xlsx.rs` renders as markdown is what this module
         // wrote.
-        let bytes = build(&[SheetSpec {
-            name: "报价".into(),
-            header: true,
-            rows: vec![
-                vec![text("项目"), text("金额")],
-                vec![
-                    text("服务器"),
-                    CellSpec::Number {
-                        v: 12000.0,
-                        fmt: None,
-                    },
-                ],
-            ],
-        }])
-        .unwrap();
-        let md = crate::xlsx::xlsx_to_markdown(bytes).unwrap();
-        assert!(md.contains("## 报价"), "{md}");
-        assert!(md.contains("| 项目 | 金额 |"), "{md}");
-        assert!(md.contains("| 服务器 | 12000 |"), "{md}");
+        let args = serde_json::json!({"sheets":[{"name":"报价","header":true,"rows":[
+            [{"t":"s","v":"项目"},{"t":"s","v":"金额"}],
+            [{"t":"s","v":"服务器"},{"t":"n","v":12000}]
+        ]}]});
+        for body in [
+            InvokeBody::Raw(args.to_string().into_bytes()),
+            InvokeBody::Json(serde_json::json!(args.to_string().into_bytes())),
+            InvokeBody::Json(args),
+        ] {
+            let bytes = BASE64.decode(encode_workbook(body).unwrap()).unwrap();
+            let md = crate::xlsx::decode_workbook(InvokeBody::Raw(bytes.clone())).unwrap();
+            assert_eq!(
+                md,
+                crate::xlsx::decode_workbook(InvokeBody::Json(serde_json::json!(bytes))).unwrap()
+            );
+            assert!(md.contains("## 报价"), "{md}");
+            assert!(md.contains("| 项目 | 金额 |"), "{md}");
+            assert!(md.contains("| 服务器 | 12000 |"), "{md}");
+        }
     }
 }

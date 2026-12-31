@@ -16,7 +16,10 @@ import { fromBase64, writeBinaryFile } from "../fs/fileio";
 import type { SheetSpec } from "./sheets";
 
 async function workbookBytes(sheets: SheetSpec[]): Promise<Uint8Array> {
-  const data = await invoke<string>("xlsx_write_workbook", { sheets });
+  // Send the typed grid as UTF-8 bytes so Tauri doesn't parse the full cell tree
+  // on the window thread before the async command can hand it to a worker.
+  const payload = new TextEncoder().encode(JSON.stringify({ sheets }));
+  const data = await invoke<string>("xlsx_write_workbook", payload);
   return fromBase64(data);
 }
 
