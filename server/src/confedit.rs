@@ -217,10 +217,7 @@ pub fn remove_token(live: &RwLock<Config>, id: &str) -> Result<bool> {
                 .map(|value| TokenEntry::derive_id(value) != id)
                 .unwrap_or(true)
         });
-        if array.len() == before {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(array.len() != before)
     })
 }
 
@@ -245,10 +242,7 @@ pub fn rename_token(live: &RwLock<Config>, id: &str, name: &str) -> Result<bool>
                 hit = true;
             }
         }
-        if !hit {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(hit)
     })
 }
 
