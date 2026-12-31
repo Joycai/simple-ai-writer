@@ -49,7 +49,7 @@ vi.mock("../../asr", () => ({
   isAsrUnavailable: () => false,
   formatBytes: () => "1 MB",
   formatClock: () => "01:01",
-  transcribeModelGroup: async () => ({ conn: asrConn, outcome: await transcribeFile() }),
+  transcribeModelGroup: vi.fn(async () => ({ conn: asrConn, outcome: await transcribeFile() })),
   isAsrTimestampsEnabled: () => false,
   writeTranscript: vi.fn(async () => "/p/talk.md"),
   recordTranscriptionUsage: vi.fn(async () => {}),
@@ -76,7 +76,7 @@ function makeDeps(open: string | null = OPEN) {
     copyEntry: vi.fn(async () => "/p/ch1 (1).md"),
     deleteEntry: vi.fn(async () => "/p/.ai-writer/backups/ch2.md"),
   };
-  const lore = { index: {}, refreshEntity: vi.fn(async () => {}), scanProject: vi.fn(async () => {}) };
+  const lore = { index: {}, refreshEntities: vi.fn(async () => {}), scanProject: vi.fn(async () => {}) };
   const deps: ProposalApplyDeps = {
     projectPath: () => "/p",
     activeFilePath: () => open,
@@ -284,7 +284,69 @@ describe("applyProposal — kinds whose approval is the work", () => {
   it("illustrate into the knowledge base rescans when the index has lost the folder", async () => {
     const { deps, lore } = makeDeps();
     await apply({ kind: "illustrate", dest: { kind: "lore", entityDir: "/p/.ai-writer/lore/x" } }, deps);
-    expect(lore.scanProject).toHaveBeenCalledWith("/p");
+    expect(lore.scanProject).toHaveBeenCalledWith("/p", expect.any(Function));
+  });
+
+  it("does not submit after the original workspace was reopened during ASR resolution", async () => {
+    const asr = await import("../../asr");
+    const { deps } = makeDeps();
+    let session = 1;
+    deps.inProject = () => session === 1;
+    vi.mocked(asr.resolveAsrConn).mockImplementationOnce(async () => {
+      session = 3;
+      return asrConn as never;
+    });
+    await expect(apply({ kind: "transcribe", sourcePath: "/p/talk.mp3" }, deps)).rejects.toThrow("workspace");
+    expect(transcribeFile).not.toHaveBeenCalled();
+  });
+
+  it("aborts before illustration while the module is loading", async () => {
+    const { deps } = makeDeps();
+    const c = new AbortController();
+    const result = applyProposal({ kind: "illustrate" } as Proposal, deps, c.signal);
+    c.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(runIllustration).not.toHaveBeenCalled();
+  });
+
+  it("accounts a finished ASR request to its original project and skips stale refresh", async () => {
+    const { deps } = makeDeps();
+    const asr = await import("../../asr");
+    let path = "/p";
+    deps.projectPath = () => path;
+    vi.mocked(asr.transcribeModelGroup).mockImplementationOnce(async (request) => {
+      expect(request.projectPath).toBe("/p");
+      path = "/other";
+      return { conn: asrConn, outcome: await transcribeFile() } as never;
+    });
+    await apply({ kind: "transcribe", sourcePath: "/p/talk.mp3" }, deps);
+    expect(asr.recordTranscriptionUsage).toHaveBeenCalledWith("/p", asrConn.model, expect.anything());
+    expect(deps.refreshFileTree).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh another session after a paid picture lands", async () => {
+    const { deps, lore } = makeDeps();
+    let active = true;
+    deps.inProject = () => active;
+    runIllustration.mockImplementationOnce(async () => {
+      active = false;
+      return { path: "/p/pic.png", markdown: "", degraded: false };
+    });
+    const result = await apply({ kind: "illustrate", dest: { kind: "lore", entityDir: "/p/x" } }, deps);
+    expect(result.imagePath).toBe("/p/pic.png");
+    expect(lore.scanProject).not.toHaveBeenCalled();
+  });
+
+  it("keeps both paid receipts even if the view fails to refresh", async () => {
+    const { deps, lore } = makeDeps();
+    lore.scanProject.mockRejectedValueOnce(new Error("stale listing"));
+    vi.mocked(deps.refreshFileTree).mockRejectedValueOnce(new Error("stale tree"));
+    const image = await apply({ kind: "illustrate", dest: { kind: "lore", entityDir: "/p/x" } }, deps);
+    const audio = await apply({ kind: "transcribe", sourcePath: "/p/talk.mp3" }, deps);
+    expect(image.report).toContain("Do not repeat");
+    expect(audio.report).toContain("Do not repeat");
+    expect(runIllustration).toHaveBeenCalledTimes(1);
+    expect(transcribeFile).toHaveBeenCalledTimes(1);
   });
 
   it("pptx", async () => {

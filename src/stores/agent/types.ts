@@ -47,6 +47,8 @@ type RunId = unknown;
 interface ApprovalBinding {
   /** Run's project, not the project active when an asynchronous apply finishes. */
   projectPath?: string;
+  /** Session ownership survives a stopped run, but never an A → B → A reopen. */
+  inProject?: () => boolean;
   /**
    * The chat turn a produced picture belongs to. An explicit binding, not
    * "whichever turn is last when the apply finishes": the apply can outlive

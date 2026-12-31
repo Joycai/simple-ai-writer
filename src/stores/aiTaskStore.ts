@@ -619,7 +619,7 @@ const createTaskState = (
           serverTools: routed.serverTools,
         };
 
-        const cards = taskCards(controller, workspace, preset!.maxRounds, !!parallel, inBatch, canAsk);
+        const cards = taskCards(controller, workspace, preset!.maxRounds, !!parallel, inBatch, canAsk, inProject);
         const { inputTokens, outputTokens, cachedTokens, reportedCost, modelGroupCost, outcome } = await runAgent({
           accounting: { projectPath, model, task: kind },
           collectUsageSettlement: output.collectUsageSettlement,

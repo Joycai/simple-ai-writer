@@ -6,15 +6,9 @@ import {
   injectedFacetsFor,
   noteTurnStart,
   recordInjectionsFromReport,
-  compactTriggerFor,
 } from "../../lib/agent/compact";
-import { compactChatHistory, summarizeForCompaction } from "../../lib/agent/compactRun";
-import { requestStateUpdate, updateSkillState } from "../../lib/agent/skillStateRun";
-import { isSkillStateEnabled } from "../../lib/agent/stateFlag";
 import { MAX_CONCURRENT_RUNS, nextRunnableJobIndex } from "../../lib/agent/scheduler";
 import { appendAgentEventTo, type AgentEvent } from "../../lib/agent/events";
-import { chatAutoApproveKey } from "../../lib/agent/autoApprove";
-import { createPlanGate } from "../../lib/agent/plan";
 import {
   createTaskWorkspace,
   markTaskPaused,
@@ -23,14 +17,9 @@ import {
 } from "../../lib/agent/taskWorkspace";
 import { chatAgentPreset, ORCHESTRATOR_PRESET } from "../../lib/agent/packs";
 import { isWorkspaceInitRequest } from "../../lib/agent/slashCommands";
-import {
-  isWorkspaceInstructionsWrite,
-  workspaceInitDirective,
-  WORKSPACE_INIT_PRESET,
-} from "../../lib/agent/workspaceInit";
+import { workspaceInitDirective, WORKSPACE_INIT_PRESET } from "../../lib/agent/workspaceInit";
 import { routeTools } from "../../lib/agent/routing";
 import type { LoreOrganizer } from "../../lib/agent/registry";
-import { resolveSubAgentConn } from "../../lib/agent/subagentModel";
 import { repairToolCallPairing, runAgent } from "../../lib/agent/runtime";
 import { elideExpiredTurnImages } from "../../lib/agent/imageLease";
 import { measureCharsPerToken, RECENT_WINDOW_MIN_CHARS } from "../../lib/context/budget";
@@ -39,8 +28,7 @@ import { workflowBriefingSection } from "../../lib/workflow";
 import { docxBriefingSection } from "../../lib/docx/briefing";
 import { currentFormats } from "../docFormatStore";
 import { useAiStore } from "../aiStore";
-import { toolAppState } from "../toolAppState";
-import { runLoreRefresh, useLoreStore } from "../loreStore";
+import { useLoreStore } from "../loreStore";
 import { ownsProject } from "../projectSession";
 import { hashText, loadMemory, MEMORY_BUDGET_CHARS, projectRelativePath } from "../../lib/context/memory";
 import { contributingEntities, type LoreActivationReport } from "../../lib/context/loreSelect";
@@ -64,17 +52,20 @@ import { docModel, promptParams } from "../../lib/profile/active";
 import type { ContentPart, StreamMessage } from "../../lib/ai/types";
 import type { LoreIndex } from "../../lib/lore/model";
 import { loadApiKey } from "../../lib/keyStore";
-import { expandAuthorIntent } from "../../lib/context/expand";
 import { recordRunOutcome } from "../../lib/ai/modelHealth";
-import { canSeeImages, costFor } from "../../lib/ai/configDb";
+import { costFor } from "../../lib/ai/configDb";
 import { connOptions, plannedLimits } from "../../lib/ai/conn";
 import { notify } from "../../lib/notify";
 import { isSamePath } from "../../lib/paths";
 import { executeExternalJob } from "./externalJob";
 import type { ChatJob, ModelChatJob } from "./types";
-import { loadProjectModule, loadAppModule, loadMemoryModule } from "./lazyStores";
+import { loadProjectModule, loadAppModule } from "./lazyStores";
 import { type Set, type Get, patchChat, noteCardFor, chatSurface } from "./sessionState";
 import { chatOutput } from "./chatOutput";
+import { chatBindings } from "./chatBindings";
+import { compactBeforeTurn } from "./turnCompaction";
+import { describeChatFocus, chatRetrieval } from "./chatRetrieval";
+
 export {
   newChatKey,
   emptyChat,
@@ -231,8 +222,8 @@ async function executeChatJob(
   loreOrganizer: () => LoreOrganizer,
 ): Promise<void> {
   const {
-    key, projectPath, focus, message, quoted, refs, model, provider, modelGroup, effectiveSubs,
-    opts, wireMessage, matchText, composed, assistantTurnId,
+    key, projectPath, focus, message, model, provider, modelGroup, effectiveSubs,
+    opts, wireMessage, matchText, composed,
   } = job;
   const requireCurrent = () => {
     if (!current()) throw new DOMException("Aborted", "AbortError");
@@ -242,31 +233,7 @@ async function executeChatJob(
   const activeFilePath = focus.filePath;
   const workspaceInit = isWorkspaceInitRequest(message);
 
-  /**
-   * 查询扩展的一次调用，接在 `effectiveSubs` 上——所以「本次对话关掉它」这个
-   * 芯片对它也有效……除了它没有芯片（见 SubAgentChips：轮到芯片渲染的时候它
-   * 已经跑完了）。走 `effectiveSubs` 而不是原始配置仍然是对的：这一条不变量
-   * 是「本轮谁是活的」只有一个答案。
-   *
-   * 永不抛、永不阻塞：没绑模型就整段不跑，其余一切失败都退回未扩展的行为。
-   */
-  const expandForRetrieval = async (intent: string, signal: AbortSignal): Promise<string[]> => {
-    const cfg = effectiveSubs.retrieval;
-    if (!cfg?.enabled || !cfg.modelId || !intent.trim()) return [];
-    const { models: allModels, providers: allProviders, modelGroups } = useAiStore.getState();
-    const conn = await resolveSubAgentConn(
-      "retrieval", allModels, allProviders, effectiveSubs, loadApiKey, modelGroups,
-    );
-    requireCurrent();
-    if ("error" in conn) return [];
-    return expandAuthorIntent({
-      intent,
-      loreIndex: useLoreStore.getState().index,
-      scope: useLoreStore.getState().scope,
-      conn,
-      signal,
-    });
-  };
+  const expandForRetrieval = chatRetrieval(job, requireCurrent);
 
   const { withDirective } = await import("../../lib/agent/chatRefs");
   requireCurrent();
@@ -282,40 +249,8 @@ async function executeChatJob(
     ? withDirective(stamped, i18n.t("ai.instructions.planMode"))
     : stamped;
 
-  // ── Is this turn about the document the author has open? ──
-  // The chat used to answer "always" and seed its tail window into every
-  // session. Most questions are not about the file that happens to be in the
-  // editor, so the default is now the path plus a *brief* (title, length,
-  // outline) and the assistant reads the file itself when it judges it
-  // relevant. See lib/context/docFocus for what counts as pointing at the
-  // document, and docs/feature/agent/chat-memory-plan.md §5a for why the line is drawn
-  // where it is.
-  const { documentBrief, wantsDocumentBody } = await import("../../lib/context/docFocus");
-  const docRelPath = activeFilePath ? projectRelativePath(projectPath, activeFilePath) : null;
-  const wantsDocBody = !!activeFilePath && wantsDocumentBody({
-    query: message,
-    hasQuote: !!quoted,
-    // The author `@`-ed the open file: chatRefs already inlined it, and the
-    // window would send the same paragraphs a second time.
-    alreadyAttached: refs.some(
-      (r) => r.kind === "text" && r.file.path === activeFilePath,
-    ),
-  });
-  // Sent in both modes — the title, length and outline describe parts of the
-  // document the tail window doesn't reach. Only the "text withheld, read it
-  // yourself" line is conditional.
-  // The open file's folder note (nearest index.md up the tree, and whether any
-  // ancestor is deprecated) — one line in the brief. Like the rest of the
-  // brief it reaches the model when the file is first described (the seed, or
-  // a switch onto it), not every turn: a note written mid-conversation shows
-  // up when the author next opens a file under it.
-  const { nearestFolderNote } = await import("../../lib/fs/folderNote");
+  const { docRelPath, wantsDocBody, docBrief } = await describeChatFocus(job, requireCurrent);
   requireCurrent();
-  const folder = activeFilePath ? await nearestFolderNote(projectPath, activeFilePath) : null;
-  requireCurrent();
-  const docBrief = docRelPath
-    ? documentBrief(focus.text, { withheld: !wantsDocBody, folder })
-    : null;
 
   const semantic = { projectPath, models: useAiStore.getState().models, providers: useAiStore.getState().providers, modelGroups: useAiStore.getState().modelGroups, signal: controller.signal,
     onProgress: (retrievalProgress: RetrievalProgress | null) => {
@@ -527,72 +462,11 @@ async function executeChatJob(
         bumpContext();
       }
 
-      // ── Compaction (docs/feature/agent/chat-memory-plan.md §4) ──
-      // Between turns, before this turn's question goes in: if the history
-      // has outgrown the trigger, fold the oldest turns into the rolling
-      // summary. Best-effort — a failed summarize returns null and the turn
-      // proceeds on the uncompacted history (trimHistory still backstops
-      // mid-turn); only an abort propagates. The event lands in this turn's
-      // log so the author sees what was folded and can read the summary.
-      //
-      // 自动归纳 off (设置 → 上下文与记忆) skips this step entirely; 立即归纳
-      // (compactChatNow) is then the only fold, and trimHistory the only
-      // backstop. The trigger is the lowest of the author's two lines and
-      // the classic one — docs/feature/agent/compact-threshold-plan.md §B.0.
       const meta = get().chats[key]?.meta ?? null;
-      // ── 状态记忆 (docs/feature/agent/skill-state-memory-plan.md) ──
-      // With the mode on for this conversation (and the Beta still on), the
-      // fold is not a threshold event: every turn before the last one is
-      // folded into the structured execution state, whatever the bar reads.
-      // Best-effort like compaction — a model that twice returns something
-      // the schema refuses leaves the history as it was, and the ordinary
-      // threshold fold below then still backstops it, so the conversation
-      // cannot grow without bound on a model that can't keep the state.
-      let stateFolded = false;
-      if (meta && meta.stateMode && isSkillStateEnabled()) {
-        const updated = await updateSkillState({
-          history,
-          meta,
-          ceilingTokens: historyCeiling,
-          update: async (input) => {
-            const result = await requestStateUpdate(
-              connOptions({ provider, model, apiKey, modelGroup }),
-              input,
-              controller.signal,
-            );
-            requireCurrent();
-            return result;
-          },
-        });
-        requireCurrent();
-        if (updated) {
-          stateFolded = true;
-          history = updated.history;
-          patchChat(set, key, { history });
-          bumpContext();
-          patchAssistant((tn) => ({ ...tn, log: appendAgentEventTo(tn.log, updated.event) }));
-        }
-      }
-      if (meta && autoCompact && !stateFolded) {
-        const compacted = await compactChatHistory({
-          history,
-          meta,
-          ceilingTokens: historyCeiling,
-          triggerTokens: compactTriggerFor({
-            contextSize: contextWindow,
-            messageCeiling: historyCeiling,
-            triggerTokens: compactTriggerTokens,
-            triggerRatio: compactTriggerRatio,
-          }).tokens,
-          summarize: async (input) => {
-            const summary = await summarizeForCompaction(
-              connOptions({ provider, model, apiKey, modelGroup }),
-              input,
-              controller.signal,
-            );
-            requireCurrent();
-            return summary;
-          },
+      if (meta && (autoCompact || meta.stateMode)) {
+        const compacted = await compactBeforeTurn({
+          history, meta, historyCeiling, contextWindow, autoCompact, compactTriggerTokens,
+          compactTriggerRatio, controller, requireCurrent, conn,
         });
         requireCurrent();
         if (compacted) {
@@ -773,90 +647,10 @@ async function executeChatJob(
       workspaceInstructions,
       systemPromptOverride: workspaceInit ? workspaceInitDirective(projectPath) : undefined,
       writerSystem,
-      toolContext: {
-        projectPath,
-        // Live index — a lore write in turn N is visible to turn N+1 because
-        // onLoreChanged below *awaits* its rescan. runAgent clones this for
-        // the run, so the tools' in-place patches never reach store state.
-        loreIndex: useLoreStore.getState().index,
-        loreScope: workspaceInit ? undefined : useLoreStore.getState().scope,
-        organize: loreOrganizer(),
-        multimodal: canSeeImages(model),
-        appState: toolAppState,
-        // 谁来读图，由 routeTools 一处判定（它同时也是摘掉 read_lore_image
-        // 的那一处）。图集清单据此说出真正走得通的那条路。
-        visionDelegate: routed.visionDelegate,
-        searchReadsPages: routed.searchReadsPages,
-        onLoreChanged: runLoreRefresh(projectPath, current),
-        onMemoryChanged: () => {
-          void loadMemoryModule().then((m) => {
-            if (current()) return m.useMemoryStore.getState().loadForActiveFile();
-          });
-        },
-        requestApproval: (p, onApplyProgress) => {
-          requireCurrent();
-          if (workspaceInit && !isWorkspaceInstructionsWrite(projectPath, p)) {
-            return Promise.resolve({ approved: false, reason: "/init can only create or edit the root AGENTS.md." });
-          }
-          return get().requestApproval(p, controller, {
-            projectPath,
-            turnId: assistantTurnId,
-            signal: controller.signal,
-            onApplyProgress,
-            // Not the controller: 本次对话都批准 has to outlive the turn it
-            // was pressed in, which is the whole point of the button. Per
-            // conversation, so two open ones cannot cover each other.
-            autoApproveKey: workspaceInit ? undefined : chatAutoApproveKey(key),
-            // The card renders in THIS conversation's tab and no other —
-            // lib/agent/approvalRouting, and the plan's §4.4.
-            surface: chatSurface(key),
-          });
-        },
-        requestPlanApproval: (p) => {
-          requireCurrent();
-          return get().requestPlanApproval(p, controller, chatAutoApproveKey(key), chatSurface(key));
-        },
-        askAuthor: (q) => {
-          requireCurrent();
-          return get().requestQuestion(q, controller, chatSurface(key));
-        },
-        // One gate per turn: a plan the author approved for *this* request
-        // does not silently authorise the next one.
-        lorePlan: createPlanGate(),
-        // ...unlike the workspace, which is per SESSION — see chatTaskWorkspace.
-        taskWorkspace: tw,
-        resolveSubAgent: (k) => {
-          requireCurrent();
-          const { models: allModels, providers: allProviders, modelGroups } = useAiStore.getState();
-          return resolveSubAgentConn(k, allModels, allProviders, effectiveSubs, loadApiKey, modelGroups);
-        },
-        // The run's own conn + the author's utilization setting, for
-        // run_pack's nested run (packs run the parent's model — D1).
-        selfConn: { provider, model, apiKey, modelGroup },
-        contextUtilization,
-      },
-      signal: controller.signal,
-      // At the round cap, block on the author's 继续/收尾/存盘暂停 card instead of
-      // force-ending. Each 继续 grants the preset's own cap again.
-      // The card can render here (the approvals area is right above the
-      // composer), so repeated truncation becomes a question instead of a
-      // silent stop.
-      onTruncationLimit: (recoveries) => {
-        requireCurrent();
-        return get().requestTruncationDecision(recoveries, controller, chatSurface(key));
-      },
-      onRoundLimit: (roundsUsed) => {
-        requireCurrent();
-        return get().requestRoundExtension(
-          roundsUsed, effectivePreset.maxRounds, controller,
-          // Evaluated here, at the cap — not at run start. A workspace the
-          // model created three rounds ago counts; pausing with nothing on
-          // disk would throw the turn away, since pause keeps only what was
-          // written down.
-          !!tw?.taskId,
-          chatSurface(key),
-        );
-      },
+      ...chatBindings({
+        job, get, controller, current, inProject, requireCurrent, workspaceInit, loreOrganizer,
+        routed, tw, apiKey, contextUtilization, maxRounds: effectivePreset.maxRounds,
+      }),
       ...output.callbacks,
     });
     requireCurrent();
