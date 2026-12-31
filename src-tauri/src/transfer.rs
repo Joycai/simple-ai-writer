@@ -5,7 +5,7 @@
 //! native dialog. Source/destination *directories* (project lore dir, staging
 //! dir) still go through the `FsScope` check.
 
-use crate::scope::FsScope;
+use crate::{blocking::blocking, scope::FsScope};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -30,29 +30,26 @@ fn valid_prefix(prefix: &str) -> bool {
 
 // ─── Dialog helpers ──────────────────────────────────────────────────────────
 
-/// Run the native save-file dialog and hand back the picked path (None = cancel).
-async fn pick_save_path(
+/// A default name selects the save dialog. Only the native picker supplies the path.
+async fn pick_path(
     app: &AppHandle,
     filter_name: &str,
     extensions: &[&str],
-    default_file_name: &str,
+    default_file_name: Option<&str>,
 ) -> Result<Option<PathBuf>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
-        .file()
-        .add_filter(filter_name, extensions)
-        .set_file_name(default_file_name)
-        .save_file(move |path| {
-            let _ = tx.send(path);
-        });
-    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-    match picked {
-        Some(p) => Ok(Some(p.into_path().map_err(|e| e.to_string())?)),
-        None => Ok(None),
+    let picker = app.dialog().file().add_filter(filter_name, extensions);
+    let done = move |path| {
+        let _ = tx.send(path);
+    };
+    match default_file_name {
+        Some(name) => picker.set_file_name(name).save_file(done),
+        None => picker.pick_file(done),
     }
+    let picked = blocking(move || rx.recv().map_err(|e| e.to_string())).await?;
+    picked
+        .map(|p| p.into_path().map_err(|e| e.to_string()))
+        .transpose()
 }
 
 /// Run the native open-file dialog and hand back the picked path (None = cancel).
@@ -61,21 +58,7 @@ pub(crate) async fn pick_open_path(
     filter_name: &str,
     extensions: &[&str],
 ) -> Result<Option<PathBuf>, String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
-        .file()
-        .add_filter(filter_name, extensions)
-        .pick_file(move |path| {
-            let _ = tx.send(path);
-        });
-    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-    match picked {
-        Some(p) => Ok(Some(p.into_path().map_err(|e| e.to_string())?)),
-        None => Ok(None),
-    }
+    pick_path(app, filter_name, extensions, None).await
 }
 
 // ─── Zip core (dialog-free, unit-tested) ─────────────────────────────────────
@@ -109,18 +92,8 @@ fn is_excluded(rel: &str, excludes: &[String]) -> bool {
 /// (forward slashes), skipping anything matching `excludes` (paths relative to
 /// `src_dir`). When `manifest` is given it is written as a root-level
 /// `manifest.json` entry. Returns the number of files archived.
-fn zip_dir(
-    src_dir: &Path,
-    dest: &Path,
-    prefix: &str,
-    manifest: Option<&str>,
-    excludes: &[String],
-) -> Result<usize, String> {
-    zip_dir_opts(src_dir, dest, prefix, manifest, excludes, false)
-}
-
-/// `zip_dir` plus `skip_dotfiles`, which drops every name beginning with `.` at
-/// any depth.
+///
+/// `skip_dotfiles` drops every name beginning with `.` at any depth.
 ///
 /// Off for the bundle exports, which must keep `.ai-writer/` — the project's
 /// entire configuration lives under a dotted directory, so a blanket rule there
@@ -327,21 +300,29 @@ pub async fn zip_export_dialog(
     default_file_name: String,
     excludes: Option<Vec<String>>,
 ) -> Result<Option<String>, String> {
-    scope.check(&src_dir)?;
+    let before = scope.inner().clone();
+    let src_dir = blocking(move || before.check(&src_dir).map(|_| src_dir)).await?;
     if !valid_prefix(&prefix) {
         return Err(format!("Invalid bundle prefix: {prefix}"));
     }
-    let Some(dest) = pick_save_path(&app, "Zip", &["zip"], &default_file_name).await? else {
+    let Some(dest) = pick_path(&app, "Zip", &["zip"], Some(&default_file_name)).await? else {
         return Ok(None);
     };
-    zip_dir(
-        Path::new(&src_dir),
-        &dest,
-        &prefix,
-        manifest.as_deref(),
-        &excludes.unwrap_or_default(),
-    )?;
-    Ok(Some(dest.to_string_lossy().into_owned()))
+    // A link could have changed while the picker was open.
+    let scope = scope.inner().clone();
+    blocking(move || {
+        scope.check(&src_dir)?;
+        zip_dir_opts(
+            Path::new(&src_dir),
+            &dest,
+            &prefix,
+            manifest.as_deref(),
+            &excludes.unwrap_or_default(),
+            false,
+        )?;
+        Ok(Some(dest.to_string_lossy().into_owned()))
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -364,25 +345,31 @@ pub async fn zip_import_dialog(
     prefix: String,
     require_manifest_kind: Option<String>,
 ) -> Result<Option<ZipImportResult>, String> {
-    scope.check(&dest_dir)?;
+    let before = scope.inner().clone();
+    let dest_dir = blocking(move || before.check(&dest_dir).map(|_| dest_dir)).await?;
     if !valid_prefix(&prefix) {
         return Err(format!("Invalid bundle prefix: {prefix}"));
     }
     let Some(zip_path) = pick_open_path(&app, "Zip", &["zip"]).await? else {
         return Ok(None);
     };
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let (manifest, file_count) = unzip_into(
-        &zip_path,
-        Path::new(&dest_dir),
-        &prefix,
-        require_manifest_kind.as_deref(),
-    )?;
-    Ok(Some(ZipImportResult {
-        zip_path: zip_path.to_string_lossy().into_owned(),
-        manifest,
-        file_count,
-    }))
+    let scope = scope.inner().clone();
+    blocking(move || {
+        scope.check(&dest_dir)?;
+        fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+        let (manifest, file_count) = unzip_into(
+            &zip_path,
+            Path::new(&dest_dir),
+            &prefix,
+            require_manifest_kind.as_deref(),
+        )?;
+        Ok(Some(ZipImportResult {
+            zip_path: zip_path.to_string_lossy().into_owned(),
+            manifest,
+            file_count,
+        }))
+    })
+    .await
 }
 
 /// Ask where to save a text file (e.g. a JSON config backup) and write it.
@@ -396,11 +383,14 @@ pub async fn save_text_file_dialog(
     extensions: Vec<String>,
 ) -> Result<Option<String>, String> {
     let exts: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
-    let Some(dest) = pick_save_path(&app, &filter_name, &exts, &default_file_name).await? else {
+    let Some(dest) = pick_path(&app, &filter_name, &exts, Some(&default_file_name)).await? else {
         return Ok(None);
     };
-    fs::write(&dest, content).map_err(|e| e.to_string())?;
-    Ok(Some(dest.to_string_lossy().into_owned()))
+    blocking(move || {
+        fs::write(&dest, content).map_err(|e| e.to_string())?;
+        Ok(Some(dest.to_string_lossy().into_owned()))
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -421,15 +411,18 @@ pub async fn open_text_file_dialog(
     let Some(path) = pick_open_path(&app, &filter_name, &exts).await? else {
         return Ok(None);
     };
-    let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_TEXT_FILE_BYTES {
-        return Err("File is too large to import".into());
-    }
-    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    Ok(Some(OpenedTextFile {
-        path: path.to_string_lossy().into_owned(),
-        content,
-    }))
+    blocking(move || {
+        let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+        if meta.len() > MAX_TEXT_FILE_BYTES {
+            return Err("File is too large to import".into());
+        }
+        let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        Ok(Some(OpenedTextFile {
+            path: path.to_string_lossy().into_owned(),
+            content,
+        }))
+    })
+    .await
 }
 
 // ─── Dialog-free zip, for knowledge-base sync ────────────────────────────────
@@ -451,25 +444,29 @@ pub async fn open_text_file_dialog(
 /// caller (which would otherwise upload an archive describing nothing) is the
 /// right place to decide that is an error.
 #[command]
-pub fn zip_dir_to_path(
+pub async fn zip_dir_to_path(
     src_dir: String,
     dest_zip: String,
     prefix: String,
     scope: State<'_, FsScope>,
 ) -> Result<usize, String> {
-    scope.check(&src_dir)?;
-    scope.check(&dest_zip)?;
-    if !valid_prefix(&prefix) {
-        return Err("Invalid archive prefix".into());
-    }
-    zip_dir_opts(
-        Path::new(&src_dir),
-        Path::new(&dest_zip),
-        &prefix,
-        None,
-        &[],
-        true,
-    )
+    let scope = scope.inner().clone();
+    blocking(move || {
+        scope.check(&src_dir)?;
+        scope.check(&dest_zip)?;
+        if !valid_prefix(&prefix) {
+            return Err("Invalid archive prefix".into());
+        }
+        zip_dir_opts(
+            Path::new(&src_dir),
+            Path::new(&dest_zip),
+            &prefix,
+            None,
+            &[],
+            true,
+        )
+    })
+    .await
 }
 
 /// Extract the `<prefix>/` subtree of `zip_path` into `dest_dir`.
@@ -478,25 +475,72 @@ pub fn zip_dir_to_path(
 /// downloaded archive, so its entry names are the least trustworthy input in
 /// the whole sync path.
 #[command]
-pub fn unzip_from_path(
+pub async fn unzip_from_path(
     zip_path: String,
     dest_dir: String,
     prefix: String,
     scope: State<'_, FsScope>,
 ) -> Result<usize, String> {
-    scope.check(&zip_path)?;
-    scope.check(&dest_dir)?;
-    if !valid_prefix(&prefix) {
-        return Err("Invalid archive prefix".into());
-    }
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let (_, count) = unzip_into(Path::new(&zip_path), Path::new(&dest_dir), &prefix, None)?;
-    Ok(count)
+    let scope = scope.inner().clone();
+    blocking(move || {
+        scope.check(&zip_path)?;
+        scope.check(&dest_dir)?;
+        if !valid_prefix(&prefix) {
+            return Err("Invalid archive prefix".into());
+        }
+        fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+        let (_, count) = unzip_into(Path::new(&zip_path), Path::new(&dest_dir), &prefix, None)?;
+        Ok(count)
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sync_commands_check_both_paths_and_round_trip_visible_files() {
+        use tauri::Manager;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        let src = root.join("entry");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("index.md"), b"text").unwrap();
+        fs::write(src.join(".hidden"), b"ignored").unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(FsScope::new());
+        app.state::<FsScope>().allow(&root);
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let pack = |src: &str, dst: &str| {
+            zip_dir_to_path(path(src), path(dst), "entry".into(), app.state())
+        };
+        let unpack = |src: &str, dst: &str| {
+            unzip_from_path(path(src), path(dst), "entry".into(), app.state())
+        };
+        assert!(pack("project/entry", "out.zip")
+            .await
+            .unwrap_err()
+            .contains("outside"));
+        assert!(pack("outside", "project/data.zip")
+            .await
+            .unwrap_err()
+            .contains("outside"));
+        assert_eq!(pack("project/entry", "project/data.zip").await.unwrap(), 1);
+        assert!(unpack("project/data.zip", "out")
+            .await
+            .unwrap_err()
+            .contains("outside"));
+        assert!(unpack("out.zip", "project/copy")
+            .await
+            .unwrap_err()
+            .contains("outside"));
+        assert_eq!(unpack("project/data.zip", "project/copy").await.unwrap(), 1);
+        assert_eq!(fs::read(root.join("copy/index.md")).unwrap(), b"text");
+        assert!(unpack("project/entry/index.md", "project/bad")
+            .await
+            .is_err());
+    }
 
     /// Unique scratch dir under the OS temp dir; removed by each test's end.
     fn scratch(tag: &str) -> PathBuf {
@@ -518,7 +562,15 @@ mod tests {
         fs::write(src.join("world/city/index.md"), "# city").unwrap();
 
         let bundle = root.join("bundle.zip");
-        let count = zip_dir(&src, &bundle, "lore", Some(r#"{"kind":"test"}"#), &[]).unwrap();
+        let count = zip_dir_opts(
+            &src,
+            &bundle,
+            "lore",
+            Some(r#"{"kind":"test"}"#),
+            &[],
+            false,
+        )
+        .unwrap();
         assert_eq!(count, 3);
 
         let out = root.join("out");
@@ -574,7 +626,15 @@ mod tests {
     fn zip_of_missing_dir_yields_empty_bundle() {
         let root = scratch("missing");
         let bundle = root.join("empty.zip");
-        let count = zip_dir(&root.join("does-not-exist"), &bundle, "lore", None, &[]).unwrap();
+        let count = zip_dir_opts(
+            &root.join("does-not-exist"),
+            &bundle,
+            "lore",
+            None,
+            &[],
+            false,
+        )
+        .unwrap();
         assert_eq!(count, 0);
         let (manifest, extracted) = unzip_into(&bundle, &root.join("out"), "lore", None).unwrap();
         assert!(manifest.is_none());
@@ -605,7 +665,7 @@ mod tests {
             ".ai-writer/project.db-wal".to_string(),
         ];
         let bundle = root.join("proj.zip");
-        let count = zip_dir(&src, &bundle, "project", None, &excludes).unwrap();
+        let count = zip_dir_opts(&src, &bundle, "project", None, &excludes, false).unwrap();
         assert_eq!(count, 3, "ch1.md, tmpl/keep.md and project.db only");
 
         let out = root.join("out");
@@ -646,12 +706,13 @@ mod tests {
 
         // Right shape, wrong kind — the lore bundle a user picked by mistake.
         let bundle = root.join("lore.zip");
-        zip_dir(
+        zip_dir_opts(
             &src,
             &bundle,
             "project",
             Some(r#"{"kind":"ai-writer-lore-bundle","version":1}"#),
             &[],
+            false,
         )
         .unwrap();
 
@@ -666,12 +727,13 @@ mod tests {
 
         // The matching kind still extracts.
         let good = root.join("good.zip");
-        zip_dir(
+        zip_dir_opts(
             &src,
             &good,
             "project",
             Some(r#"{"kind":"ai-writer-project-bundle","version":1}"#),
             &[],
+            false,
         )
         .unwrap();
         let (_, extracted) =
@@ -691,7 +753,7 @@ mod tests {
 
         for manifest in [None, Some("not json at all"), Some(r#"{"version":1}"#)] {
             let bundle = root.join("b.zip");
-            zip_dir(&src, &bundle, "project", manifest, &[]).unwrap();
+            zip_dir_opts(&src, &bundle, "project", manifest, &[], false).unwrap();
             let out = root.join("out");
             assert!(
                 unzip_into(&bundle, &out, "project", Some("ai-writer-project-bundle")).is_err(),

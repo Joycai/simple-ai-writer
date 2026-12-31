@@ -174,38 +174,49 @@ fn collect_entries(root: &Path) -> Vec<(String, String, PathBuf)> {
 /// Required rather than `Option<Channel<…>>` because `Channel` implements
 /// `CommandArg`, not `Deserialize` — an optional channel does not compile.
 #[command]
-pub fn lore_tree_hashes(
+pub async fn lore_tree_hashes(
     path: String,
     on_progress: Channel<HashProgress>,
     scope: tauri::State<'_, FsScope>,
 ) -> Result<Vec<EntryHash>, String> {
-    scope.check(&path)?;
-    let entries = collect_entries(Path::new(&path));
-    let total = entries.len();
-    let mut out = Vec::with_capacity(total);
-    for (done, (category, id, dir)) in entries.into_iter().enumerate() {
-        // Best-effort: a closed channel must not fail the hashing.
-        let _ = on_progress.send(HashProgress {
-            done,
-            total,
-            path: format!("{category}/{id}"),
-        });
-        out.push(EntryHash {
-            category,
-            id,
-            hash: hash_entry_dir(&dir)?,
-        });
-    }
-    Ok(out)
+    let scope = scope.inner().clone();
+    crate::blocking::blocking(move || {
+        scope.check(&path)?;
+        let entries = collect_entries(Path::new(&path));
+        let total = entries.len();
+        let mut out = Vec::with_capacity(total);
+        for (done, (category, id, dir)) in entries.into_iter().enumerate() {
+            // Best-effort: a closed channel must not fail the hashing.
+            let _ = on_progress.send(HashProgress {
+                done,
+                total,
+                path: format!("{category}/{id}"),
+            });
+            out.push(EntryHash {
+                category,
+                id,
+                hash: hash_entry_dir(&dir)?,
+            });
+        }
+        Ok(out)
+    })
+    .await
 }
 
 /// The content hash of one entry directory, for verifying a single entry after
 /// it was written (a pull unpacks a zip and must confirm what landed matches
 /// what the server said it was sending).
 #[command]
-pub fn lore_entry_hash(path: String, scope: tauri::State<'_, FsScope>) -> Result<String, String> {
-    scope.check(&path)?;
-    hash_entry_dir(Path::new(&path))
+pub async fn lore_entry_hash(
+    path: String,
+    scope: tauri::State<'_, FsScope>,
+) -> Result<String, String> {
+    let scope = scope.inner().clone();
+    crate::blocking::blocking(move || {
+        scope.check(&path)?;
+        hash_entry_dir(Path::new(&path))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -217,6 +228,50 @@ mod tests {
         let path = dir.join(rel);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+    }
+
+    #[tokio::test]
+    async fn hash_commands_check_scope_and_report_progress_in_entry_order() {
+        use tauri::Manager;
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "c/z/index.md", b"last");
+        write(root.path(), "c/a/index.md", b"first");
+        let path = root.path().to_string_lossy().into_owned();
+        let app = tauri::test::mock_app();
+        app.manage(FsScope::new());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let channel = Channel::new(move |body| {
+            let tauri::ipc::InvokeResponseBody::Json(json) = body else {
+                panic!("expected JSON")
+            };
+            tx.send(serde_json::from_str::<serde_json::Value>(&json).unwrap())
+                .unwrap();
+            Ok(())
+        });
+        assert!(lore_tree_hashes(path.clone(), channel.clone(), app.state())
+            .await
+            .is_err());
+        assert!(lore_entry_hash(path.clone(), app.state()).await.is_err());
+        app.state::<FsScope>().allow(root.path());
+        let rows = lore_tree_hashes(path.clone(), channel, app.state())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        let ticks: Vec<_> = rx.try_iter().collect();
+        assert_eq!(ticks.len(), 2);
+        for (i, id) in ["a", "z"].into_iter().enumerate() {
+            assert_eq!(
+                ticks[i],
+                serde_json::json!({"done":i,"total":2,"path":format!("c/{id}")})
+            );
+            assert_eq!(rows[i].id, id);
+            assert_eq!(
+                rows[i].hash,
+                lore_entry_hash(format!("{path}/c/{id}"), app.state())
+                    .await
+                    .unwrap()
+            );
+        }
     }
 
     #[test]
