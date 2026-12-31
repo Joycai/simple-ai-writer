@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ownsProject, revealProjectResult } from "../projectSession";
-import { transcriptionApproval, transcribeApproved } from "../treeTranscription";
+import { transcribeApproved } from "../../lib/asr/approved";
+import { transcriptionApproval } from "../treeTranscription";
 import type { ResolvedAsr, TranscribeOutcome } from "../../lib/asr";
 
 const a = { projectPath: "/a", projectSession: 1 };

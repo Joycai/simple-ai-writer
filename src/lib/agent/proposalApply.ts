@@ -15,6 +15,7 @@
  * reaches it, exactly as the store reads were.
  */
 
+import { resolveApprovedAsr, transcribeApproved } from "../asr/approved";
 import i18n from "../../i18n";
 import { terminalAvailable } from "../distribution";
 import { backupFile, backupText } from "./backup";
@@ -431,14 +432,7 @@ async function applyApprovedProposal(
       // (docs/feature/asr/01-execution-plan.md §5).
       const asr = await import("../asr");
       const settings = deps.aiSettings();
-      if (proposal.selectionId && settings.subAgents.asr?.modelId !== proposal.selectionId) {
-        throw new Error(i18n.t("ai.approval.transcribeGroupChanged"));
-      }
-      const conn = await asr.resolveAsrConn(settings, proposal, proposal.modelGroup);
-      if (asr.isAsrUnavailable(conn)) throw new Error(conn.error);
-      if ((conn.format === "dashscope-sync") !== !!proposal.sync || (conn.modelGroup && !proposal.modelGroup)) {
-        throw new Error(i18n.t("ai.approval.transcribeGroupChanged"));
-      }
+      const conn = await resolveApprovedAsr(asr, settings, proposal, i18n.t("ai.approval.transcribeGroupChanged"));
       let runningModel = "";
       const { formatBytes, formatClock } = asr;
       const label = (p: import("../asr").TranscribeProgress): string => {
@@ -462,24 +456,15 @@ async function applyApprovedProposal(
         onProgress: (p) => onProgress?.({ label: runningModel ? `${runningModel} · ${label(p)}` : label(p) }),
         signal,
       };
-      const { conn: used, outcome } = conn.modelGroup
-        ? await asr.transcribeModelGroup({
-          ...request, conn,
-          onAttempt: ({ groupName, modelName, state }) => {
-            runningModel = modelName;
-            onProgress?.({ label: i18n.t("ai.approval.transcribeGroupProgress", {
-              group: groupName, model: modelName, state: i18n.t(`ai.modelGroupAttempt.${state}`),
-            }) });
-          },
-        })
-        : { conn, outcome: await asr.transcribeFile(request) };
-      if (request.projectPath) await asr.recordTranscriptionUsage(request.projectPath, used.model, outcome);
-      const { isAsrTimestampsEnabled } = asr;
-      const landed = await asr.writeTranscript(proposal.sourcePath, outcome.transcript, {
-        modelId: used.modelId,
-        timestamps: isAsrTimestampsEnabled(),
-        speakers: proposal.diarization,
-      });
+      const { used, outcome, target: landed } = await transcribeApproved(asr, {
+        ...request, conn,
+        onAttempt: ({ groupName, modelName, state }) => {
+          runningModel = modelName;
+          onProgress?.({ label: i18n.t("ai.approval.transcribeGroupProgress", {
+            group: groupName, model: modelName, state: i18n.t(`ai.modelGroupAttempt.${state}`),
+          }) });
+        },
+      }, { timestamps: asr.isAsrTimestampsEnabled, speakers: proposal.diarization });
       await deps.refreshFileTree();
       const seconds = outcome.billedSeconds ?? Math.round(outcome.transcript.durationMs / 1000);
       return {

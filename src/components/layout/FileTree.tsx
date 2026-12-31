@@ -53,7 +53,8 @@ import { useAgentStore } from "../../stores/agentStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { closeDocument, flushIfOpen, whenFocusSettles } from "../../stores/openDocument";
 import { ownsProject, revealProjectResult } from "../../stores/projectSession";
-import { transcriptionApproval, transcribeApproved } from "../../stores/treeTranscription";
+import { resolveApprovedAsr, transcribeApproved } from "../../lib/asr/approved";
+import { transcriptionApproval } from "../../stores/treeTranscription";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import type { FileNode } from "../../lib/project";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
@@ -1301,10 +1302,7 @@ function ProjectFileTree({ headerTabs, projectSession }: { headerTabs?: ReactNod
     try {
       const asr = await import("../../lib/asr");
       const settings = useAiStore.getState();
-      if (settings.subAgents.asr.modelId !== ask.selectionId) throw new Error(t("ai.approval.transcribeGroupChanged"));
-      const conn = await asr.resolveAsrConn(settings, ask, ask.modelGroup);
-      if (asr.isAsrUnavailable(conn)) throw new Error(conn.error);
-      if ((conn.format === "dashscope-sync") !== ask.sync) throw new Error(t("ai.approval.transcribeGroupChanged"));
+      const conn = await resolveApprovedAsr(asr, settings, ask, t("ai.approval.transcribeGroupChanged"));
       if (!current()) return;
       let runningModel = "";
       const request: TranscribeRequest = {
