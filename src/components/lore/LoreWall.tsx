@@ -1,27 +1,31 @@
-import { WallRows } from "./WallRows";
 import { wallSearch } from "../../lib/lore/wallSearch";
 import { usePresentationExport } from "./usePresentationExport";
-import { SchemaMergePanel } from "./SchemaMergePanel";
-import type { SchemaChoices } from "../../lib/profile/transferSchema";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
-  Bookmark, Search, Sparkles, Plus, Camera, BookOpen, Pencil, FolderOpen, RotateCw, Trash2,
-  FileDown, FileUp, MoreHorizontal, AlertTriangle, Layers, Pin, ImageOff, NotebookPen,
-  NotebookText, CheckSquare, X, LayoutGrid, Table2,
+  Search,
+  Sparkles,
+  Plus,
+  FolderOpen,
+  Trash2,
+  FileDown,
+  MoreHorizontal,
+  Layers,
+  NotebookPen,
+  NotebookText,
+  CheckSquare,
+  X,
+  LayoutGrid,
+  Table2,
 } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useLoreStore } from "../../stores/loreStore";
 import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
 import {
-  applyLoreImport,
   cancelLoreImport,
   collectionViews,
-  entityCollections,
-  exportLoreBundle,
   indexCategories,
   inScope,
   loadPinnedLore,
@@ -29,19 +33,14 @@ import {
   pinnedEntityDirs,
   relocationTargets,
   sameCollection,
-  savePinnedLore,
-  scopeHas,
   clearEntityAvatar,
   setEntityAvatar,
   slugifyEntityId,
-  stageLoreImport,
   uniqueEntityId,
   UNGROUPED,
   type CategoryId,
-  type ConflictStrategy,
   type IndexedCategory,
   type LoreEntity,
-  type StagedLoreImport,
 } from "../../lib/lore";
 import { CollectionMenu, IN_SCOPE_FILTER, type WallCollectionFilter } from "./collections/CollectionMenu";
 import { CollectionAssignMenu, type AssignMode } from "./collections/CollectionAssignMenu";
@@ -52,23 +51,25 @@ import { CollectionsManageModal } from "./collections/CollectionsManageModal";
 import { ScopeBand, ScopeButton, ScopeMenu, type ScopeMenuAnchor } from "./collections/ScopePicker";
 import cs from "./collections/collections.module.css";
 import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
-import { categoryLabel, defaultCategoryId, findCategory, loreCategories } from "../../lib/profile";
+import { categoryLabel, defaultCategoryId, findCategory } from "../../lib/profile";
 import { useAppStore } from "../../stores/appStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { useImageThumbnails } from "./useImageDataUrl";
-import { useImeGuard } from "../../lib/ime";
 import { LoreGenerator } from "./LoreGenerator";
-import { NewEntryTabs, type NewEntryMode } from "./ai/NewEntryTabs";
+import { type NewEntryMode } from "./ai/NewEntryTabs";
 import { LoreDetail } from "./LoreDetail";
 import { SyncPresence } from "./SyncPresence";
 import { useSyncStore, WALL_RECHECK_COOLDOWN_MS } from "../../stores/syncStore";
 import { ContextMenu, type ContextMenuEntry } from "../common/ContextMenu";
-import { ModalShell } from "../common/ModalShell";
 import { fillLayer, pushBackdrop, pushForward, springScreen, useMotionPreset } from "../../lib/motion";
 import styles from "./LoreWall.module.css";
-
 import { categoryColor } from "./catColor";
-import { baseName, isSamePath, toPosixPath } from "../../lib/paths";
+import { toPosixPath } from "../../lib/paths";
+import { useWallTransfer } from "./useWallTransfer";
+import { useWallSelection } from "./useWallSelection";
+import { wallMenu } from "./wallMenu";
+import { NewEntryModal, LoreImportModal } from "./wallModals";
+import { WallEntries } from "./WallEntries";
 
 export function LoreWall() {
   const presentationItems = usePresentationExport();
@@ -127,11 +128,6 @@ export function LoreWall() {
     if (scope === null && colFilter === IN_SCOPE_FILTER) setColFilter(null);
   }, [scope, colFilter]);
 
-  const [selectMode, setSelectMode] = useState(false);
-  const manualSelectRef = useRef(false);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  /** ⇧ 连选的锚点：上一次「非连选」点中的那一张。 */
-  const anchorRef = useRef<string | null>(null);
   const [openMenu, setOpenMenu] = useState<{
     kind: "filter" | "scope";
     source: "filter" | "scope" | "band";
@@ -152,8 +148,7 @@ export function LoreWall() {
   const [catMenu, setCatMenu] = useState<{ x: number; y: number; cat: IndexedCategory } | null>(null);
   const [deleteCat, setDeleteCat] = useState<IndexedCategory | null>(null);
   const [manageModal, setManageModal] = useState<{ initialDelete?: string | null } | null>(null);
-  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const cardRefs = useRef(new Map<string, HTMLElement>());
+
   const [grid, setGrid] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
@@ -172,8 +167,10 @@ export function LoreWall() {
   const [menu, setMenu] = useState<
     { x: number; y: number; entity: LoreEntity | null; header?: boolean } | null
   >(null);
-  const [importStaged, setImportStaged] = useState<StagedLoreImport | null>(null);
-  const [transferBusy, setTransferBusy] = useState(false);
+  const { importStaged, transferBusy, handleExport, handleImport, setImportStaged,
+    handleApplyImport } = useWallTransfer({
+    projectPath, t, terms, scanProject,
+  });
   const [avatarBusy, setAvatarBusy] = useState<string | null>(null);
   const detailLeaveGuardRef = useRef<((proceed: () => void) => void) | null>(null);
 
@@ -276,110 +273,17 @@ export function LoreWall() {
 
   const totalRelations = 0; // future
 
-  const selectedEntities = useMemo(
-    () => allEntities.filter((e) => selected.has(e.dirPath)),
-    [allEntities, selected],
-  );
-
-  const exitSelect = useCallback(() => {
-    manualSelectRef.current = false;
-    setSelectMode(false);
-    setSelected(new Set());
-    anchorRef.current = null;
-  }, []);
-
-  const toggleManualSelect = () => {
-    if (selectMode) {
-      exitSelect();
-    } else {
-      manualSelectRef.current = true;
-      setSelectMode(true);
-    }
-  };
-
   const hasOverlay = Boolean(
     assign || catMove || openMenu || manageModal || menu || catMenu ||
     newMode || showNewCategory || slotsCategory || deleteCat || importStaged,
   );
 
-  useEffect(() => {
-    if (!selectMode || hasOverlay) return;
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") exitSelect(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [selectMode, hasOverlay, exitSelect]);
-
-  const toggleSelect = (entity: LoreEntity, ev: React.MouseEvent) => {
-    const next = new Set(selected);
-    if (ev.shiftKey && anchorRef.current) {
-      const order = filtered.map((e) => e.dirPath);
-      const a = order.indexOf(anchorRef.current);
-      const b = order.indexOf(entity.dirPath);
-      if (a >= 0 && b >= 0) {
-        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) next.add(order[i]);
-        setSelected(next);
-        setSelectMode(true);
-        return;
-      }
-    }
-    if (next.has(entity.dirPath)) next.delete(entity.dirPath);
-    else next.add(entity.dirPath);
-    anchorRef.current = entity.dirPath;
-    setSelected(next);
-    if (next.size === 0 && !manualSelectRef.current) {
-      setSelectMode(false);
-      anchorRef.current = null;
-    } else {
-      setSelectMode(true);
-    }
-  };
-
-  const openAssign = (ev: React.MouseEvent, mode: AssignMode, entities?: LoreEntity[]) => {
-    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-    setAssign({
-      mode,
-      anchor: { x: r.left, y: r.top - 8, above: true },
-      entities: entities ?? selectedEntities,
-    });
-  };
-
-  const commitAssign = async (entities: LoreEntity[], add: string[], remove: string[]) => {
-    try {
-      await fileIntoCollections(entities, add, remove);
-    } catch (e) {
-      console.warn("[lore] filing failed:", e);
-    }
-  };
-
-  const moveSelectedToCategory = async (
-    category: string,
-    onProgress?: (done: number, total: number) => void,
-  ): Promise<{ moved: number; failed: number }> => {
-    if (!projectPath || selectedEntities.length === 0) return { moved: 0, failed: 0 };
-    const targets = selectedEntities;
-    try {
-      const { moves, failed } = await moveToCategory(projectPath, targets, category, onProgress);
-      if (moves.length > 0) {
-        const byFrom = new Map(moves.map((m) => [m.from, m.to]));
-        setSelected((cur) => new Set([...cur].map((p) => byFrom.get(p) ?? p)));
-        anchorRef.current = anchorRef.current
-          ? (byFrom.get(anchorRef.current) ?? anchorRef.current)
-          : null;
-      }
-      if (failed.length > 0) console.warn("[lore] category move: not moved:", failed);
-      return { moved: moves.length, failed: failed.length };
-    } catch (e) {
-      console.warn("[lore] category move failed:", e);
-      return { moved: 0, failed: targets.length };
-    }
-  };
-
-  const handleBatchDelete = async () => {
-    if (!projectPath || selectedEntities.length === 0) return;
-    if (!window.confirm(t("lore.collections.select.deleteConfirm", { n: selectedEntities.length }))) return;
-    await deleteEntities(projectPath, selectedEntities);
-    exitSelect();
-  };
+  const { handleDeleteEntity, selected, selectMode, toggleManualSelect, onGridPointerDown,
+    toggleSelect, cardRefs, marquee, selectedEntities, setSelected, anchorRef, openAssign,
+    handleBatchDelete, exitSelect, commitAssign, moveSelectedToCategory } = useWallSelection({
+    allEntities, hasOverlay, filtered, setAssign, fileIntoCollections, projectPath,
+    moveToCategory, t, deleteEntities, deleteEntity,
+  });
 
   const isUserCategory = (id: string) => customCategories.some((c) => c.id === id);
 
@@ -438,48 +342,6 @@ export function LoreWall() {
     ];
   };
 
-  const onGridPointerDown = (ev: React.PointerEvent) => {
-    if (ev.button !== 0) return;
-    if ((ev.target as HTMLElement).closest("[data-lore-card]")) return;
-    const start = { x: ev.clientX, y: ev.clientY };
-    let moved = false;
-    const onMove = (m: PointerEvent) => {
-      if (!moved && Math.abs(m.clientX - start.x) + Math.abs(m.clientY - start.y) < 6) return;
-      moved = true;
-      const rect = { x0: Math.min(start.x, m.clientX), y0: Math.min(start.y, m.clientY), x1: Math.max(start.x, m.clientX), y1: Math.max(start.y, m.clientY) };
-      setMarquee(rect);
-      const hit = new Set<string>();
-      for (const [dir, el] of cardRefs.current) {
-        const b = el.getBoundingClientRect();
-        if (b.right >= rect.x0 && b.left <= rect.x1 && b.bottom >= rect.y0 && b.top <= rect.y1) hit.add(dir);
-      }
-      setSelectMode(hit.size > 0 || manualSelectRef.current);
-      setSelected(hit);
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      setMarquee(null);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
-  const handleDeleteEntity = async (e: LoreEntity) => {
-    if (!projectPath) return;
-    if (!window.confirm(t("lore.panel.deleteConfirm", { name: e.name }))) return;
-    await deleteEntity(projectPath, e);
-    if (selected.has(e.dirPath)) {
-      const next = new Set(selected);
-      next.delete(e.dirPath);
-      setSelected(next);
-      if (next.size === 0 && !manualSelectRef.current) {
-        setSelectMode(false);
-        anchorRef.current = null;
-      }
-    }
-  };
-
   const handleRenameCollection = async (from: string, to: string) => {
     await useProjectStore.getState().renameCollection(from, to);
     if (
@@ -504,167 +366,12 @@ export function LoreWall() {
     }
   };
 
-  const handleExport = async (entries?: LoreEntity[]) => {
-    if (!projectPath || transferBusy) return;
-    setTransferBusy(true);
-    try {
-      const saved = await exportLoreBundle(projectPath, entries?.map((e) => e.dirPath), (dependencies) => {
-        const shown = dependencies.slice(0, 12).map((d) =>
-          `${d.source.slice(0, 180)} → ${d.target.slice(0, 180)}`).join("\n");
-        return window.confirm(t("lore.transfer.dependencyWarning", {
-          count: dependencies.length, details: shown,
-          more: dependencies.length > 12 ? t("lore.transfer.dependenciesMore", { count: dependencies.length - 12 }) : "",
-        }));
-      });
-      if (saved) revealItemInDir(saved).catch((e) => {
-        console.error("[LoreWall] reveal exported bundle failed:", e);
-        window.alert(`${t("lore.transfer.exportedTo", { path: saved })}\n${t("fileTree.revealFailed", { name: baseName(saved) })} ${e instanceof Error ? e.message : String(e)}`);
-      });
-    } catch (err) {
-      window.alert(`${t("lore.transfer.exportFailed", { kb: terms.kb })}\n${err}`);
-    } finally {
-      setTransferBusy(false);
-    }
-  };
-
-  const handleImport = async () => {
-    if (!projectPath || transferBusy) return;
-    setTransferBusy(true);
-    try {
-      const staged = await stageLoreImport(projectPath);
-      if (staged) setImportStaged(staged);
-    } catch (err) {
-      const empty = err instanceof Error && err.message === "empty-bundle";
-      window.alert(empty
-        ? t("lore.transfer.emptyBundle", { kb: terms.kb })
-        : `${t("lore.transfer.importFailed", { kb: terms.kb })}\n${err}`);
-    } finally {
-      setTransferBusy(false);
-    }
-  };
-
-  const handleApplyImport = async (strategy: ConflictStrategy, choices: SchemaChoices) => {
-    if (!projectPath || !importStaged) return;
-    try {
-      const summary = await applyLoreImport(projectPath, importStaged, strategy, choices);
-      await useProjectStore.getState().reloadCategoryDefinitions(projectPath);
-      setImportStaged(null);
-      await scanProject(projectPath);
-      useLoreStore.getState().markMutated();
-      let msg = t("lore.transfer.importDone", { imported: summary.imported, skipped: summary.skipped });
-      if (summary.hiddenCategories.length > 0) {
-        msg += `\n${t("lore.transfer.hiddenCategories", { categories: summary.hiddenCategories.join(", ") })}`;
-      }
-      window.alert(msg);
-    } catch (err) {
-      setImportStaged(null);
-      await useProjectStore.getState().reloadCategoryDefinitions(projectPath);
-      await scanProject(projectPath);
-      useLoreStore.getState().markMutated();
-      window.alert(`${t("lore.transfer.importFailed", { kb: terms.kb })}\n${err}`);
-    }
-  };
-
-  const transferItems = (): ContextMenuEntry[] => {
-    const disabled = !projectPath || transferBusy;
-    return [
-      { kind: "item", icon: <FileDown size={13} />, label: t("lore.transfer.export"),
-        disabled, action: () => void handleExport() },
-      { kind: "item", icon: <FileUp size={13} />, label: t("lore.transfer.import"),
-        disabled, action: () => void handleImport() },
-    ];
-  };
-
-  const refreshItem = (): ContextMenuEntry => ({
-    kind: "item", icon: <RotateCw size={13} />, label: t("fileTree.refresh"),
-    disabled: !projectPath,
-    action: () => { if (projectPath) void scanProject(projectPath); },
+  const { buildMenuItems } = wallMenu({
+    project: { projectPath, t, scanProject, scope, setPinRev },
+    transfer: { transferBusy, handleExport, handleImport, presentationItems },
+    entry: { setNewMode, openDetail, handleDeleteEntity, handleAvatarPick, handleAvatarRemove },
+    actions: { menu, setAssign, pinnedBookmarks, toggleBookmark },
   });
-
-  const buildMenuItems = (m: { entity: LoreEntity | null; header?: boolean }): ContextMenuEntry[] => {
-    const e = m.entity;
-    if (m.header) {
-      const items: ContextMenuEntry[] = [
-        { kind: "item", icon: <Sparkles size={13} />, label: t("lore.newEntry.ai", { defaultValue: "AI 提取" }),
-          action: () => setNewMode("ai") },
-        { kind: "divider" },
-        ...transferItems(),
-        { kind: "divider" },
-        refreshItem(),
-      ];
-      if (projectPath && !useSyncStore.getState().binding) {
-        items.push({ kind: "divider" }, {
-          kind: "item",
-          label: t("sync.wBind"),
-          action: () => useAppStore.getState().openProjectConfig("sync"),
-        });
-      }
-      return items;
-    }
-    if (!e) {
-      return [
-        { kind: "item", icon: <Plus size={13} />, label: t("lore.panel.newEntry"),
-          action: () => setNewMode("manual") },
-        { kind: "item", icon: <Sparkles size={13} />, label: t("lore.newEntry.ai", { defaultValue: "AI 提取" }),
-          action: () => setNewMode("ai") },
-        { kind: "divider" },
-        ...transferItems(),
-        { kind: "divider" },
-        refreshItem(),
-      ];
-    }
-    return [
-      { kind: "item", icon: <BookOpen size={13} />, label: t("fileTree.open"),
-        action: () => openDetail(e.dirPath) },
-      { kind: "item", icon: <Pencil size={13} />, label: t("lore.detail.edit", { defaultValue: "编辑" }),
-        action: () => openDetail(e.dirPath, true) },
-      { kind: "item", icon: <Bookmark size={13} />,
-        label: pinnedBookmarks.includes(e.dirPath) ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite"),
-        action: () => { if (projectPath) toggleBookmark(projectPath, e.dirPath); } },
-      { kind: "item", icon: <FileDown size={13} />, label: t("lore.transfer.export"),
-        disabled: !projectPath || transferBusy, action: () => void handleExport([e]) },
-      ...presentationItems(e, transferBusy),
-      { kind: "item", icon: <Camera size={13} />, label: t("lore.wall.changeAvatar", { defaultValue: "更换头像" }),
-        action: () => void handleAvatarPick(e) },
-      ...(e.avatarPath
-        ? [{
-            kind: "item" as const,
-            icon: <ImageOff size={13} />,
-            label: t("lore.wall.removeAvatar"),
-            action: () => void handleAvatarRemove(e),
-          }]
-        : []),
-      { kind: "divider" },
-      { kind: "item", icon: <Layers size={13} />, label: t("lore.collections.assign.menuLabel"),
-        action: () => setAssign({
-          mode: "single",
-          anchor: { x: menu?.x ?? 0, y: (menu?.y ?? 0) + 4 },
-          entities: [e],
-        }) },
-      ...(scope !== null && !inScope(e, scope)
-        ? [{
-            kind: "item" as const,
-            icon: <Pin size={13} />,
-            label: t("lore.collections.assign.makeVisible"),
-            action: () => {
-              const cur = loadPinnedLore(projectPath);
-              if (!cur.some((p) => isSamePath(p, e.dirPath))) savePinnedLore(projectPath, [...cur, e.dirPath]);
-              setPinRev((n) => n + 1);
-            },
-          }]
-        : []),
-      { kind: "divider" },
-      { kind: "item", icon: <FolderOpen size={13} />, label: t("lore.panel.showInBrowser"),
-        action: () => {
-          revealItemInDir(e.dirPath).catch((err) => {
-            console.error("[LoreWall] reveal failed:", err);
-            window.alert(`${t("fileTree.revealFailed", { name: e.name })} ${err instanceof Error ? err.message : String(err)}`);
-          });
-        } },
-      { kind: "item", icon: <Trash2 size={13} />, label: t("lore.panel.deleteEntity"), danger: true,
-        action: () => void handleDeleteEntity(e) },
-    ];
-  };
 
   const inScopeCount = useMemo(
     () => (scope === null ? allEntities.length : allEntities.filter((e) => !isOut(e)).length),
@@ -1012,336 +719,14 @@ export function LoreWall() {
                 )}
 
                 <div className={styles.gridArea}>
-                  <div
-                    ref={setGrid}
-                    className={`${styles.gridWrap} ${selectMode ? styles.gridWrapSelecting : ""} with-scrollbar`}
-                    onPointerDown={viewMode === "grid" ? onGridPointerDown : undefined}
-                    onContextMenu={(ev) => {
-                      ev.preventDefault();
-                      setMenu({ x: ev.clientX, y: ev.clientY, entity: null });
-                    }}
-                  >
-                    {filtered.length === 0 ? (
-                      <div className={styles.empty}>
-                        {allEntities.length === 0 ? (
-                          t("lore.wallEmpty", {
-                            defaultValue: "{{kb}}为空 — 用 AI 提取或新建条目开始积累",
-                            kb: terms.kb,
-                          })
-                        ) : (
-                          <>
-                            <span>
-                              {t("lore.wallNoMatch", { defaultValue: "未找到匹配的{{entry}}", entry: terms.entry })}
-                            </span>
-                            <button
-                              type="button"
-                              className={styles.emptyReset}
-                              onClick={() => {
-                                setSearch("");
-                                setFilter("all");
-                                setColFilter(null);
-                              }}
-                            >
-                              {t("lore.collections.clearFilters")}
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    ) : viewMode === "table" ? (
-                      <div className={styles.tableCard}>
-                        <table className={styles.table}>
-                          <thead>
-                            <tr>
-                              {selectMode && <th className={styles.tableCheckCol} />}
-                              <th>{t("lore.wall.colName")}</th>
-                              <th>{t("lore.wall.colCategory")}</th>
-                              <th>{t("lore.wall.colSummary")}</th>
-                              <th>{t("lore.wall.colCollections")}</th>
-                              <th className={styles.tableNumCol}>{t("lore.wall.colFacets")}</th>
-                              <th className={styles.tableActionCol}>{t("lore.wall.colActions")}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <WallRows entries={filtered} viewport={grid} table>{(e) => {
-                              const cat = findCategory(e.category);
-                              const cols = entityCollections(e);
-                              const out = isOut(e);
-                              const isSelected = selected.has(e.dirPath);
-                              const isPinnedBm = pinnedBookmarks.includes(e.dirPath);
-                              return (
-                                <tr
-                                  key={e.dirPath}
-                                  className={`${styles.tableRow} ${out ? styles.tableRowOut : ""} ${isSelected ? styles.tableRowSelected : ""}`}
-                                  onClick={(ev) => {
-                                    if (selectMode || ev.shiftKey) { toggleSelect(e, ev); return; }
-                                    openDetail(e.dirPath);
-                                  }}
-                                  onContextMenu={(ev) => {
-                                    ev.preventDefault();
-                                    ev.stopPropagation();
-                                    setMenu({ x: ev.clientX, y: ev.clientY, entity: e });
-                                  }}
-                                >
-                                  {selectMode && (
-                                    <td className={styles.tableCheckCol}>
-                                      <input
-                                        type="checkbox"
-                                        checked={isSelected}
-                                        aria-label={t("lore.collections.assign.checkHint")}
-                                        onClick={(ev) => ev.stopPropagation()}
-                                        onChange={() => toggleSelect(e, { shiftKey: false } as React.MouseEvent)}
-                                      />
-                                    </td>
-                                  )}
-                                  <td>
-                                    <div className={styles.tableNameCell}>
-                                      <span className={styles.sideDot} style={{ background: categoryColor(e.category) }} />
-                                      <span className={styles.tableName}>{e.name}</span>
-                                      {out && (
-                                        <span className={styles.tableOutBadge}>
-                                          {t("lore.collections.scope.outShort", { defaultValue: "范围外" })}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td>{cat ? categoryLabel(cat, isZh) : e.category}</td>
-                                  <td className={styles.tableSummary}>{e.summary || "—"}</td>
-                                  <td>
-                                    <div className={styles.tableCols}>
-                                      {cols.slice(0, 2).map((c) => (
-                                        <span key={c} className={styles.tableColTag}>{c}</span>
-                                      ))}
-                                      {cols.length > 2 && <span className={styles.tableColMore}>+{cols.length - 2}</span>}
-                                    </div>
-                                  </td>
-                                  <td className={styles.tableNumCol}>{e.facets.length}</td>
-                                  <td className={styles.tableActionCol} onClick={(ev) => ev.stopPropagation()}>
-                                    <button
-                                      type="button"
-                                      className={`${styles.tableActionBtn} ${isPinnedBm ? styles.tableActionActive : ""}`}
-                                      title={isPinnedBm ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
-                                      aria-label={isPinnedBm ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
-                                      onClick={() => { if (projectPath) toggleBookmark(projectPath, e.dirPath); }}
-                                    >
-                                      <Bookmark size={13} strokeWidth={1.8} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            }}</WallRows>
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <div key={scope ? scope.join("│") : "all"} className={styles.grid}>
-                      <WallRows entries={filtered} viewport={grid}>{(e) => {
-                        const cat = findCategory(e.category);
-                        const cols = entityCollections(e);
-                        const out = isOut(e);
-                        const pinnedOverFence =
-                          scope !== null && !inScope(e, scope) && pinnedDirs.has(e.dirPath);
-                        const isSelected = selected.has(e.dirPath);
-                        const isPinnedBm = pinnedBookmarks.includes(e.dirPath);
-
-                        if (out) {
-                          return (
-                            <div
-                              key={e.dirPath}
-                              data-lore-card
-                              ref={(el) => { if (el) cardRefs.current.set(e.dirPath, el); else cardRefs.current.delete(e.dirPath); }}
-                              className={`${cs.flip} ${cs.cardHost} ${isSelected ? styles.cardSelected : ""}`}
-                              onClick={(ev) => {
-                                if (selectMode || ev.shiftKey) { toggleSelect(e, ev); return; }
-                                openDetail(e.dirPath);
-                              }}
-                              onContextMenu={(ev) => {
-                                ev.preventDefault();
-                                ev.stopPropagation();
-                                setMenu({ x: ev.clientX, y: ev.clientY, entity: e });
-                              }}
-                            >
-                              <div className={cs.flipTop}>
-                                <div className={cs.flipName}>{e.name}</div>
-                                <button
-                                  type="button"
-                                  className={`${cs.cardCheck} ${selectMode ? cs.cardCheckVisible : ""} ${isSelected ? cs.cardCheckOn : ""}`}
-                                  aria-label={t("lore.collections.assign.checkHint")}
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    toggleSelect(e, ev);
-                                  }}
-                                >
-                                  {isSelected ? "✓" : ""}
-                                </button>
-                              </div>
-                              <div className={cs.flipMeta}>
-                                {t("lore.collections.scope.cardOut", {
-                                  name: cols.length > 0 ? cols.join(" · ") : t("lore.collections.ungrouped"),
-                                })}
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div
-                            key={e.dirPath}
-                            data-lore-card
-                            ref={(el) => { if (el) cardRefs.current.set(e.dirPath, el); else cardRefs.current.delete(e.dirPath); }}
-                            className={`${styles.card} ${cs.cardHost} ${pinnedOverFence ? styles.cardPinned : ""} ${isSelected ? styles.cardSelected : ""}`}
-                            onClick={(ev) => {
-                              if (selectMode || ev.shiftKey) { toggleSelect(e, ev); return; }
-                              openDetail(e.dirPath);
-                            }}
-                            onContextMenu={(ev) => {
-                              ev.preventDefault();
-                              ev.stopPropagation();
-                              setMenu({ x: ev.clientX, y: ev.clientY, entity: e });
-                            }}
-                          >
-                            <div className={styles.cardBody}>
-                              {pinnedOverFence && (
-                                <div className={cs.pinnedBadgeRow}>
-                                  <span className={cs.pinnedBadge}>{t("lore.collections.scope.pinned")}</span>
-                                  <span className={cs.pinnedNote}>{t("lore.collections.scope.pinnedNote")}</span>
-                                </div>
-                              )}
-
-                              <div className={styles.cardTop}>
-                                <span className={styles.cardLabel}>
-                                  {cat ? categoryLabel(cat, isZh) : e.category}
-                                </span>
-                                <div className={styles.cardTopActions}>
-                                  {!selectMode && (
-                                    <button
-                                      type="button"
-                                      className={`${styles.cardPinBtn} ${isPinnedBm ? styles.cardPinBtnActive : ""}`}
-                                      aria-pressed={isPinnedBm}
-                                      title={isPinnedBm ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
-                                      aria-label={isPinnedBm ? t("writeBookmarks.unpin") : t("writeBookmarks.pinToWrite")}
-                                      onClick={(ev) => {
-                                        ev.stopPropagation();
-                                        if (projectPath) toggleBookmark(projectPath, e.dirPath);
-                                      }}
-                                    >
-                                      <Pin size={13} strokeWidth={1.8} fill={isPinnedBm ? "currentColor" : "none"} />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className={`${cs.cardCheck} ${selectMode ? cs.cardCheckVisible : ""} ${isSelected ? cs.cardCheckOn : ""}`}
-                                    aria-label={t("lore.collections.assign.checkHint")}
-                                    onClick={(ev) => {
-                                      ev.stopPropagation();
-                                      toggleSelect(e, ev);
-                                    }}
-                                  >
-                                    {isSelected ? "✓" : ""}
-                                  </button>
-                                </div>
-                              </div>
-                              <div className={styles.cardHeader}>
-                                <div
-                                  className={styles.cardAvatarWrap}
-                                  onClick={(ev) => { ev.stopPropagation(); handleAvatarPick(e); }}
-                                  title={t("lore.wall.changeAvatar", { defaultValue: "更换头像" })}
-                                >
-                                  {e.avatarPath && avatarThumbs[e.avatarPath] ? (
-                                    <img
-                                      src={avatarThumbs[e.avatarPath]}
-                                      alt={e.name}
-                                      className={styles.cardAvatarImg}
-                                    />
-                                  ) : (
-                                    <div
-                                      className={styles.cardAvatar}
-                                      style={{ background: categoryColor(e.category) }}
-                                    >
-                                      {e.name.charAt(0)}
-                                    </div>
-                                  )}
-                                  <div className={styles.cardAvatarOverlay}>
-                                    <Camera size={14} strokeWidth={1.8} />
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className={styles.cardName}>{e.name}</div>
-                                  {e.aliases.length > 0 && (
-                                    <div className={styles.cardMeta}>
-                                      {t("lore.detail.fieldAliases", { defaultValue: "别名" })}：{e.aliases.slice(0, 3).join(" · ")}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                              <div className={styles.cardSummary}>
-                                {e.summary || "—"}
-                              </div>
-                              {e.facets.length > 0 && (
-                                <div className={styles.cardTags}>
-                                  {e.facets.slice(0, 3).map((f) => (
-                                    <span key={f.file} className={styles.cardTag}>◈ {f.title}</span>
-                                  ))}
-                                  {e.facets.length > 3 && (
-                                    <span className={styles.cardTagMore}>+{e.facets.length - 3}</span>
-                                  )}
-                                </div>
-                              )}
-                              <div className={styles.cardFoot}>
-                                {t("lore.wall.cardCounts", {
-                                  facets: e.facets.length,
-                                  images: e.images.length,
-                                  defaultValue: `${e.facets.length} 特征 · ${e.images.length} 配图`,
-                                })}
-                              </div>
-                              {cols.length > 0 && (
-                                <div className={cs.cardCols}>
-                                  {cols.slice(0, 2).map((name) => {
-                                    const tagClass = scope === null
-                                      ? cs.cardColTag
-                                      : scopeHas(scope, name)
-                                        ? `${cs.cardColTag} ${cs.cardColTagIn}`
-                                        : `${cs.cardColTag} ${cs.cardColTagOut}`;
-                                    return (
-                                      <span key={name} className={tagClass} title={name}>
-                                        {name}
-                                      </span>
-                                    );
-                                  })}
-                                  {cols.length > 2 && (
-                                    <span className={cs.cardColMore} title={cols.slice(2).join(" · ")}>
-                                      +{cols.length - 2}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      }}</WallRows>
-
-                      {/* + new card */}
-                      <div className={styles.newCard} onClick={() => setNewMode("manual")}>
-                        <Plus size={22} color="var(--color-sienna)" strokeWidth={1.6} />
-                        <div className={styles.newCardLabel}>{t("lore.panel.newEntry")}</div>
-                        <div className={styles.newCardHint}>{isZh ? "手填或从手稿提取" : "Fill in, or extract from the manuscript"}</div>
-                      </div>
-                    </div>
-                  )}
-
-                  {marquee && (
-                    <div
-                      className={cs.marquee}
-                      style={{
-                        left: marquee.x0,
-                        top: marquee.y0,
-                        width: marquee.x1 - marquee.x0,
-                        height: marquee.y1 - marquee.y0,
-                      }}
-                    >
-                      <span className={cs.marqueeNote}>{t("lore.collections.select.marquee")}</span>
-                    </div>
-                  )}
-                </div>
+                  <WallEntries
+                    view={{ viewMode, grid, setGrid, filtered, allEntities }}
+                    selection={{ selectMode, selected, toggleSelect, cardRefs, onGridPointerDown, marquee }}
+                    actions={{ setMenu, setNewMode, openDetail, setSearch, setFilter, setColFilter }}
+                    bookmarks={{ projectPath, pinnedBookmarks, toggleBookmark }}
+                    scopeInfo={{ isOut, scope, pinnedDirs }}
+                    avatars={{ handleAvatarPick, avatarThumbs }}
+                  />
 
                 {selectMode && (
                   <div className={cs.floatingBar}>
@@ -1536,194 +921,5 @@ export function LoreWall() {
         />
       )}
     </div>
-  );
-}
-
-function NewEntryModal({
-  initialCategory,
-  onClose,
-  onModeChange,
-  onCreate,
-}: {
-  initialCategory: CategoryId;
-  onClose: () => void;
-  onModeChange: (mode: NewEntryMode) => void;
-  onCreate: (category: CategoryId, name: string) => Promise<void>;
-}) {
-  const { t, i18n } = useTranslation();
-  const isZh = i18n.language.startsWith("zh");
-  const [category, setCategory] = useState<CategoryId>(() =>
-    findCategory(initialCategory) ? initialCategory : defaultCategoryId(),
-  );
-  const [name, setName] = useState("");
-  const [saving, setSaving] = useState(false);
-  const ime = useImeGuard();
-  const shellCloseRef = useRef<(() => void) | null>(null);
-  const requestClose = () => (shellCloseRef.current ?? onClose)();
-
-  const handleSubmit = async () => {
-    if (!name.trim() || saving) return;
-    setSaving(true);
-    try {
-      await onCreate(category, name);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <ModalShell overlayClassName={styles.modalBackdrop} onClose={onClose} isDirty={name.trim().length > 0} closeOnBackdrop={false} closeRef={shellCloseRef}>
-      <div className={styles.modal}>
-        <div className={styles.modalHeader}>
-          <div className={styles.modalEyebrow}>{isZh ? "新建条目" : "NEW ENTRY"}</div>
-          <div className={styles.modalTitle}>{t("lore.panel.newEntry")}</div>
-        </div>
-
-        <div className={styles.modalBody}>
-          <NewEntryTabs value="manual" onChange={onModeChange} />
-          <label className={styles.modalLabel}>{isZh ? "分类" : "Category"}</label>
-          <div className={styles.modalCats}>
-            {loreCategories().map((cat) => (
-              <span
-                key={cat.id}
-                className={`${styles.chip} ${category === cat.id ? styles.chipActive : ""}`}
-                onClick={() => setCategory(cat.id)}
-              >
-                <span className={styles.chipDot} style={{ background: categoryColor(cat.id) }} />
-                {categoryLabel(cat, isZh)}
-              </span>
-            ))}
-          </div>
-
-          <label className={styles.modalLabel}>{isZh ? "名称" : "Name"}</label>
-          <input
-            className={styles.modalInput}
-            placeholder={t("lore.form.namePlaceholder", { defaultValue: isZh ? "条目名称" : "Entry name" })}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            {...ime.imeProps}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !ime.isComposing(e)) void handleSubmit();
-            }}
-            autoFocus
-          />
-        </div>
-
-        <div className={styles.modalActions}>
-          <button className={styles.btnSecondary} onClick={requestClose}>
-            {t("lore.form.cancel", { defaultValue: isZh ? "取消" : "Cancel" })}
-          </button>
-          <button
-            className={styles.btnPrimary}
-            onClick={handleSubmit}
-            disabled={!name.trim() || saving}
-          >
-            {saving
-              ? t("lore.form.creating", { defaultValue: isZh ? "创建中…" : "Creating…" })
-              : t("lore.form.create", { defaultValue: isZh ? "创建" : "Create" })}
-          </button>
-        </div>
-      </div>
-    </ModalShell>
-  );
-}
-
-function LoreImportModal({
-  staged,
-  onCancel,
-  onApply,
-}: {
-  staged: StagedLoreImport;
-  onCancel: () => void;
-  onApply: (strategy: ConflictStrategy, choices: SchemaChoices) => Promise<void>;
-}) {
-  const { t, i18n } = useTranslation();
-  const isZh = i18n.language.startsWith("zh");
-  const terms = useTerms();
-  const [choices, setChoices] = useState<SchemaChoices>({});
-  const [strategy, setStrategy] = useState<ConflictStrategy>("skip");
-  const [applying, setApplying] = useState(false);
-  const shellCloseRef = useRef<(() => void) | null>(null);
-  const requestClose = () => (shellCloseRef.current ?? onCancel)();
-
-  const conflicts = staged.entities.filter((e) => e.conflicts);
-  const strategies: { value: ConflictStrategy; label: string }[] = [
-    { value: "skip", label: t("lore.transfer.strategySkip") },
-    { value: "overwrite", label: t("lore.transfer.strategyOverwrite") },
-    { value: "keepBoth", label: t("lore.transfer.strategyKeepBoth") },
-  ];
-
-  const handleApply = async () => {
-    if (applying) return;
-    setApplying(true);
-    try {
-      await onApply(strategy, choices);
-    } finally {
-      setApplying(false);
-    }
-  };
-
-  return (
-    <ModalShell overlayClassName={styles.modalBackdrop} onClose={onCancel} closeOnBackdrop={false} closeOnEscape={!applying} closeRef={shellCloseRef}>
-      <div className={styles.modal}>
-        <div className={styles.modalHeader}>
-          <div className={styles.modalEyebrow}>{isZh ? `导入${terms.kb}` : "IMPORT"}</div>
-          <div className={styles.modalTitle}>{t("lore.transfer.import")}</div>
-        </div>
-
-        <div className={styles.modalBody}>
-          <div style={{ font: "400 12.5px/1.7 var(--font-sans)", color: "var(--color-text-secondary)" }}>
-            {t("lore.transfer.stagedSummary", { count: staged.entities.length })}
-            {staged.manifest?.profileId && (
-              <> · {t("lore.transfer.sourceProfile", { profile: staged.manifest.profileId })}</>
-            )}
-          </div>
-
-          {staged.schema && <SchemaMergePanel {...staged.schema} choices={choices} onChange={setChoices} disabled={applying} />}
-          {conflicts.length > 0 && (
-            <>
-              <div style={{
-                display: "flex", alignItems: "center", gap: 6, marginTop: 10,
-                font: "500 12px/1.5 var(--font-sans)", color: "var(--color-amber, #b45309)",
-              }}>
-                <AlertTriangle size={13} />
-                {t("lore.transfer.conflictCount", { count: conflicts.length })}
-              </div>
-              <div style={{ font: "400 12px/1.6 var(--font-sans)", color: "var(--color-text-muted)", marginTop: 4 }}>
-                {conflicts.slice(0, 8).map((e) => e.name).join("、")}
-                {conflicts.length > 8 && ` …(+${conflicts.length - 8})`}
-              </div>
-
-              <label className={styles.modalLabel}>{t("lore.transfer.strategyLabel")}</label>
-              <div className={styles.modalCats}>
-                {strategies.map((s) => (
-                  <span
-                    key={s.value}
-                    className={`${styles.chip} ${strategy === s.value ? styles.chipActive : ""}`}
-                    onClick={() => setStrategy(s.value)}
-                  >
-                    {s.label}
-                  </span>
-                ))}
-              </div>
-              {strategy === "overwrite" && (
-                <div style={{ font: "400 12px/1.6 var(--font-sans)", color: "var(--color-text-muted)", marginTop: 6 }}>
-                  {t("lore.transfer.strategyOverwriteHint")}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className={styles.modalActions}>
-          <button className={styles.btnSecondary} onClick={requestClose} disabled={applying}>
-            {t("lore.form.cancel", { defaultValue: isZh ? "取消" : "Cancel" })}
-          </button>
-          <button className={styles.btnPrimary} onClick={handleApply} disabled={applying}>
-            {applying ? t("lore.transfer.importing") : t("lore.transfer.importConfirm")}
-          </button>
-        </div>
-      </div>
-    </ModalShell>
   );
 }
