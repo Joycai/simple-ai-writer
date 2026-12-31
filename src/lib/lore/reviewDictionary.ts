@@ -30,7 +30,7 @@ export async function draftDictionary(request: ReviewRequest, body: string) {
     },
   };
 
-  const toolArgs = await runReview(request, {
+  const toolArgs = await runReview(request, "lore-dictionary", {
 
     systemPrompt: [
       "You are a data-migration assistant. The user gives you the body of a translation-dictionary",

@@ -76,7 +76,7 @@ export async function draftFacet(
     `\nUSER INSTRUCTION:\n${instruction.trim() || "Draft the most useful missing facet for this entity."}`,
   ].filter(Boolean).join("\n");
 
-  const toolArgs = await runReview(request, {
+  const toolArgs = await runReview(request, "lore-facet", {
 
     systemPrompt: [
       "You are drafting ONE new facet for a knowledge-base entity.",

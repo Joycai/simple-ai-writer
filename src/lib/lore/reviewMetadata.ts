@@ -117,7 +117,7 @@ export async function draftMetadata(
 
   // Unified structured-output path: forced tool_choice with JSON fallback
   // for models that reject it — see lib/agent/structured.ts.
-  const toolArgs = await runReview(request, {
+  const toolArgs = await runReview(request, "lore-metadata", {
 
     systemPrompt: systemBase,
     toolInstruction: "Call the update_lore_metadata tool exactly once with the refined fields.",

@@ -23,7 +23,9 @@ type ReviewPrompt = Pick<StructuredTaskArgs, "systemPrompt" | "userContent" | "o
 
 /** Drafts only. runStructuredTask owns both forced output and JSON fallback. */
 export async function runReview(
-  { resolved, signal, onText, onReasoning }: ReviewRequest, prompt: ReviewPrompt,
+  { resolved, projectPath, signal, onText, onReasoning }: ReviewRequest,
+  task: "lore-dictionary" | "lore-facet" | "lore-metadata",
+  prompt: ReviewPrompt,
 ) {
   signal?.throwIfAborted();
   const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
@@ -31,6 +33,9 @@ export async function runReview(
   return runStructuredTask({
     ...connOptions({ ...resolved, apiKey }),
     ...prompt,
+    // The stream owns one receipt per attempt, including JSON fallback and
+    // model-group retries. Never read the active project after awaiting.
+    accounting: { projectPath, model: resolved.model, task },
     signal, onText, onReasoning,
   });
 }
