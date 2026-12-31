@@ -6,24 +6,19 @@ import {
   openProjectFolder,
   registerProjectRoot,
   scaffoldProject,
-  readDirRecursive,
   getDb,
   resetDb,
   type FileNode,
 } from "../lib/project";
-import { ancestorsOf } from "../lib/fs/selection";
+import { ancestorsOf, collapseAllMap, expandAllMap } from "../lib/fs/selection";
 import { useMemo } from "react";
 import {
   appTerms,
-  builtinProfile,
   loadProfileFile,
-  parseCategoryList,
-  parseFacetSlots,
   type CategoryExtensions,
   type FacetSlot,
   resetActiveWorkspace,
   resolveWorkspace,
-  saveProfileFile,
   setActiveWorkspace,
   DEFAULT_DOC_MODEL,
   DEFAULT_SECTION_LABELS,
@@ -37,35 +32,18 @@ import {
   type SectionId,
   type WorkspaceProfile,
 } from "../lib/profile";
-import { isChapterFile, moveInSpineOnDisk, normalizeChapterFileName } from "../lib/context/outline";
-import { moveMemory } from "../lib/context/memory";
 import type { LoreOrganizer } from "../lib/agent/registry";
-import {
-  fileEntities,
-  normalizeCollections,
-  refileCollection,
-  // 起别名，因为 store 上有同名的 action：`renameCollection(list, …)` 这种写法在
-  // action 体内读起来像递归调用自己，而它其实是那个纯函数。
-  removeCollection as removeFromList,
-  renameCollection as renameInList,
-  renameScope,
-  sameCollection,
-  scopeHas,
-  scopeWithout,
-  type LoreEntity,
-  type LoreEntityAddress,
-} from "../lib/lore";
-import { copyPath, fileExists, makeDir, removeDir, removeFile, renamePath, statPath, writeFile } from "../lib/fs/fileio";
+import type { LoreEntity, LoreEntityAddress } from "../lib/lore";
 import { projectFilesFromTree, type ProjectFile } from "../lib/fs/images";
-import { baseNameOf, resolveCopyTarget, type TransferMode } from "../lib/fs/moveCopy";
-import { collapseAllMap, expandAllMap } from "../lib/fs/selection";
-import { copyDocumentAssets, discardDocumentAssets, moveDocumentAssets, relinkAssetGroup } from "../lib/image/assets";
-import { baseName, isSamePath, isStrictDescendant, projectRelative } from "../lib/paths";
+import type { TransferMode } from "../lib/fs/moveCopy";
+import { baseName, isSamePath } from "../lib/paths";
 import { acquireProjectLock, focusExistingInstance, releaseProjectLock } from "../lib/instance";
 import { useLoreStore } from "./loreStore";
 import { useEditorStore } from "./editorStore";
 import { useAppStore, viewNeedsProject, type MainView } from "./appStore";
 import { useComposerStore } from "./composerStore";
+import { workspaceActions } from "./project/workspace";
+import { fileActions } from "./project/files";
 
 /**
  * Persist any unsaved editor/lore edits and cancel their pending autosave timers.
@@ -145,19 +123,10 @@ function resetDocuments(): void {
   useLoreStore.setState({ index: {}, scope: null, categoryNotes: {}, selectedEntity: null, selectedFile: null, fileContent: "", isDirty: false, saveTimer: null });
 }
 
-/** `path` as the file tree spells it (case can differ on a case-insensitive disk). */
-function treeSpelling(nodes: FileNode[], path: string): string {
-  for (const n of nodes) {
-    if (isSamePath(n.path, path)) return n.path;
-    if (n.children && isStrictDescendant(n.path, path)) return treeSpelling(n.children, path);
-  }
-  return path;
-}
-
 /** The workspace with no project open: the novel pack, alone. */
 const DEFAULT_WORKSPACE = resolveWorkspace([NOVEL_PROFILE]);
 
-interface ProjectState {
+export interface ProjectState {
   projectPath: string | null;
   projectSession: number;
   /**
@@ -423,13 +392,6 @@ export function loreOrganizer(): LoreOrganizer {
 export const useProjectStore = create<ProjectState>((set, get) => ({
   projectPath: null,
   projectSession: 0,
-  reloadCategoryDefinitions: async (projectPath) => {
-    const selection = await loadProfileFile(projectPath);
-    if (get().projectPath !== projectPath || !selection) return;
-    const workspace = resolveWorkspace(selection.enabled, selection.customCategories, selection.categoryExtensions);
-    setActiveWorkspace(workspace);
-    set({ workspace, customCategories: selection.customCategories, categoryExtensions: selection.categoryExtensions ?? {}, customPacks: selection.customPacks, collections: selection.collections });
-  },
   workspace: DEFAULT_WORKSPACE,
   customPacks: [],
   customCategories: [],
@@ -544,363 +506,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (get().projectSession === projectSession) useComposerStore.getState().resetAll();
   },
 
-  setPacks: async (enabledIds) => {
-    const { projectPath, workspace, customPacks, customCategories } = get();
-    if (!projectPath) throw new Error("Open a project before changing its packs.");
-
-    // A project's own pack beats the built-in of the same id — the same
-    // "file overrides built-in" contract profile.json has always had.
-    const resolvePack = (id: string): WorkspaceProfile => {
-      const pack = customPacks.find((p) => p.id === id) ?? builtinProfile(id);
-      if (!pack) throw new Error(`Unknown pack "${id}".`); // UI passes known ids; loud beats silent
-      return pack;
-    };
-    const enabled: WorkspaceProfile[] = [];
-    for (const id of enabledIds) {
-      if (enabled.some((p) => p.id === id)) continue;
-      enabled.push(resolvePack(id));
-    }
-
-    const next = resolveWorkspace(enabled, customCategories, get().categoryExtensions);
-    if (next.issues.length > 0) {
-      console.warn(`[profile] merge problems:\n  - ${next.issues.join("\n  - ")}`);
-    }
-    // Same selection in the same order — nothing to do (the "clicked the
-    // current card" case, like the old same-profile check).
-    if (
-      next.enabled.length === workspace.enabled.length &&
-      next.enabled.every((p, i) => p.id === workspace.enabled[i].id)
-    ) {
-      return;
-    }
-
-    // Persist first: if writing profile.json fails, nothing else has moved and
-    // the next open still resolves the previous selection.
-    await saveProfileFile(projectPath, { categoryExtensions: get().categoryExtensions, enabled: next.enabled, customPacks, customCategories, collections: get().collections, issues: [] });
-    setActiveWorkspace(next);
-    set({ workspace: next });
-    await scaffoldProject(projectPath, next.categories.map((c) => c.id));
-    await get().refreshFileTree();
-    // The lore index is keyed by category, so it is entirely stale now.
-    await useLoreStore.getState().scanProject(projectPath);
-  },
-
-  setCategorySlots: async (categoryId, slots) => {
-    const { projectPath, workspace, customCategories, categoryExtensions, customPacks, collections } = get();
-    if (!projectPath) throw new Error("Open a project before changing slots.");
-    const key = categoryId.toLowerCase();
-    const category = workspace.categories.find((c) => c.id.toLowerCase() === key);
-    if (!category) throw new Error("This category is no longer available.");
-    const issues: string[] = [];
-    const cleaned = parseFacetSlots(slots, issues);
-    if (issues.length) throw new Error(issues.join("\n"));
-    const own = customCategories.find((c) => c.id.toLowerCase() === key);
-    const inherited = resolveWorkspace(workspace.enabled).categories.find((c) => c.id.toLowerCase() === key)?.slots ?? [];
-    if (cleaned.some((slot) => inherited.some((base) => base.id.toLowerCase() === slot.id.toLowerCase()))) {
-      throw new Error("A custom slot cannot replace a built-in slot.");
-    }
-    if (own) {
-      await get().setCustomCategories(customCategories.map((c) => {
-        if (c !== own) return c;
-        const { slots: _previous, ...rest } = c;
-        return cleaned.length ? { ...rest, slots: cleaned } : rest;
-      }));
-      return;
-    }
-    const nextExtensions = { ...categoryExtensions };
-    if (cleaned.length) Object.defineProperty(nextExtensions, key, { value: { slots: cleaned }, enumerable: true, configurable: true, writable: true });
-    else delete nextExtensions[key];
-    if (JSON.stringify(nextExtensions) === JSON.stringify(categoryExtensions)) return;
-    await saveProfileFile(projectPath, { enabled: workspace.enabled, customPacks, customCategories, collections, categoryExtensions: nextExtensions, issues: [] });
-    const next = resolveWorkspace(workspace.enabled, customCategories, nextExtensions);
-    setActiveWorkspace(next);
-    set({ categoryExtensions: nextExtensions, workspace: next });
-  },
-
-  setCustomCategories: async (categories) => {
-    const { projectPath, workspace, customPacks, customCategories } = get();
-    if (!projectPath) throw new Error("Open a project before changing its categories.");
-
-    // Run the list through the same validator profile.json goes through, so a
-    // bad id from the UI fails here rather than surviving until the next open.
-    const issues: string[] = [];
-    const cleaned = parseCategoryList(categories, issues);
-    if (issues.length > 0) {
-      throw new Error(`Invalid categories:\n  - ${issues.join("\n  - ")}`);
-    }
-    if (JSON.stringify(cleaned) === JSON.stringify(customCategories)) return;
-
-    const sameDirectories = cleaned.length === customCategories.length &&
-      cleaned.every((c) => customCategories.some((previous) => previous.id === c.id));
-    const next = resolveWorkspace(workspace.enabled, cleaned, get().categoryExtensions);
-    // Persist first, same contract as setPacks.
-    await saveProfileFile(projectPath, { categoryExtensions: get().categoryExtensions, enabled: workspace.enabled, customPacks, customCategories: cleaned, collections: get().collections, issues: [] });
-    setActiveWorkspace(next);
-    set({ workspace: next, customCategories: cleaned });
-    // A schema/label edit only changes the resolved view. No entity or folder
-    // changed, so scanning can only disturb an open draft or fail after saving.
-    if (sameDirectories) return;
-    await scaffoldProject(projectPath, next.categories.map((c) => c.id));
-    await get().refreshFileTree();
-    // A removed category hides its entities; an added one may reveal parked
-    // ones — either way the index is stale.
-    await useLoreStore.getState().scanProject(projectPath);
-  },
-
-  setCollections: async (next) => {
-    const { projectPath, workspace, customPacks, customCategories, collections } = get();
-    if (!projectPath) throw new Error("Open a project before changing its collections.");
-    const cleaned = normalizeCollections(next);
-    if (cleaned.length === collections.length && cleaned.every((c, i) => c === collections[i])) return;
-    // Declaration only — nothing on disk moves. A collection dropped from this
-    // list but still named by some entry keeps working; it just stops carrying
-    // an author-chosen position (see collectionViews). Unfiling is
-    // `deleteCollection`, which is a different intent and says so.
-    await saveProfileFile(projectPath, { categoryExtensions: get().categoryExtensions,
-      enabled: workspace.enabled, customPacks, customCategories, collections: cleaned, issues: [],
-    });
-    set({ collections: cleaned });
-  },
-
-  fileIntoCollections: async (entities, add, remove) => {
-    const { projectPath, workspace, customPacks, customCategories, collections } = get();
-    if (!projectPath) throw new Error("Open a project before filing entries.");
-    if (entities.length === 0 || (add.length === 0 && remove.length === 0)) return [];
-
-    // 先补声明再写条目：声明只贡献顺序与空集合，但少了它，作者刚建的集合会在管理
-    // 面板里缺席，而它明明已经有成员了。
-    const fresh = add.filter((name) => !collections.some((c) => sameCollection(c, name)));
-    if (fresh.length > 0) {
-      const next = normalizeCollections([...collections, ...fresh]);
-      await saveProfileFile(projectPath, { categoryExtensions: get().categoryExtensions,
-        enabled: workspace.enabled, customPacks, customCategories, collections: next, issues: [],
-      });
-      set({ collections: next });
-    }
-
-    // 只重读真的改过的那几条：归集改的是 frontmatter 上一个字段，条目全都留在
-    // 自己的文件夹里，没有任何东西会出现或消失。全量重扫在几百条目的项目上是上千
-    // 次 IPC，而归一次集常常只动一条。
-    const touched = await fileEntities(projectPath, entities, add, remove);
-    await useLoreStore.getState().refreshEntities(projectPath, touched);
-    return touched;
-  },
-
-  renameCollection: async (from, to) => {
-    const { projectPath, workspace, customPacks, customCategories, collections } = get();
-    if (!projectPath) throw new Error("Open a project before changing its collections.");
-    const target = to.trim();
-    if (!target || sameCollection(from, target)) return [];
-
-    const loreStore = useLoreStore.getState();
-    const touched = await refileCollection(projectPath, loreStore.index, from, target);
-    const next = renameInList(collections, from, target);
-    await saveProfileFile(projectPath, { categoryExtensions: get().categoryExtensions,
-      enabled: workspace.enabled, customPacks, customCategories, collections: next, issues: [],
-    });
-    set({ collections: next });
-    // 取材范围里含旧名字就跟着改名，其余成员不动——不跟的话围栏会指向一个不再存在
-    // 的集合，而那个状态下这一摊 AI 一条设定也看不见，且界面上没有任何地方说得出为什么。
-    if (scopeHas(loreStore.scope, from)) {
-      loreStore.setScope(projectPath, renameScope(loreStore.scope, from, target));
-    }
-    // 改名重写的是成员条目的 frontmatter，`refileCollection` 刚把名单交回来——
-    // 非成员一个字节都没变，没有理由陪着一起重扫。
-    await useLoreStore.getState().refreshEntities(projectPath, touched);
-    return touched;
-  },
-
-  deleteCollection: async (name) => {
-    const { projectPath, workspace, customPacks, customCategories, collections } = get();
-    if (!projectPath) throw new Error("Open a project before changing its collections.");
-
-    const loreStore = useLoreStore.getState();
-    const touched = await refileCollection(projectPath, loreStore.index, name, null);
-    const next = removeFromList(collections, name);
-    await saveProfileFile(projectPath, { categoryExtensions: get().categoryExtensions,
-      enabled: workspace.enabled, customPacks, customCategories, collections: next, issues: [],
-    });
-    set({ collections: next });
-    // 只把被删的这个成员移出范围，其余成员留着——删一摊不该把作者立着的整道围栏放平。
-    if (scopeHas(loreStore.scope, name)) {
-      loreStore.setScope(projectPath, scopeWithout(loreStore.scope, name));
-    }
-    // 同 renameCollection：删一摊只摘掉成员条目上的那个字段。
-    await useLoreStore.getState().refreshEntities(projectPath, touched);
-    return touched;
-  },
-
-  refreshFileTree: async () => {
-    const session = get();
-    const { projectPath } = session;
-    if (!projectPath) return;
-    const fileTree = await readDirRecursive(projectPath).catch(() => []);
-    if (ownsProject(session, get())) set({ fileTree, treeFor: projectPath });
-  },
-
-  // ── File mutations ────────────────────────────────────────────────────────
-  // Shared by the sidebar's context menu and the agent's approved proposals.
-  // The filesystem call is the easy half; the editor bookkeeping around it is
-  // what must not be reimplemented per call site (see each action).
-
-  createEntry: async (parentDir, name, type, content = "") => {
-    const finalName = type === "folder" ? name.trim() : normalizeChapterFileName(name);
-    if (!finalName) throw new Error("A name is required.");
-    const path = `${parentDir}/${finalName}`;
-
-    // writeFile truncates, so an unchecked "new chapter" with an existing name
-    // silently empties that chapter — unrecoverable, and the reason this guard
-    // lives here rather than in either caller.
-    if (await fileExists(path)) throw new Error(`"${finalName}" already exists here.`);
-
-    if (type === "folder") await makeDir(path);
-    else await writeFile(path, content); // creates parent dirs on the Rust side
-
-    await get().refreshFileTree();
-    return path;
-  },
-
-  moveEntry: async (from, to) => {
-    if (from === to) return;
-    // fs::rename silently replaces an existing destination file on Windows.
-    if (await fileExists(to)) throw new Error("Something already exists at the destination.");
-    // Moving a folder into its own subtree would strand it.
-    if (isStrictDescendant(from, to)) throw new Error("Cannot move a folder into itself.");
-
-    const editor = useEditorStore.getState();
-    const editorAffected =
-      isSamePath(editor.filePath, from) || (!!editor.filePath && isStrictDescendant(from, editor.filePath));
-    // Flush first: after the rename the editor still points at the old path,
-    // and a pending autosave would recreate the file where it used to be.
-    if (editorAffected && editor.isDirty) await editor.saveNow();
-
-    await renamePath(from, to);
-    // The illustration folder is named after the document and the links in it
-    // are relative, so it has to travel too. Before `activeFilePath` changes:
-    // that is what makes the editor reload the file, and it should reload the
-    // rewritten text rather than the version pointing at the old folder.
-    await moveDocumentAssets(from, to);
-
-    // The spine keys by relPath; without this a rename in the sidebar silently
-    // loses the document's place, its 在写 mark and its library membership.
-    // Never fails the move — the file is already where the author put it.
-    // `from` is taken in the tree's spelling: an agent path may differ in case
-    // from the file on a case-insensitive disk, and the spine holds the tree's.
-    const { projectPath, fileTree } = get();
-    const fromRel = projectPath ? projectRelative(projectPath, treeSpelling(fileTree, from)) : null;
-    const toRel = projectPath ? projectRelative(projectPath, to) : null;
-    let spineMoved = false;
-    if (projectPath && fromRel && toRel) {
-      try {
-        const isChapter = !(await statPath(to))?.isDir && isChapterFile(baseName(to));
-        spineMoved = await moveInSpineOnDisk(projectPath, fromRel, toRel, isChapter);
-        if (isChapter) await moveMemory(projectPath, fromRel, toRel);
-      } catch (e) {
-        console.error("[project] rewriting the book spine after a move failed:", e);
-      }
-    }
-
-    const { activeFilePath } = get();
-    if (isSamePath(activeFilePath, from)) {
-      set({ activeFilePath: to });
-    } else if (activeFilePath && isStrictDescendant(from, activeFilePath)) {
-      set({ activeFilePath: to + activeFilePath.slice(from.length) });
-    }
-    await get().refreshFileTree();
-    // After the refresh, so a view reloading on it sees the moved tree too.
-    if (spineMoved) get().spineChanged();
-  },
-
-  /**
-   * Re-attach a stray `assets/<group>/` to one of the documents beside it —
-   * the repair behind the file tree's ⚠ on an orphaned group.
-   *
-   * Lives here rather than in the component because of the editor: the repair
-   * rewrites the document **on disk** while the very same file may be open
-   * with unsaved edits, and a pending autosave would put the old links back
-   * two seconds later. Flush first, reload after — the same pair `moveEntry`
-   * makes, except that here the path does not change, so nothing else would
-   * cause the buffer to be re-read.
-   */
-  relinkAssets: async (groupPath, docPath) => {
-    const editor = useEditorStore.getState();
-    const open = isSamePath(editor.filePath, docPath);
-    if (open && editor.isDirty) await editor.saveNow();
-    try {
-      await relinkAssetGroup(groupPath, docPath);
-    } finally {
-      if (open) await editor.loadFile(docPath);
-      await get().refreshFileTree();
-    }
-  },
-
-  copyEntry: async (from, destDir, isDir, newName) => {
-    if (isStrictDescendant(from, destDir) || isSamePath(from, destDir)) {
-      throw new Error("Cannot copy a folder into itself.");
-    }
-    // Flush before copying, or the copy captures the last-saved text rather
-    // than what is on screen — silently, since nothing else about the copy
-    // looks wrong.
-    const editor = useEditorStore.getState();
-    const editorAffected =
-      isSamePath(editor.filePath, from) || (!!editor.filePath && isStrictDescendant(from, editor.filePath));
-    if (editorAffected && editor.isDirty) await editor.saveNow();
-
-    const to = await resolveCopyTarget(destDir, newName?.trim() || baseNameOf(from), isDir, fileExists);
-    await copyPath(from, to);
-    // The copy owns its pictures from the start — sharing the original's
-    // asset folder would make deleting the original delete the copy's images.
-    if (!isDir) await copyDocumentAssets(from, to);
-    await get().refreshFileTree();
-    return to;
-  },
-
-  deleteEntry: async (path, isDir, opts) => {
-    const { projectPath, activeFilePath } = get();
-    const affected =
-      isSamePath(activeFilePath, path) || (!!activeFilePath && isStrictDescendant(path, activeFilePath));
-    if (affected) {
-      // Drop editor state *before* removing, or a pending autosave resurrects
-      // the file moments after it is deleted.
-      const editor = useEditorStore.getState();
-      if (editor.saveTimer) clearTimeout(editor.saveTimer);
-      useEditorStore.setState({ content: "", filePath: null, headings: [], wordCount: 0, charCount: 0, isDirty: false, saveTimer: null });
-      set({ activeFilePath: null });
-    }
-
-    let backupPath: string | null = null;
-    try {
-      if (opts?.backup && projectPath) {
-        // Move rather than copy, for folders and files alike: one rename both
-        // backs the entry up and removes it, so there is no half-deleted
-        // state, and it is byte-exact whatever the entry holds. The old
-        // file branch copied through backupFile, whose text-only IPC fails on
-        // a picture — and a failed backup must abort the delete, so images
-        // would have become undeletable the moment the sidebar started
-        // backing up.
-        const backupRoot = `${projectPath}/.ai-writer/backups`;
-        await makeDir(backupRoot);
-        const flat = baseName(path) || "entry";
-        backupPath = `${backupRoot}/deleted-${Date.now()}-${flat}`;
-        await renamePath(path, backupPath);
-        // The document's pictures go beside the backup, so a restore brings
-        // back a document whose image links still resolve.
-        if (!isDir) await discardDocumentAssets(path, backupPath);
-        return backupPath;
-      }
-      if (isDir) {
-        await removeDir(path);
-      } else {
-        await removeFile(path);
-        // Otherwise the document's pictures stay on disk attached to nothing,
-        // still visible in the tree.
-        await discardDocumentAssets(path, null);
-      }
-    } finally {
-      await get().refreshFileTree();
-    }
-    return backupPath;
-  },
+  ...workspaceActions(set, get),
+  ...fileActions(set, get),
 
   setActiveFilePath: (path) => set({ activeFilePath: path }),
 
