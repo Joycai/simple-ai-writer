@@ -71,6 +71,7 @@ pub(crate) fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
 pub struct BoundServer {
     listener: tokio::net::TcpListener,
     app: axum::Router,
+    requested: tokio::sync::watch::Receiver<bool>,
     state: Arc<AppState>,
 }
 
@@ -82,7 +83,11 @@ pub async fn bind(config: Config) -> Result<BoundServer, String> {
             config.server.data_dir
         )
     })?;
-    let audit = AuditLog::open(&config.server.data_dir);
+    let data_dir = config.server.data_dir.clone();
+    let audit = tokio::task::spawn_blocking(move || AuditLog::open(&data_dir))
+        .await
+        .map_err(|_| "could not initialize audit log")?;
+    let (restart, requested) = tokio::sync::watch::channel(false);
 
     let bind_addr = config.server.bind;
     let max_entry_bytes = config.max_entry_bytes();
@@ -93,6 +98,7 @@ pub async fn bind(config: Config) -> Result<BoundServer, String> {
         config: RwLock::new(config),
         sessions: SessionStore::default(),
         audit,
+        restart,
         started_at_ms: now_ms(),
     });
     let app = routes::router(Arc::clone(&state), max_entry_bytes, max_config_bytes);
@@ -103,6 +109,7 @@ pub async fn bind(config: Config) -> Result<BoundServer, String> {
 
     Ok(BoundServer {
         listener,
+        requested,
         app,
         state,
     })
@@ -124,10 +131,15 @@ impl BoundServer {
         self,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), String> {
-        axum::serve(self.listener, self.app)
-            .with_graceful_shutdown(shutdown)
+        let mut requested = self.requested;
+        let result = axum::serve(self.listener, self.app)
+            .with_graceful_shutdown(async move {
+                tokio::select! { _=shutdown=>(), _=requested.changed()=>() }
+            })
             .await
-            .map_err(|e| format!("server error: {e}"))
+            .map_err(|e| format!("server error: {e}"));
+        self.state.audit.shutdown().await?;
+        result
     }
 }
 

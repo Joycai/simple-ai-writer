@@ -47,12 +47,12 @@ mod app {
         /// right before the menu shows, so a key deleted elsewhere doesn't
         /// leave a lying checkmark.
         Tray,
-        /// The serve task ended with an error while we thought it was running.
+        /// The serve task and audit writer have finished.
         /// Carries the generation so a report from an already-replaced run is
         /// recognised as stale and dropped.
-        Died {
+        Stopped {
             gen: u64,
-            error: String,
+            error: Option<String>,
         },
     }
 
@@ -66,9 +66,19 @@ mod app {
         quit: MenuItem,
     }
 
+    enum AfterStop {
+        Idle,
+        Quit,
+        Move {
+            config: Box<Config>,
+            picked: PathBuf,
+            migrate: bool,
+        },
+    }
+
     struct Running {
-        shutdown: tokio::sync::oneshot::Sender<()>,
-        done: tokio::task::JoinHandle<Result<(), String>>,
+        shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+        then: AfterStop,
         gen: u64,
         bind: SocketAddr,
     }
@@ -198,7 +208,7 @@ mod app {
                     let Some(ui) = &self.ui else { return false };
                     if e.id() == ui.toggle.id() {
                         if self.running.is_some() {
-                            self.stop();
+                            self.stop(AfterStop::Idle);
                         } else {
                             self.start();
                         }
@@ -217,8 +227,10 @@ mod app {
                             error_dialog("开机自启", &format!("写注册表失败：{err}"));
                         }
                     } else if e.id() == ui.quit.id() {
-                        self.stop();
-                        return true;
+                        if self.running.is_none() {
+                            return true;
+                        }
+                        self.stop(AfterStop::Quit);
                     }
                 }
                 UserEvent::Tray => {
@@ -226,14 +238,27 @@ mod app {
                         ui.autostart.set_checked(autostart::enabled());
                     }
                 }
-                UserEvent::Died { gen, error } => {
-                    // Only current: a graceful stop consumes `running` before
-                    // this event could arrive, and a stale generation means
-                    // the run was already replaced.
-                    if self.running.as_ref().map(|r| r.gen) == Some(gen) {
-                        self.running = None;
-                        self.apply_state();
+                UserEvent::Stopped { gen, error } => {
+                    if self.running.as_ref().map(|r| r.gen) != Some(gen) {
+                        return false;
+                    }
+                    let run = self.running.take().expect("current generation");
+                    self.apply_state();
+                    if let Some(error) = error {
                         error_dialog("服务器已停止", &format!("服务器意外退出：{error}"));
+                    } else if run.shutdown.is_some() {
+                        // Admin restart requested process exit.
+                        return true;
+                    } else {
+                        match run.then {
+                            AfterStop::Idle => (),
+                            AfterStop::Quit => return true,
+                            AfterStop::Move {
+                                config,
+                                picked,
+                                migrate,
+                            } => self.move_data(*config, picked, migrate, true),
+                        }
                     }
                 }
             }
@@ -273,23 +298,23 @@ mod app {
             let (tx, rx) = tokio::sync::oneshot::channel::<()>();
             let proxy = self.proxy.clone();
             let done = self.rt.spawn(async move {
-                let result = bound
+                bound
                     .run(async {
                         let _ = rx.await;
                     })
-                    .await;
-                if let Err(e) = &result {
-                    let _ = proxy.send_event(UserEvent::Died {
-                        gen,
-                        error: e.clone(),
-                    });
-                }
-                result
+                    .await
+            });
+            self.rt.spawn(async move {
+                let result = done.await.unwrap_or_else(|_| Err("服务器任务中断".into()));
+                let _ = proxy.send_event(UserEvent::Stopped {
+                    gen,
+                    error: result.err(),
+                });
             });
             tracing::info!("tray: server started on {bind_addr}");
             self.running = Some(Running {
-                shutdown: tx,
-                done,
+                shutdown: Some(tx),
+                then: AfterStop::Idle,
                 gen,
                 bind: bind_addr,
             });
@@ -299,31 +324,35 @@ mod app {
             }
         }
 
-        fn stop(&mut self) {
-            let Some(running) = self.running.take() else {
-                return;
-            };
-            let _ = running.shutdown.send(());
-            // Bounded wait: draining lets in-flight writes finish their
-            // stage-then-rename commit; ten seconds is generous for that.
-            let _ = self.rt.block_on(async {
-                tokio::time::timeout(std::time::Duration::from_secs(10), running.done).await
-            });
-            tracing::info!("tray: server stopped");
-            self.apply_state();
+        // Keep the event loop live while requests and the audit writer drain.
+        fn stop(&mut self, then: AfterStop) {
+            if let Some(run) = &mut self.running {
+                if let Some(tx) = run.shutdown.take() {
+                    run.then = then;
+                    let _ = tx.send(());
+                    self.apply_state();
+                }
+            }
         }
 
         fn apply_state(&self) {
             let Some(ui) = &self.ui else { return };
             let running = self.running.as_ref();
-            ui.toggle.set_text(if running.is_some() {
+            let stopping = running.is_some_and(|r| r.shutdown.is_none());
+            ui.toggle.set_enabled(!stopping);
+            ui.datadir.set_enabled(!stopping);
+            ui.quit.set_enabled(!stopping);
+            ui.toggle.set_text(if stopping {
+                "正在停止服务器…"
+            } else if running.is_some() {
                 "停止服务器"
             } else {
                 "启动服务器"
             });
-            ui.admin.set_enabled(running.is_some());
+            ui.admin.set_enabled(!stopping && running.is_some());
             let _ = ui.tray.set_icon(Some(icon(running.is_some())));
             let tip = match running {
+                Some(_) if stopping => "aiw-kb-server · 正在等待请求和活动日志写入完成".to_string(),
                 Some(r) => format!("aiw-kb-server · 运行中 · {}", r.bind),
                 None => "aiw-kb-server · 已停止".to_string(),
             };
@@ -339,6 +368,7 @@ mod app {
         fn show_status(&self) {
             let mut lines = Vec::new();
             match &self.running {
+                Some(r) if r.shutdown.is_none() => lines.push("正在等待请求结束和活动日志写入完成。若长时间没有结束，请检查磁盘和网络连接。强制退出可能丢失未写完的内容。".to_string()),
                 Some(r) => {
                     lines.push("状态：运行中".to_string());
                     lines.push(format!("监听地址：{}", r.bind));
@@ -474,8 +504,19 @@ mod app {
                 false
             };
 
-            let was_running = self.running.is_some();
-            self.stop();
+            if self.running.is_some() {
+                self.stop(AfterStop::Move {
+                    config: Box::new(config),
+                    picked,
+                    migrate,
+                });
+            } else {
+                self.move_data(config, picked, migrate, false);
+            }
+        }
+
+        fn move_data(&mut self, config: Config, picked: PathBuf, migrate: bool, was_running: bool) {
+            let current = absolute(&config.server.data_dir);
             if migrate {
                 if let Err(e) = copy_tree(&current, &picked) {
                     error_dialog(

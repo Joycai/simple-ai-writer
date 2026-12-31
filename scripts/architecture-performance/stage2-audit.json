@@ -1,0 +1,443 @@
+{
+  "env": {
+    "baseline": "0790cc5177467b762cc807d65532eccb43693936",
+    "commit": "0790cc5177467b762cc807d65532eccb43693936",
+    "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "node": "v24.15.0",
+    "os": "10.0.26300",
+    "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+    "modified": "M server/Cargo.toml\n M server/src/admin.rs\n M server/src/audit.rs\n M server/src/bin/tray.rs\n M server/src/lib.rs\n M server/src/routes.rs\n?? scripts/architecture-performance/audit.mjs\n?? scripts/architecture-performance/audit.rs\n?? server/src/audit/"
+  },
+  "units": {
+    "delay": "ms",
+    "p95": "us",
+    "maxBeat": "us",
+    "rps": "requests/s",
+    "drainedRps": "requests/s",
+    "backlog": "events"
+  },
+  "runs": [
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 7089,
+      "maxBeat": 11080,
+      "queued": true,
+      "round": 1,
+      "rps": 7132,
+      "p95": 3406
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8512,
+      "maxBeat": 10526,
+      "queued": false,
+      "round": 1,
+      "rps": 8589,
+      "p95": 2358
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9176,
+      "maxBeat": 16567,
+      "queued": false,
+      "round": 2,
+      "rps": 9232,
+      "p95": 2188
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9694,
+      "maxBeat": 9706,
+      "queued": true,
+      "round": 2,
+      "rps": 9774,
+      "p95": 2291
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9285,
+      "maxBeat": 14784,
+      "queued": true,
+      "round": 3,
+      "rps": 9354,
+      "p95": 2201
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8719,
+      "maxBeat": 15180,
+      "queued": false,
+      "round": 3,
+      "rps": 8772,
+      "p95": 2383
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 7833,
+      "maxBeat": 9565,
+      "queued": false,
+      "round": 4,
+      "rps": 7876,
+      "p95": 2837
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9104,
+      "maxBeat": 14130,
+      "queued": true,
+      "round": 4,
+      "rps": 9164,
+      "p95": 2315
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8993,
+      "maxBeat": 20736,
+      "queued": true,
+      "round": 5,
+      "rps": 9062,
+      "p95": 2363
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8716,
+      "maxBeat": 17896,
+      "queued": false,
+      "round": 5,
+      "rps": 8739,
+      "p95": 2403
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9107,
+      "maxBeat": 9477,
+      "queued": false,
+      "round": 6,
+      "rps": 9122,
+      "p95": 2277
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8694,
+      "maxBeat": 11938,
+      "queued": true,
+      "round": 6,
+      "rps": 8754,
+      "p95": 2505
+    },
+    {
+      "run": 1,
+      "backlog": 32,
+      "delay": 5,
+      "drainedRps": 182,
+      "maxBeat": 21907,
+      "queued": true,
+      "round": 1,
+      "rps": 229,
+      "p95": 88264
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 5,
+      "drainedRps": 164,
+      "maxBeat": 618365,
+      "queued": false,
+      "round": 1,
+      "rps": 182,
+      "p95": 136677
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 5,
+      "drainedRps": 181,
+      "maxBeat": 379601,
+      "queued": false,
+      "round": 2,
+      "rps": 182,
+      "p95": 158242
+    },
+    {
+      "run": 1,
+      "backlog": 32,
+      "delay": 5,
+      "drainedRps": 180,
+      "maxBeat": 22061,
+      "queued": true,
+      "round": 2,
+      "rps": 227,
+      "p95": 88777
+    },
+    {
+      "run": 1,
+      "backlog": 32,
+      "delay": 5,
+      "drainedRps": 181,
+      "maxBeat": 21030,
+      "queued": true,
+      "round": 3,
+      "rps": 229,
+      "p95": 88322
+    },
+    {
+      "run": 1,
+      "backlog": 0,
+      "delay": 5,
+      "drainedRps": 185,
+      "maxBeat": 518974,
+      "queued": false,
+      "round": 3,
+      "rps": 185,
+      "p95": 133882
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9646,
+      "maxBeat": 9849,
+      "queued": true,
+      "round": 1,
+      "rps": 9728,
+      "p95": 2233
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9172,
+      "maxBeat": 19256,
+      "queued": false,
+      "round": 1,
+      "rps": 9188,
+      "p95": 2364
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8072,
+      "maxBeat": 10963,
+      "queued": false,
+      "round": 2,
+      "rps": 8117,
+      "p95": 2642
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8737,
+      "maxBeat": 13447,
+      "queued": true,
+      "round": 2,
+      "rps": 8794,
+      "p95": 2447
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9203,
+      "maxBeat": 8681,
+      "queued": true,
+      "round": 3,
+      "rps": 9288,
+      "p95": 2305
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 8454,
+      "maxBeat": 9480,
+      "queued": false,
+      "round": 3,
+      "rps": 8503,
+      "p95": 2464
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9092,
+      "maxBeat": 10798,
+      "queued": false,
+      "round": 4,
+      "rps": 9150,
+      "p95": 2331
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9188,
+      "maxBeat": 18296,
+      "queued": true,
+      "round": 4,
+      "rps": 9259,
+      "p95": 2275
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9726,
+      "maxBeat": 10795,
+      "queued": true,
+      "round": 5,
+      "rps": 9807,
+      "p95": 2344
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9596,
+      "maxBeat": 9079,
+      "queued": false,
+      "round": 5,
+      "rps": 9670,
+      "p95": 2180
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9712,
+      "maxBeat": 19275,
+      "queued": false,
+      "round": 6,
+      "rps": 9778,
+      "p95": 2092
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 0,
+      "drainedRps": 9491,
+      "maxBeat": 12197,
+      "queued": true,
+      "round": 6,
+      "rps": 9559,
+      "p95": 2159
+    },
+    {
+      "run": 2,
+      "backlog": 32,
+      "delay": 5,
+      "drainedRps": 182,
+      "maxBeat": 22030,
+      "queued": true,
+      "round": 1,
+      "rps": 230,
+      "p95": 88192
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 5,
+      "drainedRps": 183,
+      "maxBeat": 850962,
+      "queued": false,
+      "round": 1,
+      "rps": 183,
+      "p95": 131145
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 5,
+      "drainedRps": 183,
+      "maxBeat": 639469,
+      "queued": false,
+      "round": 2,
+      "rps": 184,
+      "p95": 151411
+    },
+    {
+      "run": 2,
+      "backlog": 32,
+      "delay": 5,
+      "drainedRps": 182,
+      "maxBeat": 22063,
+      "queued": true,
+      "round": 2,
+      "rps": 230,
+      "p95": 88349
+    },
+    {
+      "run": 2,
+      "backlog": 32,
+      "delay": 5,
+      "drainedRps": 182,
+      "maxBeat": 21428,
+      "queued": true,
+      "round": 3,
+      "rps": 230,
+      "p95": 88403
+    },
+    {
+      "run": 2,
+      "backlog": 0,
+      "delay": 5,
+      "drainedRps": 182,
+      "maxBeat": 649028,
+      "queued": false,
+      "round": 3,
+      "rps": 183,
+      "p95": 131227
+    }
+  ],
+  "pooled": [
+    {
+      "delay": 0,
+      "queued": false,
+      "n": 38400,
+      "p95": 2439
+    },
+    {
+      "delay": 0,
+      "queued": true,
+      "n": 38400,
+      "p95": 2460
+    },
+    {
+      "delay": 5,
+      "queued": false,
+      "n": 960,
+      "p95": 141629
+    },
+    {
+      "delay": 5,
+      "queued": true,
+      "n": 960,
+      "p95": 88458
+    }
+  ]
+}
