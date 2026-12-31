@@ -43,7 +43,8 @@ import { draftCountFor, MAX_DRAFTS, supportsParallelWriting, totalUsage, type Dr
 import { canAutoSelectAsChat, canSeeImages, costFor, type Model } from "../lib/ai/configDb";
 import { connOptions, plannedLimits, resolveConn } from "../lib/ai/conn";
 import { useAppStore } from "./appStore";
-import { useLoreStore } from "./loreStore";
+import { runLoreRefresh, useLoreStore } from "./loreStore";
+import { ownsProject } from "./projectSession";
 import { loreOrganizer, useProjectStore } from "./projectStore";
 import { loadApiKey } from "../lib/keyStore";
 import { recordRunOutcome } from "../lib/ai/modelHealth";
@@ -469,7 +470,9 @@ const createTaskState = (
     }
     parallel?.controller.signal.throwIfAborted();
     const { activeModelId, activePromptId, models, providers, prompts, subAgents, modelGroups } = useAiStore.getState();
-    const { projectPath } = useProjectStore.getState();
+    const session = useProjectStore.getState();
+    const { projectPath } = session;
+    const inProject = () => ownsProject(session, useProjectStore.getState());
     const { index: loreIndex, scope: loreScope } = useLoreStore.getState();
 
     if (!projectPath) { set({ error: i18n.t("ai.errors.noProject") }); return; }
@@ -554,6 +557,7 @@ const createTaskState = (
       ? await loadMemory(projectPath, activeFilePath)
       : null;
     parallel?.controller.signal.throwIfAborted();
+    if (!inProject()) return;
 
     // ── Instruction ─────────────────────────────────────────────────────────
     // A user prompt template whose `scene` matches the task id replaces the
@@ -595,6 +599,7 @@ const createTaskState = (
     // to serve.
     if (preset?.tools.includes("read_workflow")) {
       const workflowSection = await workflowBriefingSection(projectPath);
+      if (!inProject()) return;
       if (workflowSection) instruction += `\n\n${workflowSection}`;
     }
     // Without this roster the model knows export_docx exists but not which
@@ -676,6 +681,7 @@ const createTaskState = (
     const limits = plannedLimits({ model, provider });
     const messageBudget = Math.max(1, effectiveInputCeiling(limits.contextSize, contextUtilization, toolSchemaTokens) - toolSchemaTokens);
     const workspaceInstructions = workspaceInstructionsForBudget(await loadWorkspaceInstructions(projectPath), messageBudget);
+    if (!inProject()) return;
     parallel?.controller.signal.throwIfAborted();
     const retrievalPrefs = semanticPrefs(projectPath);
     const retrievalLimit = documentFile ? documentWindowLimit(retrievalPrefs) : undefined;
@@ -735,6 +741,7 @@ const createTaskState = (
       }
     }
     parallel?.controller.signal.throwIfAborted();
+    if (!inProject()) return;
     // Whatever 【全书前情】 didn't spend goes to 【前情提要】.
     const memoryBudgetChars = reflowMemoryBudget(plan, bookUsedChars);
 
@@ -752,6 +759,7 @@ const createTaskState = (
     }));
 
     const controller = parallel?.controller ?? new AbortController();
+    const current = () => inProject() && get().abortController === controller && !controller.signal.aborted;
     if (opts?.fromBatch && opts.onBatchReady && !opts.onBatchReady(controller, drafts.map(({ id }) => id))) return;
     const recoveries = new Map(drafts.map((d) => [d.id, trackOutput(projectPath, {
       source: "task", modelId: model.id, request: instruction,
@@ -992,18 +1000,9 @@ const createTaskState = (
             // Awaited, and returns the fresh index, so the run's own snapshot
             // can resolve an entity the run itself just created — see
             // writeTools.syncLore.
-            onLoreChanged: async (changed) => {
-              const lore = useLoreStore.getState();
-              if (Array.isArray(changed)) await lore.refreshEntities(projectPath, changed);
-              else if (changed) await lore.refreshEntity(projectPath, changed);
-              else {
-                await lore.scanProject(projectPath);
-                lore.markMutated();
-              }
-              return useLoreStore.getState().index;
-            },
+            onLoreChanged: runLoreRefresh(projectPath, current),
             onMemoryChanged: () => {
-              void useMemoryStore.getState().loadForActiveFile();
+              if (current()) void useMemoryStore.getState().loadForActiveFile();
             },
             // L2 approvals: the AiPanel card resolves these (agent mode only —
             // continue's preset has no propose_edit). Scoped to this run's own
@@ -1371,7 +1370,7 @@ export const useAiTaskStore = create<AiTaskState>()(createTaskState());
  * fixes all of those at once.
  */
 useProjectStore.subscribe((state, prev) => {
-  if (state.projectPath !== prev.projectPath && useAiTaskStore.getState().drafts.some((draft) => draft.parallelModel)) {
+  if (state.projectPath !== prev.projectPath || state.projectSession !== prev.projectSession) {
     useAiTaskStore.getState().abort();
     useAiTaskStore.getState().clearOutput();
   }

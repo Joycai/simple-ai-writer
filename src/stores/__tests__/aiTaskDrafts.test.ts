@@ -136,6 +136,7 @@ vi.mock("../openDocument", () => ({
   getWritingFocus: () => ({ text: h.manuscript, filePath: "/proj/writing/a.md", settled: true }),
 }));
 vi.mock("../loreStore", () => ({
+  runLoreRefresh: () => vi.fn(),
   useLoreStore: { getState: () => ({ scope: ["elsewhere"], index: h.stateGroups ? { people: [{ dirPath: h.pinDir, stateGroups: [{ id: "outfit" }], facets: [{ file: "Look#1.md" }] }] } : {} }) },
 }));
 vi.mock("../projectStore", () => ({

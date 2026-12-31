@@ -13,8 +13,8 @@
  *
  *   open:  confirmLeave (only when the target differs) → flush → claim →
  *          scaffold / rescan → onSwitched(target) → composer reset
- *   close: confirmLeave(null) → flush → reset documents → onSwitched(null) →
- *          composer reset → DB / workspace reset
+ *   close: confirmLeave(null) → flush → reset documents / DB / workspace →
+ *          release lock → onSwitched(null) → composer reset
  */
 
 import { shutdownAllExternalAgents } from "../lib/extagent/registry";
@@ -28,10 +28,14 @@ import { useSyncStore } from "./syncStore";
 const chatHooks: ProjectSwitchHooks = {
   confirmLeave: (name) => useAgentStore.getState().confirmProjectSwitch(name),
   onSwitched: async (projectPath) => {
+    const session = useProjectStore.getState().projectSession;
+    const current = () => useProjectStore.getState().projectSession === session;
     // Own this here, not only in the recovery shelf's effect: the shelf can be
     // unmounted while a long document is generating in the background.
     await useOutputRecoveryStore.getState().load(projectPath);
+    if (!current()) return;
     await useGoogleSlidesStore.getState().loadBindings(projectPath);
+    if (!current()) return;
     // Pure local read/clear: never dials out on project open; clears the
     // previous project's stale binding/freshness immediately.
     void useSyncStore.getState().hydrate(projectPath ?? "", { skipRefresh: true });
@@ -39,7 +43,7 @@ const chatHooks: ProjectSwitchHooks = {
       useStoryRoleplayStore.getState().reset();
     }
     await useAgentStore.getState().resetChatForProject(projectPath);
-    void shutdownAllExternalAgents();
+    if (current()) void shutdownAllExternalAgents();
   },
 };
 

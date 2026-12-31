@@ -49,7 +49,7 @@ function deferred<T>() {
 
 function queue(key: string, message = key) {
   const job: ModelChatJob = {
-    key, projectPath: "/old", message, wireMessage: message, matchText: message, composed: message,
+    key, projectPath: "/old", projectSession: useProjectStore.getState().projectSession, message, wireMessage: message, matchText: message, composed: message,
     focus: { filePath: "/old/doc.md", text: "", settled: true, pendingPath: null },
     model: { id: "model", name: "Test", modelId: "test" } as ModelChatJob["model"],
     provider: { id: "provider", baseUrl: "https://model.example/v1", apiStandard: "openai_compat" } as ModelChatJob["provider"],
@@ -119,6 +119,19 @@ describe("chat startup", () => {
     await answer;
     replacement.resolve(null);
     await vi.dynamicImportSettled();
+  });
+
+  it("does not restart a pending job after returning to the same project", async () => {
+    const folder = deferred<null>();
+    vi.mocked(nearestFolderNote).mockReturnValueOnce(folder.promise);
+    queue("a");
+    await vi.waitFor(() => expect(nearestFolderNote).toHaveBeenCalledTimes(1));
+    useProjectStore.setState(s => ({ projectPath: "/new", projectSession: s.projectSession + 1 }));
+    useProjectStore.setState(s => ({ projectPath: "/old", projectSession: s.projectSession + 1 }));
+    folder.resolve(null);
+    await vi.waitFor(() => expect(state().chatAborts.a).toBeUndefined());
+    expect(loadApiKey).not.toHaveBeenCalled();
+    expect(state().persistChat).not.toHaveBeenCalled();
   });
 
   it("discards startup after project reset", async () => {

@@ -81,8 +81,6 @@ interface EditorState {
   jumpToLine: (line: number) => void;
   setEditorView: (view: EditorView | null) => void;
   setAiTarget: (range: AiTargetRange | null) => void;
-  /** Used by explicit document resets outside this store. */
-  setDocCounts: (words: number, chars: number) => void;
 }
 
 /**
@@ -311,9 +309,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setEditorView: (view) => set({ editorView: view }),
 
   setAiTarget: (range) => set({ aiTarget: range }),
-
-  setDocCounts: (words, chars) =>
-    set((s) => (s.wordCount === words && s.charCount === chars ? s : { wordCount: words, charCount: chars })),
 }));
 
 // Includes close/reset callers that clear the buffer via setState. A late

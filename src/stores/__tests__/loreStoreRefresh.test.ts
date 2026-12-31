@@ -42,7 +42,7 @@ vi.mock("../../lib/lore", () => ({
 }));
 vi.mock("../../lib/fs/fileio", () => ({ removeDir: vi.fn() }));
 
-import { useLoreStore } from "../loreStore";
+import { runLoreRefresh, useLoreStore } from "../loreStore";
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -81,6 +81,41 @@ describe("loreStore.refreshEntity", () => {
     for (const p of h.scans) p.resolve({});
     for (const p of h.reads) p.resolve(entity("x", ""));
     await tick();
+  });
+
+  it.each(["full", "targeted", "fallback"])("drops a late %s refresh after cancellation", async mode => {
+    await scanned(entity("ava", "old"));
+    const state = useLoreStore.getState();
+    const controller = new AbortController();
+    const refresh = runLoreRefresh(mode === "fallback" ? "/other" : "/p", () => !controller.signal.aborted);
+    const done = refresh(mode === "full" ? undefined : address("ava"));
+    await tick();
+    controller.abort();
+    if (mode === "targeted") read(0).resolve(entity("ava", "stale"));
+    else scan(0).resolve(indexOf(entity("ava", "stale")));
+    expect(await done).toBeUndefined();
+    expect(useLoreStore.getState().index).toBe(state.index);
+    expect(useLoreStore.getState().scope).toBe(state.scope);
+    expect(useLoreStore.getState().mutationSeq).toBe(state.mutationSeq);
+  });
+
+  it("checks ownership both when queued and behind a newer project's scan", async () => {
+    await scanned(entity("ava", "old"));
+    let generation = 1;
+    const refresh = runLoreRefresh("/p", () => generation === 1);
+    const newer = useLoreStore.getState().scanProject("/b");
+    await tick();
+    const queued = refresh(address("ava"));
+    generation++;
+    scan(0).resolve(indexOf(entity("b", "active")));
+    await newer;
+    const state = useLoreStore.getState();
+    await queued;
+    await refresh();
+    expect(h.scans).toHaveLength(1);
+    expect(h.reads).toHaveLength(0);
+    expect(useLoreStore.getState()).toBe(state);
+    expect(summaries()).toEqual(["b:active"]);
   });
 
   it("re-reads one folder and swaps that entry in, without a walk", async () => {
