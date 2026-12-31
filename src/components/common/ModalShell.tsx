@@ -51,6 +51,8 @@ interface ModalShellProps {
   /** The modal's own overlay class — carries backdrop blur, centering, z-index. */
   overlayClassName: string;
   onClose: () => void;
+  /** Accepted dismissal, before the exit animation and eventual unmount. */
+  onClosing?: () => void;
   /** Panel (and any portaled siblings such as an @-picker). */
   children: ReactNode;
   /** When true, backdrop-click / Escape asks for confirmation before closing. */
@@ -78,6 +80,7 @@ interface ModalShellProps {
 export function ModalShell({
   overlayClassName,
   onClose,
+  onClosing,
   children,
   isDirty = false,
   confirmMessage,
@@ -93,6 +96,7 @@ export function ModalShell({
   const closeTimerRef = useRef<number | null>(null);
   const beginClose = () => {
     if (closing || closeTimerRef.current !== null) return;
+    onClosing?.();
     setClosing(true);
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;

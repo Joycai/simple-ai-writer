@@ -1,3 +1,4 @@
+import { useReviewSlot } from "./useReviewSlot";
 import { draftFacet, improvementPrompt } from "../../lib/lore/reviewFacet";
 import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
@@ -52,7 +53,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { index, refreshEntity } = useLoreStore();
+  const { index, refreshEntities } = useLoreStore();
   const avatarUrl = useImageDataUrl(entity.avatarPath);
 
   // Write target (设计稿 03a 屏 09 · 写入目标): "__index__" = the entity's index.md,
@@ -87,7 +88,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const [structReasoning, setStructReasoning] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const review = useReviewSlot();
   const elapsedSec = useRunClock(phase === "generating");
   const { usageTokens, onEvent: onRunEvent, reset: resetTelemetry } = useRunTelemetry();
 
@@ -150,8 +151,8 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const handleGenerate = async () => {
     const resolved = resolveLoreModel(models, providers, modelId, modelGroups, attached);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    const run = review.begin();
+    if (!run) return;
     setError(null);
     setOutput("");
     setAgentLog([]);
@@ -163,8 +164,9 @@ export function LoreImproveModal({ entity, onClose }: Props) {
       const supportsImages = canSeeImages(resolved.model);
       const context = await collectAttachmentContext(attached, supportsImages);
       if (isNewFacet) {
-        const request = { resolved, projectPath, signal: ctrl.signal, onReasoning: setStructReasoning };
+        const request = { resolved, projectPath, signal: run.signal, onReasoning: run.guard<string>(setStructReasoning) };
         const draft = await draftFacet(request, entity, instruction, supportsImages, context);
+        if (!run.current()) return;
         setDraftSlot(draft.slot);
         setDraftTitle(draft.title);
         setDraftKeysText(draft.keys);
@@ -175,7 +177,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
       }
 
       const apiKey = (await loadApiKey(resolved.provider.id)) ?? "";
-      ctrl.signal.throwIfAborted();
+      run.signal.throwIfAborted();
       await runLoreAgentTask({
         ...resolved,
         apiKey,
@@ -184,26 +186,29 @@ export function LoreImproveModal({ entity, onClose }: Props) {
         projectPath: projectPath ?? "",
         loreIndex: index,
         loreScope: useLoreStore.getState().scope,
-        signal: ctrl.signal,
-        onText: setOutput,
+        signal: run.signal,
+        onText: run.guard<string>(setOutput),
         onEvent: (e) => {
+          if (!run.current()) return;
           onRunEvent(e); // elapsed/token telemetry for the status line
           setAgentLog((prev) => appendAgentEventTo(prev, e));
         },
       });
-      setPhase("result");
+      if (run.current()) setPhase("result");
     } catch (e) {
+      if (!run.current()) return;
       if ((e as Error).name !== "AbortError") {
         setError(e instanceof Error ? e.message : String(e));
       }
       setPhase(output ? "result" : "input");
     } finally {
-      abortRef.current = null;
+      run.release();
     }
   };
 
   // ── Apply ──────────────────────────────────────────────────────────────────
   const handleApply = async () => {
+    if (!review.inProject()) return;
     if (!projectPath || !output.trim()) return;
     setSaving(true);
     try {
@@ -221,8 +226,8 @@ export function LoreImproveModal({ entity, onClose }: Props) {
           priority: 0,
           mode: draftMode,
         }, entity.category, entity.stateGroups), body);
-        await refreshEntity(projectPath, entity);
-        requestClose();
+        await refreshEntities(projectPath, [entity], review.inProject);
+        if (review.inProject()) requestClose();
         return;
       }
       if (isFacet) {
@@ -246,8 +251,8 @@ export function LoreImproveModal({ entity, onClose }: Props) {
         await writeEntityFile(entity.dirPath, "index.md", body);
       }
       // 两条路都只写条目文件夹里的文件（新建特征 / 改写正文），条目不搬家。
-      await refreshEntity(projectPath, entity);
-      requestClose();
+      await refreshEntities(projectPath, [entity], review.inProject);
+      if (review.inProject()) requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -261,7 +266,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
   const dirty = phase !== "input" || instruction.trim().length > 0 || attached.length > 0;
 
   return (
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.overlay} onClose={onClose} onClosing={review.close} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={`${styles.panel} ${styles.panelWide}`}>
 
         {/* ── Header: 头像 + 「名 · 改写」 + 斜体元数据 ── */}
@@ -539,7 +544,7 @@ export function LoreImproveModal({ entity, onClose }: Props) {
             )}
             {phase === "generating" && (
               <button className={styles.btnAbort}
-                onClick={() => { abortRef.current?.abort(); setPhase(output ? "result" : "input"); }}>
+                onClick={() => { review.stop(); setPhase(output ? "result" : "input"); }}>
                 {t("lore.improve.stop")}
               </button>
             )}

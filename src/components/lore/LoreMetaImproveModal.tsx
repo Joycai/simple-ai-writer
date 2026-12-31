@@ -1,3 +1,4 @@
+import { useReviewSlot } from "./useReviewSlot";
 import { draftMetadata, type MetaProposal } from "../../lib/lore/reviewMetadata";
 import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup, resolveModelSelection } from "../../lib/ai/modelGroups";
@@ -41,7 +42,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const { models, modelGroups, providers, activeModelId } = useAiStore();
   // 本次任务使用的模型 — 默认跟随全局设置，改动不写回全局 (设计稿 v4)。
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { scanProject, refreshEntity } = useLoreStore();
+  const { scanProject, refreshEntities } = useLoreStore();
   const avatarUrl = useImageDataUrl(entity.avatarPath);
 
   const [body, setBody] = useState("");
@@ -59,7 +60,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const [pSummary, setPSummary] = useState(entity.summary);
   const [aliasInput, setAliasInput] = useState("");
 
-  const abortRef = useRef<AbortController | null>(null);
+  const review = useReviewSlot();
   const elapsedSec = useRunClock(phase === "generating");
 
   useEffect(() => {
@@ -74,33 +75,39 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const handleGenerate = async () => {
     const resolved = resolveLoreModel(models, providers, modelId, modelGroups);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    const run = review.begin();
+    if (!run) return;
     setError(null);
     setRawOutput("");
     setReasoning("");
     setPhase("generating");
 
     try {
-      const request = { resolved, projectPath, signal: ctrl.signal, onText: setRawOutput, onReasoning: setReasoning };
+      const request = {
+        resolved, projectPath, signal: run.signal,
+        onText: run.guard<string>(setRawOutput), onReasoning: run.guard<string>(setReasoning),
+      };
       const next = await draftMetadata(request, entity, body, instruction);
+      if (!run.current()) return;
       setPName(next.name);
       setPAliases(next.aliases);
       setPCategory(next.category);
       setPSummary(next.summary);
       setPhase("result");
     } catch (e) {
+      if (!run.current()) return;
       if ((e as Error).name !== "AbortError") {
         const msg = e instanceof Error ? e.message : String(e);
         setError(msg.includes("JSON") ? `模型未返回合法 JSON：${msg}` : msg);
       }
       setPhase(rawOutput ? "result" : "input");
     } finally {
-      abortRef.current = null;
+      run.release();
     }
   };
 
   const handleApply = async () => {
+    if (!review.inProject()) return;
     if (!projectPath || !pName.trim()) return;
     setSaving(true);
     try {
@@ -114,12 +121,12 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
       const moved = await saveEntityMetaAndBody(projectPath, entity, { ...meta, dict: entity.dict }, body);
       // 建议里可能含改名或换分类——那两样会把文件夹搬走，索引里的位置也跟着变，
       // 只有落点没动时才重读一个文件夹。
-      if (moved.dirPath === entity.dirPath) await refreshEntity(projectPath, moved);
+      if (moved.dirPath === entity.dirPath) await refreshEntities(projectPath, [moved], review.inProject);
       else {
-        await scanProject(projectPath);
-        useLoreStore.getState().markMutated();
+        await scanProject(projectPath, review.inProject);
+        if (review.inProject()) useLoreStore.getState().markMutated();
       }
-      requestClose();
+      if (review.inProject()) requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -159,7 +166,7 @@ export function LoreMetaImproveModal({ entity, onClose }: Props) {
   const requestClose = () => (shellCloseRef.current ?? onClose)();
 
   return (
-    <ModalShell overlayClassName={styles.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={styles.overlay} onClose={onClose} onClosing={review.close} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={styles.panel}>
         {/* Header */}
         <div className={styles.header}>
@@ -366,7 +373,7 @@ summary: ${entity.summary}
             {phase === "generating" && (
               <button
                 className={styles.btnAbort}
-                onClick={() => { abortRef.current?.abort(); setPhase(rawOutput ? "result" : "input"); }}
+                onClick={() => { review.stop(); setPhase(rawOutput ? "result" : "input"); }}
               >
                 {t("lore.improve.stop", { defaultValue: "停止" })}
               </button>

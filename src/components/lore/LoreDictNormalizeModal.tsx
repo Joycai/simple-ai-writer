@@ -1,3 +1,4 @@
+import { useReviewSlot } from "./useReviewSlot";
 import { draftDictionary } from "../../lib/lore/reviewDictionary";
 import { resolveLoreModel } from "../../lib/lore/reviewRequest";
 import { selectedModelGroup } from "../../lib/ai/modelGroups";
@@ -116,7 +117,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const { projectPath } = useProjectStore();
   const { models, modelGroups, providers, activeModelId } = useAiStore();
   const [modelId, setModelId] = useState(activeModelId ?? "");
-  const { refreshEntity } = useLoreStore();
+  const { refreshEntities } = useLoreStore();
 
   const [body, setBody] = useState("");
   const [phase, setPhase] = useState<Phase>("input");
@@ -129,7 +130,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const [view, setView] = useState<View>("table");
   const [onlyFlagged, setOnlyFlagged] = useState(false);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const review = useReviewSlot();
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLPreElement | null>(null);
   const liveRef = useRef<HTMLPreElement | null>(null);
@@ -176,8 +177,8 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   const handleGenerate = async () => {
     const resolved = resolveLoreModel(models, providers, modelId, modelGroups);
     if (!resolved.ok) { setError(resolved.error); return; }
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    const run = review.begin();
+    if (!run) return;
     setError(null);
     setRawOutput("");
     setReasoning("");
@@ -185,22 +186,29 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
     setPhase("generating");
 
     try {
-      const request = { resolved, projectPath, signal: ctrl.signal, onText: setRawOutput, onReasoning: setReasoning };
-      setDraft(await draftDictionary(request, body));
+      const request = {
+        resolved, projectPath, signal: run.signal,
+        onText: run.guard<string>(setRawOutput), onReasoning: run.guard<string>(setReasoning),
+      };
+      const next = await draftDictionary(request, body);
+      if (!run.current()) return;
+      setDraft(next);
       setView("table");
       setPhase("result");
     } catch (e) {
+      if (!run.current()) return;
       if ((e as Error).name !== "AbortError") {
         const msg = e instanceof Error ? e.message : String(e);
         setError(msg.includes("JSON") ? `模型未返回合法 JSON：${msg}` : msg);
       }
       setPhase(draft ? "result" : "input");
     } finally {
-      abortRef.current = null;
+      run.release();
     }
   };
 
   const handleApply = async () => {
+    if (!review.inProject()) return;
     if (!projectPath || !draft.trim() || parsedDraft === 0) return;
     setSaving(true);
     try {
@@ -217,8 +225,8 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
         draft.trim() + "\n",
       );
       // 名字与分类原样带回去，条目不搬家——重读这一个文件夹就够了。
-      await refreshEntity(projectPath, entity);
-      requestClose();
+      await refreshEntities(projectPath, [entity], review.inProject);
+      if (review.inProject()) requestClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -273,7 +281,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
   }
 
   return (
-    <ModalShell overlayClassName={shell.overlay} onClose={onClose} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
+    <ModalShell overlayClassName={shell.overlay} onClose={onClose} onClosing={review.close} isDirty={dirty} closeOnBackdrop={false} closeRef={shellCloseRef}>
       <div className={shell.panel} style={{ maxWidth: 880 }}>
         <div className={styles.header}>
           <div className={styles.headRow}>
@@ -330,7 +338,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
                   elapsedSec={elapsedSec}
                   tokens={estimateRunTokens(rawOutput, reasoning)}
                   model={modelName}
-                  onStop={() => { abortRef.current?.abort(); setPhase(draft ? "result" : "input"); }}
+                  onStop={() => { review.stop(); setPhase(draft ? "result" : "input"); }}
                 />
                 <LoreRunSteps steps={steps} />
                 <ThinkingPanel text={reasoning} running />
@@ -496,7 +504,7 @@ export function LoreDictNormalizeModal({ entity, onClose }: Props) {
             {phase === "generating" && (
               <button
                 className={shell.btnAbort}
-                onClick={() => { abortRef.current?.abort(); setPhase(draft ? "result" : "input"); }}
+                onClick={() => { review.stop(); setPhase(draft ? "result" : "input"); }}
               >
                 {t("lore.improve.stop", { defaultValue: "停止" })}
               </button>
