@@ -235,54 +235,66 @@ impl Config {
         file_origin: PathOrigin,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Config, String> {
-        let mut file_exists = file_path.exists();
         let mut file_error = None;
-        let mut file_created = false;
+        let file_created = !file_path.exists();
 
         // Nothing there at all: write a starter file rather than refusing to
         // start. The generated token and password are printed once by `main`.
         // This is still fail-closed — the server never comes up without
         // credentials — but it comes up, which is the difference between "it
         // works" and "read the manual first" on a machine with no shell open.
-        if !file_exists {
-            match write_starter(&file_path) {
-                Ok(()) => {
-                    file_exists = true;
-                    file_created = true;
-                }
-                Err(e) => {
-                    return Err(format!(
-                        "no configuration file at {}, and it could not be created ({e}).\n\
+        if file_created {
+            write_starter(&file_path).map_err(|e| {
+                format!(
+                    "no configuration file at {}, and it could not be created ({e}).\n\
                          Create it by hand, or point the server at a writable location with \
                          --config <path> or AIW_KB_CONFIG=<path>.",
-                        file_path.display()
-                    ));
-                }
-            }
+                    file_path.display()
+                )
+            })?;
         }
 
-        let raw = if file_exists {
-            match std::fs::read_to_string(&file_path) {
-                Ok(text) => match toml::from_str::<RawFile>(&text) {
-                    Ok(raw) => raw,
-                    Err(e) => {
-                        // Running on defaults is better than not running: the
-                        // operator's way back in is the admin console, and
-                        // refusing to boot takes it away exactly when a typo in
-                        // the file is the thing they need to fix.
-                        file_error = Some(e.to_string());
-                        RawFile::default()
-                    }
-                },
+        let raw = match std::fs::read_to_string(&file_path) {
+            Ok(text) => match toml::from_str::<RawFile>(&text) {
+                Ok(raw) => raw,
                 Err(e) => {
+                    // Running on defaults is better than not running: the
+                    // operator's way back in is the admin console, and
+                    // refusing to boot takes it away exactly when a typo in
+                    // the file is the thing they need to fix.
                     file_error = Some(e.to_string());
                     RawFile::default()
                 }
+            },
+            Err(e) => {
+                file_error = Some(e.to_string());
+                RawFile::default()
             }
-        } else {
-            RawFile::default()
         };
 
+        Self::resolve(file_path, file_origin, file_created, file_error, raw, env)
+    }
+
+    /// Never apply the startup fallback to defaults or echo a parser snippet
+    /// containing secrets to the admin client when validating an edit.
+    pub(crate) fn edited(path: PathBuf, origin: PathOrigin, text: &str) -> Result<Self, String> {
+        let raw = toml::from_str(text).map_err(|_| "配置文件的字段类型有误，未保存")?;
+        // Unit tests use synthetic configurations. Do not import a developer's
+        // credentials or override their limits in those fixtures. Environment
+        // precedence is exercised separately via load_from with explicit values.
+        #[cfg(test)]
+        let env = |_: &str| None;
+        Self::resolve(path, origin, false, None, raw, env)
+    }
+
+    fn resolve(
+        file_path: PathBuf,
+        file_origin: PathOrigin,
+        file_created: bool,
+        file_error: Option<String>,
+        raw: RawFile,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, String> {
         let mut sources = BTreeMap::new();
         let mut mark = |key: &str, source: Source| {
             sources.insert(key.to_string(), source);
@@ -491,7 +503,7 @@ impl Config {
         Ok(Config {
             file_path,
             file_origin,
-            file_exists,
+            file_exists: true,
             file_error,
             file_created,
             server: ServerSettings {

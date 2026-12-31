@@ -950,29 +950,21 @@ async fn create_token(
     State(state): State<Arc<AppState>>,
     Json(body): Json<CreateTokenBody>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let (path, from_env) = {
-        let config = state.config();
-        (
-            config.file_path.clone(),
-            config.source_of("tokens") == Source::Env,
-        )
-    };
-    if from_env {
+    if state.config().source_of("tokens") == Source::Env {
         return Err(env_locked("tokens"));
     }
     let name = body.name.trim();
     if name.is_empty() {
         return Err(ApiError::bad_request("给它起个名字，好认出是哪台机器"));
     }
-    let value = config::generate_token();
-    confedit::add_token(&path, name, &value, now_ms()).map_err(ApiError::bad_request)?;
-    state.reload_config().map_err(|e| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "reload_failed",
-            format!("token 写进去了，但重新加载配置失败：{e}"),
-        )
-    })?;
+    let name = name.to_owned();
+    let (name, value) = blocking(move || {
+        let value = config::generate_token();
+        confedit::add_token(&state.config, &name, &value, now_ms())?;
+        Ok::<_, String>((name, value))
+    })
+    .await?
+    .map_err(ApiError::bad_request)?;
     Ok((
         StatusCode::CREATED,
         // The only response that carries the whole value. The list never does —
@@ -1000,27 +992,15 @@ async fn revoke_token(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let (path, from_env) = {
-        let config = state.config();
-        (
-            config.file_path.clone(),
-            config.source_of("tokens") == Source::Env,
-        )
-    };
-    if from_env {
+    if state.config().source_of("tokens") == Source::Env {
         return Err(env_locked("tokens"));
     }
-    let removed = confedit::remove_token(&path, &id).map_err(ApiError::bad_request)?;
-    if !removed {
+    if !blocking(move || confedit::remove_token(&state.config, &id))
+        .await?
+        .map_err(ApiError::bad_request)?
+    {
         return Err(ApiError::not_found("没有这个 token"));
     }
-    state.reload_config().map_err(|e| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "reload_failed",
-            format!("token 删掉了，但重新加载配置失败：{e}"),
-        )
-    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1034,20 +1014,15 @@ async fn rename_token(
     Path(id): Path<String>,
     Json(body): Json<RenameTokenBody>,
 ) -> Result<StatusCode, ApiError> {
-    let (path, from_env) = {
-        let config = state.config();
-        (
-            config.file_path.clone(),
-            config.source_of("tokens") == Source::Env,
-        )
-    };
-    if from_env {
+    if state.config().source_of("tokens") == Source::Env {
         return Err(env_locked("tokens"));
     }
-    if !confedit::rename_token(&path, &id, body.name.trim()).map_err(ApiError::bad_request)? {
+    if !blocking(move || confedit::rename_token(&state.config, &id, body.name.trim()))
+        .await?
+        .map_err(ApiError::bad_request)?
+    {
         return Err(ApiError::not_found("没有这个 token"));
     }
-    let _ = state.reload_config();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1203,9 +1178,15 @@ impl Row {
     }
 }
 
-async fn read_config(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let config = state.config();
-    let file_text = std::fs::read_to_string(&config.file_path).unwrap_or_default();
+async fn read_config(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let (config, text) = confedit::snapshot(&state.config).map_err(ApiError::bad_request)?;
+        Ok(config_page(config, text))
+    })
+    .await?
+}
+
+fn config_page(config: config::Config, file_text: String) -> Json<Value> {
     let admin = config.admin.as_ref();
 
     let rows = [
@@ -1336,10 +1317,7 @@ async fn write_config(
     Extension(user): Extension<CurrentUser>,
     Json(body): Json<WriteConfigBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let (path, sources) = {
-        let config = state.config();
-        (config.file_path.clone(), config.sources.clone())
-    };
+    let sources = state.config().sources.clone();
 
     let mut settings: Vec<Setting> = Vec::new();
     let mut password_changed = false;
@@ -1431,14 +1409,16 @@ async fn write_config(
         return Ok(Json(json!({ "changed": 0, "needsRestart": [] })));
     }
     let changed = settings.len();
-    confedit::apply(&path, &settings).map_err(ApiError::bad_request)?;
-
-    let reload = state.reload_config();
-    if password_changed {
-        // Everyone else is logged out — including whoever might have been using
-        // the credential that was just changed, which is the point of changing it.
-        state.sessions.revoke_others(&user.session_id);
-    }
+    let editor = state.clone();
+    blocking(move || {
+        confedit::apply(&editor.config, &settings)?;
+        if password_changed {
+            editor.sessions.revoke_others(&user.session_id);
+        }
+        Ok::<_, String>(())
+    })
+    .await?
+    .map_err(ApiError::bad_request)?;
     state.audit.record(AuditEvent {
         at_ms: now_ms(),
         action: "config".into(),
@@ -1453,7 +1433,7 @@ async fn write_config(
     Ok(Json(json!({
         "changed": changed,
         "needsRestart": needs_restart,
-        "reloadError": reload.err(),
+        "reloadError": null,
     })))
 }
 
