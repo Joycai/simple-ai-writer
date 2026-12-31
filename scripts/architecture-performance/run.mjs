@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { build } from "vite";
 
 if (process.platform !== "win32") throw new Error("This probe targets Windows WebView2.");
+const harvester = process.argv.includes("--harvester-only");
 const smoke = process.argv.includes("--smoke");
 const ioWait = process.argv.includes("--io-wait");
 const editorOnly = process.argv.includes("--editor-only");
@@ -14,7 +15,7 @@ const ipcOnly = process.argv.includes("--ipc-only") || ioWait;
 const wallModes = ["grid", "table"].filter(view => process.argv.includes("--wall-" + view));
 const wallMode = wallModes[0];
 const wallBaseline = !!wallMode && process.argv.includes("--wall-baseline");
-if ([editorOnly, ipcOnly, xlsxOnly, ...wallModes].filter(Boolean).length > 1) throw new Error("Select a single probe mode");
+if ([harvester, editorOnly, ipcOnly, xlsxOnly, ...wallModes].filter(Boolean).length > 1) throw new Error("Select a single probe mode");
 const home = resolve("architecture-performance.local");
 mkdirSync(home, { recursive: true });
 const dir = mkdtempSync(join(home, "run-"));
@@ -24,7 +25,7 @@ const write = (name, text) => writeFileSync(join(dir, name), text);
 const command = (exe, args) => execFileSync(exe, args, { encoding: "utf8" }).trim();
 const env = {
   commit: command("git", ["rev-parse", "HEAD"]), cpu: cpus()[0].model.trim(), os: release(),
-  node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly, wallMode, wallBaseline,
+  harvester, node: process.version, rust: command("rustc", ["-V"]), smoke, ioWait, editorOnly, ipcOnly, xlsxOnly, wallMode, wallBaseline,
   modified: command("git", ["diff", "--name-only", "HEAD", "--", "src-tauri/src", "src/stores/editorStore.ts",
     "src/lib/fs/markdown.ts", "src/components/editor/CodeEditor.tsx", "src/lib/xlsx/write.ts", "src/lib/import/xlsx.ts",
     "src/components/lore", "src/lib/lore/wallSearch.ts"]),
@@ -47,12 +48,14 @@ if (ioWait) {
 }
 copyFileSync("scripts/architecture-performance/main.rs", join(dir, "src/main.rs"));
 copyFileSync("scripts/architecture-performance/wall.js", join(dir, "wall.js"));
+const security = harvester ? JSON.parse(read("src-tauri/tauri.conf.json")).app.security : undefined;
 write("tauri.conf.json", JSON.stringify({
   identifier: "local.architecture.probe", productName: "Architecture Probe",
-  build: { frontendDist: "dist" }, app: { windows: [] },
+  build: { frontendDist: "dist" }, app: { windows: [], security },
 }));
 write("index.html", '<!doctype html><meta charset="utf-8"><main></main><script type="module" src="./probe.js"></script>');
-write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline}) +
+if (harvester) copyFileSync("scripts/architecture-performance/harvester.js", join(dir, "probe.js"));
+else write("probe.js", "const {smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline} = " + JSON.stringify({smoke, editorOnly, ipcOnly, ioWait, xlsxOnly, wallMode, wallBaseline}) +
   ";\n" + read("scripts/architecture-performance/probe.js"));
 await build({ root: dir, configFile: false, envDir: false, base: "./", logLevel: "warn",
   css: { transformer: "lightningcss", lightningcss: { cssModules: { animation: false } } },
@@ -62,7 +65,7 @@ const target = resolve("src-tauri/target");
 execFileSync("cargo", ["build", "--offline", "--locked", "--target-dir", target, "--bin", "architecture-probe"],
   { cwd: dir, stdio: "inherit", windowsHide: true });
 const lore = join(dir, "data", "lore", "fixture");
-for (let i = 0; !editorOnly && !xlsxOnly && !wallMode && i < (smoke ? 2 : 100); i++) {
+for (let i = 0; !harvester && !editorOnly && !xlsxOnly && !wallMode && i < (smoke ? 2 : 100); i++) {
   const entry = join(lore, String(i));
   mkdirSync(entry, { recursive: true });
   for (let j = 0; j < 100; j++) writeFileSync(join(entry, j + ".md"), (i + ":" + j).padEnd(1024, "a"));
@@ -73,6 +76,10 @@ execFileSync(join(target, "debug", "architecture-probe.exe"), [], {
 });
 const result = JSON.parse(read(join(dir, "result.json")));
 if (result.error) throw new Error(result.error);
+if (harvester) {
+  console.log(result);
+  process.exit(0);
+}
 console.log(env, result.version, result.agent);
 // Export numeric samples only. Do not publish a WebView profile or an absolute file path.
 const samples = result.rounds.filter(r => r.round).map(({ name, round, metrics, start, end }) => ({

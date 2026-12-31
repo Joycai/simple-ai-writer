@@ -28,9 +28,9 @@
  * model is therefore unchanged and, if anything, stated more sharply than the
  * sandbox alone stated it.
  *
- * Two consequences to keep in mind when editing `harvester.js`:
+ * Two consequences to keep in mind when editing any raw harvester file:
  *
- * 1. **The hash is over its exact bytes.** Change the file and the hash in
+ * 1. **The hash is over its exact bytes.** Change any fragment and the hash in
  *    `tauri.conf.json` must change with it — `pptxHarvesterCsp.test.ts` fails
  *    when they drift, because the symptom otherwise is a silent 20-second
  *    timeout with nothing in any log.
@@ -41,6 +41,8 @@
 
 import { nanoid } from "nanoid";
 import harvesterSource from "./harvester.js?raw";
+import paint from "./harvesterPaint.js?raw";
+import images from "./harvesterImages.js?raw";
 import { inlineHtmlImages } from "../fs/htmlDoc";
 import type { HarvestedDeck } from "./deck";
 
@@ -51,7 +53,10 @@ import type { HarvestedDeck } from "./deck";
  * Windows would otherwise compute a different digest from the one in
  * `tauri.conf.json` and break the export for that machine only.
  */
-export const HARVESTER_SOURCE = harvesterSource.replace(/\r\n/g, "\n");
+export const HARVESTER_SOURCE = harvesterSource
+  .replace("  /* PAINT */", () => paint.trimEnd())
+  .replace("  /* IMAGES */", () => images.trimEnd())
+  .replace(/\r\n/g, "\n");
 
 /**
  * Viewport the page is laid out in.
