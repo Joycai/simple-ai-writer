@@ -179,7 +179,10 @@ export function LoreGenerator({ onClose, onModeChange, initialDescription }: Pro
 
   // ── Save ─────────────────────────────────────────────────────────────────
   const pendingSave = useRef<AbortController | null>(null);
-  useEffect(() => () => pendingSave.current?.abort(), []);
+  useEffect(() => () => {
+    pendingSave.current?.abort();
+    abortRef.current?.abort();
+  }, []);
   const handleSave = async () => {
     if (!projectPath || pendingSave.current) return;
     const session = useProjectStore.getState();

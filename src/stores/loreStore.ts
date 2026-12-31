@@ -408,6 +408,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
       if (current && !current()) return;
       set({ selectedFile: filename, fileContent: content, isDirty: false });
     } catch {
+      if (current && !current()) return;
       // selectedFile stays null (not `filename`) — setFileContent's autosave
       // gate is `selectedEntity && selectedFile`, so leaving it null prevents
       // a later edit from autosaving near-empty content over a file that

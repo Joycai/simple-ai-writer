@@ -189,6 +189,7 @@ export default function App() {
   };
   const { loadConfig } = useAiStore();
   const projectPath = useProjectStore((s) => s.projectPath);
+  const projectSession = useProjectStore((s) => s.projectSession);
   // Not `mainView` from the store — see useMainView: a view whose precondition
   // isn't met (no folder open, or roleplay disabled) falls back to the editor.
   const view = useMainView();
@@ -352,7 +353,7 @@ export default function App() {
                   直达，属键盘高频动作。key 保留：换空间仍是整棵重挂。 */}
               <div key={view} style={fillLayer}>
                 {view === "editor" && <EditorArea />}
-                {view === "lore-wall" && <LoreWall />}
+                {view === "lore-wall" && <LoreWall key={projectSession} />}
                 {view === "roleplay" && <RoleplayPanel />}
               </div>
             </div>
