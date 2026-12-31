@@ -24,6 +24,7 @@
 //! ordering are the part of a config file that carries their intent, and a UI
 //! that erases them on the first save is one they stop using.
 
+use crate::now_ms;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
@@ -626,13 +627,6 @@ pub fn generate_password() -> String {
     buf.iter()
         .map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char)
         .collect()
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 /// The `data_dir` a *generated* config file gets: `data/` beside the config

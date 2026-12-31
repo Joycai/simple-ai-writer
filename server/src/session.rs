@@ -18,9 +18,9 @@
 //! is the correct behavior for a process whose restart usually means its
 //! configuration (possibly the password) just changed.
 
+use crate::now_ms;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -79,13 +79,6 @@ struct Failures {
 pub struct SessionStore {
     sessions: Mutex<HashMap<String, Session>>,
     failures: Mutex<Failures>,
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 /// Compare in constant time — same reasoning as the sync API's token check, and
