@@ -1,3 +1,4 @@
+import { ownsProject } from "../../stores/projectSession";
 import { wallSearch } from "../../lib/lore/wallSearch";
 import { usePresentationExport } from "./usePresentationExport";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -19,7 +20,7 @@ import {
   LayoutGrid,
   Table2,
 } from "lucide-react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { entryAvatar } from "./entryAvatar";
 import { useLoreStore } from "../../stores/loreStore";
 import { EMPTY_BOOKMARKS, useBookmarkStore } from "../../stores/bookmarkStore";
 import { useProjectStore, useTerms } from "../../stores/projectStore";
@@ -33,8 +34,6 @@ import {
   pinnedEntityDirs,
   relocationTargets,
   sameCollection,
-  clearEntityAvatar,
-  setEntityAvatar,
   slugifyEntityId,
   uniqueEntityId,
   UNGROUPED,
@@ -50,7 +49,6 @@ import { CategoryDeleteModal, type CategoryDeleteChoice } from "./CategoryDelete
 import { CollectionsManageModal } from "./collections/CollectionsManageModal";
 import { ScopeBand, ScopeButton, ScopeMenu, type ScopeMenuAnchor } from "./collections/ScopePicker";
 import cs from "./collections/collections.module.css";
-import { IMAGE_EXTENSIONS, readImageBytes } from "../../lib/fs/images";
 import { categoryLabel, defaultCategoryId, findCategory } from "../../lib/profile";
 import { useAppStore } from "../../stores/appStore";
 import { useAgentStore } from "../../stores/agentStore";
@@ -76,7 +74,7 @@ export function LoreWall() {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const {
-    index, scanProject, refreshEntity, createNewEntity, deleteEntity, deleteEntities,
+    index, scanProject, createNewEntity, deleteEntity, deleteEntities,
     moveToCategory, detailPath, detailEditing, openDetail,
   } = useLoreStore();
   const scope = useLoreStore((s) => s.scope);
@@ -197,33 +195,9 @@ export function LoreWall() {
   );
   const avatarThumbs = useImageThumbnails(avatarPaths);
 
-  const handleAvatarPick = async (entity: LoreEntity) => {
-    if (!projectPath || avatarBusy) return;
-    const picked = await openDialog({
-      multiple: false,
-      filters: [{ name: "Images", extensions: [...IMAGE_EXTENSIONS] }],
-    });
-    if (typeof picked !== "string") return;
-    setAvatarBusy(entity.id);
-    try {
-      const { bytes, ext } = await readImageBytes(picked);
-      await setEntityAvatar(entity.dirPath, bytes, ext);
-      await refreshEntity(projectPath, entity);
-    } finally {
-      setAvatarBusy(null);
-    }
-  };
-
-  const handleAvatarRemove = async (entity: LoreEntity) => {
-    if (!projectPath || avatarBusy) return;
-    setAvatarBusy(entity.id);
-    try {
-      await clearEntityAvatar(entity.dirPath);
-      await refreshEntity(projectPath, entity);
-    } finally {
-      setAvatarBusy(null);
-    }
-  };
+  const { handleAvatarPick, handleAvatarRemove } = entryAvatar({
+    projectPath, busy: !!avatarBusy, setActive: (entry) => setAvatarBusy(entry?.id ?? null),
+  });
 
   const cats = useMemo(() => indexCategories(index), [index]);
 
@@ -432,9 +406,12 @@ export function LoreWall() {
           onModeChange={setNewMode}
           onCreate={async (category, name) => {
             if (!projectPath) return;
+            const session = useProjectStore.getState();
+            const current = () => session.projectPath === projectPath && ownsProject(session, useProjectStore.getState());
             const baseId = slugifyEntityId(name);
             const id = await uniqueEntityId(projectPath, category, baseId);
-            await createNewEntity(projectPath, category, id, name.trim());
+            await createNewEntity(projectPath, category, id, name.trim(), { current });
+            if (!current()) return;
             setNewMode(null);
             const created = useLoreStore.getState().index[category]?.find((e) => e.id === id);
             if (created) openDetail(created.dirPath);

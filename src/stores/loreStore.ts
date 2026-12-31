@@ -1,9 +1,9 @@
+import { createLoreEntry, type EntryCreation } from "./createLoreEntry";
 import type { ToolContext } from "../lib/agent/toolTypes";
 import { create } from "zustand";
 import {
   scanLore,
   scanEntity,
-  createEntity,
   loadPinnedLore,
   moveEntitiesToCategory,
   readEntityFile,
@@ -21,7 +21,6 @@ import {
   type LoreDetailMode,
 } from "../lib/lore";
 import {
-  concreteScopeCollections,
   parseScopePref,
   serializeScope,
   type LoreScope,
@@ -124,11 +123,11 @@ interface LoreState {
   openDetail: (dirPath: string | null, editing?: boolean) => void;
   /** 切换阅读/管理并记住（全局，不分项目）。 */
   setDetailMode: (mode: LoreDetailMode) => void;
-  selectEntity: (entity: LoreEntity) => Promise<void>;
-  selectFile: (filename: string) => Promise<void>;
+  selectEntity: (entity: LoreEntity, current?: () => boolean) => Promise<void>;
+  selectFile: (filename: string, current?: () => boolean) => Promise<void>;
   setFileContent: (content: string) => void;
   saveNow: () => Promise<void>;
-  createNewEntity: (projectPath: string, category: CategoryId, id: string, name: string) => Promise<void>;
+  createNewEntity: (projectPath: string, category: CategoryId, id: string, name: string, options?: EntryCreation) => Promise<void>;
   deleteEntity: (projectPath: string, entity: LoreEntity) => Promise<void>;
   deleteEntities: (projectPath: string, entities: readonly LoreEntity[]) => Promise<void>;
   /**
@@ -382,7 +381,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     else deletePref(key);
   },
 
-  selectEntity: async (entity) => {
+  selectEntity: async (entity, current) => {
     // Flush any pending edit on the previously selected file before
     // switching away — otherwise it's silently discarded, the way
     // selectFile and editorStore.loadFile both already guard against.
@@ -391,20 +390,22 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     const { saveTimer, isDirty } = get();
     if (saveTimer) clearTimeout(saveTimer);
     if (isDirty) await get().saveNow();
+    if (current && !current()) return;
     set({ selectedEntity: entity, selectedFile: null, fileContent: "", isDirty: false });
     // Auto-open index.md if it exists
     if (entity.mdFiles.includes("index.md")) {
-      await get().selectFile("index.md");
+      await get().selectFile("index.md", current);
     }
   },
 
-  selectFile: async (filename) => {
+  selectFile: async (filename, current) => {
     const { selectedEntity, saveTimer, isDirty } = get();
     if (!selectedEntity) return;
     if (saveTimer) clearTimeout(saveTimer);
     if (isDirty) await get().saveNow(); // isDirty, not saveTimer — see selectEntity
     try {
       const content = await readEntityFile(selectedEntity.dirPath, filename);
+      if (current && !current()) return;
       set({ selectedFile: filename, fileContent: content, isDirty: false });
     } catch {
       // selectedFile stays null (not `filename`) — setFileContent's autosave
@@ -477,17 +478,7 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     }
   },
 
-  createNewEntity: async (projectPath, category, id, name) => {
-    // 归进当前取材范围里的所有**实集合**：范围生效时新建的条目若落成「未归集」，
-    // 它会立刻从作者刚刚建它的那面墙上消失（agent 侧同理，见 writeTools 的
-    // create_lore_entity）。范围只含「未归集」或为 null 时归零 —— 那本来就在范围内。
-    const { scope } = get();
-    await createEntity(projectPath, category, id, name, concreteScopeCollections(scope));
-    await get().scanProject(projectPath);
-    get().markMutated();
-    const entity = get().index[category]?.find((e) => e.id === id);
-    if (entity) get().selectEntity(entity);
-  },
+  createNewEntity: (...args) => createLoreEntry(get, ...args),
 
   deleteEntity: async (projectPath, entity) => {
     // 目录移进 `.ai-writer/backups/`，不真删——和删 agent、删记忆区、删文档同一个
