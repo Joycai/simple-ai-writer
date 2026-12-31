@@ -17,7 +17,8 @@ import { isPptxPath } from "../../lib/fs/pptx";
 import { GoogleSlidesInlineBar, useGoogleSlidesFileWorkflow, type GoogleSlidesAskState } from "./GoogleSlidesBars";
 import { FOLDER_NOTE_FILE, folderNoteTemplate, isFolderNoteFile } from "../../lib/fs/folderNote";
 import { fileExists, openWithDefaultApp, previewHtmlWindow, readFileHead, readFileRange } from "../../lib/fs/fileio";
-import { beginConvert, convertBlocker, endConvert, getConvertJobs } from "./convertJobs";
+import { convertBlocker, getConvertJobs } from "../../stores/convertJobs";
+import { convertAndReveal, importProjectDocuments } from "../../stores/projectDocuments";
 import { baseNameOf, dropRejection, parentDirOf, type TransferMode } from "../../lib/fs/moveCopy";
 import {
   allRows, expandAllMap, flattenVisible, hasOpenDir, isDirOpen, openDirCount,
@@ -29,7 +30,7 @@ import {
 } from "../../lib/fs/rowMeta";
 import { insertAtCursor } from "../../lib/editor/format";
 import { imageMarkdown } from "../../lib/image/assets";
-import { baseName, convertExtOf, convertProjectFile, importDocumentsDialog } from "../../lib/import";
+import { baseName, convertExtOf } from "../../lib/import";
 import { useImeGuard } from "../../lib/ime";
 import { isPptxExportEnabled } from "../../lib/pptx/flag";
 import { isAsrEnabled, isAsrDiarizationDefault, isAsrTimestampsEnabled } from "../../lib/asr/flag";
@@ -1190,11 +1191,9 @@ function ProjectFileTree({ headerTabs, projectSession }: { headerTabs?: ReactNod
     if (importing || !current()) return;
     setImporting(true);
     try {
-      const outcome = await importDocumentsDialog(destDir, t("fileTree.importFilter"));
-      if (!outcome || !current()) return;
-      if (outcome.imported.length && !await revealResult(outcome.imported[0].path)) return;
-      if (outcome.failures.length > 0) {
-        const lines = outcome.failures.map((f) => `${baseName(f.source)}: ${f.error}`);
+      const failures = await importProjectDocuments(session, destDir, t("fileTree.importFilter"));
+      if (failures?.length) {
+        const lines = failures.map((f) => `${baseName(f.source)}: ${f.error}`);
         setTransferError(`${t("fileTree.importFailed")} ${lines.join(" · ")}`);
       }
     } finally {
@@ -1213,20 +1212,15 @@ function ProjectFileTree({ headerTabs, projectSession }: { headerTabs?: ReactNod
         : t("fileTree.convertBusy", { name: baseName(blocker) }));
       return;
     }
-    beginConvert(node.path);
     setBusy({ path: node.path, text: t("fileTree.converting", { name: node.name }) });
     setTransferError(null);
     try {
-      const target = await convertProjectFile(node.path);
-      if (!await revealResult(target)) return;
-      setNotice({ text: t("fileTree.converted", { name: baseName(target) }) });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setTransferError(`${t("fileTree.convertFailed", { name: node.name })} ${message}`);
+      const result = await convertAndReveal(session, node.path, "tree");
+      if (result?.target) setNotice({ text: t("fileTree.converted", { name: baseName(result.target) }) });
+      if (result?.failure !== undefined) {
+        setTransferError(`${t("fileTree.convertFailed", { name: node.name })} ${result.failure}`);
+      }
     } finally {
-      // 失败只在树的横幅上说，不记进 convertJobs 的失败位——否则作者打开那份文件
-      // 时顶栏会把同一件事再说一遍。
-      endConvert(node.path);
       setBusy(null);
     }
   };
