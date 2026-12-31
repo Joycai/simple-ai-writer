@@ -165,12 +165,12 @@ docx/xlsx/pdf 的转换器都在 `lib/import/`，因为它们只有导入这一�
 
 ```jsonc
 // src-tauri/tauri.conf.json
-"script-src": "'self' 'sha256-<harvester.js 的摘要>'"
+"script-src": "'self' 'sha256-<HARVESTER_SOURCE 的摘要>'"
 ```
 
 - **只放行那一个脚本。** 页面自带的内联脚本（模型写的）照样全部拦住——实测验证过一次"我们的跑了 / 它的没跑"。比 `'unsafe-inline'` 严格得多，威胁模型不但没松反而说得更死：这个 frame 里能执行的代码，只有我们自己那份。
 - **不给 `allow-same-origin`。** 曾考虑过：给了就能让 app 直接读 frame 的 DOM，采集代码变成普通 TypeScript（可测！）、不用注入、不用 postMessage。否掉的理由是它把"AI 脚本进不了 app 上下文"这条保证从 sandbox 转嫁给 CSP——今天成立，但哪天有人为了别的需求给 `script-src` 加上 `'unsafe-inline'`，这就是一个静默的洞。
-- **两条施工纪律**，都由 `pptxHarvesterCsp.test.ts` 钉住：hash 覆盖 `harvester.js` 的**字节**，改文件就得改 conf（漂了的症状还是那个 20 秒静默超时，日志里什么都没有）；每轮变化的数据（nonce）只能放**属性**，塞进脚本正文会让每次的 hash 都不一样。
+- **两条施工纪律**，都由 `pptxHarvesterCsp.test.ts` 钉住：hash 覆盖拼装后 `HARVESTER_SOURCE` 的**字节**，改任一片段就得改 conf（漂了的症状还是那个 20 秒静默超时，日志里什么都没有）；每轮变化的数据（nonce）只能放**属性**，塞进脚本正文会让每次的 hash 都不一样。
 - **换行归一化**后再算 hash，否则 Windows 上 CRLF 检出的 clone 摘要不同，只在那台机器上坏。
 
 ### D14 分层：能不碰 DOM 决定的，都不在 DOM 里决定
@@ -264,7 +264,7 @@ currentColor  rgb(0,0,0)   ❌   rgb(34,197,94)     ✅
 ### 4.4 验证
 
 - **单测**：`pptxDeck.test.ts`（17）单位/尺寸/颜色/剪枝/余量/圆角，`pptxWrite.test.ts`（2）产出真 zip 且分片数对，`routing.test.ts` 两条钉住 Beta 开关两个方向。
-- **真浏览器**：把 `harvester.js` 注进真的 `blob:` + `sandbox="allow-scripts"` iframe（与生产完全同一条路径），对一份三页测试 deck 采集，逐块核对坐标、字号、粗斜体、富文本 run 拆分、`data-pptx-skip`、渐变平均色、SVG 栅格化、列表符号。
+- **真浏览器**：把 `HARVESTER_SOURCE` 注进真的 `blob:` + `sandbox="allow-scripts"` iframe（与生产完全同一条路径），对一份三页测试 deck 采集，逐块核对坐标、字号、粗斜体、富文本 run 拆分、`data-pptx-skip`、渐变平均色、SVG 栅格化、列表符号。
 - **真 pptx 回读**：生成的文件用 python-pptx 读回来，核对幻灯片尺寸、每个形状的英寸坐标、字号磅值、颜色、`prstGeom`、`adj`。
 
 这一步抓到三个真 bug，全都不在单测能覆盖的层：

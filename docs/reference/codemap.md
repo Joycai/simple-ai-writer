@@ -8,7 +8,7 @@
 
 ## 能力包（Workspace packs）
 
-The project is not hardcoded to novels — and not to one domain at a time. Code: `src/lib/profile/` (`model.ts` pack types + built-ins + validation, `resolve.ts` the multi-pack merge, `file.ts` profile.json parsing, `active.ts` the singleton holding the merged `ResolvedWorkspace`, `store.ts` persistence). Recipe: [`workflows.md`](workflows.md) → Add a new capability pack.
+The project is not hardcoded to novels — and not to one domain at a time. Code: `src/lib/profile/` (`model.ts` pack registry, `profileTypes.ts` types, `parseProfile.ts` validation, `resolve.ts` the multi-pack merge, `file.ts` profile.json parsing, `active.ts` the singleton holding the merged `ResolvedWorkspace`, `store.ts` persistence). Recipe: [`workflows.md`](workflows.md) → Add a new capability pack.
 
 #### 存储与合并
 
@@ -113,6 +113,11 @@ The UI vocabulary is **app-level and uniform** (`appTerms`/`useTerms`: 文档/�
 
 ## `src/components/`
 
+- `ai/AiPanel` 保留实时预算预测和任务选择。目标、指令、结果、执行区分别由 `TaskTarget`、`TaskInstructions`、`TaskResults`、`TaskFooter` 渲染，落稿在 `taskEdits` 二次核验当前文档。`ApprovalCard` 只分发各类提案并保留确认入口。日志中稳定的行键由 `agentLogRows` 产生，轮次与耗时分别归 `agentLogRounds` 和 `agentLogMetrics`。`ConsistencyCheck` 的范围、进度报告和文案分别在 `reviewScope`、`reviewResults`、`reviewFormat`。
+- `layout/FileTree` 的行、菜单、快捷键由 `treeRows`、`treeMenus`、`treeShortcuts` 维护。导航、传输、文档回执分别交 `useTreeNavigation`、`useTreeTransfers`、`useTreeDocuments`。引用候选的文本替换规则在 `common/mentionEditing`，查询和输入法事件由 `mentionSearch` 与 `useMentionEditing` 处理。
+- `lore/LoreWall` 持有筛选结果，双视图共用 `WallEntries` 和 `useWallSelection`，窗口回收后仍以同一份选择状态响应键盘和框选。`LoreDetail` 保留导航与丢弃确认，图库、侧栏资料和预览分别见 `EntryGallery`、`EntryInspector`、`EntryLightbox`。
+- `settings/panes/ModelDrawer` 管理草稿、路由切换和检索变更确认，`modelDrawerSave` 负责表单初值及保存前纯校验与字段转换。六个设置区共享 `modelSectionKeys.ModelSectionControls`，折叠初始值只取打开时的模型行，以免修改中自动收起。渠道抽屉分出 `starterModels` 初始模型与 `providerSections` 编辑区。
+
 ### `src/components/layout/`
 
 编辑区的窄屏规则见 `design-system.md` → 编辑工作区的尺寸适配。`EditorArea` 量实际
@@ -143,6 +148,8 @@ Main layout structure (`TitleBar` 46px 顶栏 · `ProjectCapsule` 项目胶囊�
 CodeMirror wrapper, the markdown formatting strip above it (`EditorToolbar`, icon-only and stateless on purpose — reflecting the caret's formatting would cost a store write per keystroke, so only the heading dropdown reads state, and only when it opens), preview renderer + its zoom control
 
 ### `src/components/ai/`
+
+- `AiDrawer` 以 `activeChatKey` 挂载 `AgentChat`。会话容器管理回退、审批和滚动，`useChatDraft` 提供会话选择器、模型能力与跨组件共享的草稿引用，`ChatTurns` 渲染历史轮次，`ChatComposer` 负责输入和发送。等待审批仍挂载同一输入面板，避免清除菜单和输入法状态。
 
 `SessionPermissionsMenu` / `SessionPermissionsBand` 为对话助手的会话权限入口与持续提示，纯 props + i18n；确认启用后由 store 绑定所属会话。主题全部沿用 token，详情见 [coding-session-permissions.md](../feature/agent/coding-session-permissions.md)。
 
@@ -194,6 +201,8 @@ AiPanel (task UI, streaming output), ConsistencyCheck, 提示词库 (`SnippetPic
 Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**阅读模式**——墙上摊开的一张纸，与三栏管理台并列切换（`loreStore.detailMode`，快捷键 R）；注入语义收进节头短线与 mono 边注，见 `docs/reference/design-system.md` → v3 · 条目阅读模式）, `collections/` (the second axis's UI — 装订栏 / 卡片装订边 / 取材范围切换器 / 归集清单 / 集合管理; **分类用颜色，集合用装订**, and the `3px double` rule that keeps the fence from ever looking like a filter — see `docs/reference/design-system.md` → 集合 · 装订语汇), FacetEditModal + `ai/FacetAiAssistantModal` (AI-assisted facet splitting), LoreDictNormalizeModal（词典标准化：AI 只搬运词对、格式由 `formatDictBody` 渲染；入口在 AI 中心，仅 `dict` 条目可见；结果态是 03c 同款词表预览 + 可编辑原文两态，待核行点出来而不只报数——设计稿 03f，口径在 `docs/reference/design-system.md` → 分类操作与词典标准化，`CategoryDeleteModal` / `CategoryMoveMenu` 同处）
 
 ### `src/components/settings/`
+
+- `panes/McpServers` 管理列表和抽屉，`McpServerDetail` 组合连接信息和 OAuth 状态，`useMcpConnection` 协调连接、授权和回执。编辑器用 `mcpEditorAuth` 把表单转换为密钥补丁。未提供的值保留原密钥，显式 null 删除，保存成功才清理输入。
 
 #### 设置页结构
 
@@ -331,6 +340,10 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 
 ### `src/lib/ai/`
 
+- `image.ts` 是绘图路由和交付入口。OpenAI、MiniMax、Midjourney、Chat、Gemini、DashScope、Ark、Comfy 各有适配模块，共用 `imageWire` 的请求契约、下载、错误及截止时间和 `imageStream` 的流解析，不能在单个适配器中重新决定路由或暗中重发。
+- 保留适配器入口，`anthropicMessages` 负责消息转换，`reasoningStream` 识别推理增量，`probePlan` 制定探测计划。
+- 模型配置沿用 `configDb` 公共接口。`configSchema` 管建表与迁移，`configTypes` 管行和配置类型，`providerRows` 负责渠道映射，`modelSelection` 处理选型，`modelPricing` 解出计费组单价。用量入账仍走 `recordUsage`。
+
 #### 模型配置库（`models/` + `modelCatalog/`）
 
 - 两级加载：仓库根目录 `models/*.json`（Vite eager raw 打包，内置 12 个家族包，`models/index.json` 由 `pnpm models:index` 生成）+ 安装级 `<appDataDir>/models/*.json`（不设项目级目录）。定价（`feeGroupPresets.ts`）与平台实测格（`capability/cells/platform.ts` / `upstream.ts`）继续留在 TS。
@@ -414,6 +427,10 @@ CommandPalette, onboarding flow (旧顶层 `LibraryView` 已在 Phase 1 废弃�
 - `tokenEstimate.ts`
 
 ### `src/lib/agent/`
+
+- `runtime.ts` 保留唯一轮次循环。模型发送前在 `try` 内复核取消，避免异步读取清单时错过取消事件，`finally` 始终撤回单轮提醒。每次请求在 `runtimeStream.ts` 投影消息、处理模型组尝试及记录用量，`runtimeRecovery.ts` 判断重试和截断恢复，`runtimeTools.ts` 执行工具组并维护并行读与串行写的屏障。`runtimePolicy` 按作者决定后的轮次上限判定交接、收尾工具和提前答复能否结束，主循环独占回调、历史和事件。各模块只通过类型或参数取得运行上下文，避免重入主循环。聊天与写作任务复用 `streamThrottle.createAgentOutputBuffer`，按父步骤和轮次合并正文与推理，其他事件到达前先刷缓冲，防止日志错序。
+- `tools.ts` 保留只读工具的公共契约，`readSnapshot`、`readLore`、`readPages`、`readImages`、`readFiles`、`listFiles` 和 `searchFiles` 分担快照、读取、分页、列举和搜索。`toolTypes` 汇集 `manuscriptProposals`、`mediaProposals` 与 `operationProposals`，使审批界面和运行时共用同一提案判别联合。
+- `write/manuscript` 只编排文件和目录操作，正文提案在 `manuscriptEdit`，共用 `manuscriptReceipt` 的执行结果。`write/loreFiles` 处理实体创建和更新，局部正文和分面操作分别在 `loreBody`、`loreFacets`，共用 `loreSnapshot` 校验目标。
 
 All AI features run on the **unified agent runtime** (`src/lib/agent/runtime.ts`): a per-preset tool loop dispatched via the tool registry (`registry.ts`, entries in `toolTable/`).
 
@@ -591,6 +608,10 @@ clause splitting for batch runs (`clauses.ts`: heading/numbered mode detection)
 - State in `stores/consistencyStore.ts` (range persisted per project, findings stream in live), UI in `components/ai/ConsistencyCheck.tsx` (设计稿 02d).
 - Design: `docs/feature/consistency-review-plan.md`
 
+### `src/lib/googleSlides/`
+
+- `slides.ts` 负责在线调用，`presentationModel` 解析演示结构，`deckRequests` 生成更新请求，`slideLayout` 和 `slideRichText` 分离版面与富文本计算。
+
 ### `src/lib/pptx/`
 
 `.slides.json` / HTML → PPTX（Settings → AI 配置 → 实验室 的 Beta 开关，`flag.ts`）: deterministic native layout or legacy browser harvesting; neither export runs a model.
@@ -601,7 +622,7 @@ clause splitting for batch runs (`clauses.ts`: heading/numbered mode detection)
 - `native/resolve.ts` owns validated source, selected fonts, media strings and deeply frozen layout; `layout.ts` compiles all six layouts into fixed-size editable lines, rules, images and semantic tables with explicit overflow diagnostics; `write.ts` emits native text/shapes/images/tables/notes. `paragraphs.ts` normalizes PptxGenJS rich-text paragraph properties to one block per paragraph. P2/P3 Office evidence and font tradeoffs: `pptx-plan.md` §8.9–8.10.
 
 #### 转换管线（无模型参与）
-- `harvest.ts` renders the page in an offscreen sandboxed iframe and `harvester.js` (injected `?raw`, answers by `postMessage`) reports what the browser measured
+- `harvest.ts` renders the page in an offscreen sandboxed iframe and injects `HARVESTER_SOURCE` into a UTF-8 Blob. This fixed assembly of `harvester.js`, `harvesterPaint.js` and `harvesterImages.js` uses LF line endings. Hash the assembled script for CSP after changing any fragment. The sandbox reports measurements by `postMessage`
 - `deck.ts` is the pure layer (units, slide size, colours, pruning, text slack — where the tests are)
 - `write.ts` calls pptxgenjs (lazy, own chunk)
 - and `htmlSlides.ts` reads a page **by structure** — by slide for `read_slides` (its selector list **must** stay in step with `harvester.js`'s or "slide 7" means two different things), and by landmark (`landmarkIndex`: headings, `id`s, and the tags that are a place on their own) for the pages those selectors cannot divide, which is the map `read_file` puts in front of a long landing page or report. Pure text, one tag scanner, one offset-to-line map — see `docs/feature/agent/html-read-edit-plan.md`.
@@ -780,7 +801,9 @@ markdown → .docx（Settings → AI 配置 → 实验室 的 Beta 开关，`fla
 
 ### `src/lib/profile/`
 
-capability packs: what kinds of writing a project enables (`model.ts` pack types/built-ins/validation, `resolve.ts` multi-pack merge, `file.ts` profile.json v1/v2/v3 parsing, `active.ts` module singleton holding the merged `ResolvedWorkspace`, `store.ts` `.ai-writer/profile.json` IO). Drives the knowledge-base category layout (packs + user-defined + the `custom` bucket), each category's optional **type schema** (`slots`/`imageSlots` — what facets and images entries of that category are expected to have; metadata and prompts only, never injection — see `docs/feature/lore/lore-entry-type-plan.md`), and the per-pack-task 【…】 block labels. The merge rules, orphan categories, the task fields and the rules for reading the singleton are in [能力包](#能力包workspace-packs) above.
+- `model.ts` 注册内置包并保留公共导出。包定义按领域放入 `novelPack`、`ttrpgPack`、`writingPacks`、`publicationPacks`，使内容更新不再触碰 `parseProfile` 中的兼容读取和校验。
+
+capability packs: what kinds of writing a project enables (`model.ts` pack registry, `profileTypes.ts` types, `parseProfile.ts` validation, `resolve.ts` multi-pack merge, `file.ts` profile.json v1/v2/v3 parsing, `active.ts` module singleton holding the merged `ResolvedWorkspace`, `store.ts` `.ai-writer/profile.json` IO). Drives the knowledge-base category layout (packs + user-defined + the `custom` bucket), each category's optional **type schema** (`slots`/`imageSlots` — what facets and images entries of that category are expected to have; metadata and prompts only, never injection — see `docs/feature/lore/lore-entry-type-plan.md`), and the per-pack-task 【…】 block labels. The merge rules, orphan categories, the task fields and the rules for reading the singleton are in [能力包](#能力包workspace-packs) above.
 
 ### `src/lib/context/`
 
@@ -983,6 +1006,11 @@ document import into the workspace:
 
 ## `src/stores/`
 
+- `projectDocuments` 供文件树和转换按钮共用，`convertJobs` 按目录占用，避免并发挑中相同输出名。组件侧只订阅进度与失败回执。`treeTranscription` 与审批应用共用 `lib/asr/approved`，上传前重验已批准的模型、协议与组，完成后按发起项目记账再落稿，切换项目不会改变计费归属。
+- `agentStore` 仍是聊天状态入口。其私有 `agent/` 下，`sessionState` 维护会话更新，`externalSettings` 管外部代理选项，`approvals` 处理审批结算，`manualCompact` 和 `resumeTask` 处理手动压缩与任务恢复，`chatJob` 调度单次运行并将日志、正文及恢复文本交给 `chatOutput`。有 DOM 依赖的跨 store 延迟加载集中在 `lazyStores`，避免形成静态环。
+- `aiTaskStore` 拥有控制器和草稿调度，其私有 `aiTask/context` 组装带时钟的输入并检查会话，`cards` 接入当前运行的交互，`output` 发布草稿及恢复数据。聊天和任务只共用缓冲顺序，各自维护控制器和发布条件。
+- `projectStore` 保留开关项目、扫描及会话代次，`project/files` 与 `project/workspace` 分开文件变动和工作区配置。`appStore` 通过 `app/preferences` 和 `app/recent` 管理偏好和最近记录。
+
 - 聊天出队时，`agent/chatJob.ts` 的 `pump` 同步登记运行名额与控制器。初始化也在同一轮的异常处理和清理范围内，避免读目录说明失败后队列停摆。异步恢复时核对控制器身份和项目路径，因为停止后同一个会话可以立即重发。停止生成时先交付缓冲的正文，再隔离旧运行持有的历史引用。持久化核对运行所属项目，避免切换项目后写错数据库。
 
 `LiveChat.codeDevelopment` 是绑定项目的临时执行授权，不进偏好或会话快照。`requestApproval` 只信调用时捕获的 chat/run/surface；在异步加载后的执行前再次校验，撤销回到逐条卡或中止，不追溯批准已有卡。
@@ -1022,6 +1050,8 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 - **`toolAppState.ts`** — 不是 store，是 `ToolContext.appState` 的 store 一侧：agent 工具能读到的那几样活状态（`aiStore` 的模型 / 渠道 / 子代理绑定，`docFormatStore` 的格式清单与本次会话的「照 .docx 模仿」槽位）。每个启动运行的面（`agentStore`、`aiTaskStore`、`roleplayStore`、`consistencyStore`）传的都是这同一个对象，所以「工具看见的是哪份设置」只有一个答案；嵌套运行（`delegate`、`run_pack`、写手交接）原样转交。给的是 getter，工具在调用那一刻读——和原先工具里 `await import` store 的时刻一样。反向的两条通知也走这里（`addImitatedFormat`、`categoryNoteWritten`）：工具改了一样不在任何索引上的东西，store 得知道。
 
 ## `src-tauri/`
+
+- `commands.rs` 保留基础读写与项目脚手架。子模块 `text` 解码，`locks` 管理锁，`tree` 处理目录，`lore` 与 `instructions` 分别管理知识库和指令操作。注册路径随模块移动，外部 IPC 名称、作用域检查和阻塞池边界保持不变。实例与菜单共用 500 ms 聚焦超时。
 
 Rust 侧。
 
@@ -1080,6 +1110,9 @@ Rust 侧。
 
 ## `server/`
 
+- `store.rs` 管理知识库，`store/configs.rs` 管配置版本，`store/maintenance.rs` 处理维护，沿用同一把写锁。服务端共用 `now_ms`，阻塞文件操作仍经 `blocking`。
+- `admin.rs` 集中登记路由和静态模块，处理器按鉴权、知识库、配置槽、令牌和设置分到 `admin/{auth,knowledge,slots,tokens,settings}.rs`。控制台由 `admin/app.js` 原生加载页面，`api.js` 统一处理会话过期，`navigation.js` 维护深链接。增加模块需同步 `MODULES` 嵌入清单，部署不需要前端构建。
+
 **not part of the app.** A standalone Rust/axum server (`aiw-kb-server`, `src/main.rs`) holding two unrelated resources that happen to share one host, one set of tokens and one data directory.
 
 #### 知识库与配置备份两类资源
@@ -1090,7 +1123,7 @@ Rust 侧。
 
 #### 与知识库设计的两处差异
 
-- Two departures from the knowledge-base design are deliberate and documented in `store.rs`: a config version's hash is computed **by the server** (unlike an entry's, it *is* recoverable from the uploaded bytes), and `configs/` keeps a `.meta` sidecar where `entries/` forbids one (that ban is about sidecars holding a *hash*, which the client's three-way rail cannot tell has drifted).
+- Two departures from the knowledge-base design are deliberate and documented in `store/configs.rs`: a config version's hash is computed **by the server** (unlike an entry's, it *is* recoverable from the uploaded bytes), and `configs/` keeps a `.meta` sidecar where `entries/` forbids one (that ban is about sidecars holding a *hash*, which the client's three-way rail cannot tell has drifted).
 
 #### 配置文件与管理控制台
 
