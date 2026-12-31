@@ -22,171 +22,29 @@
  * truncation or tokenizer noise — lives in ./probeAnalysis so it can be tested
  * without a network. This file is the plumbing.
  */
-
 import { fetch as privacyFetch, isLocalUrl } from "../http";
-const fetch: typeof globalThis.fetch = (input, init) => privacyFetch(input, init, "probe");
+import { trimBase, geminiInteractionsUrl, anthropicUrl, openaiUrl, nativeUrl, geminiUrl, modelsUrl } from "./urls";
 import {
-  calibrate, classifyProbeError, estimateProbeCost, expectedPromptTokens,
-  generationFinding, isTransient, judgeTruncation, makePadding, outputRunCapped, parseOllamaParameters, readEntryLimits,
-  suggestSettings,
-  type Calibration, type FindingConfidence, type ProbeCost, type ProbeFinding,
-  type ProbeSuggestion, type TruncationResult,
-} from "./probeAnalysis";
-import { anthropicHeaders } from "./anthropic";
-import { geminiAuthHeaders, geminiErrorBody, geminiModelRequestUrl, geminiRequestAuth } from "./gemini";
+  type ProbeTarget, REQUEST_TIMEOUT_MS, type ProbeStage, type ProbeWarning, type ProbeWarningCode,
+  RETRY_ATTEMPTS, RETRY_BASE_DELAY_MS, CAL_SMALL_CHARS, CAL_LARGE_CHARS, ASSUMED_CHARS_PER_TOKEN,
+  DEEP_TRUNCATION_RATIO, type OutputTestResult, outputTestTokens, type ProbeOptions, type ProbeReport,
+  QUICK_TRUNCATION_TOKENS,
+} from "./probePlan";
 import { familyOf, type ApiStandard } from "./types";
-import type { ConnOptions } from "./conn";
-import { vertexAuthHeaders, vertexInteractionsModelId, vertexInteractionsUrl } from "./vertexServiceAccount";
-import { anthropicUrl, geminiInteractionsUrl, geminiUrl, modelsUrl, nativeUrl, openaiUrl, trimBase } from "./urls";
+import { geminiAuthHeaders, geminiModelRequestUrl, geminiRequestAuth, geminiErrorBody } from "./gemini";
+import { anthropicHeaders } from "./anthropic";
+import { vertexInteractionsUrl, vertexInteractionsModelId, vertexAuthHeaders } from "./vertexServiceAccount";
 import { NATIVE_CHAT_PATH } from "./dashscope";
+import {
+  type ProbeFinding, classifyProbeError, isTransient, type FindingConfidence, readEntryLimits,
+  parseOllamaParameters, type Calibration, makePadding, calibrate, type TruncationResult,
+  expectedPromptTokens, judgeTruncation, outputRunCapped, suggestSettings, generationFinding,
+  estimateProbeCost,
+} from "./probeAnalysis";
 
-/** Padding sizes for the two-point tokenizer calibration. */
-const CAL_SMALL_CHARS = 600;
-const CAL_LARGE_CHARS = 6_000;
+export { type ProbeStage, type ProbeReport, planProbeCost } from "./probePlan";
 
-/**
- * Prompt size for the quick truncation check.
- *
- * Bounded rather than "90% of the declared window" so a quick probe on a 1M
- * model still costs cents. 8k comfortably clears the case this whole feature
- * exists for — ollama's default `num_ctx` of 2048/4096 — and anything tighter
- * than 8k is caught too. Caps *above* 8k need the deep pass, and the UI says so.
- */
-const QUICK_TRUNCATION_TOKENS = 8_192;
-
-/** Share of the declared window the deep truncation check fills. */
-const DEEP_TRUNCATION_RATIO = 0.9;
-
-/** Output length the generation test asks for when nothing else is known. */
-const DEFAULT_OUTPUT_TEST_TOKENS = 4_096;
-/** …and the ceiling on it, so an opt-in test can't bill for a 64k generation. */
-const MAX_OUTPUT_TEST_TOKENS = 16_384;
-
-/** Fallback chars-per-token before calibration has run. */
-const ASSUMED_CHARS_PER_TOKEN = 4;
-
-/** Attempts per request when the failure looks transient (429 / 5xx). */
-const RETRY_ATTEMPTS = 3;
-const RETRY_BASE_DELAY_MS = 1_200;
-
-/**
- * Per-request timeout. Independent of the chat timeout on purpose: a local
- * backend handed a large context may page for minutes, and the probe must not
- * inherit a chat-sized patience.
- */
-const REQUEST_TIMEOUT_MS = 180_000;
-
-export type ProbeStage =
-  | "discover"
-  | "error-probe"
-  | "calibrate"
-  | "truncation"
-  | "binary-search"
-  | "output-test";
-
-type ProbeTarget = Pick<ConnOptions, "baseUrl" | "apiKey" | "standard" | "authMode" | "modelId" | "vertexAccountId" | "platform">;
-
-interface ProbeOptions extends ProbeTarget {
-  /** The context window currently configured, used to size the deep checks. */
-  claimedContext?: number;
-  /** The max-output currently configured, used to size the generation test. */
-  claimedMaxOutput?: number;
-  /** Run the binary search and the full-window truncation check. Costs money. */
-  deep?: boolean;
-  /** Generate for real to measure output length. Costs output tokens. */
-  measureOutput?: boolean;
-  signal?: AbortSignal;
-  onProgress?: (stage: ProbeStage, detail?: string) => void;
-}
-
-type ProbeWarningCode =
-  | "models-endpoint-failed"
-  | "no-usage-reported"
-  | "rate-limited"
-  | "server-error"
-  | "payload-too-large"
-  | "auth-failed"
-  | "param-switched"
-  | "truncation-unproven"
-  | "aborted";
-
-interface ProbeWarning {
-  code: ProbeWarningCode;
-  detail?: string;
-}
-
-interface OutputTestResult {
-  requested: number;
-  produced: number;
-  finishReason?: string;
-  /** True when the server stopped us at a lower ceiling than we asked for. */
-  capped: boolean;
-}
-
-export interface ProbeReport {
-  findings: ProbeFinding[];
-  calibration?: Calibration;
-  truncation?: TruncationResult;
-  outputTest?: OutputTestResult;
-  /** Largest prompt accepted without a 4xx, when the deep search ran. */
-  acceptedLimit?: number;
-  suggestion: ProbeSuggestion;
-  warnings: ProbeWarning[];
-  /** What the run actually spent, for the receipt shown after it finishes. */
-  spent: ProbeCost;
-  probedAt: number;
-  /**
-   * Whether the endpoint answered at least one completion request — that the
-   * run looked at the endpoint at all, whatever its numbers came to.
-   */
-  answered: boolean;
-}
-
-// ─── Cost planning ───────────────────────────────────────────────────────────
-
-interface ProbePlanInput {
-  claimedContext?: number;
-  claimedMaxOutput?: number;
-  deep?: boolean;
-  measureOutput?: boolean;
-  priceIn: number;
-  priceOut: number;
-}
-
-/**
- * Up-front estimate for a probe plan. Shown before the button is pressed —
- * consenting to a cost you can't see isn't consent.
- */
-export function planProbeCost(input: ProbePlanInput): ProbeCost {
-  const claimed = input.claimedContext ?? 0;
-  // Calibration: two short prompts.
-  let inputTokens = Math.ceil((CAL_SMALL_CHARS + CAL_LARGE_CHARS) / ASSUMED_CHARS_PER_TOKEN);
-  let outputTokens = 4;
-
-  const quickTruncation = claimed > 0
-    ? Math.min(QUICK_TRUNCATION_TOKENS, Math.floor(claimed * DEEP_TRUNCATION_RATIO))
-    : QUICK_TRUNCATION_TOKENS;
-  inputTokens += input.deep && claimed > 0
-    ? Math.floor(claimed * DEEP_TRUNCATION_RATIO)
-    : quickTruncation;
-
-  if (input.deep) {
-    // Binary search converges geometrically, so the sum of the probes is on the
-    // order of twice the final answer.
-    inputTokens += claimed > 0 ? claimed * 2 : QUICK_TRUNCATION_TOKENS * 2;
-  }
-  if (input.measureOutput) {
-    outputTokens += outputTestTokens(input.claimedMaxOutput);
-  }
-  return estimateProbeCost(inputTokens, outputTokens, input.priceIn, input.priceOut);
-}
-
-function outputTestTokens(claimedMaxOutput?: number): number {
-  const want = claimedMaxOutput && claimedMaxOutput > 0
-    ? claimedMaxOutput
-    : DEFAULT_OUTPUT_TEST_TOKENS;
-  return Math.min(MAX_OUTPUT_TEST_TOKENS, want);
-}
+const fetch: typeof globalThis.fetch = (input, init) => privacyFetch(input, init, "probe");
 
 // ─── HTTP layer ──────────────────────────────────────────────────────────────
 
