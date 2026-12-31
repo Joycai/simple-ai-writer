@@ -1,3 +1,5 @@
+import { WallRows } from "./WallRows";
+import { wallSearch } from "../../lib/lore/wallSearch";
 import { usePresentationExport } from "./usePresentationExport";
 import { SchemaMergePanel } from "./SchemaMergePanel";
 import type { SchemaChoices } from "../../lib/profile/transferSchema";
@@ -152,9 +154,10 @@ export function LoreWall() {
   const [manageModal, setManageModal] = useState<{ initialDelete?: string | null } | null>(null);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const cardRefs = useRef(new Map<string, HTMLElement>());
-  const gridRef = useRef<HTMLDivElement>(null);
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  useEffect(() => { if (grid) grid.scrollTop = 0; }, [grid, viewMode, search, filter, colFilter]);
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newMode, setNewMode] = useState<NewEntryMode | null>(null);
   const pendingExtract = useLoreStore((s) => s.pendingExtract);
@@ -268,20 +271,8 @@ export function LoreWall() {
     return out;
   }, [collectionFilteredEntities, cats]);
 
-  const filtered = useMemo(() => {
-    let list = collectionFilteredEntities;
-    if (filter !== "all") list = list.filter((e) => e.category === filter);
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (e) =>
-          e.name.toLowerCase().includes(q) ||
-          e.aliases.some((a) => a.toLowerCase().includes(q)) ||
-          e.summary.toLowerCase().includes(q),
-      );
-    }
-    return list;
-  }, [collectionFilteredEntities, filter, search]);
+  const searchWall = useMemo(() => wallSearch(collectionFilteredEntities), [collectionFilteredEntities]);
+  const filtered = useMemo(() => searchWall(search, filter), [searchWall, search, filter]);
 
   const totalRelations = 0; // future
 
@@ -1022,7 +1013,7 @@ export function LoreWall() {
 
                 <div className={styles.gridArea}>
                   <div
-                    ref={gridRef}
+                    ref={setGrid}
                     className={`${styles.gridWrap} ${selectMode ? styles.gridWrapSelecting : ""} with-scrollbar`}
                     onPointerDown={viewMode === "grid" ? onGridPointerDown : undefined}
                     onContextMenu={(ev) => {
@@ -1071,7 +1062,7 @@ export function LoreWall() {
                             </tr>
                           </thead>
                           <tbody>
-                            {filtered.map((e) => {
+                            <WallRows entries={filtered} viewport={grid} table>{(e) => {
                               const cat = findCategory(e.category);
                               const cols = entityCollections(e);
                               const out = isOut(e);
@@ -1137,13 +1128,13 @@ export function LoreWall() {
                                   </td>
                                 </tr>
                               );
-                            })}
+                            }}</WallRows>
                           </tbody>
                         </table>
                       </div>
                     ) : (
                       <div key={scope ? scope.join("│") : "all"} className={styles.grid}>
-                      {filtered.map((e) => {
+                      <WallRows entries={filtered} viewport={grid}>{(e) => {
                         const cat = findCategory(e.category);
                         const cols = entityCollections(e);
                         const out = isOut(e);
@@ -1326,7 +1317,7 @@ export function LoreWall() {
                             </div>
                           </div>
                         );
-                      })}
+                      }}</WallRows>
 
                       {/* + new card */}
                       <div className={styles.newCard} onClick={() => setNewMode("manual")}>

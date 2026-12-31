@@ -1,0 +1,218 @@
+{
+  "commit": "0790cc5177467b762cc807d65532eccb43693936",
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "os": "10.0.26300",
+  "node": "v24.15.0",
+  "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "smoke": false,
+  "ioWait": false,
+  "editorOnly": false,
+  "ipcOnly": false,
+  "xlsxOnly": false,
+  "wallMode": "table",
+  "wallBaseline": true,
+  "modified": "",
+  "version": "159.0.4402.78",
+  "samples": [
+    {
+      "name": "wall-table",
+      "round": 1,
+      "metrics": {
+        "frame": [101.5,9.4,15.9,8.6,1479.3,154.8,10.6,27.6,14.6,1431.5,119,10,18.8,8,1794.2],
+        "result": [102.4,10.1,20.5,13.9,1490,160,10.7,28.1,20,1441.5,124.3,15.2,24,13.2,1805]
+      },
+      "events": [
+        [
+          "longtask",
+          146.9,
+          1465
+        ],
+        [
+          "longtask",
+          1636.5,
+          155
+        ],
+        [
+          "long-animation-frame",
+          141.7,
+          1444
+        ],
+        [
+          "long-animation-frame",
+          1636.4,
+          154.8
+        ],
+        [
+          "longtask",
+          1855.9,
+          1431
+        ],
+        [
+          "longtask",
+          3296.9,
+          119
+        ],
+        [
+          "long-animation-frame",
+          1850.8,
+          1410.8
+        ],
+        [
+          "long-animation-frame",
+          3291.8,
+          124
+        ],
+        [
+          "longtask",
+          3474.1,
+          1779
+        ],
+        [
+          "long-animation-frame",
+          3469,
+          1746.6
+        ]
+      ]
+    },
+    {
+      "name": "wall-table",
+      "round": 2,
+      "metrics": {
+        "frame": [167.2,8.7,26.5,8.6,1532.2,154.4,12.4,28.8,13.3,1787.2,179.6,7.7,24.1,8.7,1579.5],
+        "result": [169.3,13.8,32,13.3,1540,159.7,12.6,34.2,18.5,1799.5,185,13,29.4,12.6,1589.2]
+      },
+      "events": [
+        [
+          "longtask",
+          228.4,
+          1531
+        ],
+        [
+          "longtask",
+          1768.1,
+          154
+        ],
+        [
+          "long-animation-frame",
+          223.9,
+          1505
+        ],
+        [
+          "long-animation-frame",
+          1768,
+          154.1
+        ],
+        [
+          "longtask",
+          1993.4,
+          1772
+        ],
+        [
+          "longtask",
+          3792.5,
+          174
+        ],
+        [
+          "long-animation-frame",
+          1988.3,
+          1741.1
+        ],
+        [
+          "long-animation-frame",
+          3792.2,
+          174.6
+        ],
+        [
+          "longtask",
+          4032.9,
+          1579
+        ],
+        [
+          "long-animation-frame",
+          4029.1,
+          1554.4
+        ]
+      ]
+    },
+    {
+      "name": "wall-table",
+      "round": 3,
+      "metrics": {
+        "frame": [186.8,15.9,28.3,14.1,1863.7,228.6,9.6,46.1,11.8,1720.6,158.7,10.5,19.6,7.8,2015.4],
+        "result": [193.7,16.4,28.6,19.3,1877.6,234.2,15.1,50.9,17,1729.9,163.9,15.8,25,14.5,2025.9]
+      },
+      "events": [
+        [
+          "longtask",
+          0,
+          186
+        ],
+        [
+          "long-animation-frame",
+          0,
+          187.7
+        ],
+        [
+          "longtask",
+          258,
+          1845
+        ],
+        [
+          "longtask",
+          2135.2,
+          228
+        ],
+        [
+          "long-animation-frame",
+          253,
+          1811.9
+        ],
+        [
+          "long-animation-frame",
+          2135,
+          228.2
+        ],
+        [
+          "longtask",
+          2452.8,
+          1720
+        ],
+        [
+          "longtask",
+          4182.5,
+          158
+        ],
+        [
+          "long-animation-frame",
+          2447.7,
+          1690
+        ],
+        [
+          "long-animation-frame",
+          4182.4,
+          158.5
+        ],
+        [
+          "longtask",
+          4402.1,
+          1998
+        ],
+        [
+          "longtask",
+          6427.6,
+          160
+        ],
+        [
+          "long-animation-frame",
+          4395.5,
+          1967.3
+        ],
+        [
+          "long-animation-frame",
+          6427.4,
+          159.8
+        ]
+      ]
+    }
+  ]
+}
