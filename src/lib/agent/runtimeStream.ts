@@ -206,6 +206,9 @@ export function createRunStream(opts: AgentRuntimeOptions, turn: StreamMessage, 
       if (round === 1 && contextProjection) {
         opts.onFirstTurnContextProjection?.(contextProjection.parts, wireHistory);
       }
+      // A stop during checklist I/O or round-start predates forwardAbort.
+      // Check at dispatch inside try so finally still retracts every notice.
+      if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
       await streamCompletion({
         accounting: opts.accounting,
         collectUsageSettlement: opts.collectUsageSettlement,
