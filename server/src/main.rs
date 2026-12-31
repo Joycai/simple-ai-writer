@@ -71,7 +71,7 @@ async fn run() -> Result<(), String> {
     let data_dir = config.server.data_dir.clone();
     let config_path = config.file_path.clone();
 
-    let server = aiw_kb_server::bind(config, argv).await?;
+    let server = aiw_kb_server::bind(config).await?;
     tracing::info!(
         "listening on {bind_addr}, data in {data_dir:?}, config {}",
         config_path.display()

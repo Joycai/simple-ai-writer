@@ -39,7 +39,8 @@ import { docxBriefingSection } from "../../lib/docx/briefing";
 import { currentFormats } from "../docFormatStore";
 import { useAiStore } from "../aiStore";
 import { toolAppState } from "../toolAppState";
-import { useLoreStore } from "../loreStore";
+import { runLoreRefresh, useLoreStore } from "../loreStore";
+import { ownsProject } from "../projectSession";
 import {
   hashText, loadMemory, MEMORY_BUDGET_CHARS, projectRelativePath,
 } from "../../lib/context/memory";
@@ -272,7 +273,7 @@ async function runChatJob(job: ChatJob, set: Set, get: Get, controller: AbortCon
   let current = () => ownsSlot() && !controller.signal.aborted;
   try {
     const { useProjectStore, loreOrganizer } = await import("../projectStore");
-    const inProject = () => isSamePath(projectPath, useProjectStore.getState().projectPath);
+    const inProject = () => ownsProject(job, useProjectStore.getState());
     current = () => ownsSlot() && !controller.signal.aborted && inProject();
     if (job.kind === "external") {
       await executeExternalJob(job, set, get, controller, current, {
@@ -937,22 +938,7 @@ async function executeChatJob(
         // 的那一处）。图集清单据此说出真正走得通的那条路。
         visionDelegate: routed.visionDelegate,
         searchReadsPages: routed.searchReadsPages,
-        onLoreChanged: async (changed) => {
-          requireCurrent();
-          // Those folders re-read when the write stayed inside them; the
-          // whole walk only when what exists changed (see ToolContext).
-          const lore = useLoreStore.getState();
-          if (Array.isArray(changed)) await lore.refreshEntities(projectPath, changed);
-          else if (changed) await lore.refreshEntity(projectPath, changed);
-          else {
-            await lore.scanProject(projectPath);
-            lore.markMutated();
-          }
-          requireCurrent();
-          // Re-read rather than returning scanProject's own result: if a
-          // later scan won the store's queue, that is the one we want.
-          return useLoreStore.getState().index;
-        },
+        onLoreChanged: runLoreRefresh(projectPath, current),
         onMemoryChanged: () => {
           void import("../memoryStore").then((m) => {
             if (current()) return m.useMemoryStore.getState().loadForActiveFile();

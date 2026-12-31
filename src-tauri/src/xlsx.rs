@@ -19,7 +19,10 @@
 
 use calamine::{Data, Reader, Xlsx};
 use std::io::Cursor;
-use tauri::command;
+use tauri::{
+    command,
+    ipc::{InvokeBody, Request},
+};
 
 /// Rows emitted per sheet before the table is cut short. A workbook used as a
 /// data dump can run to hundreds of thousands of rows, which would render a
@@ -257,13 +260,63 @@ fn workbook_to_markdown(data: Vec<u8>) -> Result<String, String> {
 /// Convert .xlsx bytes to Markdown. Errors are returned as text so the import
 /// dialog can report this file and keep going with the rest of the batch.
 #[command]
-pub fn xlsx_to_markdown(data: Vec<u8>) -> Result<String, String> {
+pub async fn xlsx_to_markdown(request: Request<'_>) -> Result<String, String> {
+    let body = request.body().clone();
+    crate::blocking::blocking(move || decode_workbook(body)).await
+}
+
+// Tauri postMessage encodes a top-level Uint8Array as a JSON number array
+// when the custom protocol is unavailable. Keep object-shaped legacy calls intact.
+pub(crate) fn workbook_body(body: InvokeBody) -> Result<InvokeBody, String> {
+    match body {
+        InvokeBody::Json(value @ serde_json::Value::Array(_)) => serde_json::from_value(value)
+            .map(InvokeBody::Raw)
+            .map_err(|_| "Invalid spreadsheet bytes".into()),
+        other => Ok(other),
+    }
+}
+
+pub(crate) fn decode_workbook(body: InvokeBody) -> Result<String, String> {
+    let data = match workbook_body(body)? {
+        InvokeBody::Raw(bytes) => bytes,
+        InvokeBody::Json(mut args) => {
+            let bytes = args
+                .get_mut("data")
+                .ok_or("Missing spreadsheet bytes")?
+                .take();
+            serde_json::from_value(bytes).map_err(|_| "Invalid spreadsheet bytes")?
+        }
+    };
+    if data.len() > 16 * 1024 * 1024 {
+        return Err("Spreadsheet is too large to import (max 16 MB)".into());
+    }
     workbook_to_markdown(data)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_workbook_keeps_the_import_error() {
+        let data = b"not a workbook".to_vec();
+        let expected = workbook_to_markdown(data.clone()).unwrap_err();
+        assert_eq!(
+            decode_workbook(InvokeBody::Json(serde_json::json!({"data":data}))).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            decode_workbook(InvokeBody::Raw(data)).unwrap_err(),
+            expected
+        );
+        assert!(decode_workbook(InvokeBody::Json(serde_json::json!([256]))).is_err());
+        assert!(decode_workbook(InvokeBody::Json(serde_json::json!(null))).is_err());
+        assert!(
+            decode_workbook(InvokeBody::Raw(vec![0; 16 * 1024 * 1024 + 1]))
+                .unwrap_err()
+                .contains("too large")
+        );
+    }
 
     #[test]
     fn column_letters_follow_excel() {

@@ -7,14 +7,15 @@
  * 文件树右键的入口不走这里——它有自己的横幅回执，只共用 `convertJobs` 的占位。
  */
 
+import { ownsProject, revealProjectResult } from "../../stores/projectSession";
 import { useProjectStore } from "../../stores/projectStore";
 import { convertProjectFile } from "../../lib/import";
 import { isSamePath } from "../../lib/paths";
 import { beginConvert, convertBlocker, endConvert, useConvertJobs } from "./convertJobs";
 
 export function useConvertDoc(path: string) {
-  const refreshFileTree = useProjectStore((s) => s.refreshFileTree);
-  const setActiveFilePath = useProjectStore((s) => s.setActiveFilePath);
+  const projectPath = useProjectStore(s => s.projectPath);
+  const projectSession = useProjectStore(s => s.projectSession);
   const jobs = useConvertJobs();
   // 同一文件夹里正在转的那一份（可能就是自己）——在就等（见 convertJobs 文首）。
   const blocker = convertBlocker(jobs, path);
@@ -23,18 +24,14 @@ export function useConvertDoc(path: string) {
 
   /** Resolves to the failure's reason, or `null` when it converted (or was already running). */
   const run = async (): Promise<string | null> => {
-    if (!beginConvert(path)) return null;
-    const project = useProjectStore.getState().projectPath;
+    const session = { projectPath, projectSession };
+    if (!ownsProject(session, useProjectStore.getState()) || !beginConvert(path)) return null;
     let failure: string | undefined;
     try {
       const target = await convertProjectFile(path);
-      // 转换途中换了项目：新项目的树不用刷，转出来的那一篇也不属于它，不跳过去。
-      if (useProjectStore.getState().projectPath !== project) return null;
-      await refreshFileTree();
-      // 成功不留痕迹：转出来的那一篇立刻成为当前文档，面包屑自己就把话说了。
-      setActiveFilePath(target);
+      await revealProjectResult(session, useProjectStore.getState, target);
     } catch (e) {
-      failure = e instanceof Error ? e.message : String(e);
+      if (ownsProject(session, useProjectStore.getState())) failure = e instanceof Error ? e.message : String(e);
     } finally {
       endConvert(path, failure);
     }

@@ -85,7 +85,7 @@ vi.mock("../loreStore", () => ({
 }));
 vi.mock("../editorStore", () => ({
   useEditorStore: {
-    getState: () => ({ saveTimer: null, isDirty: false, filePath: null, saveNow: vi.fn(), setDocCounts: vi.fn() }),
+    getState: () => ({ saveTimer: null, isDirty: false, filePath: null, saveNow: vi.fn() }),
     setState: vi.fn(),
   },
 }));
@@ -135,6 +135,23 @@ beforeEach(() => {
 afterEach(() => resetActiveWorkspace());
 
 describe("openProject", () => {
+  it.each(["success", "failure"])("drops a late file-tree %s even after reopening A", async result => {
+    const a = "D:/projects/a";
+    await openProject(a);
+    const initial = useProjectStore.getState();
+    let complete!: () => void;
+    h.readDirRecursive.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      complete = () => result === "success" ? resolve([]) : reject(new Error("old"));
+    }));
+    const late = initial.refreshFileTree();
+    await openProject("D:/projects/b");
+    await openProject(a);
+    const reopened = useProjectStore.getState();
+    expect(reopened.projectSession).toBeGreaterThan(initial.projectSession);
+    complete();
+    await late;
+    expect(useProjectStore.getState().fileTree).toBe(reopened.fileTree);
+  });
   it("activates the project's packs and scaffolds their categories", async () => {
     h.loadProfileFileMock.mockResolvedValue(selectionOf(TTRPG_PROFILE));
 

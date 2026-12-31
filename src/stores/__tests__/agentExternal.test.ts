@@ -64,7 +64,7 @@ vi.mock("../../lib/fs/fileio", async (importOriginal) => {
 });
 
 vi.mock("../projectStore", () => ({
-  useProjectStore: { getState: () => ({ projectPath: env.project, refreshFileTree: async () => {} }) },
+  useProjectStore: { getState: () => ({ projectPath: env.project, projectSession: 1, refreshFileTree: async () => {} }) },
   loreOrganizer: () => ({}),
 }));
 
@@ -276,7 +276,7 @@ describe("external agent chat wiring (agy + codex)", () => {
         kind: "external",
         agentId: "codex",
         key: "a",
-        projectPath: "/proj",
+        projectPath: "/proj", projectSession: 1,
         message: "hi",
         rawMessage: "hi",
         refs: [],
@@ -346,7 +346,7 @@ describe("external agent chat wiring (agy + codex)", () => {
         kind: "external",
         agentId: "codex",
         key: "a",
-        projectPath: "/proj",
+        projectPath: "/proj", projectSession: 1,
         message: "draw",
         rawMessage: "draw",
         refs: [],
@@ -573,7 +573,7 @@ describe("external agent chat wiring (agy + codex)", () => {
         kind: "external",
         agentId: "agy",
         key: "a",
-        projectPath: "/proj",
+        projectPath: "/proj", projectSession: 1,
         message: "go",
         rawMessage: "go",
         refs: [],
@@ -623,7 +623,7 @@ describe("external agent chat wiring (agy + codex)", () => {
         kind: "external",
         agentId: "agy",
         key: "a",
-        projectPath: "/proj",
+        projectPath: "/proj", projectSession: 1,
         message: "go2",
         rawMessage: "go2",
         refs: [],

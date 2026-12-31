@@ -16,8 +16,8 @@
     "responsibility": "管理 API 与配置变更",
     "task": "阶段 1 · A4 → 阶段 3",
     "acceptance": "并发写、重载和失败恢复",
-    "status": "待审",
-    "lines": 1561
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 1541
   },
   "server/src/bin/tray.rs": {
     "originalPath": "server/src/bin/tray.rs",
@@ -26,8 +26,8 @@
     "responsibility": "托盘交互与配置入口",
     "task": "阶段 1 · A4",
     "acceptance": "托盘与管理端并发修改",
-    "status": "待审",
-    "lines": 731
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 727
   },
   "server/src/config.rs": {
     "originalPath": "server/src/config.rs",
@@ -36,18 +36,18 @@
     "responsibility": "服务配置读取和验证",
     "task": "阶段 1 · A4",
     "acceptance": "无效配置、默认值及重载失败",
-    "status": "待审",
-    "lines": 731
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 743
   },
   "server/src/routes.rs": {
     "originalPath": "server/src/routes.rs",
     "originalLines": 839,
     "owner": "服务端",
     "responsibility": "同步 API 路由",
-    "task": "阶段 3 · 服务端职责复核",
+    "task": "阶段 1 · A4 → 阶段 3 · 服务端职责复核",
     "acceptance": "认证与错误响应",
-    "status": "待审",
-    "lines": 839
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 825
   },
   "server/src/store.rs": {
     "originalPath": "server/src/store.rs",
@@ -106,8 +106,8 @@
     "responsibility": "演示文稿解析",
     "task": "阶段 1 · A3 → 阶段 3",
     "acceptance": "损坏输入与响应性",
-    "status": "待审",
-    "lines": 849
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 856
   },
   "src/components/ai/AgentChat.tsx": {
     "originalPath": "src/components/ai/AgentChat.tsx",
@@ -136,8 +136,8 @@
     "responsibility": "任务参数、预算与结果展示",
     "task": "阶段 1 · A1 → 阶段 3",
     "acceptance": "中英文任务预估与发送一致",
-    "status": "待审",
-    "lines": 2461
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 2453
   },
   "src/components/ai/ApprovalCard.tsx": {
     "originalPath": "src/components/ai/ApprovalCard.tsx",
@@ -216,8 +216,8 @@
     "responsibility": "文件树、导入和转写",
     "task": "阶段 1 · A2b → 阶段 3",
     "acceptance": "项目切换、计费审批、源文件不变",
-    "status": "待审",
-    "lines": 2334
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 2325
   },
   "src/components/layout/GoogleSlidesBars.tsx": {
     "originalPath": "src/components/layout/GoogleSlidesBars.tsx",
@@ -1146,28 +1146,28 @@
     "responsibility": "聊天队列执行",
     "task": "阶段 1 · A2 → 阶段 3",
     "acceptance": "中止、恢复与项目切换",
-    "status": "待审",
-    "lines": 1199
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 1185
   },
   "src/stores/agent/types.ts": {
     "originalPath": "src/stores/agent/types.ts",
     "originalLines": 601,
     "owner": "Agent",
     "responsibility": "聊天状态类型",
-    "task": "阶段 3 · Agent职责复核",
+    "task": "阶段 1 · A2 → 阶段 3 · Agent职责复核",
     "acceptance": "严格类型检查和快照恢复",
-    "status": "待审",
-    "lines": 601
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 603
   },
   "src/stores/agentStore.ts": {
     "originalPath": "src/stores/agentStore.ts",
     "originalLines": 1778,
     "owner": "Agent",
     "responsibility": "会话状态与审批队列",
-    "task": "阶段 3 · Agent职责复核",
+    "task": "阶段 1 · A2 → 阶段 3 · Agent职责复核",
     "acceptance": "并行、审批作用域与取消",
-    "status": "待审",
-    "lines": 1778
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 1775
   },
   "src/stores/aiStore.ts": {
     "originalPath": "src/stores/aiStore.ts",
@@ -1186,8 +1186,8 @@
     "responsibility": "任务运行、审批、多稿与预算",
     "task": "阶段 1 · A1/A2 → 阶段 3",
     "acceptance": "aiTaskDrafts、预估一致和跨项目隔离",
-    "status": "待审",
-    "lines": 1384
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 1332
   },
   "src/stores/appStore.ts": {
     "originalPath": "src/stores/appStore.ts",
@@ -1216,8 +1216,8 @@
     "responsibility": "索引刷新与条目编辑",
     "task": "阶段 1 · A2 → 阶段 3",
     "acceptance": "loreStoreScan、loreStoreRefresh 与迟到结果",
-    "status": "待审",
-    "lines": 537
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 553
   },
   "src/stores/projectStore.ts": {
     "originalPath": "src/stores/projectStore.ts",
@@ -1226,8 +1226,8 @@
     "responsibility": "项目切换与文件树",
     "task": "阶段 1 · A2/A2b → 阶段 3",
     "acceptance": "A→B→A、关闭及旧刷新隔离",
-    "status": "待审",
-    "lines": 1009
+    "status": "阶段 1 已复核，阶段 3 待审",
+    "lines": 1003
   },
   "src/stores/roleplayStore.ts": {
     "originalPath": "src/stores/roleplayStore.ts",

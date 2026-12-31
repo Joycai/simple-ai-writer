@@ -37,6 +37,7 @@ describe("editorStore.loadFile — failed read", () => {
   });
 
   it("leaves filePath null and records loadError, instead of attaching the failed path to empty content", async () => {
+    useEditorStore.setState({ wordCount: 10, charCount: 12 });
     h.readFile.mockRejectedValueOnce(new Error("invalid utf-8"));
 
     await useEditorStore.getState().loadFile("/proj/writing/broken.md");
@@ -44,6 +45,7 @@ describe("editorStore.loadFile — failed read", () => {
     const state = useEditorStore.getState();
     expect(state.filePath).toBeNull();
     expect(state.content).toBe("");
+    expect(state).toMatchObject({ wordCount: 0, charCount: 0 });
     expect(state.loadError).toEqual({ path: "/proj/writing/broken.md", message: "Error: invalid utf-8" });
   });
 

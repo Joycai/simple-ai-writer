@@ -1,3 +1,4 @@
+import type { ToolContext } from "../lib/agent/toolTypes";
 import { create } from "zustand";
 import {
   scanLore,
@@ -91,7 +92,7 @@ interface LoreState {
   mutationSeq: number;
   markMutated: () => void;
 
-  scanProject: (projectPath: string) => Promise<void>;
+  scanProject: (projectPath: string, current?: () => boolean) => Promise<void>;
   /** 读一次这个分类的说明摘要进 `categoryNotes`；已读过就不再读盘。 */
   loadCategoryNote: (projectPath: string, categoryId: string) => Promise<void>;
   /** 说明刚被写过：逐出缓存，墙下一次筛到它时重读。 */
@@ -113,7 +114,7 @@ interface LoreState {
    * 的文件夹里。逐条调 `refreshEntity` 会排 N 次队（每次一个 `set`，界面重渲染
    * N 次）；这里一次读完、一次换进去。N 为 0 时什么都不做。
    */
-  refreshEntities: (projectPath: string, targets: readonly LoreEntityAddress[]) => Promise<void>;
+  refreshEntities: (projectPath: string, targets: readonly LoreEntityAddress[], current?: () => boolean) => Promise<void>;
   /** 切换取材范围并记住（null 或空 ＝ 全部）。 */
   setScope: (projectPath: string | null, scope: LoreScope) => void;
   /** Ask the lore wall to open AI-extract seeded with this passage. */
@@ -168,6 +169,22 @@ let queued: Promise<void> | null = null;
 let queuedToken: object | null = null;
 /** Which project `queued` will scan — a project switch must not be served the old one. */
 let queuedPath: string | null = null;
+// Only share pending reads with the same cancellation lifetime.
+let queuedGuard: (() => boolean) | undefined;
+
+export function runLoreRefresh(projectPath: string, current: () => boolean): NonNullable<ToolContext["onLoreChanged"]> {
+  return async (changed) => {
+    if (!current()) return;
+    const lore = useLoreStore.getState();
+    if (changed) {
+      await lore.refreshEntities(projectPath, Array.isArray(changed) ? changed : [changed], current);
+    } else {
+      await lore.scanProject(projectPath, current);
+      if (current()) lore.markMutated();
+    }
+    if (current()) return useLoreStore.getState().index;
+  };
+}
 /** Scans scheduled and not yet finished, so `isLoading` doesn't flicker between them. */
 let activeScans = 0;
 /** Which project the installed index describes — `refreshEntity` must not patch another's. */
@@ -177,7 +194,8 @@ let scannedPath: string | null = null;
  * The full walk, under the loading flag. Only ever run from inside the queue
  * (`scanProject`'s walk, or `refreshEntity` falling back to it).
  */
-async function walkProject(projectPath: string): Promise<void> {
+async function walkProject(projectPath: string, current?: () => boolean): Promise<void> {
+  if (current && !current()) return;
   activeScans++;
   useLoreStore.setState({ isLoading: true });
   try {
@@ -186,6 +204,7 @@ async function walkProject(projectPath: string): Promise<void> {
     // 这里不会把会话中途的切换覆盖掉。`parseScopePref` 兼容旧的单集合裸字符串。
     const scope = parseScopePref(readPref(`${LORE_SCOPE_PREFIX}${projectPath}`));
     const index = await scanLore(projectPath);
+    if (current && !current()) return;
     // 换了项目，上一个项目的分类说明不能跟着来；同一项目重扫时留着（说明不在索引里，
     // 重扫不会重读它，写盘那一侧自己会逐出）。
     const switched = scannedPath !== projectPath;
@@ -274,16 +293,17 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     writePref(LORE_DETAIL_MODE_PREF, mode);
   },
 
-  scanProject: (projectPath) => {
+  scanProject: (projectPath, current) => {
+    if (current && !current()) return Promise.resolve();
     // Share a scan that is queued but not yet reading disk — see the note above.
-    if (queued && queuedPath === projectPath) return queued;
+    if (queued && queuedPath === projectPath && queuedGuard === current) return queued;
 
     const token = {};
     const walk = () => {
       // Claimed here, not when scheduled: this scan's view of disk is fixed
       // from now on, so a caller arriving later must schedule its own.
-      if (queuedToken === token) { queued = null; queuedToken = null; queuedPath = null; }
-      return walkProject(projectPath);
+      if (queuedToken === token) { queued = null; queuedToken = null; queuedPath = null; queuedGuard = undefined; }
+      return walkProject(projectPath, current);
     };
 
     // `.then(walk, walk)` rather than `.then(walk)`: a scan that failed must not
@@ -294,12 +314,14 @@ export const useLoreStore = create<LoreState>((set, get) => ({
     queued = promise;
     queuedToken = token;
     queuedPath = projectPath;
+    queuedGuard = current;
     return promise;
   },
 
   refreshEntity: (projectPath, target) => get().refreshEntities(projectPath, [target]),
 
-  refreshEntities: (projectPath, targets) => {
+  refreshEntities: (projectPath, targets, current) => {
+    if (current && !current()) return Promise.resolve();
     // 同一条目被列两次（归入 A 又移出 B 这种）只读一遍。
     const wanted = new Map<string, LoreEntityAddress>();
     for (const t of targets) wanted.set(t.dirPath, t);
@@ -307,23 +329,25 @@ export const useLoreStore = create<LoreState>((set, get) => ({
 
     // A full scan that is queued but not yet reading disk will see this write
     // too — same sharing rule as scanProject, same reason it is safe.
-    if (queued && queuedPath === projectPath) return queued;
+    if (queued && queuedPath === projectPath && queuedGuard === current) return queued;
 
+    const rescan = async () => {
+      await walkProject(projectPath, current);
+      if (!current || current()) get().markMutated();
+    };
     const patch = async () => {
+      if (current && !current()) return;
       // Decided here, inside the queue, not when scheduled: a project switch
       // ahead of us in the chain would otherwise be patched with the previous
       // project's entity. And `walkProject` directly rather than `scanProject`
       // — scheduling behind `chain` from inside it would wait on itself.
-      if (scannedPath !== projectPath) {
-        await walkProject(projectPath);
-        set((s) => ({ mutationSeq: s.mutationSeq + 1 }));
-        return;
-      }
+      if (scannedPath !== projectPath) return rescan();
       // 全部读完再动索引，`get().index` 才只在 await 之后读一次——和单条版本
       // 一样的理由，只是这里有 N 个 await 要跨过去。
       const fresh: { target: LoreEntityAddress; entity: LoreEntity }[] = [];
       for (const target of wanted.values()) {
         fresh.push({ target, entity: await scanEntity(target.category, target.id, target.dirPath) });
+        if (current && !current()) return;
       }
       const index = get().index;
       const patched: LoreIndex = {};
@@ -331,17 +355,9 @@ export const useLoreStore = create<LoreState>((set, get) => ({
         const list = patched[target.category] ?? index[target.category];
         // The run's snapshot and the index disagree on where this entity is:
         // one more walk is cheaper than being wrong about a folder.
-        if (!list) {
-          await walkProject(projectPath);
-          set((s) => ({ mutationSeq: s.mutationSeq + 1 }));
-          return;
-        }
+        if (!list) return rescan();
         const at = list.findIndex((e) => e.dirPath === target.dirPath);
-        if (at < 0) {
-          await walkProject(projectPath);
-          set((s) => ({ mutationSeq: s.mutationSeq + 1 }));
-          return;
-        }
+        if (at < 0) return rescan();
         const next = patched[target.category] ?? list.slice();
         next[at] = entity;
         patched[target.category] = next;

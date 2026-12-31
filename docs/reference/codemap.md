@@ -990,9 +990,11 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 - **`projectStore`** — 当前项目路径、文件树、活动文件，以及解析好的 `workspace`（启用了哪些能力包）。**组件订阅的是这里的 `workspace`**，不是 `lib/profile/active` 那个单例——单例不是响应式的。
 - **`bookmarkStore`** — Editorial Studio 写作书签（`write:bookmarks:` 按项目持久化），独立于知识库墙的钉选状态，供编辑器侧边书签抽屉与知识库条目卡片快速双向钉选。
 - **`editorStore`** — 编辑器内容、脏标记、视图模式（editor / split / preview）、保存调度、字数 / 字符数（从内容算出，所以跟内容住一起）。**不 import `projectStore`**——要同时看两边的东西放在 `openDocument.ts`。写盘与切换的时序规矩（`saveNow` 只「清」自己写出去的那份、同一路径的写盘排成一条链、`loadFile` 先读后 flush 再同一拍切换）写在 `docs/feature/html-artifact-plan.md` D5。
+  - `setContent` 同步发布正文、字符数、脏标记和保存计时器。[基线](../feature/architecture-performance-baseline.md)显示百万码元的主要开销在全文统计。自 10 万 UTF-16 码元起，字数和大纲按 120 ms 固定窗口合并，回调只读最新正文，持续输入也会更新。重新载入、直接清空及短文编辑都会替换大纲并取消等待。点击大纲经 `resolveHeadingLine` 即时核实待更新的行号，遇已删除或重名无法区分的目标则先刷新。字数保持原混排规则，逐个计数的中日文字符不截断相邻的非空白片段。
 - **`loreStore`** — 已索引的知识库条目、别名映射、条目摘要；项目打开时自动扫 `.ai-writer/lore/`（`scanLore`）。另带 `categoryNotes`：墙筛到某分类时读一次的分类说明摘要（`loadCategoryNote`，`null` 也缓存），换项目随索引清空、同项目重扫保留，`describe` 写盘经 `ToolAppState.categoryNoteWritten` 逐出一条——它**不在** `LoreIndex` 上，重扫读不到它（`docs/feature/lore/folder-note-plan.md` §5.2）。
 - **`aiStore`** — 供应商、模型、提示词。**API 密钥不在这里**：它们经 Rust 的 `secret_*` 命令住在 OS 钥匙串里（`src/lib/keyStore.ts`），这个 store 只存「有哪些 provider」，而那几行也是「钥匙串里有哪些账户」的唯一记录（见 `appReset` 的顺序规矩）。
 - **`outputRecoveryStore`** — 项目级恢复列表、流式正文检查点和按大纲分节生成；恢复只续写文字，绝不复原审批授权。
+- **`projectSession`** — 每次打开或关闭项目递增，即使 A→B→A 也不复用旧会话。聊天和生成通过 `runLoreRefresh` 将会话与运行身份传入知识库队列，入队、执行和发布前复核。只有相同守卫能共用扫描，避免取消一轮后漏掉另一轮请求。合法跨项目全扫仍可执行。文件树和顶栏转换使用 `revealProjectResult` 在刷新前后校验，转写确认只消费一次，已付费的请求按发起路径记账、写回，不能激活新项目文件。
 - **`aiTaskStore`** — 正在跑的 AI 任务：流式输出、token 用量、中断信号。任务按声明的 `tools` / `target` / `continuation` 分支，**从不按 id 分支**。
 - **`aiTaskBadge.ts`** — 启动后常驻的系统红点。复用任务 store 的运行状态，`lib/aiActivity.ts` 跟踪统一 Agent、模型调用、生图、转写及语义索引的向量生成，所以独立入口也能点亮红点。审批卡按运行的 controller 暂停所属任务，另一个仍在执行的任务继续点亮红点。系统更新串行发送，临时失败会有限重试，避免较早的更新覆盖最终状态或红点在任务结束后滞留。Windows 使用任务栏叠加图标，macOS 使用带圆点的 Dock tile，每个项目进程管理自己的徽标。
 - **`agentStore`** — 对话助手的家：L2 审批队列 **和** 会话状态。同时开几个会话（`chats: Record<key, LiveChat>` + `activeChatKey` 一根轴，`runningChats` / `chatQueue` 另一根，信号量在 `lib/agent/scheduler.ts`，与 roleplay 共用）；每张卡片带 `surface: chat:<key>`，「本次都批准」的 key 是 `chatAutoApproveKey(key)` 而不是一个共享字面量。

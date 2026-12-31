@@ -68,9 +68,6 @@ pub struct AppState {
     /// has to be accepted by the very next request, which is only true if the
     /// token check reads this rather than a copy taken at startup.
     pub config: RwLock<Config>,
-    /// The process arguments, kept so a reload can resolve `--config` the same
-    /// way the original load did.
-    pub argv: Vec<String>,
     pub sessions: SessionStore,
     pub audit: AuditLog,
     pub started_at_ms: u64,
@@ -79,17 +76,6 @@ pub struct AppState {
 impl AppState {
     pub fn config(&self) -> std::sync::RwLockReadGuard<'_, Config> {
         self.config.read().expect("config lock poisoned")
-    }
-
-    /// Re-read the config file after the console wrote it.
-    ///
-    /// A failed reload leaves the running configuration in place and reports
-    /// why: the file has already been written by then, and swapping in a broken
-    /// configuration would take away the console that is the way to fix it.
-    pub fn reload_config(&self) -> Result<(), String> {
-        let fresh = Config::load(&self.argv)?;
-        *self.config.write().expect("config lock poisoned") = fresh;
-        Ok(())
     }
 }
 

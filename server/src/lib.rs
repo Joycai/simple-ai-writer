@@ -75,10 +75,7 @@ pub struct BoundServer {
 }
 
 /// Open the store, assemble the router and bind the listen address.
-///
-/// `argv` is kept on [`AppState`] because the admin console's "reload config"
-/// re-runs `Config::load` with the same arguments the process started with.
-pub async fn bind(config: Config, argv: Vec<String>) -> Result<BoundServer, String> {
+pub async fn bind(config: Config) -> Result<BoundServer, String> {
     let store = Store::new(config.server.data_dir.clone()).map_err(|e| {
         format!(
             "could not open the data directory {:?}: {e}",
@@ -94,7 +91,6 @@ pub async fn bind(config: Config, argv: Vec<String>) -> Result<BoundServer, Stri
     let state = Arc::new(AppState {
         store,
         config: RwLock::new(config),
-        argv,
         sessions: SessionStore::default(),
         audit,
         started_at_ms: now_ms(),

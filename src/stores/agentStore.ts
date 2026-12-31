@@ -1134,11 +1134,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // says by the time a slot frees up.
     const { models, providers, activeModelId, modelGroups } = useAiStore.getState();
     const resolved = resolveConn(models, providers, activeModelId, modelGroups, canAutoSelectAsChat);
-    const { projectPath } = useProjectStore.getState();
-    // One atomic read of the focused document, held for the whole turn — see
-    // openDocument.WritingFocus for why this must not be recomposed per use.
-    // Read now, not when the job starts: the author asked about the document
-    // they were looking at when they pressed Enter.
+    const { projectPath, projectSession } = useProjectStore.getState();
+    // Capture session and focus together, before reading references.
     const focus = getWritingFocus();
     if (!projectPath) { patchChat(set, key, { error: i18n.t("ai.errors.noProject") }); return; }
 
@@ -1200,7 +1197,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           kind: "external",
           agentId,
           key,
-          projectPath,
+          projectPath, projectSession,
           message: promptText,
           rawMessage: message,
           refs,
@@ -1271,14 +1268,14 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // The awaits above (reading @-referenced files can take a while) are the
     // one window in which an idle tab can be closed under a send. A job for a
     // conversation that no longer exists would spend a model call on nothing.
-    if (!get().chats[key]) return;
+    if (!get().chats[key] || useProjectStore.getState().projectSession !== projectSession) return;
     // On screen at once, whatever the queue says: the author's words are the
     // record of what was asked, and the empty assistant turn is where the
     // answer — or the wait for a slot — is drawn.
     patchChat(set, key, (c) => ({ turns: [...c.turns, userTurn, assistantTurn], error: null }));
     set((s) => ({
       chatQueue: [...s.chatQueue, {
-        key, projectPath, focus, message, quoted, refs, opts,
+        key, projectPath, projectSession, focus, message, quoted, refs, opts,
         model, provider, modelGroup: resolved.modelGroup, effectiveSubs, wireMessage, matchText, composed, imagePaths,
         userTurnId: userTurn.id,
         assistantTurnId: assistantTurn.id,
@@ -1510,7 +1507,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       // or a pending autosave would recreate it.
       const { saveTimer } = useEditorStore.getState();
       if (saveTimer) clearTimeout(saveTimer);
-      useEditorStore.setState({ content: "", filePath: null, headings: [], isDirty: false, saveTimer: null });
+      useEditorStore.setState({ content: "", filePath: null, headings: [], wordCount: 0, charCount: 0, isDirty: false, saveTimer: null });
       useProjectStore.getState().setActiveFilePath(null);
     }
   },

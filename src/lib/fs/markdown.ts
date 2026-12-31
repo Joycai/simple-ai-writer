@@ -260,8 +260,21 @@ function unquote(s: string): string {
 }
 
 export function countWords(text: string): number {
-  // Count CJK characters as individual words, split Latin on whitespace
-  const cjk = (text.match(/[一-鿿぀-ゟ゠-ヿ]/g) || []).length;
-  const latin = (text.replace(/[一-鿿぀-ゟ゠-ヿ]/g, "").match(/\S+/g) || []).length;
-  return cjk + latin;
+  // Equivalent to removing counted CJK characters before splitting on
+  // whitespace. "a中b" is two words. Avoid a match array per character.
+  let words = 0;
+  let inWord = false;
+  const whitespace = /\s/;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3040 && code <= 0x30ff)) {
+      words++;
+    } else if (whitespace.test(text[i])) {
+      inWord = false;
+    } else if (!inWord) {
+      words++;
+      inWord = true;
+    }
+  }
+  return words;
 }

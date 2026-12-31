@@ -258,10 +258,7 @@ mod app {
             let bind_addr = config.server.bind;
             self.config = Some(config.clone());
 
-            let bound = match self
-                .rt
-                .block_on(aiw_kb_server::bind(config, self.argv.clone()))
-            {
+            let bound = match self.rt.block_on(aiw_kb_server::bind(config)) {
                 Ok(b) => b,
                 Err(e) => {
                     // The reason `bind` exists as its own step: this dialog.
@@ -492,9 +489,8 @@ mod app {
                 }
             }
             let value = picked.to_string_lossy().replace('\\', "/");
-            if let Err(e) =
-                confedit::apply(&config.file_path, &[Setting::Str("server.data_dir", value)])
-            {
+            let live = std::sync::RwLock::new(config);
+            if let Err(e) = confedit::apply(&live, &[Setting::Str("server.data_dir", value)]) {
                 error_dialog("数据目录", &format!("写配置文件失败，未切换：{e}"));
                 if was_running {
                     self.start();
@@ -503,8 +499,8 @@ mod app {
             }
             if was_running {
                 self.start();
-            } else if let Ok(c) = Config::load(&self.argv) {
-                self.config = Some(c);
+            } else {
+                self.config = Some(live.into_inner().expect("private tray config"));
             }
             // The log file follows the data directory, but tracing was pinned
             // to the old location when this process initialised it — worth one

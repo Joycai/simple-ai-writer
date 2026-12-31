@@ -30,6 +30,94 @@ vi.mock("../../lib/fs/fileio", () => ({
 }));
 
 import { useEditorStore } from "../editorStore";
+import { countWords, extractHeadings } from "../../lib/fs/markdown";
+
+describe("large document edits", () => {
+  const large = "文".repeat(100_000);
+  const state = useEditorStore.getState;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useEditorStore.setState({ ...useEditorStore.getInitialState(), filePath: "/a.md" });
+    h.writeFile.mockClear();
+  });
+  afterEach(() => {
+    vi.clearAllTimers();
+    useEditorStore.setState({ ...useEditorStore.getInitialState(), headings: [] });
+    vi.useRealTimers();
+  });
+
+  it("publishes text immediately and combines a burst, including an IME commit", async () => {
+    const first = large + "\n# zhong";
+    const final = large + "\n# 中文";
+    state().setContent(first);
+    vi.advanceTimersByTime(80);
+    state().setContent(final);
+    expect(state()).toMatchObject({ content: final, charCount: final.length, wordCount: 0, isDirty: true });
+    expect(state().saveTimer).not.toBeNull();
+    vi.advanceTimersByTime(40);
+    expect(state().wordCount).toBe(countWords(final));
+    expect(state().headings).toEqual(extractHeadings(final));
+    expect(state().isDirty).toBe(true);
+    await vi.advanceTimersByTimeAsync(1960);
+    expect(h.writeFile).toHaveBeenCalledExactlyOnceWith("/a.md", final);
+  });
+
+  it("does not postpone updates indefinitely or interfere with a manual save", async () => {
+    for (let i = 0; i < 10; i++) {
+      state().setContent(large + "字".repeat(i));
+      vi.advanceTimersByTime(40);
+    }
+    expect(state().wordCount).toBe(large.length + 8);
+    await state().saveNow();
+    expect(h.writeFile).toHaveBeenCalledExactlyOnceWith("/a.md", large + "字".repeat(9));
+    vi.advanceTimersByTime(200);
+    expect(state()).toMatchObject({ wordCount: large.length + 9, isDirty: false, saveTimer: null });
+  });
+
+  it("resolves shifted headings and skips stale or ambiguous destinations", () => {
+    state().setContent("# hello");
+    const first = state().headings[0];
+    state().setContent(large + "\n# hello");
+    expect(state().resolveHeadingLine(first)).toBe(1);
+    expect(state().resolveHeadingLine(first)).toBeNull();
+    const current = state().headings[0];
+    state().setContent(large + "\n# hello\n# hello");
+    expect(state().resolveHeadingLine(current)).toBeNull();
+    state().setContent("# hello\n# hello");
+    expect(state().resolveHeadingLine(state().headings[1])).toBe(1);
+  });
+
+  it("keeps a failed write dirty when deferred statistics settle", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      state().setContent(large);
+      h.writeFile.mockRejectedValueOnce(new Error("disk full"));
+      await expect(state().saveNow()).rejects.toThrow("disk full");
+      vi.advanceTimersByTime(200);
+      expect(state()).toMatchObject({ content: large, wordCount: large.length, isDirty: true });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("never restores a pending edit after an undo, reload, failed load or direct reset", async () => {
+    state().setContent(large);
+    state().setContent("undo");
+    vi.advanceTimersByTime(200);
+    expect(state().wordCount).toBe(1);
+    state().setContent(large);
+    await state().loadFile("/a.md");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(state().wordCount).toBe(1);
+    state().setContent(large);
+    h.readFile.mockRejectedValueOnce(new Error("unreadable"));
+    await state().loadFile("/a.md");
+    expect(state()).toMatchObject({ wordCount: 0, charCount: 0, headings: [] });
+    state().setContent(large);
+    useEditorStore.setState({ filePath: null, content: "", headings: [], isDirty: false, charCount: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe("editorStore.saveNow", () => {
   beforeEach(() => {

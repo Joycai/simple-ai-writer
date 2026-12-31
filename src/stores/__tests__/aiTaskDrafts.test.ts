@@ -136,6 +136,7 @@ vi.mock("../openDocument", () => ({
   getWritingFocus: () => ({ text: h.manuscript, filePath: "/proj/writing/a.md", settled: true }),
 }));
 vi.mock("../loreStore", () => ({
+  runLoreRefresh: () => vi.fn(),
   useLoreStore: { getState: () => ({ scope: ["elsewhere"], index: h.stateGroups ? { people: [{ dirPath: h.pinDir, stateGroups: [{ id: "outfit" }], facets: [{ file: "Look#1.md" }] }] } : {} }) },
 }));
 vi.mock("../projectStore", () => ({
@@ -176,6 +177,7 @@ vi.mock("../appStore", () => ({
   },
 }));
 
+import { resolveTaskInstruction } from "../../lib/context/taskInstruction";
 import { useAiTaskStore } from "../aiTaskStore";
 import { assembleContext, resolveEditRange } from "../../lib/context/rag";
 import { loadApiKey } from "../../lib/keyStore";
@@ -821,6 +823,20 @@ describe("runTask — current file", () => {
 });
 
 describe("runTask — instruction", () => {
+  it.each(["agent", "polish", "custom"])("matches the forecast instruction at assembly for %s", async id => {
+    const prompts = [{ id: "p", name: "override", scene: id, content: "prefix" }];
+    useAiStore.setState({ prompts: prompts as never });
+    const actual = await instructionOf(id, "ask");
+    expect(actual).toBe(resolveTaskInstruction({
+      task: taskById(id), prompts, documentText: h.manuscript, ask: "ask", workflow: "ai.instructions.workflows",
+    }));
+  });
+
+  it("does not forecast a stale task into a request", async () => {
+    await useAiTaskStore.getState().runTask("removed-pack.task");
+    expect(assembleContext).not.toHaveBeenCalled();
+    expect(useAiTaskStore.getState().error).toBe("ai.errors.taskNotFound");
+  });
   it("uses the task's built-in instruction key", async () => {
     // i18n is mocked to echo keys, so this asserts *which* key was resolved.
     expect(await instructionOf("polish")).toBe("ai.instructions.polish");

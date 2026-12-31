@@ -35,31 +35,69 @@ async function measure(name, fn) {
   }
 }
 
-async function edit(size) {
+async function edit(size, react) {
   const paragraph = "# 标题\n" + ("文字".repeat(49) + "\n").repeat(10);
   const doc = paragraph.repeat(Math.ceil(size / paragraph.length)).slice(0, size);
-  const view = new EditorView({ doc, parent: main });
   const store = useEditorStore.getState();
   check(store.filePath === null, "unexpected file");
   store.setContent(doc);
+  const initial = countWords(doc);
+  const loaded = performance.now();
+  while (useEditorStore.getState().wordCount !== initial) {
+    check(performance.now() - loaded < 2000, "initial stats timeout");
+    await frame();
+  }
+  const mounted = react ? await mountEditor() : null;
+  const view = mounted ? useEditorStore.getState().editorView : new EditorView({ doc, parent: main });
   await frame();
-  const metrics = { frame: [], stringify: [], store: [] };
+  const metrics = react ? { frame: [], stats: [] } : { frame: [], stats: [], stringify: [], store: [] };
+  const starts = [];
+  const unsubscribe = useEditorStore.subscribe(state => {
+    const applied = state.wordCount - initial;
+    const now = performance.now();
+    while (metrics.stats.length < Math.min(starts.length, applied)) {
+      metrics.stats.push(now - starts[metrics.stats.length]);
+    }
+  });
   for (let i = 0; i < count; i++) {
     const start = performance.now();
+    starts.push(start);
     view.dispatch({ changes: { from: 10 + i, insert: "字" } });
-    const before = performance.now();
-    const text = view.state.doc.toString();
-    const after = performance.now();
-    store.setContent(text);
-    metrics.store.push(performance.now() - after);
-    metrics.stringify.push(after - before);
+    if (!react) {
+      const before = performance.now();
+      const text = view.state.doc.toString();
+      const after = performance.now();
+      store.setContent(text);
+      metrics.store.push(performance.now() - after);
+      metrics.stringify.push(after - before);
+    }
+    check(useEditorStore.getState().content.length === size + i + 1, "stale content");
     metrics.frame.push((await frame()) - start);
   }
+  while (metrics.stats.length < count && performance.now() - starts.at(-1) < 2000) await frame();
+  unsubscribe();
+  check(metrics.stats.length === count, "statistics timeout");
   const final = useEditorStore.getState();
   check(final.content.length === size + count && final.wordCount === countWords(final.content)
     && JSON.stringify(final.headings) === JSON.stringify(extractHeadings(final.content)), "stale statistics");
-  view.destroy();
+  if (mounted) mounted.unmount();
+  else view.destroy();
   return metrics;
+}
+
+async function mountEditor() {
+  const { createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { flushSync } = await import("react-dom");
+  const { CodeEditor } = await import("../../src/components/editor/CodeEditor");
+  function Editor() {
+    const value = useEditorStore(s => s.content);
+    const onChange = useEditorStore(s => s.setContent);
+    return createElement(CodeEditor, { value, onChange });
+  }
+  const root = createRoot(main);
+  flushSync(() => root.render(createElement(Editor)));
+  return root;
 }
 
 async function search() {
@@ -83,12 +121,18 @@ async function search() {
 
 async function ipc(name, task) {
   await measure(name, async i => {
-    const native = invoke("pulse", { count });
+    const ready = new Channel();
+    const started = new Promise(resolve => { ready.onmessage = resolve; });
+    const native = invoke("pulse", { count, ready });
+    await Promise.race([started, native]);
     await wait(35);
     const start = performance.now();
-    await task(i);
-    const duration = performance.now() - start;
-    return { duration: [duration], heartbeat: await native };
+    let duration, extra;
+    try { extra = await task(i); duration = performance.now() - start; }
+    finally { await invoke("stop_pulse"); }
+    const heartbeat = await native;
+    check(heartbeat.reduce((a,b) => a+b, 0) >= duration, "incomplete heartbeat");
+    return { duration: [duration], heartbeat, ...extra };
   });
 }
 
@@ -112,19 +156,37 @@ async function presentation(n) {
 
 async function run() {
   report.version = await invoke("version");
+  if (xlsxOnly) return spreadsheets();
   const dir = await invoke("root");
   const srcDir = dir + "/lore";
   const destZip = dir + "/sample.zip";
   const prefix = "fixture";
+  if (!ipcOnly) {
+    await measure("edit100k", () => edit(100000, false));
+    await measure("edit1m", () => edit(1000000, false));
+    await measure("react100k", () => edit(100000, true));
+    await measure("react1m", () => edit(1000000, true));
+    if (editorOnly) return;
+    await measure("search", search);
+  }
   const slides = smoke ? 3 : 500;
   const deck = await presentation(slides);
-  await ipc("pptx", async () => {
-    const text = await invoke("pptx_to_markdown", { data: deck, assetDir: "images" });
-    check(text.markdown.includes("Sample-" + slides + "-"), "pptx content");
-  });
-  await measure("edit100k", () => edit(100000));
-  await measure("edit1m", () => edit(1000000));
-  await measure("search", search);
+  if (ioWait) {
+    await invoke("write_deck", { data: deck });
+    await ipc("page", async () => {
+      const page = await invoke("pptx_read_slides", { path: dir + "/deck.pptx", startSlide: slides });
+      check(page.markdown.includes("Sample-" + slides + "-"), "pptx page");
+    });
+    await ipc("entry", async () => {
+      const hash = await invoke("lore_entry_hash", { path: srcDir + "/fixture/0" });
+      check(hash.length === 64, "entry hash");
+    });
+  } else {
+    await ipc("pptx", async () => {
+      const text = await invoke("pptx_to_markdown", { data: deck, assetDir: "images" });
+      check(text.markdown.includes("Sample-" + slides + "-"), "pptx content");
+    });
+  }
   await ipc("idle", async () => {});
   await ipc("hash", async () => {
     const rows = await invoke("lore_tree_hashes", { path: srcDir, onProgress: new Channel() });
@@ -138,15 +200,48 @@ async function run() {
     const files = await invoke("unzip_from_path", { zipPath: destZip, destDir: dir + "/out" + i, prefix });
     check(files === (smoke ? 200 : 10000), "unzip count");
   });
+  if (ioWait) return;
+  await spreadsheets();
+}
+
+async function spreadsheets() {
   const rows = Array.from({ length: smoke ? 100 : 10000 }, (_, i) =>
     Array.from({ length: 10 }, (_, j) => ({ t: "n", v: i * 10 + j })));
+  const args = { sheets: [{ name: "Sample", rows, header: false }] };
+  const encoder = new TextEncoder();
+  if (xlsxOnly) {
+    const raw = encoder.encode(JSON.stringify(args));
+    await ipc("jsonTransport", async () => check(!(await invoke("raw_body", args)), "expected json"));
+    await ipc("binaryTransport", async () => check(await invoke("raw_body", raw), "expected bytes"));
+    await ipc("legacyWrite", async () => check((await invoke("xlsx_write_workbook", args)).length, "legacy invocation"));
+  }
   let bytes;
   await ipc("write", async () => {
-    bytes = await invoke("xlsx_write_workbook", { sheets: [{ name: "Sample", rows }] });
+    const frames = [];
+    let previous = performance.now();
+    const start = previous;
+    let active = true;
+    function tick() {
+      const now = performance.now();
+      frames.push(now - previous);
+      previous = now;
+      if (active) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+    const json = JSON.stringify(args);
+    const encodedAt = performance.now();
+    const payload = encoder.encode(json);
+    const sentAt = performance.now();
+    try { bytes = await invoke("xlsx_write_workbook", payload); }
+    finally { active = false; }
+    return { frames, stringify: [encodedAt - start], encode: [sentAt - encodedAt] };
   });
-  const data = Array.from(atob(bytes), c => c.charCodeAt(0));
+  const data = Uint8Array.from(atob(bytes), c => c.charCodeAt(0));
+  if (xlsxOnly) {
+    await ipc("legacyRead", async () => check((await invoke("xlsx_to_markdown", {data: Array.from(data)})).includes("Sample"), "legacy read"));
+  }
   await ipc("read", async () => {
-    const text = await invoke("xlsx_to_markdown", { data });
+    const text = await invoke("xlsx_to_markdown", data);
     // xlsx.rs deliberately caps the Markdown preview at 5,000 rows.
     check(text.includes(smoke ? "999" : "49999"), "xlsx content");
     if (!smoke) check(text.includes("5000 more row(s) not shown"), "xlsx truncation");

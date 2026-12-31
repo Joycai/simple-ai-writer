@@ -58,6 +58,10 @@ import { QuestionCard } from "./QuestionCard";
 import { AutoApproveChip } from "./AutoApproveChip";
 import { useAiStore } from "../../stores/aiStore";
 import { useDocFormatStore } from "../../stores/docFormatStore";
+import { resolveTaskInstruction } from "../../lib/context/taskInstruction";
+import { useWorkflowRoster } from "./useTaskForecast";
+import { presetForTools } from "../../lib/agent/presets";
+import { withCurrentTime } from "../../lib/context/clock";
 import { docxBriefingSection } from "../../lib/docx/briefing";
 import {
   useAppStore, LORE_BUDGET_MIN, LORE_BUDGET_MAX, LORE_BUDGET_OPTIONS,
@@ -1398,17 +1402,13 @@ export function AiPanel() {
   // otherwise run on their briefing alone, with no situation to work from.
   const needsAsk = !!runTaskDef.freeform && !customInstr.trim();
   // ── Context forecast ────────────────────────────────────────────────────────
-  // Must resolve the same way runTask does, or the forecast sizes a prompt the
-  // author is not actually going to send.
-  const systemPrompt = prompts.find((p) => p.id === activePromptId)?.content
-    ?? profileSystemPrompt();
-  // Mirrors how runTask builds the instruction, so the forecast sizes the prompt
-  // that is actually going to be sent.
-  const instructionText = runTaskDef.freeform
-    ? customInstr
-    : runTaskDef.instructionKey
-      ? t(runTaskDef.instructionKey, { length: continueLength })
-      : "";
+  const systemPrompt = withCurrentTime(prompts.find(p => p.id === activePromptId)?.content ?? profileSystemPrompt());
+  const workflow = useWorkflowRoster(!!presetForTools(runTaskDef.tools)?.tools.includes("read_workflow"), i18n.language);
+  const docx = useMemo(() => docxBriefingSection(docxPresets, docxDefaultId), [docxPresets, docxDefaultId]);
+  const instructionText = resolveTaskInstruction({
+    task: runTaskDef, prompts, ask: customInstr, length: isContinue ? continueLength : undefined,
+    documentText: content, workflow: workflow ?? undefined, docx,
+  });
   // Zero when the profile doesn't use memory, and not only because the load is
   // skipped: switching profiles mid-session leaves whatever memoryStore already
   // held for this document, and counting it here would forecast a layer runTask
@@ -1416,14 +1416,6 @@ export function AiPanel() {
   const memoryChars = usesMemory
     ? memory?.segments.reduce((n, s) => n + s.summary.length, 0) ?? 0
     : 0;
-
-  // 「可用排版格式」清单，runTask 也会接在 full 层任务的指令尾部。给的是未过滤
-  // 的字数——该不该算由 planForecast 按 runTask.tools 决定，那里已经管着另外三
-  // 条同源的分支。
-  const docxRosterChars = useMemo(
-    () => docxBriefingSection(docxPresets, docxDefaultId).length,
-    [docxPresets, docxDefaultId],
-  );
 
   // Same anchor runTask applies — the forecast must describe the request that
   // will actually be sent, not one built on an offset from another file.
@@ -1438,7 +1430,7 @@ export function AiPanel() {
   // 参考窗口 / 工具档 from it, so there is no second candidate to pick wrong.
   const documentRetrieval = useSyncExternalStore(subscribeSemanticPrefs,
     () => !!activeRel && documentWindowLimit(semanticPrefs(projectPath)) !== undefined);
-  const forecast = useMemo(
+  const estimate = useMemo(
     () =>
       planForecast({
         runTask: runTaskDef,
@@ -1452,7 +1444,6 @@ export function AiPanel() {
         providers,
         systemPromptChars: systemPrompt.length,
         instructionChars: instructionText.length,
-        docxRosterChars,
         isZh,
         selectionChars: selection.length,
         outlineChars: outline.length,
@@ -1467,13 +1458,14 @@ export function AiPanel() {
     [
       runTaskDef, limits.contextSize, limits.maxOutput, contextUtilization,
       loreBudgetTokens, subAgents, models, modelGroups, providers, systemPrompt.length, instructionText.length,
-      docxRosterChars, isZh,
+      isZh,
       selection.length, outline.length, additionalKnowledge.length, content, anchorOffset,
       contextChars, continueLength, memoryChars, documentRetrieval,
     ],
   );
   // Report/estimate conversions share the forecast's measured ratio when there
   // is one, so the panel never shows two different token counts for one block.
+  const forecast = workflow == null ? null : estimate;
   const charsPerToken = forecast?.charsPerToken ?? 3;
 
   // Forecast includes reserved (not necessarily present) book context. Only
@@ -2092,12 +2084,12 @@ export function AiPanel() {
           {/* Sticky action footer — cost forecast + Run/Stop, always reachable */}
           {(hasConfig || isRunning || isSettingUp) && (
             <div className={styles.configFooter}>
-              <ContextAllocation forecast={forecast} contextSize={limits.contextSize ?? 0} modelName={forecastModelName} />
+              {workflow != null && <ContextAllocation forecast={forecast} contextSize={limits.contextSize ?? 0} modelName={forecastModelName} />}
               <div className={styles.estimate}>
                 {forecastModelName && <span className={styles.estimateModel} title={forecastModelName}>{forecastModelName}</span>}
                 <span>
                   {t("ai.panel.estInput", { defaultValue: "预计输入" })}{" "}
-                  <strong>{forecast ? `${formatBudget(forecast.usedTokens)} tk` : "—"}</strong>
+                  <strong>{forecast ? `${formatBudget(forecast.usedTokens)} tk` : workflow === undefined ? t("common.loading") : "—"}</strong>
                 </span>
                 <span>
                   {t("ai.panel.estOutput", { defaultValue: "输出上限" })}{" "}

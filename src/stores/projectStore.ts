@@ -1,3 +1,4 @@
+import { ownsProject } from "./projectSession";
 import { create } from "zustand";
 import { authorizeProjectRoot, chooseAuthorizedProjectFolder } from "../lib/projectAuthorization";
 import { requiresFileAuthorization } from "../lib/distribution";
@@ -140,8 +141,8 @@ async function claimWorkspace(target: string): Promise<"claimed" | "focused-exis
 
 /** Reset the in-memory editor + lore state so stale content can't leak across projects. */
 function resetDocuments(): void {
-  useEditorStore.setState({ content: "", filePath: null, headings: [], isDirty: false, saveTimer: null });
-  useLoreStore.setState({ index: {}, selectedEntity: null, selectedFile: null, fileContent: "", isDirty: false, saveTimer: null });
+  useEditorStore.setState({ content: "", filePath: null, headings: [], wordCount: 0, charCount: 0, isDirty: false, saveTimer: null });
+  useLoreStore.setState({ index: {}, scope: null, categoryNotes: {}, selectedEntity: null, selectedFile: null, fileContent: "", isDirty: false, saveTimer: null });
 }
 
 /** `path` as the file tree spells it (case can differ on a case-insensitive disk). */
@@ -158,6 +159,7 @@ const DEFAULT_WORKSPACE = resolveWorkspace([NOVEL_PROFILE]);
 
 interface ProjectState {
   projectPath: string | null;
+  projectSession: number;
   /**
    * The merged view of every enabled pack plus the project's user-defined
    * categories. Mirrors the `lib/profile/active` singleton, which is what
@@ -420,6 +422,7 @@ export function loreOrganizer(): LoreOrganizer {
 
 export const useProjectStore = create<ProjectState>((set, get) => ({
   projectPath: null,
+  projectSession: 0,
   reloadCategoryDefinitions: async (projectPath) => {
     const selection = await loadProfileFile(projectPath);
     if (get().projectPath !== projectPath || !selection) return;
@@ -449,11 +452,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       : await (requiresFileAuthorization() ? chooseAuthorizedProjectFolder() : openProjectFolder());
     if (!target) return "cancelled";
 
-    // Conversations generating, queued or waiting in the project being left
-    // would be stopped by the switch. Single-conversation days never asked —
-    // the author could see the one run; with several on background tabs they
-    // may not remember, so ask once, listing them (设计稿 02b 屏 1j). Idle
-    // everywhere resolves true without a dialog.
+    // Ask once before stopping the previous project’s conversations.
     if (!isSamePath(get().projectPath, target)) {
       const leave = await hooks.confirmLeave(baseName(target) || target);
       if (!leave) return "cancelled";
@@ -492,13 +491,17 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       }
       await scaffoldProject(target, workspace.categories.map((c) => c.id));
       resetDb();
-      resetDocuments();
       await getDb(target);
+      resetDocuments();
       setActiveWorkspace(workspace);
-      set({ projectPath: target, workspace, customPacks: selection?.customPacks ?? [], customCategories: selection?.customCategories ?? [], categoryExtensions: selection?.categoryExtensions ?? {}, collections: selection?.collections ?? [], activeFilePath: null, fileTree: [], treeFor: null, expandedDirs: {}, clipboard: null });
-      useEditorStore.getState().setDocCounts(0, 0);
-      await get().refreshFileTree();
-      await useLoreStore.getState().scanProject(target);
+      set({ projectSession: get().projectSession + 1, projectPath: target, workspace, customPacks: selection?.customPacks ?? [], customCategories: selection?.customCategories ?? [], categoryExtensions: selection?.categoryExtensions ?? {}, collections: selection?.collections ?? [], activeFilePath: null, fileTree: [], treeFor: null, expandedDirs: {}, clipboard: null });
+      const session = get();
+      await session.refreshFileTree();
+      await useLoreStore.getState().scanProject(target, () => ownsProject(session, get()));
+      if (!ownsProject(session, get())) {
+        if (previous && freshClaim && !isSamePath(previous, get().projectPath)) void releaseProjectLock(previous);
+        return "cancelled";
+      }
       const app = useAppStore.getState();
       app.addRecentProject(target);
       if (requiresFileAuthorization() && typeof path === "string" && !isSamePath(path, target)) {
@@ -507,13 +510,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         if (app.pinnedProjects.some((p) => isSamePath(p, path))) app.pinProject(target);
         app.removeRecentProject(path);
       }
-      // Only now that the switch cannot fail: hand the previous workspace's
-      // lock back, so a sibling instance opening it warns no longer.
       if (previous && freshClaim) void releaseProjectLock(previous);
-      // Chat sessions are project-scoped: drop the previous project's from
-      // view and restore this one's newest.
       await hooks.onSwitched(target);
-      useComposerStore.getState().resetAll();
+      if (ownsProject(session, get())) useComposerStore.getState().resetAll();
       return "opened";
     } catch (err) {
       // The claim on a project that failed to open would otherwise linger
@@ -536,15 +535,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (!(await hooks.confirmLeave(null))) return;
     await flushDirtyDocuments();
     resetDocuments();
-    await hooks.onSwitched(null);
-    useComposerStore.getState().resetAll();
+    const projectSession = get().projectSession + 1;
     resetDb();
-    // Back to the default workspace: with no project open, anything that reads
-    // the active workspace must not still see the closed project's categories.
     resetActiveWorkspace();
-    set({ projectPath: null, workspace: DEFAULT_WORKSPACE, customPacks: [], customCategories: [], categoryExtensions: {}, collections: [], activeFilePath: null, fileTree: [], treeFor: null, expandedDirs: {}, clipboard: null });
-    useEditorStore.getState().setDocCounts(0, 0);
+    set({ projectSession, projectPath: null, workspace: DEFAULT_WORKSPACE, customPacks: [], customCategories: [], categoryExtensions: {}, collections: [], activeFilePath: null, fileTree: [], treeFor: null, expandedDirs: {}, clipboard: null });
     if (closing) void releaseProjectLock(closing);
+    await hooks.onSwitched(null);
+    if (get().projectSession === projectSession) useComposerStore.getState().resetAll();
   },
 
   setPacks: async (enabledIds) => {
@@ -734,14 +731,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
 
   refreshFileTree: async () => {
-    const { projectPath } = get();
+    const session = get();
+    const { projectPath } = session;
     if (!projectPath) return;
-    try {
-      const tree = await readDirRecursive(projectPath);
-      set({ fileTree: tree, treeFor: projectPath });
-    } catch {
-      set({ fileTree: [], treeFor: projectPath });
-    }
+    const fileTree = await readDirRecursive(projectPath).catch(() => []);
+    if (ownsProject(session, get())) set({ fileTree, treeFor: projectPath });
   },
 
   // ── File mutations ────────────────────────────────────────────────────────
@@ -870,7 +864,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       // the file moments after it is deleted.
       const editor = useEditorStore.getState();
       if (editor.saveTimer) clearTimeout(editor.saveTimer);
-      useEditorStore.setState({ content: "", filePath: null, headings: [], isDirty: false, saveTimer: null });
+      useEditorStore.setState({ content: "", filePath: null, headings: [], wordCount: 0, charCount: 0, isDirty: false, saveTimer: null });
       set({ activeFilePath: null });
     }
 

@@ -316,6 +316,7 @@ export interface ModelChatJob {
   kind?: undefined;
   key: string;
   projectPath: string;
+  projectSession: number;
   focus: WritingFocus;
   message: string;
   quoted: string | undefined;
@@ -341,6 +342,7 @@ export interface ExternalChatJob {
   agentId: ExternalAgentId;
   key: string;
   projectPath: string;
+  projectSession: number;
   /** Fully assembled prompt text sent to the external agent. */
   message: string;
   /** Raw user text so dequeue can restore the composer cleanly. */
