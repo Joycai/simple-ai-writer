@@ -71,6 +71,7 @@ interface EditorState {
 
   loadFile: (path: string) => Promise<void>;
   setContent: (content: string) => void;
+  resolveHeadingLine: (heading: HeadingNode) => number | null;
   adoptSavedContent: (path: string, expected: string, content: string) => void;
   saveNow: () => Promise<void>;
   setViewMode: (mode: ViewMode) => void;
@@ -80,11 +81,7 @@ interface EditorState {
   jumpToLine: (line: number) => void;
   setEditorView: (view: EditorView | null) => void;
   setAiTarget: (range: AiTargetRange | null) => void;
-  /**
-   * Both counters in one `set()`: the caller (setContent) runs on every
-   * keystroke, and two separate writes meant every subscriber got notified
-   * twice per character typed.
-   */
+  /** Used by explicit document resets outside this store. */
   setDocCounts: (words: number, chars: number) => void;
 }
 
@@ -98,6 +95,20 @@ interface EditorState {
  * chain: the next write is the retry.
  */
 const writeChains = new Map<string, Promise<void>>();
+
+// Fixed window: continuous typing must still refresh the outline and counts.
+const LARGE_DOCUMENT_CHARS = 100_000;
+const STATS_INTERVAL_MS = 120;
+let statsTimer: ReturnType<typeof setTimeout> | null = null;
+
+function statistics(content: string) {
+  return { headings: extractHeadings(content), wordCount: countWords(content) };
+}
+
+function cancelStatistics() {
+  if (statsTimer !== null) clearTimeout(statsTimer);
+  statsTimer = null;
+}
 
 function writeInOrder(path: string, content: string): Promise<void> {
   const prev = writeChains.get(path);
@@ -167,21 +178,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (saveTimer) clearTimeout(saveTimer);
     if ("content" in read) {
       const { content } = read;
-      const headings = extractHeadings(content);
       set({
         content,
         filePath: path,
-        headings,
+        ...statistics(content),
+        charCount: content.length,
         isDirty: false,
         saveTimer: null,
         loadError: null,
         scrollToLine: null,
       });
-      get().setDocCounts(countWords(content), content.length);
     } else {
       // filePath stays null (not `path`) — see loadError's doc comment above.
       set({
-        content: "", filePath: null, headings: [], isDirty: false, saveTimer: null,
+        content: "", filePath: null, headings: [], wordCount: 0, charCount: 0, isDirty: false, saveTimer: null,
         scrollToLine: null,
         loadError: { path, message: String(read.error) },
       });
@@ -192,20 +202,43 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { saveTimer, filePath } = get();
 
     if (saveTimer) clearTimeout(saveTimer);
-    const headings = extractHeadings(content);
-    get().setDocCounts(countWords(content), content.length);
-
     const timer = filePath
       ? setTimeout(() => void get().saveNow().catch(() => {}), 2000) // saveNow logs; retried on next edit/flush
       : null;
 
-    set({ content, headings, isDirty: true, saveTimer: timer });
+    const immediate = { content, charCount: content.length, isDirty: true, saveTimer: timer };
+    if (content.length < LARGE_DOCUMENT_CHARS) {
+      set({ ...immediate, ...statistics(content) });
+      return;
+    }
+    if (statsTimer === null) {
+      const timer = setTimeout(() => {
+        if (statsTimer !== timer) return;
+        statsTimer = null;
+        set(statistics(get().content));
+      }, STATS_INTERVAL_MS);
+      statsTimer = timer;
+    }
+    set(immediate);
+  },
+
+  resolveHeadingLine: (heading) => {
+    const { headings, content } = get();
+    if (!headings.includes(heading)) return null;
+    if (statsTimer === null) return heading.line;
+    // Refresh before navigation. A deleted or ambiguous heading must never
+    // scroll to an unrelated line from the previous revision.
+    const fresh = statistics(content);
+    set(fresh);
+    const matches = (h: HeadingNode) => h.level === heading.level && h.text === heading.text;
+    const current = fresh.headings.filter(matches);
+    return current.length === 1 && headings.filter(matches).length === 1 ? current[0].line : null;
   },
 
   adoptSavedContent: (path, expected, content) => {
     const current = get();
     if (!isSamePath(current.filePath, path) || current.isDirty || current.content !== expected) return;
-    set({ content, headings: extractHeadings(content), wordCount: countWords(content), charCount: content.length });
+    set({ content, ...statistics(content), charCount: content.length });
   },
 
   saveNow: async () => {
@@ -286,4 +319,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 // Includes close/reset callers that clear the buffer via setState. A late
 // unmount from the old document cannot repopulate the new document's cache.
 editorViewport.sync(useEditorStore.getState());
-useEditorStore.subscribe((state) => editorViewport.sync(state));
+useEditorStore.subscribe((state, previous) => {
+  editorViewport.sync(state);
+  // Loads, adoption, direct close/reset and small edits replace the outline.
+  if (state.headings !== previous.headings || state.viewportRevision !== previous.viewportRevision) {
+    cancelStatistics();
+  }
+});

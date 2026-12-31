@@ -14,8 +14,10 @@ function OutlineTab() {
       headings={headings}
       onClickHeading={(h) => {
         const s = useEditorStore.getState();
+        const line = s.resolveHeadingLine(h);
+        if (line == null) return;
         if (s.viewMode === "preview") s.setViewMode("split");
-        s.scrollToLine?.(h.line);
+        s.scrollToLine?.(line);
       }}
     />
   );

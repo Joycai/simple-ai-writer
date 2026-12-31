@@ -990,6 +990,7 @@ Zustand stores。一个 store 一个关注点，**存的是「现在是什么」
 - **`projectStore`** — 当前项目路径、文件树、活动文件，以及解析好的 `workspace`（启用了哪些能力包）。**组件订阅的是这里的 `workspace`**，不是 `lib/profile/active` 那个单例——单例不是响应式的。
 - **`bookmarkStore`** — Editorial Studio 写作书签（`write:bookmarks:` 按项目持久化），独立于知识库墙的钉选状态，供编辑器侧边书签抽屉与知识库条目卡片快速双向钉选。
 - **`editorStore`** — 编辑器内容、脏标记、视图模式（editor / split / preview）、保存调度、字数 / 字符数（从内容算出，所以跟内容住一起）。**不 import `projectStore`**——要同时看两边的东西放在 `openDocument.ts`。写盘与切换的时序规矩（`saveNow` 只「清」自己写出去的那份、同一路径的写盘排成一条链、`loadFile` 先读后 flush 再同一拍切换）写在 `docs/feature/html-artifact-plan.md` D5。
+  - `setContent` 同步发布正文、字符数、脏标记和保存计时器。[基线](../feature/architecture-performance-baseline.md)显示百万码元的主要开销在全文统计。自 10 万 UTF-16 码元起，字数和大纲按 120 ms 固定窗口合并，回调只读最新正文，持续输入也会更新。重新载入、直接清空及短文编辑都会替换大纲并取消等待。点击大纲经 `resolveHeadingLine` 即时核实待更新的行号，遇已删除或重名无法区分的目标则先刷新。字数保持原混排规则，逐个计数的中日文字符不截断相邻的非空白片段。
 - **`loreStore`** — 已索引的知识库条目、别名映射、条目摘要；项目打开时自动扫 `.ai-writer/lore/`（`scanLore`）。另带 `categoryNotes`：墙筛到某分类时读一次的分类说明摘要（`loadCategoryNote`，`null` 也缓存），换项目随索引清空、同项目重扫保留，`describe` 写盘经 `ToolAppState.categoryNoteWritten` 逐出一条——它**不在** `LoreIndex` 上，重扫读不到它（`docs/feature/lore/folder-note-plan.md` §5.2）。
 - **`aiStore`** — 供应商、模型、提示词。**API 密钥不在这里**：它们经 Rust 的 `secret_*` 命令住在 OS 钥匙串里（`src/lib/keyStore.ts`），这个 store 只存「有哪些 provider」，而那几行也是「钥匙串里有哪些账户」的唯一记录（见 `appReset` 的顺序规矩）。
 - **`outputRecoveryStore`** — 项目级恢复列表、流式正文检查点和按大纲分节生成；恢复只续写文字，绝不复原审批授权。

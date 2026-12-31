@@ -54,10 +54,9 @@ export async function closeDocument(): Promise<void> {
       }
     }
     useEditorStore.setState({
-      content: "", filePath: null, headings: [], isDirty: false,
+      content: "", filePath: null, headings: [], wordCount: 0, charCount: 0, isDirty: false,
       saveTimer: null, loadError: null,
     });
-    useEditorStore.getState().setDocCounts(0, 0);
   }
   useProjectStore.getState().setActiveFilePath(null);
 
