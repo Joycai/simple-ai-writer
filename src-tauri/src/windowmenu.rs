@@ -227,7 +227,7 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::menu::MenuEv
         // Bounded like `project_focus_existing`: a wedged sibling costs half a
         // second, never a hung menu.
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let _ = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500));
+        let _ = std::net::TcpStream::connect_timeout(&addr, crate::instance::FOCUS_TIMEOUT);
     }
 
     // Unconditionally, for two reasons that happen to want the same call.
