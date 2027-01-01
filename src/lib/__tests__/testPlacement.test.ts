@@ -73,6 +73,7 @@ const REPO_WIDE_TESTS: Readonly<Record<string, string>> = {
   "capabilityFamilyRatchet.test.ts": "扫 src/ 全部源码——能力有无不许在调用点按协议族判断（棘轮）",
   "cssKeyframeNames.test.ts": "扫 src/ 全部 .css——@keyframes 的命名空间是全局的",
   "cssModuleClassRefs.test.ts": "扫 src/ 全部 .tsx 的 AST 与 .module.css——styles.foo 的 foo 必须真的有",
+  "docLinks.test.ts": "扫文档相对链接与 docs/ 下各级 README 索引的覆盖范围",
   "docSourceRefs.test.ts": "扫 docs/ 与源码注释——不许写 `文件:行号`",
   "docStatus.test.ts": "扫 docs/ 的状态行与 docs/README.md 汇总表——状态以词表里的词开头，两处对得上",
   "exportReach.test.ts": "扫 src/ 全部导出——每个 export 得有第二个文件用它",

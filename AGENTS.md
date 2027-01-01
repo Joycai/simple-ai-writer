@@ -14,12 +14,12 @@ pnpm tauri dev          # The app: Rust backend + webview, hot reload. This is t
 pnpm dev                # Vite alone on :1420 — UI in a browser, no Tauri IPC, so files / DB / keyring all fail
 pnpm test               # Vitest
 pnpm exec tsc --noEmit  # Type-check — this project's lint gate (strict, no unused locals/params)
-pnpm build              # tsc && vite build
+pnpm build              # Type-check and build the app and prototype studio
 pnpm tauri build        # Release binaries for the current platform
 ```
 From `src-tauri/` (and again in `server/`, its own crate): `cargo fmt --all -- --check` · `cargo clippy --all-targets --all-features -- -D warnings` · `cargo test --all-features` · `cargo build --locked`.
 
-The merge gate runs exactly these — [`docs/reference/ci.md`](docs/reference/ci.md) has the copy-paste local run.
+For the full merge gate, including architecture, release and App Store checks, follow [the local CI recipe](docs/reference/ci.md).
 
 ## Hard Rules
 
@@ -76,19 +76,9 @@ Things that are silent when broken, or that a source-scanning test enforces. Eac
 - **Tauri v2 (Rust)** — IPC bridge, file system, database, OS-keyring secret storage
 - **Backend Services (External APIs)** — OpenAI, Google Gemini, Anthropic Claude, or any OpenAI-compatible provider
 
-### Layout ("Manuscript" aesthetic)
-```
-┌─────────────────────────────────────────────────────┐
-│                    TitleBar                         │
-├──────┬──────────────┬──────────────────┬────────────┤
-│ Icon │   Sidebar    │   EditorArea     │   AiRail   │
-│ Rail │ (resizable)  │   (flex: 1)      │ (resizable)│
-│      ├──────────────┤ Editor | Preview │            │
-│      │ FileTree /   ├──────────────────┤ AI tasks,  │
-│      │ Lore panels  │ EditorBottomStrip│ streaming  │
-└──────┴──────────────┴──────────────────┴────────────┘
-```
-Components in `src/components/layout/` (TitleBar, IconRail, Sidebar, FileTree, EditorArea, EditorBottomStrip, AiRail, ResizeHandle). Both side panels are resizable/collapsible.
+### Workspace layout
+
+[`App.tsx`](src/App.tsx) shows `ProjectLauncher` until a project opens. The title bar then exposes the project menu through `ProjectCapsule`. The editor pairs `Sidebar` with `EditorArea`, while `LoreWall` and `RoleplayPanel` have their own views. `AiDrawer` can dock beside the workspace or expand over it. See [the codemap](docs/reference/codemap.md) for component responsibilities.
 
 ### Data Flow: AI Writing Task
 
@@ -120,13 +110,13 @@ The UI vocabulary is **app-level and uniform** (`useTerms()`: 文档/分组/知�
 - User documents — anywhere in the workspace root, freely organized
 
 **Code** — **one line each, and it stays one line**; the per-directory notes (module split, invariants, why-not-the-other-way) are in [`docs/reference/codemap.md`](docs/reference/codemap.md), one section per directory.
-- `src/components/layout/` — TitleBar, IconRail, Sidebar, ProjectRow, FileTree, RecentProjects, EditorArea, EditorBottomStrip, AiRail
+- `src/components/layout/` — TitleBar, ProjectCapsule, ProjectLauncher, Sidebar, FileTree, EditorArea, EditorBottomStrip
 - `src/components/editor/` — CodeMirror wrapper, `EditorToolbar` (icon-only and stateless on purpose), preview renderer + zoom
-- `src/components/ai/` — AiPanel, AgentChat, the card family (approval / plan / question / round-limit / proposals), AgentLog, ConsistencyCheck, 提示词库
+- `src/components/ai/` — AiDrawer, AiPanel, AgentChat, the card family (approval / plan / question / round-limit / proposals), AgentLog, ConsistencyCheck, 提示词库
 - `src/components/lore/` — browser, wall, read mode (R), `collections/`, facet / dict modals, generator
 - `src/components/settings/` — full-window settings, one file per pane under `panes/`; 实验室 holds **every** Beta switch; the model drawer; 计费组列表与编辑抽屉
 - `src/components/common/` — shared primitives (`Slider` is the app's one slider)
-- `src/components/command/`, `onboarding/`, `library/`, `roleplay/`, `sync/` — palette + global search, onboarding, 文库, roleplay UI, sync modals
+- `src/components/command/`, `onboarding/`, `roleplay/`, `sync/` — palette + global search, onboarding, roleplay UI, sync modals
 - `src/lib/ai/` — streaming client for five protocol families, `conn.ts`, JSON-mode / tool-choice shaping learned per endpoint, server-side tools, probing, output caps, drafts, snippets, 计费组 + 用量（`feeGroup` / `feeGroupDb` / `feeGroupLabel` / `feeGroupList` / `usageSchema` / `usageRow` / `usage` / `usageBackfill` / `usageMeter` / `reportedCost`）
 - `src/lib/agent/` — runtime, registry, presets, events, tools, compaction / rewind / structured state, plan gate, write + edit tools, approved-proposal apply, `inspect_html`, subagents, handoff, packs
 - `src/lib/lore/` — model, entity CRUD, collections + the 取材范围 fence (narrows *discovery* only), facets / slots, citations, gallery, generator
@@ -179,7 +169,7 @@ Load the relevant doc **before** working in that area — don't reconstruct it f
 - TypeScript strict mode enabled (noUnusedLocals, noUnusedParameters, noFallthroughCasesInSwitch)
 - Frontend tests: Vitest (`pnpm test`) — one file per module in the **nearest** `__tests__/`: every `src/lib/<subsystem>/` has one, and the stores tests live in `src/stores/__tests__/`. `src/lib/__tests__/` is *not* the general test dir — it holds only what belongs to no subsystem: the root modules (`prefs`, `project`, `keyStore`, `shortcuts`, `paths`, …) and the repo-wide scanning guards, and `testPlacement.test.ts` gates that (a test whose **subject** is a subsystem module may not be added there; `vi.mock`-ing a subsystem does not make it the subject). Several are **source-scanning guards** (system-prompt seam, retired vocabulary, clock, tool budget ratchet, harvester CSP hash, test placement, layering and import cycles, CSS Module class refs) — when one fails, a Hard Rule above is what it is enforcing
 - Rust tests: `cargo test` (from `src-tauri/`) — inline `mod tests` in `cmd.rs`, `commands.rs`, `docx.rs`, `fontproto.rs`, `instance.rs`, `lorehash.rs`, `pptx.rs`, `preview.rs`, `print.rs`, `protocol.rs`, `scope.rs`, `secrets.rs`, `sqltx.rs`, `transfer.rs`, `xlsx.rs`, `xlsx_write.rs`
-- CI gate on PRs to `main` runs frontend (type-check + vitest + build) and Rust (fmt/clippy/test/`build --locked`), once for `src-tauri/` and once for `server/` — see [`docs/reference/ci.md`](docs/reference/ci.md)
+- PRs to `main` always run the frontend job. Changes under `src-tauri/` or `server/` trigger the corresponding Rust job. Changes to [the CI workflow](.github/workflows/ci.yml) trigger both.
 
 ## 协作约定
 

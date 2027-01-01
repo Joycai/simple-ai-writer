@@ -45,7 +45,7 @@ involved: this is the server's independent distribution. See `server/DEPLOY.md` 
 | Job | Steps | Purpose |
 | --- | --- | --- |
 | **Detect changed areas** | `dorny/paths-filter` | Decides whether the Rust and sync-server jobs have anything to do |
-| **Frontend** | `pnpm install --frozen-lockfile` → `tsc --noEmit` → `pnpm test` → `pnpm build` | Lockfile integrity, TypeScript type-check (the project's lint gate — strict mode, no unused locals/params), Vitest suite, production bundle builds |
+| **Frontend** | Frozen install → architecture and admin checks → release and App Store checks → `pnpm exec tsc --noEmit` → `pnpm test` → `pnpm build` | Lockfile integrity, architecture limits, release safeguards, strict TypeScript checks, Vitest suite and production bundles |
 | **Backend (Rust)** | `cargo fmt --all -- --check` → 默认特性与 all-features 各跑 clippy / test → `cargo build --locked` | Formatting, lints (warnings fail the build), tests, backend compiles |
 | **Sync server** | fmt, clippy, test and locked build, in `server/` (no HTTP-plugin test) | The knowledge-base backup server (`server/`) — a plain axum binary, so it needs none of the webview apt packages the Tauri job installs |
 | **CI Success** | aggregates the four jobs | Single status check to require in branch protection |
@@ -54,7 +54,7 @@ Notes:
 - The frontend job checks the [architecture inventory](../feature/architecture-remediation-plan.md) against production source at the PR base commit or the previous tip on a push to `main`. This requires the base commit in the local checkout. The inventory records ownership, review status and temporary exceptions. Changing recorded line counts cannot raise the limit.
 - The same job checks [long-function reviews](../../scripts/function-audit/README.md) with Node and stable Rust. Functions spanning more than 100 physical lines, including nested functions, need an explicit responsibility, decision and verification record in `scripts/architecture-functions.json`. The locked Rust parser builds through Cargo. A changed function body requires a fresh review even at the same line count. Moving a function within the same file without changing its contents leaves its review intact.
 - Frontend tests run with Vitest (`src/**/*.test.ts`, config in `vitest.config.ts`) — one test file per module in the nearest `__tests__/`, plus the repo-wide source-scanning guards in `src/lib/__tests__/` (the Hard Rules in `AGENTS.md` are what they enforce).
-- macOS release policy guards run separately with `node --test scripts/__tests__/macos-release.test.mjs` without any Apple credentials.
+- The frontend job tests macOS release policy and version updates separately. Both checks run without Apple credentials. The [local recipe](#keeping-ci-green-locally) includes these and the App Store preparation checks so packaging regressions surface before push.
 - `pnpm build` also runs `prototypes:build`: a strict check of the local design studio and a separate Vite bundle into `prototypes/dist/`. The app bundle remains in the root `dist/`, which is the only frontend directory Tauri packages. See [prototyping.md](prototyping.md).
 - Rust unit tests live inline (`#[cfg(test)] mod tests`) in the modules they test, under `src-tauri/src/` and `server/src/` — there is no separate `tests/` directory in either crate. `grep -l "mod tests" src-tauri/src/*.rs server/src/*.rs` lists them.
 - `clippy` is enforced with `-D warnings`: any new warning fails CI.
@@ -159,7 +159,9 @@ alignment. Their manifest ranges use `~` so `pnpm update` cannot independently
 advance a minor release. Upgrade these pairs together when updating the backend;
 frontend type-checks and mocks alone cannot verify their IPC compatibility.
 
-Run the same checks before pushing. Changes to `src-tauri/` and `server/` trigger their respective Rust jobs. Changes to `.github/workflows/ci.yml` trigger both.
+Run the frontend checks from the repository root with an up-to-date `origin/main`. CI uses pnpm 10, Node.js LTS, Python 3 and stable Rust (for the function parser).
+
+Run the suite without provider credentials to match CI. Local keys can activate `live.*.test.ts` probes that make billable requests. To skip those files explicitly, substitute `pnpm exec vitest run --exclude '**/live.*.test.ts'` for `pnpm test` below.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -167,10 +169,19 @@ node --test scripts/__tests__/architecture-size.test.mjs scripts/__tests__/admin
 node scripts/architecture-size.mjs --base origin/main
 node --test scripts/__tests__/architecture-functions.test.mjs
 node scripts/architecture-functions.mjs
+node --test scripts/__tests__/macos-release.test.mjs
+node --test scripts/__tests__/release-version.test.mjs
+node --test scripts/__tests__/appstore-*.test.mjs
+python3 -m unittest discover -s scripts/__tests__ -p 'test_appstore_sign.py'
+node scripts/check-appstore-metadata.mjs
 pnpm exec tsc --noEmit
 pnpm test
 pnpm build
+```
 
+Run the following checks for changes to `src-tauri/`. Changes to `.github/workflows/ci.yml` trigger both Rust jobs.
+
+```bash
 cd src-tauri
 cargo fmt --all -- --check     # or `cargo fmt --all` to auto-fix
 cargo clippy --all-targets -- -D warnings
@@ -179,7 +190,11 @@ cargo test
 cargo test --all-features
 cargo build --locked
 cd ..
+```
 
+For changes to `server/`, run the sync server checks.
+
+```bash
 cd server
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
