@@ -4,12 +4,16 @@
 > 本文档三段：**实现记录**（设计稿 → 代码，含七处出入）· **数据层** · `---` 之后是**发给设计师的任务书原文**。
 > `---` 以下是**发给设计师的原文**，自包含，不需要它读代码库；以上是写这份任务书时的代码实况，供实现时回查。
 
-## 现状（代码实况，2026-08-29）
+## 后续迁移
+
+无项目时，启动台 [`ProjectLauncher.tsx`](../../src/components/layout/ProjectLauncher.tsx) 负责最近项目列表和固定、取消固定、清空等操作，样式见 [`ProjectLauncher.module.css`](../../src/components/layout/ProjectLauncher.module.css)。打开项目后，顶栏 [`ProjectCapsule.tsx`](../../src/components/layout/ProjectCapsule.tsx) 的菜单也列出固定和最近项目。下文保留当时的组件名，便于对照设计稿。
+
+## 设计时的代码实况（2026-08-29）
 
 | 面 | 落点 |
 |---|---|
 | 列表本身 | [`Sidebar.tsx`](../../src/components/layout/Sidebar.tsx) —— **只在未打开项目时**渲染（`!projectPath` 的空状态）。项目一打开就被文件树整个替换，全应用没有第二个入口 |
-| 样式 | [`RecentProjects.module.css`](../../src/components/layout/RecentProjects.module.css)（`.panel` / `.sectionHead` / `.count` 一族）；侧栏那一侧的空状态是 [`Sidebar.module.css`](../../src/components/layout/Sidebar.module.css) 的 `.emptyState` |
+| 样式 | `RecentProjects.module.css`（`.panel` / `.sectionHead` / `.count` 一族）；侧栏那一侧的空状态是 [`Sidebar.module.css`](../../src/components/layout/Sidebar.module.css) 的 `.emptyState` |
 | 数据 | `appStore.recentProjects` ← 偏好行 `app:recentProjects`（JSON 数组），纯逻辑在 [`lib/recentProjects.ts`](../../src/lib/recentProjects.ts)。上限 `RECENT_PROJECTS_MAX = 10` |
 | 动作 | `openProject(path)` · `openInNewWindow(path)` · `removeRecentProject(path)` · `clearRecentProjects()` |
 | 尺寸 | 侧栏默认 240px，可拖 160–500（`SIDEBAR_MIN`/`MAX`） |
@@ -21,8 +25,7 @@
 
 ## 实现记录（设计稿 01a → 代码）
 
-落点：[`components/layout/RecentProjects.tsx`](../../src/components/layout/RecentProjects.tsx)
-+ `RecentProjects.module.css`（Sidebar 的 `!projectPath` 分支整块搬了过去）。
+最初的实现把 `Sidebar` 的 `!projectPath` 分支移到 `components/layout/RecentProjects.tsx`，样式放在 `RecentProjects.module.css`。
 
 设计稿定下来的三件事，代码里就是这三件事：**固定＝换节住**（不是行上的标记，所以
 `splitProjects` 分两组、空的一节整节不渲染）·**「清空最近」长在它清的那一节的标题行

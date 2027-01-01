@@ -11,6 +11,10 @@
 > - [`api/landscape.md`](../api/landscape.md) §7 — 本方案所有「同一模型在不同平台/协议上不同」的判断都来自那里的实测样本，本文只引用。
 > - [`model-drawer-redesign-brief.md`](model-drawer-redesign-brief.md) — 现行模型抽屉的视觉口径（虚线 ＝ 什么都不发、按有值折叠、「将发送」）全部保留。
 
+### Vertex 凭据选择（#893 已合并）
+
+[渠道抽屉](../../src/components/settings/panes/ProviderDrawer.tsx)已支持 Express API Key 与服务账号 OAuth。[凭据面板](../../src/components/settings/panes/VertexChannelFields.tsx)展示服务账号的脱敏预览。两种凭据能访问的接口不同，因此 [Express 连接测试](../../src/lib/ai/vertexExpress.ts)使用 `countTokens`，避免把模型目录拒绝访问误判成密钥无效。实测范围见 [Gemini §11](../api/gemini-plan.md)。
+
 ## 1. 问题：今天的「供应商」把三样东西绑成了一行
 
 今天一个 `Provider` 行 = `baseUrl` + `apiStandard`（协议族 × 官方/兼容）+ 一把 key；「添加供应商」是在表单上套一个预设（`ProviderDrawer.tsx` 的

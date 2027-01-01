@@ -251,11 +251,13 @@ markdown，但原件通常还留在目录里）· `assets/<文档名>/`（某个
 条）、字重。组合因此不需要额外设计，叠加即可。顶部四层压成两层加一条 22px 脚线，第一
 行文件从 216px 上移到 62px。
 
-## 落点
+## 最初的实现位置
+
+项目行后来从侧栏移至顶栏。`ProjectRow` 已移除，项目菜单由 [`ProjectCapsule.tsx`](../../src/components/layout/ProjectCapsule.tsx) 提供，搜索按钮由 [`TitleBar.tsx`](../../src/components/layout/TitleBar.tsx) 单独渲染。下表保留设计稿落地时的分工。
 
 | 面 | 文件 |
 |---|---|
-| 项目行（项目名 + ▾ 菜单 + 放大镜） | 新增 [`components/layout/ProjectRow.tsx`](../../src/components/layout/ProjectRow.tsx) + `Sidebar.module.css` 的 `.projectRow*` |
+| 项目行（项目名 + ▾ 菜单 + 放大镜） | 新增 `components/layout/ProjectRow.tsx` + `Sidebar.module.css` 的 `.projectRow*` |
 | 面板本体（工具行 / 树 / 脚线 / 三态 / 拖拽 / 剪贴板 / 内联输入 / 删除确认 / 空态 / 三种菜单） | [`components/layout/FileTree.tsx`](../../src/components/layout/FileTree.tsx) + `FileTree.module.css` |
 | 行的语义（六种图标、两级灰、右列一列两义、assets 失配） | 新增 [`lib/fs/rowMeta.ts`](../../src/lib/fs/rowMeta.ts)（纯函数 + `__tests__/rowMeta.test.ts`） |
 | 折叠 / 展开 / 定位（纯逻辑） | [`lib/fs/selection.ts`](../../src/lib/fs/selection.ts)：`collapseAllMap` / `expandAllMap` / `hasOpenDir` / `openDirCount` / `ancestorsOf` |
