@@ -27,7 +27,7 @@
   font-weight: var(--weight-medium);
   line-height: var(--leading-snug);
   color: var(--color-text-primary);
-  animation: toastIn var(--transition-base) var(--ease-out);
+  animation: toastIn 200ms var(--ease-out);
 }
 
 .success {
@@ -68,5 +68,21 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+.toastClosing {
+  animation: toastOut 160ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(calc(6px * var(--motion-shift))) scale(calc(1 - 0.02 * var(--motion-shift)));
   }
 }

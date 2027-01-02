@@ -116,7 +116,7 @@
   border-radius: var(--radius-control);
   font: 500 12px/1.4 var(--font-sans);
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
 }
 
 .btnAllow {
@@ -154,4 +154,11 @@
 
 .btnCancel {
   margin-left: auto;
+}
+
+.btnAllow:active:not(:disabled),
+.btnAllowAll:active:not(:disabled),
+.btnReject:active:not(:disabled),
+.btnCancel:active:not(:disabled) {
+  transform: scale(0.98);
 }

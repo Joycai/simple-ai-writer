@@ -148,7 +148,7 @@
   color: var(--color-text-primary);
   font: 400 11px/1.6 var(--font-sans);
   cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
 }
 .btnReject:hover:not(:disabled) { color: var(--color-error-text-strong); border-color: var(--color-error-node); }
 .btnReject:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -164,7 +164,7 @@
   font: 400 11px/1.6 var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
 }
 .btnApproveAlways:hover:not(:disabled) { color: var(--color-sienna); border-color: var(--color-sienna); }
 .btnApproveAlways:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -177,10 +177,16 @@
   color: var(--color-on-accent);
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition: background var(--transition-fast), transform var(--transition-fast);
 }
 .btnApprove:hover:not(:disabled) { background: var(--color-sienna-hover); }
 .btnApprove:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btnReject:active:not(:disabled),
+.btnApproveAlways:active:not(:disabled),
+.btnApprove:active:not(:disabled) {
+  transform: scale(0.98);
+}
 
 /* 目标类型徽标：只在步骤作用于集合/分类时出现（条目是默认，不标）。 */
 .kind {

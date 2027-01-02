@@ -75,10 +75,20 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
   const dirty = !!pendingKey.trim() || (!!draft && !!original && (draft.title !== original.title ||
     draft.body !== original.body || draft.keys.length !== original.keys.length ||
     draft.keys.some((key, i) => key !== original.keys[i])));
-  const canLeave = () => !dirty || window.confirm(t("common.unsavedConfirm"));
-  const requestClose = () => { if (!busy && canLeave()) onClose(); };
   const backButton = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<(() => void) | null>(null);
+  const closingRef = useRef(false);
   const inline = navigationRef !== undefined;
+  const canLeave = () => !dirty || window.confirm(t("common.unsavedConfirm"));
+  const requestClose = () => {
+    if (closingRef.current || busy || !canLeave()) return;
+    if (inline) {
+      onClose();
+    } else {
+      closingRef.current = true;
+      (closeRef.current ?? onClose)();
+    }
+  };
   useLayoutEffect(() => {
     if (navigationRef) navigationRef.current = { dirty, busy, requestClose };
     return () => { if (navigationRef) navigationRef.current = null; };
@@ -385,7 +395,8 @@ export function AreaBrowser({ meta, holderName, onClose, navigationRef, rootDir,
   if (inline) return content;
   return (
     <ModalShell overlayClassName={styles.scrim} focusScopeLabel={meta.name} onClose={onClose}
-      isDirty={dirty} closeOnBackdrop={!busy} closeOnEscape={!busy}>
+      onClosing={() => { closingRef.current = true; }}
+      closeRef={closeRef} isDirty={dirty} closeOnBackdrop={!busy} closeOnEscape={!busy}>
       {content}
     </ModalShell>
   );

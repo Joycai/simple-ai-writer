@@ -59,12 +59,13 @@
   color: var(--color-text-soft);
   font: 400 12px/1.6 var(--font-sans);
   cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
 }
 .option:hover {
   color: var(--color-text-primary);
   border-color: var(--color-border-emphasis);
 }
+.option:active:not(:disabled) { transform: scale(0.99); }
 
 .footer {
   display: flex;
@@ -97,7 +98,8 @@
   font: 500 11px/1.6 var(--font-sans);
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--transition-fast), opacity var(--transition-fast);
+  transition: background var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
-.btnSend:hover { background: var(--color-sienna-hover); }
+.btnSend:hover:not(:disabled) { background: var(--color-sienna-hover); }
+.btnSend:active:not(:disabled) { transform: scale(0.98); }
 .btnSend:disabled { opacity: 0.4; cursor: default; }

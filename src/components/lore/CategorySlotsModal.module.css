@@ -1,5 +1,5 @@
-.overlay { position: fixed; inset: 0; z-index: var(--z-modal-nested); display: grid; place-items: center; background: var(--color-bg-overlay); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-.modal { width: min(640px, calc(100vw - 32px)); max-height: 88vh; display: flex; flex-direction: column; font-family: var(--font-sans); background: var(--color-bg-surface); color: var(--color-text-primary); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-overlay); overflow: hidden; box-shadow: var(--shadow-xl); }
+.overlay { position: fixed; inset: 0; z-index: var(--z-modal-nested); display: grid; place-items: center; background: var(--color-bg-overlay); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: fadeIn 180ms var(--ease-out); }
+.modal { width: min(640px, calc(100vw - 32px)); max-height: 88vh; display: flex; flex-direction: column; font-family: var(--font-sans); background: var(--color-bg-surface); color: var(--color-text-primary); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-overlay); overflow: hidden; box-shadow: var(--shadow-xl); animation: scaleIn 200ms var(--ease-out); }
 .header { padding: var(--space-5); border-bottom: 1px solid var(--color-border-hairline); background: var(--color-bg-chrome); }
 .header h2 { margin: 0 0 var(--space-2); font-size: 20px; }
 .header p { margin: var(--space-2) 0 0; font-size: 12px; color: var(--color-text-muted); }

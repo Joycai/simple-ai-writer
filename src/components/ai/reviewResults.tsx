@@ -72,13 +72,17 @@ export function ReviewAgentProgress() {
         </div>
         <TaskPanel projectPath={window.taskProjectPath ?? null} taskId={window.taskId}
           revision={taskDocRevision([events])} tokens={{ input: window.inputTokens, output: window.outputTokens, subInput: 0, subOutput: 0 }} showCurrentStep />
-        {cards.map((item) => <RoundLimitCard key={item.id} item={item}
-          description={t("ai.consistency.roundBudget", {
-            defaultValue: "本段已使用 {{n}} 轮取证。继续将追加 {{extra}} 轮；提交现有结果将停止取证，保留最多 3 轮用于记录结果和更新计划。",
-            n: item.roundsUsed, extra: item.extension,
-          })}
-          finishLabel={t("ai.consistency.submitResults", { defaultValue: "提交现有结果" })}
-          onStop={() => useConsistencyStore.getState().abort()} />)}
+        {cards.length > 0 && (
+          <div className={styles.approvals}>
+            {cards.map((item) => <RoundLimitCard key={item.id} item={item}
+              description={t("ai.consistency.roundBudget", {
+                defaultValue: "本段已使用 {{n}} 轮取证。继续将追加 {{extra}} 轮；提交现有结果将停止取证，保留最多 3 轮用于记录结果和更新计划。",
+                n: item.roundsUsed, extra: item.extension,
+              })}
+              finishLabel={t("ai.consistency.submitResults", { defaultValue: "提交现有结果" })}
+              onStop={() => useConsistencyStore.getState().abort()} />)}
+          </div>
+        )}
       </div>;
     })}
   </>;

@@ -1183,6 +1183,10 @@
   animation: slideInRight 220ms var(--ease-out);
 }
 
+.overlay:global(.modal-closing) .drawer {
+  animation: slideOutRight 160ms var(--ease-out) forwards;
+}
+
 .modal {
   width: min(560px, 100%);
   max-height: 90%;
