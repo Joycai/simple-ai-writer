@@ -279,6 +279,8 @@ Lore browser, LoreGenerator, LoreImproveModal, LoreWall, LoreReadView（条目**
 
 shared primitives, including `Slider` (设计稿 02e: the app's one slider — square 14×14 thumb, 2px track, optional log₂ scale, tick snapping within 4px, full keyboard; the value is the truth and a typed readout beside it mirrors it) and `Highlighted` (the one `MatchRange[]` painter for every list ranked by `lib/search`'s `matchText` — ⌘K and the `@` picker draw the same hit the same way; it only paints, merging stays with the search)
 
+`ModalShell` is the shared overlay shell for modals and right-hand drawers: it registers every mounted instance on `modalStack` so only the topmost reacts to Escape, gates backdrop/Escape dismissals behind `isDirty`, and plays a 160ms `.modal-closing.modal-closing` exit (`useModalClose` for children, `closeRef` for the owning component, `onClosing` right before the exit begins). `closingRef` and `closeTimerRef` guard `beginClose`, `requestCloseRef`, and `onKey` together so duplicate `isDirty` confirmations and custom `onEscape` handlers cannot re-enter during the exit window. `ToastViewport` / `showToast` pair a 200ms entrance with a 160ms `toastOut` exit and skip timer updates/removals once an older toast has already been evicted.
+
 `MentionPicker.tsx` 是三个 `@` 宿主（对话助手、扮演、知识库三个 AI 弹窗）共用的选择器，组件只画，逻辑分在下面几处。理由：`docs/feature/agent/mention-scope-ui-brief.md`。
 
 - **检测与状态**：`useMentionState`。`findMention` 是纯函数，node 测试直接 import，所以这个文件**不能** import store——词表走 `appTerms` 而不是 `useTerms`。状态是一个对象，`sync` 是纯函数 `syncMention(prev, value, caret)`：新开（含提名开着时另起一个 `@`）把档位重置为「全部」、高亮回第 0 行；同一个 `@` 上继续则保留档位。
