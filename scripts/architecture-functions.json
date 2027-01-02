@@ -442,11 +442,11 @@
     "verification": "chatMentions.test.ts 输入边界，mentionSearch.test.ts 排序"
   },
   "src/components/common/ModalShell.tsx:ModalShell": {
-    "lines": 168,
-    "digest": "3102c924cab1dae460d8",
+    "lines": 172,
+    "digest": "81a2456a52e50af697a2",
     "responsibility": "通用模态框生命周期",
-    "decision": "焦点圈、Escape、遮罩和退出动画共用顶层栈，避免父子弹层重复关闭",
-    "verification": "核对嵌套焦点、拖动退出、输入法及取消确认时不调用 onClosing，useReviewSlot.test.ts 验证关闭后禁止发起请求"
+    "decision": "焦点圈、Escape、遮罩和退出动画共用顶层栈，避免父子弹层重复关闭；beginClose、requestCloseRef 和 onKey（含自定义 onEscape）统一由 closingRef 与 closeTimerRef 守卫重入",
+    "verification": "核对嵌套焦点、拖动退出、输入法、取消确认及退场期间 Escape/重入不重复触发；SessionPermissionsMenu.test.ts、useReviewSlot.test.ts 与全量离线 Vitest 通过"
   },
   "src/components/common/Select.tsx:Select": {
     "lines": 265,
@@ -906,11 +906,11 @@
     "verification": "bindingPicker.test.ts、knowledge.test.ts；复核编辑已有角色后取消"
   },
   "src/components/roleplay/AreaBrowser.tsx:AreaBrowser": {
-    "lines": 343,
-    "digest": "1c5f93b854ae17328eb7",
+    "lines": 354,
+    "digest": "ad1d991bf1f93bc4f1b7",
     "responsibility": "记忆区条目浏览与编辑确认",
-    "decision": "丢弃检查与当前条目绑定，增改删分别调用记忆区服务，刷新回调由使用方注入",
-    "verification": "area.test.ts；手测切条目丢弃保护和删除后刷新"
+    "decision": "丢弃检查与当前条目绑定，增改删分别调用记忆区服务，刷新回调由使用方注入；弹窗态通过 closeRef/closingRef/onClosing 走退场动画且不改变内嵌 navigationRef 契约",
+    "verification": "area.test.ts、tsc --noEmit、pnpm build 及全量离线 Vitest 通过；手测切条目丢弃保护、删除后刷新与弹窗/内嵌关闭表现"
   },
   "src/components/roleplay/AreaPicker.tsx:AreaPicker": {
     "lines": 232,

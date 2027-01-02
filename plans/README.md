@@ -5,7 +5,7 @@
 
 ## 方案一览
 
-> 本表覆盖 001–057（017 于第十二批刷新）。状态与严重度以各批表格为准，两处不一致时改这里。
+> 本表覆盖 001–062（017 于第十二批刷新）。状态与严重度以各批表格为准，两处不一致时改这里。
 > **017、055、056 已实施，真实 Tauri 目检待验**；001–054 中其余 53 份均已落地。
 >
 > **2026-09-12：38 份方案文件已删，本表与各批记录原样保留。**
@@ -82,6 +82,11 @@
 | 055 | [生成完成结果卡淡入](055-lore-result-fade.md) | LOW | IMPLEMENTED（Tauri 目检待验） |
 | 056 | [恢复配置完成回执淡入](056-config-restore-receipt-fade.md) | LOW | IMPLEMENTED（Tauri 目检待验） |
 | 057 | [对话与角色编辑的右栏切换](057-roleplay-editor-transition.md) | LOW | IMPLEMENTED（签名版已启动，切页手感待真机目检） |
+| 058 | [修复 Toast 失效入场简写并补齐同边退场](058-toast-enter-fix-and-exit.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） |
+| 059 | [补齐会话权限浮层、开关与确认弹窗的动效](059-session-permissions-motion.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） |
+| 060 | [为五份居中 ModalShell 样式补齐入场动效（含 6 个弹窗）](060-centered-modal-entrances.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） |
+| 061 | [为扮演右侧滑入抽屉补齐进退场并迁移 ArchiveViewer 至 ModalShell](061-roleplay-right-drawer-motion.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） |
+| 062 | [补齐两处漏网审批卡挂载点入场与五张闸门卡按压反馈](062-agent-gate-card-mount-and-press.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） |
 
 > 001–005 已随 [PR #273](https://github.com/Joycai/simple-ai-writer/pull/273) 合入 main（基准 0f49132）。
 > 006–012（backlog 第二批，基准 9e16885）已于 2026-08-22 执行完毕，`pnpm tsc --noEmit` 与 `pnpm build` 通过。
@@ -961,3 +966,91 @@ animation-duration:1.6s!important      → 12（048 +1）
 ## 单项方案 057（2026-12-04）
 
 [057](057-roleplay-editor-transition.md) 已在角色编辑内嵌改动上实施。与 001–056 无执行依赖。
+
+## 第十三批（058–062，2027-01-02，基准 86ffa65e）
+
+来源：`/find-animation-opportunities rescane` → `/improve-animations plan all`。五份方案改动文件零重叠，无执行依赖，建议按 **058 → 060 → 059 → 061 → 062** 顺序执行，也可并行。
+
+| 推荐顺序 | 方案 | 严重度 | 状态 | 触及文件 |
+| --- | --- | --- | --- | --- |
+| 1 | [058 — 修复 Toast 失效入场简写并补齐同边退场](058-toast-enter-fix-and-exit.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） | `Toast.module.css`、`Toast.tsx` |
+| 2 | [060 — 为五份居中 ModalShell 样式补齐入场动效（含 6 个弹窗）](060-centered-modal-entrances.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） | `CategorySlotsModal.module.css`、`StoryCastEditor.module.css`、`StoryDirectorConfigModal.module.css`、`StorySettlementModal.module.css`、`StorySharedKnowledgeModal.module.css` |
+| 3 | [059 — 补齐会话权限浮层、开关与确认弹窗的动效](059-session-permissions-motion.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） | `SessionPermissionsMenu.module.css`、`SessionPermissionsMenu.tsx` |
+| 4 | [061 — 为扮演右侧滑入抽屉补齐进退场并迁移 ArchiveViewer 至 ModalShell](061-roleplay-right-drawer-motion.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） | `global.css`、`ProvidersModels.module.css`、`AreaBrowser.module.css`、`AreaBrowser.tsx`、`ArchiveViewer.module.css`、`ArchiveViewer.tsx` |
+| 5 | [062 — 补齐两处漏网审批卡挂载点入场与五张闸门卡按压反馈](062-agent-gate-card-mount-and-press.md) | MEDIUM | IMPLEMENTED（Tauri 目检待验） | `StoryNarratorPane.module.css`、`reviewResults.tsx`、`ConsistencyCheck.module.css`、`ApprovalCard.module.css`、`PlanCard.module.css`、`QuestionCard.module.css`、`RoundLimitCard.module.css`、`ExternalPermissionCard.module.css` |
+
+全批曲线均沿用项目现有令牌 `--ease-out = cubic-bezier(0.32, 0.72, 0, 1)` 与 `--transition-fast = 120ms var(--ease-out)`，不新增 `@media (hover: hover)` 门（桌面端既定结论）。仅 **058** 新增一个全局唯一关键帧 `toastOut`；仅 **061** 将 `slideOutRight` 从懒加载设置页 chunk 提升至 `global.css`。
+
+### 立案时核实的关键陷阱
+
+- **059**：`SessionPermissionsMenu.test.ts` 按调用顺序 mock `useState`（`confirm` 必须是索引 1）并读取 `tree.props.children[2]`，新增的 `above` 状态必须排在 `position` 之后，且不得改动 Fragment 子节点顺序。
+- **060**：`CategorySlotsModal.module.css` 同时被 `CategorySlotsModal` 与 `StateGroupModal` 共用，一处修改覆盖两个弹窗。
+- **061**：`slideOutRight` 原先只定义在懒加载 `ProvidersModels.module.css` 内，扮演抽屉复用前必须提升至 `global.css`，避免冷启动未打开设置页时失效。
+- **062**：`AgentChat` / `AiPanel` / `RoleplayChat` 已在 `.approvals > *` 上播放 `dropIn`，不得将入场动画写到卡片本身的 `.card` 上。
+
+### 撤回与修正记录
+
+- **撤回 `InlineAiBubble` 入场**：前序勘察曾再次建议为 `InlineAiBubble` 加 140ms 入场，但方案 [003](003-quiet-high-frequency-surfaces.md)（DONE）及第四批已明文定案（由 `selectionchange` 驱动，每次选区变化重挂，加动画会在写作核心手势上反复重放），按既定决策不立案。
+- **修正闸门卡入场归因**：`AgentChat`、`AiPanel`、`RoleplayChat` 三处挂载点已由方案 016 / 026 覆盖，**062** 仅补齐新增的 `StoryNarratorPane` 与 `reviewResults`（`ConsistencyCheck`）两处漏网挂载点，以及五张闸门卡的按钮按压反馈。
+
+### 执行与审查记录（2027-01-02，基准 86ffa65e）
+
+已由 5 个并行子代理按互斥文件列表完成 `058`–`062` 共 23 个源码文件的改动（编排方未直接修改 `src/`），并通过统一机械门禁、产物核验与 `review-animations/STANDARDS.md` 逐行审查（结论：**Approve**，无阻断问题）：
+
+- **类型检查**：`pnpm exec tsc --noEmit` 通过。
+- **守卫与单测**：`cssKeyframeNames.test.ts`、`cssModuleClassRefs.test.ts`、`layering.test.ts`、`SessionPermissionsMenu.test.ts` — 4 文件 / 17 用例全绿。
+- **构建**：`pnpm build` 通过（主包 1.54s + prototypes 260ms）。
+- **编译产物核验**（`dist/assets/*.css`）：
+  - `@keyframes slideOutRight` 全局唯一，位于主包 `App-CDfnIZtv.css`（已脱离懒加载设置页 chunk `SettingsPage-DuP0Y4iW.css`）。
+  - `animation:toastIn .2s var(--ease-out)` 与 `animation:toastOut .16s var(--ease-out) forwards` 均正常输出，无重复时间函数。
+  - 零作用域哈希动画名（`scopedHits: []`）。
+- **待作者真窗口目检（`pnpm tauri dev`）**：Toast 进退场与并发挤出、会话权限浮层高低窗口翻转与开关滑动、6 个居中弹窗入场、`AreaBrowser` 与 `ArchiveViewer` 冷启动右侧滑入滑出（含 `AreaBrowser` 内嵌态无滑动）、故事旁白与一致性检查新闸门卡 `dropIn` 且不重播同级节点、五张闸门卡按钮按压反馈，以及系统「减弱动态效果」下仅保留透明度淡入淡出。
+
+### 复审与修复记录（2027-01-02）
+
+深度复审本批 23 个改动文件时发现并修复了 5 处问题：
+
+1. **HIGH — `.modal-closing` 级联优先级回归**：`global.css` 的 `.modal-closing` / `.modal-closing > *`（`0-1-0`）先于 CSS Module 加载，方案 059/060 给 `.overlay` / `.panel` / `.modal` 新增 `animation`（同为 `0-1-0`）后会按源序覆盖退场规则。已将 `src/styles/global.css` 提升为 `.modal-closing.modal-closing` / `.modal-closing.modal-closing > *`（`0-2-0`），同时保留右侧抽屉更高特异性/靠后源序的覆写；并补齐 `src/components/settings/panes/McpManagement.module.css` 中 `.overlay:global(.modal-closing) .drawer` 的 `slideOutRight` 退场。
+2. **MEDIUM — `SessionPermissionsMenu.tsx` 打开期间重播动画**：`place()` 原先在 `ResizeObserver` / `resize` / `scroll` 中也会更新 `above`，可能导致打开态切换 `dropIn` / `riseIn` 并重启入场动画。改为仅在打开首帧 `place(true)` 时计算 `above`，后续监听走 `place(false)`（保持 `useState` 顺序与 Fragment 子节点不变）。
+3. **MEDIUM — `Toast.tsx` 已挤出提示的冗余更新与孤儿定时器**：`slice(-2)` 提前挤掉旧条目后，旧计时器仍会触发 `map` 和二次 `EXIT_MS` `filter` 重渲染。改为先检查 `id` 仍存在再标记 `closing` 和安排退场定时器，否则直接返回原 state 并提前退出。
+4. **LOW-MEDIUM — 160ms 退场期间重复触发脏关闭确认**：`src/components/common/ModalShell.tsx` 的 `requestCloseRef.current` 在检查 `isDirty` 前补齐 `closing` / `closeTimerRef` 守卫；`src/components/roleplay/AreaBrowser.tsx` 增加 `closingRef` 并接入 `onClosing`，且将 `closeRef` / `closingRef` / `inline` 声明移至 `requestClose` 之前。
+5. **LOW — `ArchiveViewer.module.css` 残留层级**：迁移至 `ModalShell` 后 `.drawer` 已在 `.scrim` 内，移除多余的 `z-index: calc(var(--z-modal) + 1);`。
+
+**复审后验证**：
+- `pnpm exec tsc --noEmit` — 通过
+- 目标单测与守卫（`cssKeyframeNames`、`cssModuleClassRefs`、`layering`、`SessionPermissionsMenu`）— 4 文件 / 17 用例全绿
+- `pnpm build` — 通过（主包 1.34s + prototypes 233ms）
+- 编译产物核验（`dist/assets/*.css`）：`App-D2RbR61K.css` 保留 `.modal-closing.modal-closing` 与 `.modal-closing.modal-closing>*`（未被 LightningCSS 折叠）；`SettingsPage-Bz-d20j9.css` 含 `McpManagement` 与 `ModelGroups` 两条 `.modal-closing` `slideOutRight` 规则；`@keyframes slideOutRight` 全局唯一且位于 `App-D2RbR61K.css`；`toastIn` / `toastOut` 简写正常；`scopedHits: []`
+- 全量离线 Vitest（`--exclude '**/live.*.test.ts'`）— **561 passed | 1 skipped (562)** 文件，**8084 passed | 1 skipped (8085)** 用例全绿
+
+### 二轮复审与修复记录（2027-01-03）
+
+对全部未提交改动（含首轮修复）及全仓 `ModalShell` 调用方做二次复审，发现并修复 3 处问题（当前累计修改 `src/` 文件 26 个）：
+
+1. **MEDIUM-HIGH — `ImageLightbox.module.css` 退场位移**：`global.css` 的 `.modal-closing.modal-closing > *` 对直接子节点施加 `scaleOut`，会覆盖 `.toolbar` 的 `translateX(-50%)`（即便在 `prefers-reduced-motion: reduce` 下 `scale(1)` 也会抹掉居中偏移）。已在 `src/components/common/ImageLightbox.module.css` 的 `.overlay` 后追加 `.overlay:global(.modal-closing) > * { animation: none; }`（`0-2-0` 同特异性靠后覆写，仅由遮罩 `fadeOut` 承担退场）。
+2. **LOW-MEDIUM — `ModalShell.tsx` 退场期间自定义 `onEscape` 重入**：首轮仅保护了 `requestCloseRef.current`，携带自定义 `onEscape` 的弹窗（如 `LoreAvatarModal`、`ModelGroupsPane`、`AgentComposer`）在 160ms 退场期间仍可触发 `onEscape`。已在 `src/components/common/ModalShell.tsx` 新增 `closingRef`，并在 `beginClose`、`requestCloseRef.current` 与 `onKey` 三处统一守卫。
+3. **LOW — `QuestionCard.module.css` 禁用态悬停变色**：`.btnSend:hover` 缺少 `:not(:disabled)`（与同文件 `.btnSend:active:not(:disabled)` 及 `ApprovalCard` / `PlanCard` 不一致），已改为 `.btnSend:hover:not(:disabled)`。
+
+**二轮复审后验证**：
+- `pnpm exec tsc --noEmit` — 通过（5.28s）
+- 目标单测与守卫（`cssKeyframeNames`、`cssModuleClassRefs`、`layering`、`SessionPermissionsMenu`）— 4 文件 / 17 用例全绿
+- `pnpm build` — 通过（主包 1.53s + prototypes 235ms）
+- 编译产物核验（`dist/assets/*.css`）：`App-B4jYkdHt.css` 保留 `.modal-closing.modal-closing`（@35738）与 `.modal-closing.modal-closing>*`（@35835），且 `ImageLightbox` 的 `.vYI1pW_overlay.modal-closing>*{animation:none}` 位于其后（@299442）；`@keyframes slideOutRight` 全局唯一且位于 `App-B4jYkdHt.css@35644`；`SettingsPage-Bz-d20j9.css` 保留 `ModelGroups` 与 `McpManagement` 两条 `slideOutRight` 规则；`toastIn` / `toastOut` 简写正常；`scopedHits: []`
+- 全量离线 Vitest（`--exclude '**/live.*.test.ts'`）— **561 passed | 1 skipped (562)** 文件，**8084 passed | 1 skipped (8085)** 用例全绿（36.08s）
+
+### 三轮复审与收口（2027-01-03）
+
+- **范围外既有失效简写顺手修复**（累计修改 `src/` 文件 28 个）：
+  - `src/components/layout/Sidebar.module.css`（`sidebarEnter`）：`var(--transition-base) var(--ease-out)` → `200ms var(--ease-out)`。
+  - `src/components/layout/WriteBookmarksDock.module.css`（`bookmarksDockEnter`）：`var(--transition-base) var(--ease-out)` → `200ms var(--ease-out)`。
+- **CI 架构清单元数据同步**：更新 `scripts/architecture-inventory.json`（`reviewResults.tsx`: 678 → 682 行）与 `scripts/architecture-functions.json`（复核并签署 `ModalShell` 与 `AreaBrowser`）。
+- **最终 CI 前端门禁验证**：
+  - `node --test`（架构/管理端/发布/App Store 6 组脚本测试）— **41/41 通过**
+  - `node scripts/architecture-size.mjs --base origin/main` — **通过**
+  - `node scripts/architecture-functions.mjs` — **通过**
+  - `python3 -m unittest`（`test_appstore_sign.py`）— **5/5 通过**
+  - `node scripts/check-appstore-metadata.mjs` — **通过**
+  - `pnpm exec tsc --noEmit` — **通过**（6.65s）
+  - `pnpm build` — **通过**（主包 1.92s + prototypes 255ms）
+  - 编译产物核验（`dist/assets/*.css`）：`App-BRPidoXk.css` 含 `sidebarEnter .2s var(--ease-out)`、`bookmarksDockEnter .2s var(--ease-out)`、`toastIn` / `toastOut`、全局唯一 `@keyframes slideOutRight`（@35644）、`.modal-closing.modal-closing`（@35738）与 `ImageLightbox` 覆写（@299404）；`SettingsPage-Bz-d20j9.css` 保留两处抽屉 `slideOutRight`；`badTokenHits: []`、`scopedHits: []`
+  - 全量离线 Vitest（`--exclude '**/live.*.test.ts'`）— **561 passed | 1 skipped (562)** 文件，**8084 passed | 1 skipped (8085)** 用例全绿（38.36s）

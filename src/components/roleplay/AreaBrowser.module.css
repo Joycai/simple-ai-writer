@@ -9,6 +9,7 @@
   background: var(--color-bg-overlay);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  animation: fadeIn 180ms var(--ease-out);
 }
 
 .surface {
@@ -23,6 +24,15 @@
   border-bottom-left-radius: var(--radius-overlay);
   overflow: hidden;
   box-shadow: var(--shadow-xl);
+  animation: slideInRight 220ms var(--ease-out);
+}
+
+.scrim:global(.modal-closing) {
+  animation: fadeOut 160ms var(--ease-out) forwards;
+}
+
+.scrim:global(.modal-closing) .surface {
+  animation: slideOutRight 160ms var(--ease-out) forwards;
 }
 
 .surface, .inline {

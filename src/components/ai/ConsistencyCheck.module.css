@@ -24,6 +24,15 @@
   flex-direction: column;
   gap: 8px;
 }
+.approvals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.approvals > * {
+  animation: dropIn 200ms var(--ease-out);
+  transform-origin: top left;
+}
 .sectionHead {
   display: flex;
   align-items: center;

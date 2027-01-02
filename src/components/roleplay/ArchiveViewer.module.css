@@ -8,6 +8,7 @@
   background: var(--color-bg-overlay);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  animation: fadeIn 180ms var(--ease-out);
 }
 
 .drawer {
@@ -15,7 +16,6 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: calc(var(--z-modal) + 1);
   width: min(980px, 92vw);
   background: var(--color-bg-base);
   border-left: 1px solid var(--color-border-subtle);
@@ -25,6 +25,15 @@
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
+  animation: slideInRight 220ms var(--ease-out);
+}
+
+.scrim:global(.modal-closing) {
+  animation: fadeOut 160ms var(--ease-out) forwards;
+}
+
+.scrim:global(.modal-closing) .drawer {
+  animation: slideOutRight 160ms var(--ease-out) forwards;
 }
 
 .head {

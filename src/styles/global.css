@@ -124,13 +124,19 @@ body {
 @keyframes scaleOut {
   to { opacity: 0; transform: scale(calc(1 - 0.03 * var(--motion-shift))); }
 }
+@keyframes slideOutRight {
+  to { opacity: 0; transform: translateX(calc(24px * var(--motion-shift))); }
+}
 
-/* ModalShell 关闭中：整层淡出、面板轻微收缩；期间吞掉输入。 */
-.modal-closing {
+/* ModalShell 关闭中：整层淡出、面板轻微收缩；期间吞掉输入。
+   双写类名升至 0-2-0，压过其后加载的 CSS Module 单类入场规则（.overlay/.panel 均为 0-1-0）；
+   右侧抽屉各自的 `.scrim:global(.modal-closing)`（0-2-0，源序靠后）与
+   `.scrim:global(.modal-closing) .drawer`（0-3-0）仍可正常覆写。 */
+.modal-closing.modal-closing {
   animation: fadeOut 160ms var(--ease-out) forwards;
   pointer-events: none;
 }
-.modal-closing > * {
+.modal-closing.modal-closing > * {
   animation: scaleOut 160ms var(--ease-out) forwards;
 }
 

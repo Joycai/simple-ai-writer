@@ -227,7 +227,7 @@
     "task": "阶段 3 · 职责复核",
     "acceptance": "consistencyReview.test.ts 检查结果",
     "status": "阶段 3 从 ConsistencyCheck 拆出，保留进度、问题列表和报告跳转",
-    "lines": 678
+    "lines": 682
   },
   "src/components/ai/taskSections.tsx": {
     "originalPath": "src/components/ai/taskSections.tsx",

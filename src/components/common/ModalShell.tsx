@@ -94,8 +94,10 @@ export function ModalShell({
 
   const [closing, setClosing] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const closingRef = useRef(false);
   const beginClose = () => {
-    if (closing || closeTimerRef.current !== null) return;
+    if (closing || closingRef.current || closeTimerRef.current !== null) return;
+    closingRef.current = true;
     onClosing?.();
     setClosing(true);
     closeTimerRef.current = window.setTimeout(() => {
@@ -168,6 +170,7 @@ export function ModalShell({
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;
   requestCloseRef.current = () => {
+    if (closing || closingRef.current || closeTimerRef.current !== null) return;
     if (isDirty) {
       const msg = confirmMessage ?? t("common.unsavedConfirm", {
         defaultValue: "有尚未保存的更改，关闭后将丢失。确定关闭吗？",
@@ -218,6 +221,7 @@ export function ModalShell({
       if (imeOwnsKey(e, composition.current, performance.now())) return;
       // Only the topmost modal reacts, so a nested modal doesn't also close its parent.
       if (modalStack[modalStack.length - 1] !== idRef.current) return;
+      if (closingRef.current || closeTimerRef.current !== null) return;
       (escapeRef.current ?? requestCloseRef.current)();
     };
     window.addEventListener("keydown", onKey);

@@ -119,7 +119,7 @@
 }
 
 :global(html[data-pointer]) .dock {
-  animation: bookmarksDockEnter var(--transition-base) var(--ease-out);
+  animation: bookmarksDockEnter 200ms var(--ease-out);
 }
 
 @keyframes bookmarksDockEnter {

@@ -15,6 +15,7 @@ export function SessionPermissionsMenu({ enabled, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
+  const [above, setAbove] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -22,23 +23,26 @@ export function SessionPermissionsMenu({ enabled, onChange }: Props) {
   const restoreFocus = () => trigger.current?.focus();
   useLayoutEffect(() => {
     if (!open) return;
-    const place = () => {
+    const place = (initial = false) => {
       const anchor = trigger.current?.getBoundingClientRect();
       if (!anchor) return;
       const width = panel.current?.offsetWidth ?? 320;
       const height = panel.current?.offsetHeight ?? 200;
+      const top = Math.max(12, Math.min(anchor.bottom + 8, window.innerHeight - height - 12));
       setPosition({
         left: Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12)),
-        top: Math.max(12, Math.min(anchor.bottom + 8, window.innerHeight - height - 12)),
+        top,
       });
+      if (initial) setAbove(top + height / 2 < anchor.top + anchor.height / 2);
     };
-    place();
+    place(true);
     toggle.current?.focus();
-    const observer = new ResizeObserver(place);
+    const reposition = () => place(false);
+    const observer = new ResizeObserver(reposition);
     if (panel.current) observer.observe(panel.current);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => { observer.disconnect(); window.removeEventListener("resize", reposition); window.removeEventListener("scroll", reposition, true); };
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -60,7 +64,7 @@ export function SessionPermissionsMenu({ enabled, onChange }: Props) {
       {t(enabled ? "sessionPermissions.active" : "sessionPermissions.title")}
       <ChevronDown size={12} aria-hidden="true" />
     </button>
-    {open && createPortal(<div ref={panel} id={id} className={styles.menu} style={position} role="dialog" aria-label={t("sessionPermissions.title")}>
+    {open && createPortal(<div ref={panel} id={id} className={`${styles.menu} ${above ? styles.menuUp : ""}`} style={position} role="dialog" aria-label={t("sessionPermissions.title")}>
       <div className={styles.caption}>{t("sessionPermissions.scope")}</div>
       <button ref={toggle} className={styles.option} role="switch" aria-checked={enabled} aria-label={t("sessionPermissions.code")} onClick={() => {
         setOpen(false);

@@ -9,13 +9,14 @@
  * 这件事），不是把一场戏复活。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { readFile } from "../../lib/fs/fileio";
 import { parseTranscript } from "../../lib/roleplay/transcript";
 import type { ArchivedScene } from "../../lib/roleplay/store";
 import type { SceneTurn } from "../../lib/roleplay/model";
+import { ModalShell } from "../common/ModalShell";
 import { ScriptText } from "./ScriptText";
 import styles from "./ArchiveViewer.module.css";
 
@@ -28,6 +29,7 @@ export function ArchiveViewer({ scenes, agentName, onClose }: {
   const [active, setActive] = useState(scenes[0]?.no ?? 0);
   const [turns, setTurns] = useState<SceneTurn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const closeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const scene = scenes.find((s) => s.no === active);
@@ -42,15 +44,19 @@ export function ArchiveViewer({ scenes, agentName, onClose }: {
   }, [active, scenes]);
 
   return (
-    <>
-      <div className={styles.scrim} onClick={onClose} />
-      <aside className={styles.drawer} role="dialog" aria-modal>
+    <ModalShell
+      overlayClassName={styles.scrim}
+      onClose={onClose}
+      closeRef={closeRef}
+      focusScopeLabel={t("roleplay.archive.title", { name: agentName, defaultValue: `${agentName} · 已封存的场次` })}
+    >
+      <aside className={styles.drawer}>
         <header className={styles.head}>
           <span className={styles.title}>
             {t("roleplay.archive.title", { name: agentName, defaultValue: `${agentName} · 已封存的场次` })}
           </span>
           <div className={styles.spacer} />
-          <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="close">
+          <button type="button" className={styles.iconBtn} onClick={() => (closeRef.current ?? onClose)()} aria-label="close">
             <X size={15} strokeWidth={1.8} />
           </button>
         </header>
@@ -105,6 +111,6 @@ export function ArchiveViewer({ scenes, agentName, onClose }: {
           </div>
         </div>
       </aside>
-    </>
+    </ModalShell>
   );
 }

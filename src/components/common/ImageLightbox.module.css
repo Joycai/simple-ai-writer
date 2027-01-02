@@ -11,6 +11,12 @@
   animation: fadeIn 160ms var(--ease-out);
 }
 
+/* Direct children include positioned HUD chrome (.toolbar uses translateX(-50%)),
+   so let the overlay's fadeOut carry the exit rather than scaling each child. */
+.overlay:global(.modal-closing) > * {
+  animation: none;
+}
+
 /* Captures wheel + drag over the whole viewport; the image is centred inside. */
 .stage {
   position: absolute;

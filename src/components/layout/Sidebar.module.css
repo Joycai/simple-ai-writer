@@ -16,7 +16,7 @@
 }
 
 :global(html[data-pointer]) .sidebar:not(.collapsed) {
-  animation: sidebarEnter var(--transition-base) var(--ease-out);
+  animation: sidebarEnter 200ms var(--ease-out);
 }
 
 @keyframes sidebarEnter {
