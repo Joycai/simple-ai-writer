@@ -100,4 +100,6 @@ keyframes」（机械、40+ 处重复、新代码照踩）或「全局工具类�
   重声明过 `fadeIn` / `slideInRight` / `fadeOut` 作为局部修法（当时的对照组）。
   LightningCSS 下它们不再被哈希、与 global.css 同名共存，副本冗余——合并 main
   时已删掉，改回引用全局 keyframes。该模块自己的 `slideOutRight`（global.css
-  没有的退场 keyframes）保留在模块内。
+  没有的退场 keyframes）保留在模块内。后续 PR #925 / 方案 061 已将
+  `slideOutRight` 提升至 `global.css`，避免非设置页抽屉在懒加载设置页 chunk
+  尚未载入时找不到退场关键帧。

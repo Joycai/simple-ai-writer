@@ -6,7 +6,7 @@
 ## 方案一览
 
 > 本表覆盖 001–062（017 于第十二批刷新）。状态与严重度以各批表格为准，两处不一致时改这里。
-> **017、055、056 已实施，真实 Tauri 目检待验**；001–054 中其余 53 份均已落地。
+> **017、055–062 已实施，真实 Tauri 目检待验**；001–054 中其余 53 份均已落地。
 >
 > **2026-09-12：38 份方案文件已删，本表与各批记录原样保留。**
 > 方案文件是一次性的施工单（改哪几行、怎么验），执行完就没有读者；真正留得住的
@@ -1054,3 +1054,4 @@ animation-duration:1.6s!important      → 12（048 +1）
   - `pnpm build` — **通过**（主包 1.92s + prototypes 255ms）
   - 编译产物核验（`dist/assets/*.css`）：`App-BRPidoXk.css` 含 `sidebarEnter .2s var(--ease-out)`、`bookmarksDockEnter .2s var(--ease-out)`、`toastIn` / `toastOut`、全局唯一 `@keyframes slideOutRight`（@35644）、`.modal-closing.modal-closing`（@35738）与 `ImageLightbox` 覆写（@299404）；`SettingsPage-Bz-d20j9.css` 保留两处抽屉 `slideOutRight`；`badTokenHits: []`、`scopedHits: []`
   - 全量离线 Vitest（`--exclude '**/live.*.test.ts'`）— **561 passed | 1 skipped (562)** 文件，**8084 passed | 1 skipped (8085)** 用例全绿（38.36s）
+- **合并记录**：已随 [PR #925](https://github.com/Joycai/simple-ai-writer/pull/925)（`10e558b2`）合并进 `main`；`058`–`062` 状态保持 `IMPLEMENTED（Tauri 目检待验）`，待真机目检通过后再改为 `DONE`。
